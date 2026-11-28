@@ -267,8 +267,8 @@ func _run() -> void:
 		stain.restore_cells(stained_body.duplicate())
 		scene.tomato_action(refill_player.peer_id, 0)
 		var washed := stain.snapshot_cells()
-		_check(washed[0] == 0 and washed[1] == stained_body[1],
-			"shower should remove ketchup from the body and retain other sauces")
+		_check(washed[0] == 0 and washed[1] == 0,
+			"shower should remove every sauce from the body")
 	stain.restore_cells(clean_body)
 	scene.debug_set_aim(rad_to_deg(aim_before.x), rad_to_deg(aim_before.y))
 	var trucks := TomatinaMap.parked_trucks()

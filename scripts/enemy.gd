@@ -1733,7 +1733,7 @@ func _note_flinch() -> bool:
 ##
 ## Authority only -- the position it moves is what travels.
 func take_shove(from: Vector3, strength := 1.0) -> void:
-	if not authority or not is_alive():
+	if not authority or not is_alive() or undying:
 		return
 	var away := Vector3(global_position.x - from.x, 0.0, global_position.z - from.z)
 	if away.length_squared() < 0.000001:
@@ -1760,6 +1760,9 @@ func take_shove(from: Vector3, strength := 1.0) -> void:
 ## the body was actually thrown. Authority only -- the position travels.
 func take_blast(from: Vector3, speed: float) -> bool:
 	if not authority or not is_alive() or tutorial_trapped or _attack_lock_left > 0.0:
+		return false
+	# A scarecrow stays on its post whatever goes off beside it.
+	if undying:
 		return false
 	var share := blast_push_share()
 	if share <= 0.0 or speed <= 0.0:

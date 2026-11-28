@@ -2,17 +2,27 @@ extends Node3D
 ## Tomatina-only presentation, encounter budget and mission bookkeeping.
 ## Authority remains in the world; this node never decides hits on a client.
 
-## Throw preview, after PUBG's grenade line. Within ARC_NEAR_DISTANCE of the
-## hand the whole arc shows, with a tomato where it lands; past it the line
-## runs solid for ARC_SOLID_LENGTH, turns to fading dashes, and is gone before
-## the landing.
+## Throw preview, after PUBG's grenade line: one thin red arc out of the hand,
+## thick near and thin far. Within ARC_NEAR_DISTANCE of the hand the whole arc
+## shows and ends in a red ring on the surface it meets; past it the line runs
+## for ARC_SOLID_LENGTH, fades out over ARC_FADE_LENGTH, and is gone before the
+## landing.
 const ARC_STEPS := 48
 const ARC_NEAR_DISTANCE := 8.0
 const ARC_SOLID_LENGTH := 8.0
 const ARC_FADE_LENGTH := 4.5
 const ARC_DASH := 0.35
-const ARC_MARKER_RADIUS := 0.32
-const ARC_MARKER_POINTS := 20
+const ARC_MARKER_RADIUS := 0.22
+const ARC_MARKER_POINTS := 24
+## The line's width on screen: this many pixels at one metre from the eye,
+## between these limits.
+## The throw leaves from the tomato held up in view (`thrown_tomato_origin`), so
+## the line is the flight from its start. This much of it, inside the tomato
+## itself, is not drawn.
+const ARC_START_HIDDEN := 0.22
+const ARC_WIDTH_AT_METRE := 9.0
+const ARC_WIDTH_MIN := 1.3
+const ARC_WIDTH_MAX := 4.0
 const TOMATO_PATH_REFRESH_MS := 100
 
 var world: Node3D
@@ -255,8 +265,8 @@ func _update_arc(origin: Vector3, direction: Vector3) -> void:
 		return
 	reticle.trajectory_segments.clear()
 	reticle.trajectory_alpha.clear()
+	reticle.trajectory_width.clear()
 	reticle.landing_marker.clear()
-	reticle.landing_leaf.clear()
 	reticle.queue_redraw()
 	if not world._input_enabled or world._local.player.is_incapacitated() or world.is_cinematic_active() \
 			or world._refuge_shop_room >= 0:
@@ -273,6 +283,10 @@ func _update_arc(origin: Vector3, direction: Vector3) -> void:
 	if world.local_holds_tomato():
 		origin = world.thrown_tomato_origin(world._local)
 		var charge: float = world.tomato_charge_fraction(world._local.peer_id)
+		# 배그처럼: 들고만 있을 때는 선이 없고, 던지려고 누르고 있는 동안에만 보인다.
+		if charge <= 0.0 and not world._tomato_charge_started.has(world._local.peer_id):
+			_tomato_path.clear()
+			return
 		velocity = direction * lerpf(8.0, 25.0, charge) + Vector3.UP * lerpf(1.0, 3.0, charge)
 	elif world._local.sauce_part == world.SauceParts.Part.ARC \
 			and world.selected_item_slot(world._local.peer_id) == 0 \
@@ -299,9 +313,9 @@ func _update_arc(origin: Vector3, direction: Vector3) -> void:
 		landing = _tomato_landing
 	else:
 		points = _mortar_path(origin, velocity, sweep_from, gravity, life, step_seconds, space)
-	# Near: the whole arc, solid, and a tomato where it lands. Far: solid out to
-	# ARC_SOLID_LENGTH, then dashes that fade out before the end, so a long
-	# throw shows its line but never its landing point.
+	# Near: the whole arc and a ring where it lands. Far: solid out to
+	# ARC_SOLID_LENGTH, then fading out before the end, so a long throw shows
+	# its line but never its landing point.
 	var near := shows_landing and not landing.is_empty() \
 		and origin.distance_to(landing.position) <= ARC_NEAR_DISTANCE
 	var camera: Camera3D = world._camera
@@ -310,25 +324,28 @@ func _update_arc(origin: Vector3, direction: Vector3) -> void:
 		var from: Vector3 = points[index]
 		var to: Vector3 = points[index + 1]
 		var length := from.distance_to(to)
-		# Cut into short pieces so the dash pattern follows distance, not time.
+		# Cut into short pieces so the fade and the width follow distance, not time.
 		var pieces := maxi(1, ceili(length / ARC_DASH))
 		for piece in pieces:
 			var a := from.lerp(to, float(piece) / pieces)
 			var b := from.lerp(to, float(piece + 1) / pieces)
 			var at := travelled + length * (float(piece) + 0.5) / pieces
+			if shows_landing and at < ARC_START_HIDDEN:
+				continue
 			var alpha := 1.0
 			if not near and at > ARC_SOLID_LENGTH:
 				var into := at - ARC_SOLID_LENGTH
 				if into >= ARC_FADE_LENGTH:
 					break
-				if int(into / ARC_DASH) % 2 == 1:
-					continue
 				alpha = 1.0 - into / ARC_FADE_LENGTH
 			if camera.is_position_behind(a) or camera.is_position_behind(b):
 				continue
 			reticle.trajectory_segments.append(camera.unproject_position(a))
 			reticle.trajectory_segments.append(camera.unproject_position(b))
 			reticle.trajectory_alpha.append(alpha)
+			var away := camera.global_position.distance_to((a + b) * 0.5)
+			reticle.trajectory_width.append(clampf(ARC_WIDTH_AT_METRE / maxf(away, 0.1),
+				ARC_WIDTH_MIN, ARC_WIDTH_MAX))
 		travelled += length
 		if not near and travelled - ARC_SOLID_LENGTH >= ARC_FADE_LENGTH:
 			break
@@ -382,38 +399,22 @@ func _mortar_path(origin: Vector3, velocity: Vector3, sweep_from: Vector3, gravi
 	return points
 
 
-## A tomato lying flat on the surface the throw lands on: its outline traced
-## round the landing point in that surface's plane and projected, so it sits
-## on the floor or wall in perspective instead of floating as a screen icon.
+## A ring lying flat on the surface the throw lands on: traced round the
+## landing point in that surface's plane and projected, so it sits on the
+## floor or wall in perspective instead of floating as a screen icon.
 func _mark_landing(reticle: Crosshair, camera: Camera3D, at: Vector3, normal: Vector3) -> void:
 	var up := normal.normalized()
 	var side := up.cross(Vector3.FORWARD if absf(up.y) > 0.9 else Vector3.UP).normalized()
 	var ahead := side.cross(up)
-	# Face the leaves away from the thrower, so the tomato reads upright.
-	var toward := camera.global_position - at
-	if ahead.dot(toward) > 0.0:
-		ahead = -ahead
-		side = -side
 	var lift := at + up * 0.03
 	var ring := PackedVector2Array()
 	for index in ARC_MARKER_POINTS:
 		var angle := TAU * float(index) / ARC_MARKER_POINTS
-		# A little wider than tall, like a tomato.
-		var point := lift + side * cos(angle) * ARC_MARKER_RADIUS * 1.1 + ahead * sin(angle) * ARC_MARKER_RADIUS * 0.9
+		var point := lift + (side * cos(angle) + ahead * sin(angle)) * ARC_MARKER_RADIUS
 		if camera.is_position_behind(point):
 			return
 		ring.append(camera.unproject_position(point))
-	var leaf := PackedVector2Array()
-	var crown := lift + ahead * ARC_MARKER_RADIUS * 0.72
-	for index in 10:
-		var angle := TAU * float(index) / 10.0
-		var reach := ARC_MARKER_RADIUS * (0.34 if index % 2 == 0 else 0.13)
-		var point := crown + side * cos(angle) * reach + ahead * sin(angle) * reach
-		if camera.is_position_behind(point):
-			return
-		leaf.append(camera.unproject_position(point))
 	reticle.landing_marker = ring
-	reticle.landing_leaf = leaf
 
 func context_candidates(shooter) -> Array:
 	var out: Array = []
