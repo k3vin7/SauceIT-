@@ -82,8 +82,14 @@ func run() -> void:
 	var slots: Array = scene.item_slots(player.peer_id)
 	slots[1] = 1
 	scene._item_selected[player.peer_id] = 1
+	# Only while the throw is being charged: a tomato merely held shows no line.
+	scene._tomato_charge_started.erase(player.peer_id)
+	scene.play_support._update_arc(player.global_position + Vector3.UP, Vector3.FORWARD)
+	check(scene._crosshair.trajectory_segments.is_empty(), "throw trajectory shown before charging")
+	scene._tomato_charge_started[player.peer_id] = Time.get_ticks_msec() - 400
 	scene.play_support._update_arc(player.global_position + Vector3.UP, Vector3.FORWARD)
 	check(not scene._crosshair.trajectory_segments.is_empty(), "throw trajectory missing")
+	scene._tomato_charge_started.erase(player.peer_id)
 	scene._crosshair.effective_range = true
 	scene.play_support._update_aim_feedback()
 	check(not scene._crosshair.effective_range, "tomato slot displayed bottle range feedback")

@@ -64,6 +64,11 @@ const SAUCE_SPOTS := [
 ## 선택대의 파츠: 뒷벽을 따라 `PART_SPACING`씩. 번호는 `SauceParts.Part`.
 const PART_FIRST := Vector3(5.95, 1.12, 19.4)
 const PART_SPACING := 0.85
+## 토마토 상자: 진열대 옆 바닥에 놓인다. 여기서 던질 토마토를 얼마든지 집는다(2026-11-28).
+## `TOMATO_SPOT`은 상자 위에 쌓인 토마토의 자리다.
+const TOMATO_CRATE := Vector3(9.7, 0.0, 10.85)
+const TOMATO_CRATE_SIZE := Vector3(0.8, 0.55, 0.55)
+const TOMATO_SPOT := Vector3(9.7, 0.75, 10.85)
 ## 병이나 파츠에서 이만큼(바닥 거리) 안에 서야 집을 수 있다.
 const PICK_REACH := 2.4
 ## 연습장의 몸이 서는 곳(바닥). 방에 들어서기 전에는 숨겨져 여기 서 있다.

@@ -4186,6 +4186,11 @@ func range_picks(shooter: Shooter) -> Array:
 		if Vector2(spot.x - at.x, spot.z - at.z).length() > PracticeRange.PICK_REACH:
 			continue
 		out.append(["range_part", part, spot, "%s 끼우기" % SauceParts.CATALOG[part][0]])
+	# 토마토 상자: 지닌물건에 빈 칸이 있는 동안 얼마든지 집는다.
+	var crate := PracticeRange.TOMATO_SPOT
+	if Vector2(crate.x - at.x, crate.z - at.z).length() <= PracticeRange.PICK_REACH \
+			and item_slots(shooter.peer_id).find(0, 1) >= 0:
+		out.append(["range_tomato", 0, crate, "토마토 집기"])
 	return out
 
 
@@ -4293,6 +4298,29 @@ func _build_range_props() -> void:
 		tag.outline_size = 12
 		tag.position = PracticeRange.SAUCE_SPOTS[sauce] + Vector3(0.0, 0.62, -0.3)
 		add_child(tag)
+	# 토마토 상자: 나무 상자 위에 토마토 한 무더기.
+	var crate := MeshInstance3D.new()
+	crate.name = "RangeTomatoCrate"
+	var crate_mesh := BoxMesh.new()
+	crate_mesh.size = PracticeRange.TOMATO_CRATE_SIZE
+	crate.mesh = crate_mesh
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color("8a5a34")
+	wood.roughness = 0.9
+	crate.material_override = wood
+	crate.position = PracticeRange.TOMATO_CRATE + Vector3.UP * PracticeRange.TOMATO_CRATE_SIZE.y * 0.5
+	add_child(crate)
+	for heap: Vector3 in [Vector3(-0.2, 0.0, 0.0), Vector3(0.2, 0.0, 0.05), Vector3(0.0, 0.18, -0.02)]:
+		var tomato := _make_healing_tomato(PracticeRange.TOMATO_CRATE
+			+ Vector3.UP * (PracticeRange.TOMATO_CRATE_SIZE.y + 0.12) + heap)
+		tomato.scale = Vector3.ONE * 0.6
+	var crate_tag := Label3D.new()
+	crate_tag.text = "토마토"
+	crate_tag.font_size = 44
+	crate_tag.pixel_size = 0.006
+	crate_tag.outline_size = 12
+	crate_tag.position = PracticeRange.TOMATO_SPOT + Vector3(0.0, 0.55, -0.2)
+	add_child(crate_tag)
 	for part in SauceParts.CATALOG.size():
 		var spot := PracticeRange.part_spot(part)
 		var stand := Node3D.new()
@@ -5808,7 +5836,8 @@ func _apply_refuge_shower(peer: int, room: int) -> void:
 		return
 	var shooter: Shooter = _shooters.get(peer)
 	if shooter != null and shooter.player.contamination != null:
-		shooter.player.contamination.wash_sauce(ContaminationGrid.KIND_KETCHUP)
+		# 케첩만이 아니라 묻은 소스 전부(2026-11-28).
+		shooter.player.contamination.clear()
 	# And the glasses: standing under running water with sauce still on your
 	# lenses made no sense. This runs on every peer, so the mask stays in step.
 	if shooter != null and shooter.player.visor != null:
@@ -10899,8 +10928,28 @@ const THROWN_TOMATO_MAX_FLIGHT := 10.0
 const TOMATO_THROW_HAND := Vector3(0.28, 0.65, 0.0)
 
 
+## Where a thrown tomato leaves from: the tomato held up in the thrower's view
+## (2026-11-28). The aiming line starts on that tomato and the throw follows the
+## line from its first centimetre. Worked out from the eye and the aim alone, so
+## the host gets the same point for a guest as the guest's own screen shows.
 func thrown_tomato_origin(shooter: Shooter) -> Vector3:
-	return shooter.player.global_position + Basis(Vector3.UP, shooter.aim_yaw) * TOMATO_THROW_HAND
+	if not is_instance_valid(shooter.aim_pivot):
+		return shooter.player.global_position + Basis(Vector3.UP, shooter.aim_yaw) * TOMATO_THROW_HAND
+	var eye := shooter.aim_pivot.global_position
+	var at := eye + _aim_basis(shooter) * held_tomato_offset(tomato_charge_fraction(shooter.peer_id))
+	# Held up against a wall, the tomato must not start on the far side of it.
+	var query := PhysicsRayQueryParameters3D.create(eye, at, 1)
+	query.exclude = [shooter.player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		at = eye.lerp(hit.position, 0.8)
+	return at
+
+
+## The held tomato's place in front of the eye, in the eye's own axes.
+func held_tomato_offset(charge: float) -> Vector3:
+	var pullback := 0.18 if map_kind == MapKind.TOMATINA else 0.4
+	return Vector3(0.37 + charge * 0.06, -0.25 - charge * 0.08, -0.95 + charge * pullback)
 var _tomato_blast_sound: AudioStreamWAV
 var _healing_deaths: Dictionary = {}
 var _pending_healing_deaths: Dictionary = {}
@@ -11574,11 +11623,15 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 				enemy.stop_ball_in_water()
 			continue
 		if contact == HoseContact.MIST:
-			if not enemy is PressKing:
+			if not enemy is PressKing and not enemy.undying:
 				enemy.take_shove(from, 0.65)
 			continue
 		if enemy is PressKing:
 			(enemy as PressKing).wash_armor(delta)
+			continue
+		if enemy.undying:
+			# 연습장의 허수아비: 물은 때리지 않고 묻은 소스를 씻어 낸다.
+			_wash_enemy_in_jet(enemy, points)
 			continue
 		if shooter != null:
 			_credit_hit(enemy, shooter)
@@ -11710,6 +11763,13 @@ func _wash_players_in_jet(user: Shooter, points: PackedVector3Array) -> void:
 		if _hose_contact(points, other.player_collision.global_position, capsule.radius,
 				capsule.height, HOSE_JET_RADIUS, surface_hit) != HoseContact.CORE:
 			continue
+		if practice_range:
+			# 사무실의 물 호스는 청소 도구다: 물줄기에 맞은 사람은 몸도 안경도 한 번에 깨끗해진다.
+			if body_dirty:
+				player.contamination.clear()
+			if visor_dirty:
+				player.visor.clear()
+			continue
 		if body_dirty:
 			var cell := player.contamination.wash_at(surface_hit[0], surface_hit[1], HOSE_BODY_WASH_RADIUS)
 			if cell.x >= 0:
@@ -11723,6 +11783,32 @@ func _wash_players_in_jet(user: Shooter, points: PackedVector3Array) -> void:
 				cell = player.visor.wash_from_hit(player.visor.to_local(surface_hit[0]), HOSE_VISOR_WASH_RADIUS)
 			if cell.x >= 0:
 				_pending_splats.append_array(PackedInt32Array([SPLAT_VISOR_HOSE, player.peer_id, cell.x, cell.y]))
+
+
+## 물줄기 속에 선 허수아비에게서 소스를 씻어 낸다(연습장).
+func _wash_enemy_in_jet(enemy: MayoEnemy, points: PackedVector3Array) -> void:
+	if enemy.contamination == null or enemy.contamination.painted_cell_count() == 0:
+		return
+	if _hose_contact(points, enemy.global_position, enemy.radius, enemy.height,
+			HOSE_JET_RADIUS) != HoseContact.CORE:
+		return
+	enemy.contamination.clear()
+
+
+## 틀어 놓은 샤워기 아래에 선 사람은 몸과 안경의 소스가 모두 씻긴다(사무실). 스테이지의 피난처
+## 샤워와 같은 일이고, 화면마다 같은 자리를 보고 스스로 씻긴다.
+func wash_under_shower(at: Vector3, reach: float) -> void:
+	for shooter: Shooter in _shooters.values():
+		if not is_instance_valid(shooter.player):
+			continue
+		var player := shooter.player
+		var offset := player.global_position - at
+		if absf(offset.y) > 2.5 or Vector2(offset.x, offset.z).length_squared() > reach * reach:
+			continue
+		if player.contamination != null and player.contamination.painted_cell_count() > 0:
+			player.contamination.clear()
+		if player.visor != null and player.visor.painted_cell_count() > 0:
+			player.visor.clear()
 
 
 ## The first hose opening calls one announced counterattack before the boss.
@@ -12885,6 +12971,21 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 			refill_for(peer, target_id)
 		"range_part":
 			buy_or_equip_sauce_part(peer, target_id)
+		"range_tomato":
+			# 연습장의 토마토 상자: 줍는 것과 같은 일이고, 토마토는 상자에서 새로 나온다.
+			if not practice_range:
+				return
+			var range_slots := item_slots(peer)
+			var free_slot := range_slots.find(0, 1)
+			if free_slot < 0:
+				return
+			_record_motion_event(peer, 1, PracticeRange.TOMATO_SPOT)
+			if not _held_tomatoes.has(peer) or not is_instance_valid(_held_tomatoes[peer]):
+				_held_tomatoes[peer] = _make_healing_tomato(PracticeRange.TOMATO_SPOT)
+			range_slots[free_slot] = 1
+			_item_selected[peer] = free_slot
+			shooter.firing = false
+			shooter.fire_hold = 0.0
 		"loot":
 			if not _loot_attempts.has(peer) and not _rescue_attempts.has(peer) and not shooter.firing:
 				_loot_attempts[peer] = _new_loot_hold(shooter, target_id)
@@ -13023,9 +13124,11 @@ func tomato_action(peer: int, action: int) -> void:
 		slots[selected_item_slot(peer)] = 0
 	elif action == 1 and _tomato_charge_started.has(peer):
 		var charge := tomato_charge_fraction(peer)
+		# 놓는 순간의 힘으로 든 자리를 잰 다음에 모으기를 끝낸다.
+		var throw_from := thrown_tomato_origin(shooter)
 		_tomato_charge_started.erase(peer)
 		var direction := -_aim_basis(shooter).z
-		var node := _make_healing_tomato(thrown_tomato_origin(shooter))
+		var node := _make_healing_tomato(throw_from)
 		slots[selected_item_slot(peer)] = 0
 		_item_throw_time[peer] = 0.3
 		_record_motion_event(peer, 2, player.global_position)
@@ -13393,8 +13496,7 @@ func _update_item_views() -> void:
 				origin = _camera.global_position
 			var charge := tomato_charge_fraction(peer)
 			var size_scale := viewmodel_scale if shooter.is_local and map_kind == MapKind.TOMATINA else 1.0
-			var pullback := 0.18 if map_kind == MapKind.TOMATINA else 0.4
-			node.global_transform = Transform3D(basis.scaled(Vector3.ONE * 0.55 * size_scale), origin + basis * Vector3(0.37 + charge * 0.06,-0.25 - charge * 0.08,-0.95 + charge * pullback))
+			node.global_transform = Transform3D(basis.scaled(Vector3.ONE * 0.55 * size_scale), origin + basis * held_tomato_offset(charge))
 			if not _item_hands.has(peer):
 				var hand := Node3D.new()
 				add_child(hand)

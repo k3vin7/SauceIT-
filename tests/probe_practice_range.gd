@@ -177,6 +177,29 @@ func _solo() -> void:
 		world.perform_context_action(1, "range_part", part)
 		_check(world._local.sauce_part == part, "part %d was not fitted" % part)
 
+	# 토마토 상자: 집으면 손에 들리고, 힘을 모아 던지면 날아가 터진다.
+	var crate: Vector3 = PracticeRange.TOMATO_SPOT
+	await _stand(world, Vector3(crate.x, 0.0, crate.z + 1.4), crate)
+	var settled_crate := Time.get_ticks_msec() + 400
+	while Time.get_ticks_msec() < settled_crate:
+		await physics_frame
+	var crate_target: Dictionary = world.play_support.context_target(world._local)
+	_check(not crate_target.is_empty() and crate_target.kind == "range_tomato", "the tomato crate is not something to take from")
+	world.perform_context_action(1, "range_tomato", 0)
+	_check(world.local_holds_tomato(), "the crate handed over no tomato")
+	world.debug_aim_at(Vector3(PracticeRange.FIRING_X + 5.0, 1.0, 15.0))
+	await physics_frame
+	world.tomato_action(1, 3)
+	for _index in 30:
+		await physics_frame
+	world.tomato_action(1, 1)
+	_check(not world.local_holds_tomato() and world._thrown_tomatoes.size() == 1, "the tomato was not thrown")
+	_check(await _until(func(): return world._thrown_tomatoes.is_empty(), 600), "the thrown tomato never landed")
+	world._item_selected[1] = 0
+	# 폭발에 깎인 허수아비의 체력이 돌아오기를 기다린다.
+	_check(await _until(func(): return world._enemies[0].health >= world._enemies[0].max_health, 900),
+		"a scarecrow hurt by the tomato did not recover")
+
 	# 가까운 허수아비를 기본 줄기로 쏜다: 체력이 깎이지만 쓰러지지 않고, 밀리지 않고, 다시 찬다.
 	var first = world._enemies[0]
 	var stood: Vector3 = first.global_position
@@ -244,9 +267,74 @@ func _solo() -> void:
 			break
 	_check(world._hose_slot_of(1) == 0, "the hose shut itself off away from its reel")
 	_check(washed, "the hose did not wash the office floor (%d clean, %d dirty, %d after)" 		% [clean, dirty, world._floor.grid.painted_count])
+	# 물 호스는 허수아비에 묻은 소스도 씻는다: 때리지는 않는다.
+	for cell_x in 6:
+		first.contamination.paint_mayo_cell(Vector2i(cell_x * 3, 4), ContaminationGrid.KIND_KETCHUP)
+	_check(first.contamination.painted_cell_count() > 0, "the scarecrow took no sauce")
+	var scarecrow_health: float = first.health
+	world._local.player.global_position = first.global_position + Vector3(-3.0, 0.0, 0.0)
+	world._local.player.global_position.y = MayoPlayer.CAPSULE_HEIGHT * 0.5
+	world._local.player.velocity = Vector3.ZERO
+	var rinsed := false
+	for index in 300:
+		world.debug_aim_at(first.global_position)
+		world.debug_set_input(Vector2.ZERO, false, false)
+		await physics_frame
+		if first.contamination.painted_cell_count() == 0:
+			rinsed = true
+			break
+	_check(rinsed, "the hose did not wash the scarecrow (%d cells left)" % first.contamination.painted_cell_count())
+	_check(first.health >= scarecrow_health - 0.01 and first.global_position.distance_to(stood) < 0.05,
+		"the hose hurt or pushed the scarecrow")
+	# 그리고 다른 사람의 몸과 안경도.
+	var guest_state: PackedFloat32Array = world.embedded_state()
+	guest_state[0] = 0.0
+	guest_state[1] = MayoPlayer.CAPSULE_HEIGHT * 0.5
+	guest_state[2] = 2.0
+	guest_state[18] = 0.0
+	world.apply_embedded_peer(7, 1, guest_state)
+	var guest = world._shooters[world.EMBEDDED_PEER_BASE + 7].player
+	for _index in 6:
+		world.apply_embedded_peer(7, 1, guest_state)
+		await physics_frame
+	for cell_x in 6:
+		guest.contamination.paint_mayo_cell(Vector2i(cell_x * 3, 4), ContaminationGrid.KIND_KETCHUP)
+	guest.visor.paint_cell(Vector2i(4, 4), ContaminationGrid.KIND_KETCHUP, ContaminationGrid.BRUSH_POOL)
+	_check(guest.contamination.painted_cell_count() > 0 and guest.visor.painted_cell_count() > 0,
+		"the other body took no sauce")
+	world._local.player.global_position = Vector3(0.0, MayoPlayer.CAPSULE_HEIGHT * 0.5, 5.0)
+	world._local.player.velocity = Vector3.ZERO
+	rinsed = false
+	for index in 300:
+		world.apply_embedded_peer(7, 1, guest_state)
+		world.debug_aim_at(guest.global_position)
+		world.debug_set_input(Vector2.ZERO, false, false)
+		await physics_frame
+		if guest.contamination.painted_cell_count() == 0 and guest.visor.painted_cell_count() == 0:
+			rinsed = true
+			break
+	_check(rinsed, "the hose did not wash the other player (%d body, %d glasses)"
+		% [guest.contamination.painted_cell_count(), guest.visor.painted_cell_count()])
+	world.remove_embedded_peer(7)
 	world.perform_context_action(1, "hose", 0)
 	_check(world._hose_slot_of(1) < 0, "the hose did not close")
 	world.debug_set_input(Vector2.ZERO, false, false)
+
+	# 샤워기: 꺼져 있으면 그 아래에 서도 그대로이고, 틀면 몸과 안경이 씻긴다.
+	var me = world._local.player
+	for cell_x in 6:
+		me.contamination.paint_mayo_cell(Vector2i(cell_x * 3, 4), ContaminationGrid.KIND_MAYO)
+	me.visor.paint_cell(Vector2i(4, 4), ContaminationGrid.KIND_MAYO, ContaminationGrid.BRUSH_POOL)
+	var under: Vector3 = office._shower_position
+	await _stand(world, Vector3(under.x, 0.0, under.z), under + Vector3(0.0, 0.0, 2.0))
+	for _index in 20:
+		await physics_frame
+	_check(me.contamination.painted_cell_count() > 0 and me.visor.painted_cell_count() > 0,
+		"a shower that is off washed the player")
+	office.toggle_prop(OfficeLobby.PROP_SHOWER)
+	_check(await _until(func(): return me.contamination.painted_cell_count() == 0 \
+		and me.visor.painted_cell_count() == 0, 300), "the running shower did not wash the player")
+	office.toggle_prop(OfficeLobby.PROP_SHOWER)
 
 	# 병을 든 채로 사무실의 지도를 쓴다.
 	await _stand(world, Vector3(0.0, 0.0, -7.0), Vector3(0.0, 2.35, -8.65))

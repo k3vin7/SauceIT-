@@ -1161,6 +1161,9 @@ func _update_range(_delta: float) -> void:
 		return
 	_expire_range_peers()
 	_follow_moving_props()
+	# 샤워기가 틀어져 있으면 그 아래에 선 사람(나와 팀원)의 몸과 안경이 씻긴다.
+	if _prop_on(PROP_SHOWER) and _shower_position.is_finite():
+		_range_world.wash_under_shower(_shower_position, SHOWER_REACH)
 	if not _in_range:
 		# 캐릭터를 고르고 나면 곧바로 그 월드의 몸이 된다: 어디에 서 있든.
 		if not _busy() and (session == null or session.has_character(_local_id())):
