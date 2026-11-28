@@ -2,8 +2,7 @@ class_name TomatinaVictims
 extends Node3D
 ## The festival-goers already lying in the streets when the party arrives.
 ##
-## Each is the village kit's body mesh with a `TomatinaVictimCorpse` box around
-## it, so the sauce sticks to them. Each body can be searched once by holding
+## Each has a `TomatinaVictimCorpse` for sauce and water hits. Each body can be searched once by holding
 ## interact for a full second. The coins go straight into every purse
 ## (`TomatinaSauceParts.grant_coins`) and the HUD flies them in one at a time,
 ## so the only new state on the wire is which bodies have been searched, and
@@ -32,12 +31,19 @@ var _rng := RandomNumberGenerator.new()
 func build(art: TomatinaVillageArt) -> void:
 	var finish := ShaderMaterial.new()
 	finish.shader = TomatinaVillageArt.TOON_SHADER
-	var size := TomatinaVillageArt.VICTIM_SIZE
 	var placements := TomatinaVillageArt.victim_placements()
+	var shapes: Dictionary[String, ConcavePolygonShape3D] = {}
 	for index in placements.size():
 		var placement: Dictionary = placements[index]
 		var at: Vector3 = placement.at
 		var facing: Vector3 = placement.facing
+		var model: String = placement.model
+		var size := TomatinaVillageArt.VICTIM_SIZE
+		var mesh := art.victim_mesh_for(model, look_of(index)) if art != null else null
+		var bounds := mesh.get_aabb() if mesh != null else AABB(Vector3.ZERO, size)
+		var native_size := model.begins_with("Fallen") and mesh != null
+		if native_size:
+			size = bounds.size
 		var body := TomatinaVictimCorpse.new()
 		body.name = "FestivalVictim%02d" % index
 		body.size = size
@@ -48,6 +54,11 @@ func build(art: TomatinaVillageArt) -> void:
 		# Found by the stream's casts, walked through by everyone.
 		body.collision_layer = world.CORPSE_LAYER
 		body.collision_mask = 0
+		if native_size:
+			if not shapes.has(model):
+				shapes[model] = art.mesh_for(model).create_trimesh_shape()
+			body.body_shape = shapes[model]
+			body.body_shape_transform.origin = -bounds.get_center()
 		add_child(body)
 		body.global_transform = Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.z)),
 			at + Vector3.UP * size.y * 0.5)
@@ -55,7 +66,6 @@ func build(art: TomatinaVillageArt) -> void:
 		bodies.push_back(body)
 		positions.push_back(at)
 		# 시체마다 피부와 머리색이 다르다. 번호로 정하므로 모든 화면에서 같은 사람이다.
-		var mesh: Mesh = art.victim_mesh_for(placement.model, look_of(index)) if art != null else null
 		if mesh == null:
 			continue
 		var view := MeshInstance3D.new()
@@ -64,8 +74,7 @@ func build(art: TomatinaVillageArt) -> void:
 		view.material_override = finish
 		add_child(view)
 		# 새 쓰러진 손님 모델(Fallen*)은 제 크기로 만든 것이라 늘이지 않는다.
-		view.global_transform = art.placement_transform(placement.model, at, facing,
-			Vector3.ZERO if String(placement.model).begins_with("Fallen") else size)
+		view.global_transform = art.placement_transform(model, at, facing, Vector3.ZERO if native_size else size)
 		body.attach_view(view)
 
 

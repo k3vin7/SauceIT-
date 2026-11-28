@@ -148,10 +148,11 @@ func piece_count() -> int:
 func _update_piece_bounds() -> void:
 	_piece_bounds_dirty = false
 	var first := true
+	var origin := global_position
 	for index in _active_count:
 		if _washed[index] != 0:
 			continue
-		var centre := global_position + _positions[index]
+		var centre := origin + _positions[index]
 		var size := _scales[index].abs()
 		var radius := maxf(size.x, maxf(size.y, size.z))
 		var bounds := AABB(centre - Vector3.ONE * radius, Vector3.ONE * radius * 2.0)
@@ -159,7 +160,7 @@ func _update_piece_bounds() -> void:
 		first = false
 
 
-func wash_in_jet(points: PackedVector3Array, jet_bounds: AABB, radius: float,
+func wash_in_jet(points: PackedVector3Array, jet_bounds: AABB, segments: Array[AABB], radius: float,
 		impact: Vector3, splash_radius: float, static_hit: Callable) -> void:
 	if piece_count() == 0:
 		return
@@ -168,21 +169,27 @@ func wash_in_jet(points: PackedVector3Array, jet_bounds: AABB, radius: float,
 	if not _piece_bounds.intersects(jet_bounds):
 		return
 	var before := _washed_count
+	var origin := global_position
 	for index in _active_count:
 		if _washed[index] != 0:
 			continue
-		var centre := global_position + _positions[index]
+		var centre := origin + _positions[index]
 		var piece_radius := maxf(_scales[index].x, _scales[index].z)
-		if not jet_bounds.grow(piece_radius).has_point(centre):
+		var padding := Vector3.ONE * piece_radius
+		var piece_bounds := AABB(centre - padding, padding * 2.0)
+		if not jet_bounds.intersects(piece_bounds):
 			continue
 		var splash := impact.is_finite() and centre.distance_squared_to(impact) <= (splash_radius + piece_radius) ** 2
 		if splash and static_hit.call(impact + Vector3.UP * 0.05, centre).is_empty():
 			_wash_piece(index)
 			continue
-		for step in range(1, points.size()):
-			var start := points[step - 1]
-			var nearest := Geometry3D.get_closest_point_to_segment(centre, start, points[step])
-			if centre.distance_squared_to(nearest) <= (radius + piece_radius) ** 2 \
+		var reach_sq := (radius + piece_radius) ** 2
+		for step in segments.size():
+			if not segments[step].intersects(piece_bounds):
+				continue
+			var start := points[step]
+			var nearest := Geometry3D.get_closest_point_to_segment(centre, start, points[step + 1])
+			if centre.distance_squared_to(nearest) <= reach_sq \
 					and static_hit.call(nearest.move_toward(start, 0.02), centre).is_empty():
 				_wash_piece(index)
 				break

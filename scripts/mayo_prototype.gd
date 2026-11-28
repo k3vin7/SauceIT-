@@ -85,6 +85,7 @@ const SPLAT_BODY_HOSE := 9
 const SPLAT_WALL_CLEAR := 10
 const SPLAT_VISOR_HOSE := 11
 const SPLAT_ROOF_CLEAR := 12
+const SPLAT_ENEMY_CLEAR := 13
 
 ## What the nozzle is doing this frame. The **authority decides it and it
 ## travels in the state packet**, because it is the one part of firing that
@@ -1288,6 +1289,7 @@ const TOMATO_SPLATS_PER_M2 := 6.0
 const TOMATO_BURST_SPLAT_CAP := 240
 const TOMATO_BURST_TICK_CAP := 300
 const TOMATO_BURST_PAINT_PER_TICK := 64
+const TOMATO_BURST_PAINT_PER_FRAME := 96
 ## Solo reinforcement budget across the three finale approaches (up from 48).
 const TOMATINA_HORDE_BASE := 86
 const FINALE_DURATION := 30.0
@@ -1482,6 +1484,8 @@ var _siren_label: Label3D
 var _burst_ground_budget := TOMATO_BURST_TICK_CAP
 var _burst_floor_points := PackedVector3Array()
 var _burst_floor_next := 0
+var _burst_floor_frame := -1
+var _burst_floor_frame_left := TOMATO_BURST_PAINT_PER_FRAME
 ## peer id -> seconds until the next juice drop may land on their glasses.
 var _juice_splash_clock: Dictionary = {}
 ## Peer -> whether that body was on the floor last tick, for the landing splash.
@@ -1697,9 +1701,8 @@ func _ready() -> void:
 	_update_camera()
 	if embedded:
 		set_embedded_active(false)
-		# Nobody shows a loading screen for an embedded world, so it draws its
-		# combat materials once by itself, off to the side, as soon as it stands.
-		warm_stage_materials()
+		# The lobby hands movement over only after its room and sauce are ready.
+		await warm_stage_materials()
 	load_complete = true
 	if staged_loading:
 		set_process(true)
@@ -1766,7 +1769,11 @@ func _physics_process(delta: float) -> void:
 		_blast_grid_built = false
 		_burst_ground_budget = TOMATO_BURST_TICK_CAP
 		if map_kind == MapKind.TOMATINA:
-			_flush_burst_floor()
+			var render_frame := Engine.get_process_frames()
+			if render_frame != _burst_floor_frame:
+				_burst_floor_frame = render_frame
+				_burst_floor_frame_left = TOMATO_BURST_PAINT_PER_FRAME
+			_burst_floor_frame_left -= _flush_burst_floor(_burst_floor_frame_left)
 			_advance_tomatina_rescues(delta)
 			_advance_tomatina_loot(delta)
 			_advance_overripe_bursts(delta)
@@ -5363,7 +5370,7 @@ func prepare_stage_intro() -> void:
 func warm_stage_materials() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	if map_kind == MapKind.TOMATINA and not practice_range:
+	if map_kind == MapKind.TOMATINA:
 		await _warm_opening_views()
 	for ribbon: StreamVisual in [_local.air_visual, _local.landing_visual, _local.shadow_visual]:
 		ribbon.prepare_buffers(768)
@@ -5404,10 +5411,13 @@ func warm_stage_materials() -> void:
 	var sample_mesh := SphereMesh.new()
 	sample_mesh.radius = 0.18
 	sample_mesh.height = 0.36
+	var paint_quad := QuadMesh.new()
+	paint_quad.size = Vector2.ONE * 0.36
 	for index in materials.size():
 		var sample := MeshInstance3D.new()
-		sample.mesh = sample_mesh
-		sample.material_override = materials[index]
+		var material := materials[index]
+		sample.mesh = paint_quad if practice_range and material is ShaderMaterial else sample_mesh
+		sample.material_override = material
 		sample.position = Vector3(float(index % 3 - 1) * 0.5, 0.48 - (index / 3) * 0.48, 0.0)
 		sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		warmup.add_child(sample)
@@ -5433,7 +5443,12 @@ func warm_stage_materials() -> void:
 			boss.scale *= 0.12
 			boss.position = Vector3(-0.88, -0.92, 0.0)
 			warmup.add_child(boss)
-	warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if map_kind == MapKind.TOMATINA:
+		_warm_hose_materials(warmup)
+		warmup.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		await RenderingServer.frame_post_draw
+	else:
+		warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
 	warmup.queue_free()
 
@@ -5457,7 +5472,7 @@ func _warm_opening_views() -> void:
 	camera.cull_mask = _camera.cull_mask
 	camera.current = true
 	warmup.add_child(camera)
-	var start := _camera.global_position
+	var start := Vector3(0.0, 2.1, 5.5) if practice_range else _camera.global_position
 	var direction := -_camera.global_basis.z
 	for quarter_turn in range(1, 5):
 		var forward := direction.rotated(Vector3.UP, float(quarter_turn) * TAU / 4.0)
@@ -5465,29 +5480,73 @@ func _warm_opening_views() -> void:
 		warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
 		await get_tree().process_frame
-	for enemy in _enemies:
-		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
-			var at := enemy.global_position + Vector3(0.0, 2.0, 5.0)
-			camera.look_at_from_position(at, enemy.global_position)
+	if practice_range:
+		# The hall and the range see different lamps and room geometry.
+		for view: Array in [
+				[Vector3(0.0, 2.1, 13.5), Vector3.RIGHT],
+				[Vector3(0.0, 2.1, 13.5), Vector3.BACK],
+				[Vector3(9.2, 2.1, 15.0), Vector3.FORWARD],
+				[Vector3(12.0, 2.1, 15.0), Vector3.RIGHT]]:
+			var at: Vector3 = view[0]
+			var forward: Vector3 = view[1]
+			camera.look_at_from_position(at, at + forward)
 			warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
 			await RenderingServer.frame_post_draw
-			break
+			await get_tree().process_frame
+		await _warm_office_range_effects(warmup, camera)
+	else:
+		for enemy in _enemies:
+			if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
+				var at := enemy.global_position + Vector3(0.0, 2.0, 5.0)
+				camera.look_at_from_position(at, enemy.global_position)
+				warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
+				await RenderingServer.frame_post_draw
+				break
 	warmup.queue_free()
 
 
-func _warm_ribbon(viewport: SubViewport, camera: Camera3D, material: Material, y: float) -> void:
+func _warm_office_range_effects(viewport: SubViewport, camera: Camera3D) -> void:
+	# Use the room's actual lights and world for the first visible stream pass.
+	# A separate visibility layer keeps the samples out of the player's view.
+	const WARMUP_MASK := 1 << 19
+	var viewer := get_viewport().get_camera_3d()
+	var viewer_mask := viewer.cull_mask if viewer != null else 0
+	if viewer != null:
+		viewer.cull_mask &= ~WARMUP_MASK
+	camera.cull_mask = WARMUP_MASK
+	var at := Vector3(9.2, 2.1, 15.0)
+	camera.look_at_from_position(at, at + Vector3.FORWARD)
+	for index in STATION_SAUCES.size():
+		var material := SAUCE_STREAM_MATERIALS[STATION_SAUCES[index]]
+		var ribbon := _warm_ribbon(viewport, camera, material, 0.66 - index * 0.25)
+		ribbon.layers = WARMUP_MASK
+	_warm_ribbon(viewport, camera, _shadow_material, -0.15).layers = WARMUP_MASK
+	_warm_instances(viewport, _speck_multimesh.mesh, at + Vector3(-0.28, -0.32, -2.0),
+		true).layers = WARMUP_MASK
+	_warm_instances(viewport, _landing_droplets.multimesh.mesh, at + Vector3(0.28, -0.32, -2.0),
+		true).layers = WARMUP_MASK
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	if is_instance_valid(viewer):
+		viewer.cull_mask = viewer_mask
+
+
+func _warm_ribbon(viewport: SubViewport, camera: Camera3D, material: Material, y: float) -> StreamVisual:
 	var ribbon := StreamVisualScript.new()
 	ribbon.setup(material, 4)
 	viewport.add_child(ribbon)
+	var centre := camera.global_transform * Vector3(0.0, y, -2.2)
+	var side := camera.global_basis.x * 0.34
 	var first := RibbonPoint.new()
 	var last := RibbonPoint.new()
-	first.position = Vector3(-0.34, y, 0.2)
-	last.position = Vector3(0.34, y, 0.2)
-	ribbon.update_ribbon([[first, last]], camera.global_position, Vector3.FORWARD, 0.07)
+	first.position = centre - side
+	last.position = centre + side
+	ribbon.update_ribbon([[first, last]], camera.global_position, -camera.global_basis.z, 0.07)
+	return ribbon
 
 
 func _warm_instances(viewport: SubViewport, sample_mesh: Mesh, at: Vector3, colored: bool,
-		material: Material = null) -> void:
+		material: Material = null) -> MultiMeshInstance3D:
 	var sample := MultiMeshInstance3D.new()
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
@@ -5501,6 +5560,23 @@ func _warm_instances(viewport: SubViewport, sample_mesh: Mesh, at: Vector3, colo
 	sample.material_override = material
 	sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	viewport.add_child(sample)
+	return sample
+
+
+func _warm_hose_materials(viewport: SubViewport) -> void:
+	var visual := _make_hose_water_visual()
+	for key in ["jet", "mist", "droplets", "foam", "splash"]:
+		visual[key].reparent(viewport, false)
+	var origin := Vector3(-0.80, -0.22, 0.32)
+	var velocity := Vector3(4.0, 1.2, -0.3)
+	var duration := 0.48
+	var finish := _hose_water_position(origin, velocity, duration)
+	var path := {"origin": origin, "velocity": velocity, "duration": duration,
+		"points": PackedVector3Array([origin, finish]), "hit": {"position": finish, "normal": Vector3.UP}}
+	_place_hose_flow(visual.jet, path, 0.0, Vector3.ZERO)
+	_place_hose_flow(visual.mist, path, _hose_mist_start_time, Vector3.ZERO)
+	_place_hose_flow(visual.droplets, path, _hose_mist_start_time, Vector3.ZERO)
+	_update_hose_impact(visual, path, 0.1)
 
 
 func play_stage_intro() -> void:
@@ -5588,7 +5664,7 @@ func _build_tomatina() -> void:
 	add_child(_sauce_parts)
 	_tomatina_art = TomatinaVillageArt.new()
 	# 연습장은 축제 마을이 아니다: 벽은 맨 상자로 두고 마을 그림은 세우지 않는다.
-	var has_art := _tomatina_art.load_kit() and not practice_range
+	var has_art := not practice_range and _tomatina_art.load_kit()
 	var debris := TomatinaMap.debris_boxes()
 	var parked_trucks := TomatinaMap.parked_trucks()
 	var truck := TomatinaMap.fire_truck_box()
@@ -5601,8 +5677,8 @@ func _build_tomatina() -> void:
 		# 움직이는 물건: 품은 쪽이 이 이름의 노드를 따라가게 한다(`embedded_followers`).
 		if box.get("follow", "") != "":
 			_embedded_followers.push_back([_walls[-1], str(box["follow"])])
-		# 몸이 그냥 지나다니는 소품: 줄기와 물만 맞는다(쓰러진 손님과 같은 층).
-		if not box.get("solid", true):
+		# 사무실의 몸은 방 씬의 실물 충돌을 사용한다. 더 넓은 자국 면에는 소스와 물만 닿는다.
+		if practice_range or not box.get("solid", true):
 			_walls[-1].collision_layer = CORPSE_LAYER
 			_walls[-1].collision_mask = 0
 		if staged_loading and _walls.size() % LOAD_WALL_BATCH == 0:
@@ -6605,11 +6681,13 @@ func _burst_tomato(enemy: MayoEnemy, centre := Vector3.INF, shooter: Shooter = n
 
 
 ## An explosion resolves damage and effects immediately. Spread its floor
-## stamps across physics ticks and send each stamp when the floor applies it.
-func _flush_burst_floor() -> void:
-	if _burst_floor_points.is_empty():
-		return
-	var end := mini(_burst_floor_next + TOMATO_BURST_PAINT_PER_TICK, _burst_floor_points.size())
+## stamps across physics ticks and cap their total across catch-up ticks
+## before a single draw. Send each stamp when the floor applies it.
+func _flush_burst_floor(frame_left := TOMATO_BURST_PAINT_PER_TICK) -> int:
+	if _burst_floor_points.is_empty() or frame_left <= 0:
+		return 0
+	var count := mini(mini(frame_left, TOMATO_BURST_PAINT_PER_TICK), _burst_floor_points.size() - _burst_floor_next)
+	var end := _burst_floor_next + count
 	for index in range(_burst_floor_next, end):
 		_paint_burst_floor_splat(_burst_floor_points[index])
 	if end == _burst_floor_points.size():
@@ -6620,6 +6698,7 @@ func _flush_burst_floor() -> void:
 		_burst_floor_next = 0
 	else:
 		_burst_floor_next = end
+	return count
 
 
 func _paint_burst_floor_splat(at: Vector3) -> void:
@@ -6639,11 +6718,12 @@ func _paint_burst_floor_splat(at: Vector3) -> void:
 func _splash_enemies(centre: Vector3, radius: float, damage: float, shooter: Shooter,
 		source: MayoEnemy = null, single_blast := false, sauce := -1) -> void:
 	for other in _blast_candidates(centre, radius):
-		if other == source or not is_instance_valid(other):
+		if other == source or not is_instance_valid(other) or other.vanished:
 			continue
 		if other.hidden_in_breakout:
 			continue
-		if other.global_position.distance_to(centre) > radius:
+		var distance_sq := other.global_position.distance_squared_to(centre)
+		if distance_sq > radius * radius:
 			continue
 		if single_blast and map_kind == MapKind.TOMATINA and not _tomato_blast_reaches(centre, other):
 			continue
@@ -6656,7 +6736,7 @@ func _splash_enemies(centre: Vector3, radius: float, damage: float, shooter: Sho
 		# kills bursts when it is reached, and its own juice then travels too.
 		# A blast -- thrown, or overripe -- lands at once; it has had its fuse.
 		if not single_blast and source != null and chain_burst_delay > 0.0:
-			var along := other.global_position.distance_to(centre) / maxf(radius, 0.01)
+			var along := sqrt(distance_sq) / maxf(radius, 0.01)
 			_splash_ripples.push_back({"enemy": other, "centre": centre, "damage": damage,
 				"peer": shooter.peer_id if shooter != null else -1,
 				"sauce": sauce,
@@ -6702,6 +6782,9 @@ func _advance_splash_ripples(delta: float) -> void:
 	var due: Array = []
 	var waiting: Array = []
 	for ripple: Dictionary in _splash_ripples:
+		var other: MayoEnemy = ripple.enemy
+		if not is_instance_valid(other) or not other.is_alive():
+			continue
 		ripple.left -= delta
 		if ripple.left > 0.0:
 			waiting.push_back(ripple)
@@ -6710,13 +6793,14 @@ func _advance_splash_ripples(delta: float) -> void:
 	_splash_ripples = waiting
 	var processed := 0
 	for ripple: Dictionary in due:
+		var other: MayoEnemy = ripple.enemy
+		if not is_instance_valid(other) or not other.is_alive():
+			continue
 		if map_kind == MapKind.TOMATINA and processed >= 48:
 			_splash_ripples.push_back(ripple)
 			continue
 		processed += 1
-		var other: MayoEnemy = ripple.enemy
-		if is_instance_valid(other) and other.is_alive():
-			_splash_enemy(other, ripple.centre, ripple.damage, _shooters.get(ripple.peer), false, ripple.sauce)
+		_splash_enemy(other, ripple.centre, ripple.damage, _shooters.get(ripple.peer), false, ripple.sauce)
 
 
 ## A blast reaching the party. Every standing player inside `radius` of `at`
@@ -7155,6 +7239,8 @@ func _reset_tomatina_finale() -> void:
 	_overripe_bursts.clear()
 	_burst_floor_points.clear()
 	_burst_floor_next = 0
+	_burst_floor_frame = -1
+	_burst_floor_frame_left = TOMATO_BURST_PAINT_PER_FRAME
 	_splash_ripples.clear()
 	_press_king_rise_at = Vector3.INF
 	_press_king_rise_left = 0.0
@@ -7839,7 +7925,7 @@ func _advance_enemies(delta: float) -> void:
 		_nav.begin_enemy_tick(debug_profile_enabled)
 	for index: int in indices:
 		var enemy: MayoEnemy = _enemies[index]
-		if enemy.hidden_in_breakout:
+		if enemy.hidden_in_breakout or enemy.vanished:
 			continue
 		# Which of the party this one is coming for. Normally all of them, and the
 		# body picks the nearest; the tutorial narrows it for the opening fight so
@@ -7972,7 +8058,7 @@ func _blast_candidates(centre: Vector3, radius: float) -> Array[MayoEnemy]:
 		_blast_buckets.clear()
 		for index in _enemies.size():
 			var enemy := _enemies[index]
-			if is_instance_valid(enemy):
+			if is_instance_valid(enemy) and not enemy.vanished:
 				_update_blast_cell(index, enemy.global_position)
 		_blast_grid_built = true
 	var extent := Vector3(radius, 0.0, radius)
@@ -8959,16 +9045,16 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		return
 	if surface is MayoEnemy:
 		var enemy := surface as MayoEnemy
+		if enemy.vanished:
+			return
 		var index := _enemies.find(enemy)
 		if index < 0:
 			return
 		# The damage and the stain come off the same hit, so what you can see on
-		# it is what you have actually done to it. A body already on the floor
-		# still takes the stain -- `take_sauce_hit` is what refuses to hurt it
-		# twice -- because sauce landing on something has to leave a mark on it.
+		# it is what you have actually done to it. A fallen body still takes the stain.
 		# Credit first: the flinch this hit may cause has to shake the view of
 		# whoever has been hitting it, this shooter included.
-		if damaging:
+		if damaging and enemy.is_alive():
 			_credit_hit(enemy, shooter)
 			# Pushed away from whoever is hosing it, for as long as they keep
 			# doing it. Set per hit rather than accumulated -- see `take_shove`.
@@ -8982,7 +9068,6 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 				var book: Dictionary = _hit_credit.get(enemy.get_instance_id(), {})
 				shove_share = float(book.size()) / float(maxi(shove_full_party, 1))
 			enemy.take_shove(shooter.player.global_position, shove_share)
-			var was_alive := enemy.is_alive()
 			var crossed_before := enemy._flinch_crossed
 			if enemy is PressKing:
 				var boss := enemy as PressKing
@@ -9010,13 +9095,12 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 							_net.send_enemy_shake(index, recipient, 0.0, 0.0, 3)
 						apply_enemy_shake(index, recipient, 0.0, 0.0, 3)
 				enemy.take_sauce_hit(shooter.player.global_position, dealt)
-			if was_alive:
-				_confirm_server_contact(shooter)
-				if not enemy.is_alive():
-					_broadcast_enemy_shake(enemy, kill_shake_degrees, kill_shake_seconds, 2, stored_sauce)
-					_finish_tomato_kill(enemy, shooter)
-				elif enemy._flinch_crossed > crossed_before:
-					_broadcast_enemy_shake(enemy, flinch_shake_degrees, flinch_shake_seconds, 1, stored_sauce)
+			_confirm_server_contact(shooter)
+			if not enemy.is_alive():
+				_broadcast_enemy_shake(enemy, kill_shake_degrees, kill_shake_seconds, 2, stored_sauce)
+				_finish_tomato_kill(enemy, shooter)
+			elif enemy._flinch_crossed > crossed_before:
+				_broadcast_enemy_shake(enemy, flinch_shake_degrees, flinch_shake_seconds, 1, stored_sauce)
 			# Ketchup piles up on the body rather than on the floor, and the stack
 			# that fills it sets it off. After the hit, so a body the stream has
 			# just killed goes off as the corpse it now is instead of soaking one
@@ -9024,8 +9108,10 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 			if sauce == ContaminationGrid.KIND_KETCHUP \
 					and enemy.soak_ketchup(Time.get_ticks_msec() * 0.001):
 				_burst_ketchup(enemy, shooter)
-		if damaging and sauce == ContaminationGrid.KIND_MUSTARD:
+		if damaging and enemy.is_alive() and sauce == ContaminationGrid.KIND_MUSTARD:
 			enemy.splash_mustard()
+		if enemy.vanished:
+			return
 		if map_kind == MapKind.TOMATINA and enemy.contamination != null:
 			var body := enemy.contamination
 			brush = body.grid.position_brush(body._to_grid(hit_position, hit_normal), brush)
@@ -9150,9 +9236,14 @@ func apply_splats(data: PackedInt32Array) -> void:
 				else:
 					_roofs[target].paint_mayo_cell(cell, sauce, brush)
 			continue
-		if kind == SPLAT_ENEMY:
+		if kind == SPLAT_ENEMY or kind == SPLAT_ENEMY_CLEAR:
 			if target >= 0 and target < _enemies.size():
-				_enemies[target].paint_mayo_cell(cell, sauce, brush)
+				var enemy := _enemies[target]
+				if kind == SPLAT_ENEMY_CLEAR:
+					if enemy.contamination != null:
+						enemy.contamination.wash_cell(cell, HOSE_BODY_WASH_RADIUS)
+				elif not enemy.vanished:
+					enemy.paint_mayo_cell(cell, sauce, brush)
 			continue
 		if kind == SPLAT_VISOR or kind == SPLAT_VISOR_CLEAR:
 			var visor_shooter: Shooter = _shooters.get(target)
@@ -11233,11 +11324,10 @@ func _hose_path(shooter: Shooter, max_flight_time := HOSE_MAX_FLIGHT_TIME) -> Di
 			and origin == shooter.hose_path.origin and velocity == shooter.hose_path.velocity:
 		return shooter.hose_path
 
-	# The office's props stand on the corpse layer (walked through, but sauce
-	# lands on them): the office's hose has to reach them to wash them.
-	var query := PhysicsRayQueryParameters3D.create(eye, origin, 1 | CORPSE_LAYER if practice_range else 1)
+	# Fallen bodies and the office's paintable props are on the corpse layer.
+	var query := PhysicsRayQueryParameters3D.create(eye, origin, 1 | CORPSE_LAYER)
 	query.exclude = [shooter.player.get_rid()]
-	var hit := _static_body_on_ray(get_world_3d().direct_space_state, query)
+	var hit := _static_body_on_ray(get_world_3d().direct_space_state, query, true)
 	shooter.hose_path_frame = frame
 	shooter.hose_path_limit = max_flight_time
 	shooter.hose_path = _trace_hose_water(origin, velocity, max_flight_time, query, hit)
@@ -11253,7 +11343,7 @@ func _trace_hose_water(origin: Vector3, velocity: Vector3, limit: float,
 		var next_time := minf(duration + HOSE_TRACE_STEP, limit)
 		query.from = points[-1]
 		query.to = _hose_water_position(origin, velocity, next_time)
-		hit = _static_body_on_ray(space, query)
+		hit = _static_body_on_ray(space, query, true)
 		if not hit.is_empty():
 			var fraction := query.from.distance_to(hit.position) / maxf(query.from.distance_to(query.to), 0.001)
 			duration = lerpf(duration, next_time, clampf(fraction, 0.0, 1.0))
@@ -11273,7 +11363,7 @@ func _begin_hose_release(peer: int, active_path: Dictionary, shown_tip: Vector3)
 		# A short shot was only traced as far as its front had travelled.
 		# Continue this same parabola once to find where it will land.
 		var query := PhysicsRayQueryParameters3D.new()
-		query.collision_mask = 1 | CORPSE_LAYER if practice_range else 1
+		query.collision_mask = 1 | CORPSE_LAYER
 		path = _trace_hose_water(active_path.origin, active_path.velocity, HOSE_MAX_FLIGHT_TIME, query, {})
 	if path.duration <= 0.01:
 		return
@@ -11363,6 +11453,8 @@ func _hose_hits_floor(hit: Dictionary) -> bool:
 		return false
 	if hit.collider == _floor:
 		return true
+	if hit.collider is TomatinaVictimCorpse or hit.collider is MayoEnemy:
+		return false
 	# The office's low, flat things -- the rug, a drain, a tray -- carry their own
 	# sauce. Water landing on one has to wash that surface, not the floor under it:
 	# counted as floor, the rug's marks could never be cleaned off.
@@ -11381,8 +11473,11 @@ func _wash_hose_debris(path: Dictionary) -> void:
 	var floor_hit := _hose_hits_floor(path.hit)
 	var impact: Vector3 = path.hit.position if floor_hit else Vector3.INF
 	bounds = bounds.grow(HOSE_DEBRIS_SPLASH_RADIUS if floor_hit else HOSE_JET_RADIUS)
+	var segments: Array[AABB] = []
+	for index in range(1, points.size()):
+		segments.append(AABB(points[index - 1], Vector3.ZERO).expand(points[index]).grow(HOSE_JET_RADIUS))
 	for debris in _debris:
-		debris.wash_in_jet(points, bounds, HOSE_JET_RADIUS, impact, HOSE_DEBRIS_SPLASH_RADIUS,
+		debris.wash_in_jet(points, bounds, segments, HOSE_JET_RADIUS, impact, HOSE_DEBRIS_SPLASH_RADIUS,
 			_tomatina_static_hit)
 
 
@@ -11566,8 +11661,20 @@ func _wash_office_surfaces_near(at: Vector3, normal: Vector3, struck: Node) -> v
 
 
 func _wash_hose_surface(hit: Dictionary) -> void:
+	var enemy := hit.collider as MayoEnemy
+	if enemy != null:
+		if enemy.is_alive() or enemy.contamination == null or enemy.contamination.painted_cell_count() == 0:
+			return
+		var enemy_index := _enemies.find(enemy)
+		if enemy_index >= 0:
+			var cell := enemy.contamination.wash_at(hit.position, hit.normal, HOSE_BODY_WASH_RADIUS)
+			if cell.x >= 0:
+				_pending_splats.append_array(PackedInt32Array([SPLAT_ENEMY_CLEAR, enemy_index, cell.x, cell.y]))
+		return
 	var wall := hit.collider as ContaminableObject
 	if wall != null:
+		if wall.painted_cell_count() == 0:
+			return
 		var index := _walls.find(wall)
 		if index >= 0:
 			var washed := wall.wash_at(hit.position, hit.normal, HOSE_WALL_WASH_RADIUS)
@@ -12977,11 +13084,16 @@ func _tomatina_static_hit(from: Vector3, to: Vector3, layer_mask := 1) -> Dictio
 	return _static_body_on_ray(get_world_3d().direct_space_state, query)
 
 
-func _static_body_on_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D) -> Dictionary:
+func _static_body_on_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D,
+		include_corpses := false) -> Dictionary:
 	while true:
 		var hit := space.intersect_ray(query)
 		if hit.is_empty() or hit.collider is StaticBody3D:
 			return hit
+		if include_corpses:
+			var enemy := hit.collider as MayoEnemy
+			if enemy != null and not enemy.is_alive():
+				return hit
 		var ignored := query.exclude
 		ignored.append(hit.rid)
 		query.exclude = ignored

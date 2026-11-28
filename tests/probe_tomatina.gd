@@ -53,6 +53,7 @@ func _run() -> void:
 		"the shipped stage needs its entrance and intro")
 	_probe_bottle_notice(scene)
 	_probe_victim_surfaces(scene._tomatina_art)
+	_probe_victim_hose(scene)
 
 	var village: Node3D = scene.get_node_or_null("TomatinaVillageArt")
 	_check(village != null and village.get_child_count() > 30, "the Blender village kit was not placed")
@@ -1029,6 +1030,60 @@ func _probe_victim_surfaces(art: TomatinaVillageArt) -> void:
 			_check(matches,
 				"%s lost the %s material color during the merge" % [model, material.resource_name])
 			offset += count
+
+
+func _probe_victim_hose(scene) -> void:
+	# Head and torso anchors in each fallen mesh's local space. Both surfaces
+	# stand above the former 48 cm collision box.
+	const ANCHORS := {
+		"FallenBack": [Vector2(0.10, -0.95), Vector2(0.18, -0.04)],
+		"FallenFront": [Vector2(-0.08, 0.96), Vector2(-0.03, 0.02)],
+		"FallenSide": [Vector2(0.54, 0.76), Vector2(0.10, 0.24)],
+	}
+	var checked := {}
+	var placements := TomatinaVillageArt.victim_placements()
+	var bodies: Array[TomatinaVictimCorpse] = scene._victims.bodies
+	var previous_splats: PackedInt32Array = scene._pending_splats.duplicate()
+	for index in bodies.size():
+		var model: String = placements[index].model
+		if not ANCHORS.has(model) or checked.has(model):
+			continue
+		checked[model] = true
+		var body := bodies[index]
+		if not is_instance_valid(body._view):
+			_check(false, "%s has no corpse mesh" % model)
+			continue
+		var space := body.get_world_3d().direct_space_state
+		for anchor: Vector2 in ANCHORS[model]:
+			var from := body._view.to_global(Vector3(anchor.x, body.size.y + 2.0, anchor.y))
+			var query := PhysicsRayQueryParameters3D.create(from, from - Vector3.UP * (body.size.y + 3.0),
+				scene.CORPSE_LAYER)
+			var sauce: Dictionary = scene.cast_sauce_ray(space, query)
+			if sauce.get("collider") != body:
+				_check(false, "%s did not stop sauce at %s" % [model, anchor])
+				continue
+			_check(sauce.position.y > body._view.global_position.y + 0.48, "%s still uses a low hitbox" % model)
+			var face := body.TOP_FACE
+			var original := body.snapshot_cells(face)
+			scene._record_splat(body, sauce.position, sauce.normal, scene._local, false, ContaminationGrid.KIND_MUSTARD)
+			var painted := body.painted_cell_count()
+			var stained := body.snapshot_cells(face)
+			_check(painted > 0, "%s did not take sauce at %s" % [model, anchor])
+			query.collision_mask = 1 | scene.CORPSE_LAYER
+			var water: Dictionary = scene._trace_hose_water(from, Vector3.DOWN * scene.HOSE_EXIT_SPEED, 0.5, query, {})
+			if water.hit.get("collider") == body:
+				scene._pending_splats.clear()
+				scene._apply_hose_water(scene._local, water, Vector3.ZERO, 1.0 / 60.0)
+				var cleaned := body.snapshot_cells(face)
+				_check(body.painted_cell_count() < painted, "%s stayed dirty at %s" % [model, anchor])
+				body.restore_cells(face, stained)
+				scene.apply_splats(scene._pending_splats)
+				_check(body.snapshot_cells(face) == cleaned, "%s wash did not replay" % model)
+			else:
+				_check(false, "%s did not stop hose water at %s" % [model, anchor])
+			body.restore_cells(face, original)
+	scene._pending_splats = previous_splats
+	_check(checked.size() == 3, "expected the three fallen guest poses")
 
 
 func _probe_bottle_notice(scene) -> void:

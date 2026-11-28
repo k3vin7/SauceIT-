@@ -196,7 +196,7 @@ func add_visual_overlay(visual_root: Node, only_when_painted := false) -> void:
 ## chart and it is ignored, which is what it was for a long time.
 func paint_mayo(world_position: Vector3, world_normal: Vector3,
 		kind := ContaminationGrid.KIND_MAYO, brush := ContaminationGrid.BRUSH_POOL) -> Vector2i:
-	var cell := grid.paint(_to_grid(world_position, world_normal), brush_radius, 1, -1, kind, brush)
+	var cell := grid.paint_cell(_impact_cell(world_position, world_normal), brush_radius, 1, -1, kind, brush)
 	_queue_overlay_upload()
 	return cell
 
@@ -208,9 +208,19 @@ func paint_mayo_cell(cell: Vector2i, kind := ContaminationGrid.KIND_MAYO,
 
 
 func wash_at(world_position: Vector3, world_normal: Vector3, radius_meters: float) -> Vector2i:
-	var cell := grid.cell_of(_to_grid(world_position, world_normal))
+	var cell := _impact_cell(world_position, world_normal)
 	cell.x = grid.wrapped_x(cell.x)
 	return cell if wash_cell(cell, radius_meters) else Vector2i(-1, -1)
+
+
+func _impact_cell(world_position: Vector3, world_normal: Vector3) -> Vector2i:
+	var local := _to_grid(world_position, world_normal)
+	var cell := grid.cell_of(local)
+	# A ray can land exactly at the end of the body chart. Include that rim
+	# despite float error at the boundary, for both paint and water.
+	if absf(local.y) <= grid.extent.y * 0.5 + 0.001:
+		cell.y = clampi(cell.y, 0, grid.height - 1)
+	return cell
 
 
 func wash_cell(cell: Vector2i, radius_meters: float) -> bool:

@@ -4,7 +4,7 @@ render_mode blend_mix, depth_draw_opaque;
 // Sauce on a festival-goer lying in the street, drawn over their own materials.
 //
 // **Projected straight down from the top of the box they lie in.** The sauce
-// lands on a box collider around the body -- see `TomatinaVictimCorpse` -- and
+// lands on the fallen mesh -- see `TomatinaVictimCorpse` -- and
 // is always recorded on that box's top face, whatever side the strand came in
 // from. A body lying flat is seen from above, so a top-down projection puts the
 // stain on the back, the arms and the legs wherever they are; the sides of a

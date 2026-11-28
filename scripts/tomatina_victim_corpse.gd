@@ -2,11 +2,9 @@ class_name TomatinaVictimCorpse
 extends ContaminableObject
 ## A festival-goer lying in the street, as something the sauce lands on.
 ##
-## The body itself is the village kit's mesh; this is the invisible box it lies
-## in. The box is on the corpse layer -- the stream's casts find it, nobody
-## walks into it -- and it is one of the world's walls as far as the sauce is
-## concerned, so a splat on it is recorded, sent and replayed exactly as one on
-## a wall is, and a late joiner gets it in the grid snapshot.
+## The collision follows the fallen mesh. The box only defines the stain
+## coordinates. Sauce and water find the body on the corpse layer, and the
+## wall index addresses its stains and wash patches on every peer.
 ##
 ## **Everything goes on the top face.** The body lies flat and is seen from
 ## above, and the overlay on its mesh projects the top face straight down onto
@@ -18,6 +16,8 @@ const TOP_FACE := 2
 
 var _view: MeshInstance3D
 var _overlay: ShaderMaterial
+var body_shape: ConcavePolygonShape3D
+var body_shape_transform := Transform3D.IDENTITY
 
 
 ## Draws this box's sauce on `view`, the body lying in it. The overlay goes on
@@ -40,12 +40,20 @@ func position_brush(world_position: Vector3, _world_normal: Vector3, brush: int)
 	return super.position_brush(world_position, global_transform.basis.y, brush)
 
 
+func paint_tangent(_world_normal: Vector3, travel: Vector3) -> Vector2:
+	return super.paint_tangent(global_basis.y, travel)
+
+
 func wash_at(world_position: Vector3, _world_normal: Vector3, radius_meters: float) -> Vector3i:
 	return super.wash_at(world_position, global_transform.basis.y, radius_meters)
 
 
 func _rebuild() -> void:
 	super._rebuild()
+	if body_shape != null:
+		var collision := get_node("WallCollision") as CollisionShape3D
+		collision.shape = body_shape
+		collision.transform = body_shape_transform
 	_refresh_overlay()
 
 
