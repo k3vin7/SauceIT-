@@ -121,7 +121,7 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## stands there, its keys arriving at a method that throws them away. The tag
 ## rides in the handshake payload so the mismatch is turned away with a reason
 ## before it can become a player.
-const PROTOCOL_VERSION := 39
+const PROTOCOL_VERSION := 41
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const ENEMY_SNAPSHOT_BATCH_SIZE := 36
@@ -1188,6 +1188,8 @@ func _finish_late_join(id: int) -> void:
 	for start in range(0, world.enemy_count(), ENEMY_SNAPSHOT_BATCH_SIZE):
 		_apply_enemy_state.rpc_id(id, world.enemy_state(start, ENEMY_SNAPSHOT_BATCH_SIZE), start, false)
 	_apply_tomatina_status.rpc_id(id, world.tomatina_status(), world.cheese_thread_state())
+	for prop: Array in world.tomatina_prop_break_state():
+		_apply_tomatina_prop_break.rpc_id(id, _transition_id, prop[0], prop[1], prop[2], prop[3], false)
 	_complete_late_snapshot.rpc_id(id, _transition_id)
 	_broadcast_lobby()
 
@@ -1638,6 +1640,8 @@ func _on_peer_connected(id: int) -> void:
 	_spawn_avatar.rpc(id, slot)
 	if world._sauce_parts != null:
 		_apply_sauce_shop_state.rpc_id(id, world.sauce_shop_state(), world._sauce_parts.coin_state())
+		for prop: Array in world.tomatina_prop_break_state():
+			_apply_tomatina_prop_break.rpc_id(id, _transition_id, prop[0], prop[1], prop[2], prop[3], false)
 	var snapshot: Array = world.grid_snapshot()
 	for index in snapshot.size():
 		var cells: PackedByteArray = snapshot[index]
@@ -2287,6 +2291,29 @@ func _apply_refill(peer_id: int, sauce: int) -> void:
 	if not _world_ready():
 		return
 	world.apply_refill(peer_id, sauce)
+
+
+func broadcast_tomatina_prop_break(index: int, direction: Vector3, drops: PackedVector3Array) -> void:
+	if _online and multiplayer.is_server():
+		_apply_tomatina_prop_break.rpc(_transition_id, index, direction, drops, 0, true)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _apply_tomatina_prop_break(transition: int, index: int, direction: Vector3, drops: PackedVector3Array,
+		spent: int, animated: bool) -> void:
+	if transition == _transition_id and _world_ready():
+		world.apply_tomatina_prop_break(index, direction, drops, spent, animated)
+
+
+func broadcast_tomatina_prop_pickup(index: int, drop: int) -> void:
+	if _online and multiplayer.is_server():
+		_apply_tomatina_prop_pickup.rpc(_transition_id, index, drop)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _apply_tomatina_prop_pickup(transition: int, index: int, drop: int) -> void:
+	if transition == _transition_id and _world_ready():
+		world.apply_tomatina_prop_pickup(index, drop)
 
 
 ## Called every frame with whatever the local camera currently is. Sends only

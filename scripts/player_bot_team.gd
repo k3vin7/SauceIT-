@@ -244,7 +244,7 @@ func _downed_teammate(shooter):
 func _supply_target(shooter) -> Dictionary:
 	var candidates: Array[Dictionary] = []
 	for station: Dictionary in world.refill_stations():
-		if not world.can_select_refill_sauce(int(station.get("sauce", 0))):
+		if not station.get("active", true) or not world.can_select_refill_sauce(int(station.get("sauce", 0))):
 			continue
 		var point: Vector3 = station.position + station.get("facing", Vector3.FORWARD) * 1.5
 		var gap := _flat_distance(shooter.player.global_position, point)

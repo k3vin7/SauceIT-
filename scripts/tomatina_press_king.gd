@@ -516,29 +516,57 @@ func configure_combat_speed(player_walk_speed: float, rusher_fraction: float) ->
 func _advance_boss_charge(delta: float, targets: Array) -> void:
 	var before := global_position
 	var inset := arena.grow(-radius)
-	var wanted := before + _boss_charge_direction * charge_speed * delta
-	var boundary := not inset.has_point(Vector2(wanted.x, wanted.z))
-	velocity = _boss_charge_direction * charge_speed + Vector3.DOWN * 0.8
+	var start := Vector2(before.x, before.z)
+	var step := Vector2(_boss_charge_direction.x, _boss_charge_direction.z) * charge_speed * delta
+	var wanted := start + step
+	var boundary := not inset.has_point(wanted)
+	# A step can contact a prop before it reaches the arena edge.
+	var travel := 1.0
+	if boundary:
+		for axis in 2:
+			if step[axis] > 0.0 and wanted[axis] > inset.end[axis]:
+				travel = minf(travel, (inset.end[axis] - start[axis]) / step[axis])
+			elif step[axis] < 0.0 and wanted[axis] < inset.position[axis]:
+				travel = minf(travel, (inset.position[axis] - start[axis]) / step[axis])
+	velocity = _boss_charge_direction * charge_speed * maxf(travel, 0.0) + Vector3.DOWN * 0.8
+	_break_props_in_charge(_boss_charge_direction, delta)
 	move_and_slide()
 	var after := global_position
+	var contacts: Array[MayoPlayer] = []
+	var hit_prop := false
+	var hit_wall := false
+	for index in get_slide_collision_count():
+		var collision := get_slide_collision(index)
+		var collider := collision.get_collider()
+		if collider is MayoPlayer:
+			contacts.append(collider)
+		elif collider is StaticBody3D:
+			var normal := collision.get_normal()
+			if normal.dot(_boss_charge_direction) < -0.05 \
+					and _smash_charge_collider(collider, _boss_charge_direction, true):
+				hit_prop = true
+			elif absf(normal.y) < 0.5:
+				hit_wall = true
 	# Sweep the whole travelled segment so fast charges cannot skip a player.
 	for target: MayoPlayer in targets:
 		if target.state == MayoPlayer.State.DEAD or _wave_hits.has(target.peer_id):
 			continue
-		var flat_target := Vector3(target.global_position.x, before.y, target.global_position.z)
-		var closest := Geometry3D.get_closest_point_to_segment(flat_target, before, Vector3(after.x, before.y, after.z))
-		if closest.distance_to(flat_target) > radius + MayoPlayer.CAPSULE_RADIUS:
-			continue
-		if absf(target.global_position.y - global_position.y) > height * 0.5 + 0.5:
-			continue
-		if nav != null and not nav.line_is_walkable(global_position, target.global_position):
-			continue
+		if not contacts.has(target):
+			var flat_target := Vector3(target.global_position.x, before.y, target.global_position.z)
+			var closest := Geometry3D.get_closest_point_to_segment(flat_target, before, Vector3(after.x, before.y, after.z))
+			if closest.distance_to(flat_target) > radius + MayoPlayer.CAPSULE_RADIUS:
+				continue
+			if absf(target.global_position.y - global_position.y) > height * 0.5 + 0.5:
+				continue
+			if not _has_clear_shot(target, global_position):
+				continue
 		_wave_hits[target.peer_id] = true
 		target.apply_charge_impact(_boss_charge_direction, CHARGE_PUSH_SPEED, CHARGE_LIFT_SPEED,
 			CHARGE_CONFUSION_SECONDS)
 		slam_hit.emit(target, ENRAGED_CHARGE_DAMAGE if armor_broken else CHARGE_DAMAGE)
 	var flat_move := Vector2(after.x - before.x, after.z - before.z).length()
-	if boundary or flat_move < charge_speed * delta * 0.35 or act_time >= CHARGE_SECONDS:
+	var stalled := flat_move < charge_speed * delta * 0.35 and (not hit_prop or hit_wall or not contacts.is_empty())
+	if boundary or stalled or act_time >= CHARGE_SECONDS:
 		if boundary:
 			var safe := Vector2(after.x, after.z).clamp(inset.position, inset.end)
 			global_position.x = safe.x

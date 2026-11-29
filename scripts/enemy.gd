@@ -1141,20 +1141,51 @@ func _can_see_straight(target: MayoPlayer) -> bool:
 	return nav == null or nav.line_is_walkable(global_position, target.global_position)
 
 
-func _has_clear_shot(target: MayoPlayer, origin: Vector3) -> bool:
+func _has_clear_shot(target: MayoPlayer, origin: Vector3, through_breakables := false) -> bool:
 	var query := PhysicsRayQueryParameters3D.create(
 		origin, target.global_position + Vector3.UP * 0.4, 1)
 	var ignored: Array[RID] = [get_rid(), target.get_rid()]
 	var space := get_world_3d().direct_space_state
-	for attempt in 6:
+	var skipped := 0
+	while through_breakables or skipped < 6:
 		query.exclude = ignored
 		var hit := space.intersect_ray(query)
 		if hit.is_empty():
 			return true
-		if hit.collider is not MayoEnemy and hit.collider is not MayoPlayer:
+		if hit.collider is not MayoEnemy and hit.collider is not MayoPlayer \
+				and not (through_breakables and hit.collider.has_meta("charge_breakable")):
 			return false
 		ignored.append(hit.rid)
+		skipped += 1
 	return false
+
+
+func _break_props_in_charge(direction: Vector3, delta: float) -> void:
+	# Clear the first obstacle before committing motion so the charge can use
+	# the rest of this step, including impacts immediately behind the prop.
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
+	if motion.dot(direction) <= 0.0:
+		return
+	var collision := KinematicCollision3D.new()
+	while test_move(global_transform, motion, collision, safe_margin, false, 4):
+		var broken := false
+		var blocked := false
+		for index in collision.get_collision_count():
+			var normal := collision.get_normal(index)
+			var collider := collision.get_collider(index)
+			if normal.dot(direction) < -0.05 and _smash_charge_collider(collider, direction):
+				broken = true
+			elif absf(normal.y) < 0.5:
+				blocked = true
+		if blocked or not broken:
+			return
+
+
+func _smash_charge_collider(collider: Object, direction: Vector3, already_broken := false) -> bool:
+	if not is_instance_valid(collider) or not collider.has_meta("charge_breakable"):
+		return false
+	var prop = collider.get_meta("charge_breakable")
+	return prop.smash(direction) or (already_broken and prop.broken)
 
 
 func _start_warning(direction: Vector3, duration := SPECIAL_WINDUP) -> void:
@@ -1193,7 +1224,8 @@ func _advance_brute(delta: float, target: MayoPlayer) -> Dictionary:
 		return {}
 	var gap := Vector3(target.global_position.x - global_position.x, 0.0,
 		target.global_position.z - global_position.z)
-	if gap.length() > BRUTE_CHARGE_RANGE or gap.length() < 0.5 or not _can_see_straight(target):
+	if gap.length() > BRUTE_CHARGE_RANGE or gap.length() < 0.5 \
+			or not _has_clear_shot(target, global_position, true):
 		return {}
 	if attack_permission.is_valid() and not attack_permission.call(self, target):
 		return {}
@@ -1880,7 +1912,8 @@ func _choose_pursuit_target(targets: Array, limit: float, target_load: Dictionar
 		var score := distance - (2.5 if current else 0.0)
 		if kind == EnemyKind.TOMATO_GRUNT:
 			score += float(clampi(assigned, 0, 8)) * 0.85
-		if score >= best_score or (not horde_alert and not _has_clear_shot(player, eye)):
+		if score >= best_score or (not horde_alert
+				and not _has_clear_shot(player, eye, kind == EnemyKind.TOMATO_BRUTE)):
 			continue
 		best = player
 		best_score = score
@@ -2618,6 +2651,8 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 	if not (staged_senses and grounded and targets.is_empty() and velocity == Vector3.ZERO and not brute_charge_step):
 		var measuring := nav != null and nav.measure_enemy_work
 		var movement_started := Time.get_ticks_usec() if measuring else 0
+		if brute_charge_step:
+			_break_props_in_charge(_charge_direction, delta)
 		move_and_slide()
 		if measuring:
 			nav.enemy_movement_us += Time.get_ticks_usec() - movement_started
@@ -2633,7 +2668,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 				charge_hit = player
 				break
 			if collider is StaticBody3D and absf(collision.get_normal().y) < 0.5:
-				hit_wall = true
+				hit_wall = not _smash_charge_collider(collider, _charge_direction, true) or hit_wall
 		if charge_hit != null:
 			_charge_left = 0.0
 			_contact_cooldown = contact_interval

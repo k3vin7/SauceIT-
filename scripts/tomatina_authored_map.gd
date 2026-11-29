@@ -90,6 +90,7 @@ static func from_root(root: Node) -> TomatinaAuthoredMap:
 			if not prop is TomatinaMapProp:
 				continue
 			var box: Dictionary = prop.to_box(relative_transform(prop, root))
+			box["node_path"] = root.get_path_to(prop)
 			match prop.group:
 				TomatinaMapProp.Group.PARKED_TRUCK:
 					data.parked.append(box)

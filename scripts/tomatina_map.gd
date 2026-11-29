@@ -769,13 +769,12 @@ static func market_gate_cells() -> Dictionary:
 		return String(box["name"]).begins_with("ClosedShortcut")))
 
 
-static func blocked_cells(include_breakout_truck := true) -> Dictionary:
+static func blocked_cells(include_breakout_truck := true, include_charge_props := true) -> Dictionary:
 	var props: Array[Dictionary] = []
-	for box in debris_boxes():
-		if box.get("jumpable", false):
+	for box in debris_boxes() + parked_trucks():
+		if box.get("jumpable", false) or (not include_charge_props and is_charge_prop(box)):
 			continue
 		props.push_back(box)
-	props.append_array(parked_trucks())
 	props.append_array(entrance_obstacles())
 	if include_breakout_truck:
 		props.append_array(breakout_truck_boxes())
@@ -1137,6 +1136,18 @@ static func is_refill_crate(box: Dictionary) -> bool:
 static func is_supply_prop(box: Dictionary) -> bool:
 	var name: String = box["name"]
 	return name == "LoadedTomatoTruck" or name == "OverturnedTomatoTruck" or is_refill_crate(box)
+
+
+static func is_charge_prop(box: Dictionary) -> bool:
+	var name: String = box["name"]
+	return is_supply_prop(box) or is_charge_truck(box) or name.begins_with("PlazaStall") \
+		or name.ends_with("WreckCanopy") or name in ["MarketBarrels", "CollapsedStall", "OverturnedHandcart"]
+
+
+static func is_charge_truck(box: Dictionary) -> bool:
+	var name: String = box["name"]
+	return name in ["LoadedTomatoTruck", "OverturnedTomatoTruck", "ParkedVan"] \
+		or name.ends_with("WreckBody") or name.ends_with("WreckCab")
 
 
 static func _add_supply_crate(boxes: Array[Dictionary], at: Vector2) -> void:

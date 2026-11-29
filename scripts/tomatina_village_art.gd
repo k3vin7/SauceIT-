@@ -54,6 +54,8 @@ const PLAZA_WAYMARKS := [
 var _meshes: Dictionary = {}
 var _batches: Dictionary = {}
 var _facades: Array[Transform3D] = []
+var _prop_art_parent: Node3D
+var _prop_finishes := {}
 var _aftermath: Array[MultiMeshInstance3D] = []
 ## 묶음(MultiMesh)이 아닌 습격 흔적 -- 길에 쓰러진 사람들(`TomatinaVictims`)처럼 따로 서
 ## 있는 노드. 인트로의 "습격 전" 장면에서 묶음과 함께 숨긴다.
@@ -138,7 +140,8 @@ func load_kit() -> bool:
 	return _meshes.has("HouseCream")
 
 
-func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dictionary], fire_truck: Dictionary) -> void:
+func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dictionary],
+		fire_truck: Dictionary, prop_art := {}) -> void:
 	record_tag = "street"
 	_build_frontages()
 	if not recording:
@@ -149,14 +152,18 @@ func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dicti
 	for index in debris.size():
 		var box := debris[index]
 		record_tag = "debris:%d" % index
+		_prop_art_parent = prop_art.get(box)
 		_add_debris(box)
+		_prop_art_parent = null
 		if box["name"] == "RefugeBrazier":
 			var centre: Vector3 = box["position"]
 			_add_fire(parent, Vector3(centre.x, TomatinaMap.ground_height(centre) + 0.38, centre.z),
 				Vector3(1.24, 1.63, 1.21), ember_mesh, ember_process)
 	for index in parked_trucks.size():
 		record_tag = "parked:%d" % index
+		_prop_art_parent = prop_art.get(parked_trucks[index])
 		_add_debris(parked_trucks[index])
+		_prop_art_parent = null
 	for index in TomatinaMap.safe_rooms().size():
 		var room: Rect2i = TomatinaMap.safe_rooms()[index]
 		var centre := Vector2(float(room.get_center().x) + 0.5, float(room.position.y) + 1.5)
@@ -186,6 +193,9 @@ func add_arcades() -> void:
 func add_placement(key: String, placement: Transform3D) -> void:
 	if not _meshes.has(key):
 		return
+	if _prop_art_parent != null:
+		add_prop_placement(_prop_art_parent, key, placement)
+		return
 	var chunk_width := HOUSE_CHUNK_WIDTH if key in HOUSES else CHUNK_SIZE
 	var chunk := Vector2i(floori(placement.origin.x / chunk_width), floori(placement.origin.z / CHUNK_SIZE))
 	if not _batches.has(key):
@@ -195,6 +205,18 @@ func add_placement(key: String, placement: Transform3D) -> void:
 	_batches[key][chunk].push_back(placement)
 	if recording:
 		recorded.push_back([key, placement, record_tag])
+
+
+func add_prop_placement(parent: Node3D, key: String, placement: Transform3D) -> void:
+	if not _meshes.has(key):
+		return
+	var model := MeshInstance3D.new()
+	model.mesh = _meshes[key]
+	model.material_override = finish_for(key, _prop_finishes)
+	parent.add_child(model)
+	model.global_transform = placement
+	if key in ATTACK_AFTERMATH:
+		aftermath_nodes.append(model)
 
 
 ## 모아 둔 조각을 모델·구역별 MultiMesh로 `parent` 아래 "TomatinaVillageArt"에 만든다.

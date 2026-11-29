@@ -466,11 +466,16 @@ func context_candidates(shooter) -> Array:
 		_candidate(out, shooter, "shop", room, shop, "장비 개조", 0.0, TomatinaMap.refuge_tent_at(room))
 	var station: int = world.station_in_reach(player)
 	if station >= 0:
-		var stall: Vector3 = world._refill_stations[station]["position"]
+		var supply: Dictionary = world._refill_stations[station]
+		var stall: Vector3 = supply.position
 		if world.practice_range:
 			_candidate(out, shooter, "range_supply", station, at, "소스 충전·교체", 0.5, stall + Vector3.UP * 0.80)
-		elif shooter.sauce < 0.999 or world.station_sauce_for(player) != shooter.sauce_kind:
-			_candidate(out, shooter, "refill", station, at, "케첩 보충", 0.5, stall + Vector3.UP * 1.4)
+		elif shooter.sauce < 0.999 or world.STATION_SAUCES[supply.sauce] != shooter.sauce_kind:
+			var loose_tomato := supply.has("drop")
+			var label := "토마토 주워 케첩 보충" if loose_tomato else "케첩 보충"
+			var lift := 0.38 if loose_tomato else 1.4
+			_candidate(out, shooter, "refill", station, stall if loose_tomato else at,
+				label, 0.5, stall + Vector3.UP * lift)
 	if world.item_slots(shooter.peer_id).find(0, 1) >= 0:
 		for id in world._healing_tomatoes:
 			if int(id) < 0 or int(id) >= 1000000:

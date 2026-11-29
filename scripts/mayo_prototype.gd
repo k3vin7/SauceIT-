@@ -1241,6 +1241,9 @@ var _roofs: Array[StallRoof] = []
 ## Where the refill stations are and which way they face, so the reach test
 ## does not have to walk the scene tree every frame.
 var _refill_stations: Array[Dictionary] = []
+const ChargeProp := preload("res://scripts/tomatina_charge_prop.gd")
+var _charge_props: Array[ChargeProp] = []
+var _charge_prop_nav_counts: Dictionary[Vector2i, int] = {}
 ## The opening sequence, or null when it is switched off. It owns the order of
 ## events and nothing else -- every beat it runs is a system that was already
 ## here. See `scripts/tutorial.gd`.
@@ -3590,6 +3593,7 @@ func reset_for_join() -> void:
 	_hose_users.clear()
 	if map_kind == MapKind.TOMATINA:
 		_reset_tomatina_finale()
+		_reset_tomatina_charge_props()
 		for breakout in _street_breakouts:
 			breakout.reset()
 		_sauce_parts.reset()
@@ -5178,16 +5182,19 @@ func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3,
 ## are left alone, as is anything low enough to be stepped over.
 const SLOT_WIDEST := 1.45
 const SLOT_LOWEST_SIDE := 0.5
-func _fill_narrow_slots(props: Array) -> void:
+func _fill_narrow_slots(props: Array, charge_props := {}) -> void:
 	var solids: Array = []
 	for box in TomatinaMap.boundary_boxes():
 		var wall_size: Vector3 = box["size"]
 		var wall_at: Vector3 = box["position"]
 		solids.push_back([wall_at - wall_size * 0.5, wall_at + wall_size * 0.5])
 	var first_prop := solids.size()
+	var breakables := {}
 	for box in props:
 		var size: Vector3 = box["size"]
 		var at: Vector3 = box["position"]
+		if charge_props.has(box):
+			breakables[solids.size()] = charge_props[box]
 		solids.push_back([at - size * 0.5, at + size * 0.5])
 	var filled := 0
 	for index in range(first_prop, solids.size()):
@@ -5244,6 +5251,12 @@ func _fill_narrow_slots(props: Array) -> void:
 				body.add_child(collision)
 				add_child(body)
 				body.position = block_at
+				for endpoint in [index, other]:
+					if breakables.has(endpoint):
+						var prop: ChargeProp = breakables[endpoint]
+						prop.slot_fills.append(body)
+						if not body.has_meta("charge_breakable"):
+							body.set_meta("charge_breakable", prop)
 				filled += 1
 	debug_slot_fills = filled
 
@@ -5688,8 +5701,13 @@ var _tomatina_map_nodes: Node3D
 ## 노드 맵의 그림을 월드에 붙인다. 아트 조각은 모델별 MultiMesh로 다시 묶어(원래와 같은
 ## "TomatinaVillageArt" 묶음) 그리고, 장식 줄·모닥불·안내판 같은 나머지 노드는 그대로 둔다.
 ## 설계용 노드(바닥 칸, 적, 쓰러진 사람, 경로)는 이미 읽었으므로 버린다.
-func _attach_tomatina_map_art(art: TomatinaVillageArt) -> void:
+func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary) -> void:
 	var map := _tomatina_map_nodes
+	var prop_art := {}
+	for box in charge_props:
+		var path: NodePath = box.get("node_path", NodePath())
+		if not path.is_empty():
+			prop_art[map.get_node(path)] = charge_props[box]
 	for pruned in ["Floor", "Enemies", "Victims", "Routes", "Spawns"]:
 		var node := map.get_node_or_null(pruned)
 		if node != null:
@@ -5698,7 +5716,14 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt) -> void:
 	var pieces := map.find_children("*", "", true, false).filter(func(node: Node) -> bool:
 		return node is TomatinaArtPiece)
 	for piece in pieces:
-		art.add_placement(piece.model, TomatinaAuthoredMap.relative_transform(piece, map))
+		var placement := TomatinaAuthoredMap.relative_transform(piece, map)
+		var ancestor: Node = piece.get_parent()
+		while ancestor != map and not prop_art.has(ancestor):
+			ancestor = ancestor.get_parent()
+		if prop_art.has(ancestor):
+			art.add_prop_placement(prop_art[ancestor], piece.model, placement)
+		else:
+			art.add_placement(piece.model, placement)
 	for piece in pieces:
 		piece.get_parent().remove_child(piece)
 		piece.free()
@@ -5745,6 +5770,7 @@ func _build_tomatina() -> void:
 	var debris := TomatinaMap.debris_boxes()
 	var parked_trucks := TomatinaMap.parked_trucks()
 	var truck := TomatinaMap.fire_truck_box()
+	var charge_props := {}
 	for box in TomatinaMap.boundary_boxes():
 		# 연습장의 벽은 사무실의 벽과 물건들이다: 그 위에 자국만 얹는다.
 		_create_wall("TomatinaWall%02d" % _walls.size(), box["position"], box["size"],
@@ -5766,19 +5792,23 @@ func _build_tomatina() -> void:
 			continue
 		_create_wall("Prop%02d_%s" % [_walls.size(), box["name"]], box["position"],
 			box["size"], box["color"], not has_art, false, 0.14)
-		if TomatinaMap.is_supply_prop(box):
+		var supply := TomatinaMap.is_supply_prop(box)
+		if supply:
 			_add_tomatina_supply(box)
+		if not practice_range and TomatinaMap.is_charge_prop(box):
+			var station := _refill_stations.size() - 1 if supply else -1
+			charge_props[box] = _add_tomatina_charge_prop(box, _walls[-1], station)
 		if staged_loading and _walls.size() % LOAD_WALL_BATCH == 0:
 			await get_tree().process_frame
 	if staged_loading:
 		await get_tree().process_frame
-	_fill_narrow_slots(debris + parked_trucks)
+	_fill_narrow_slots(debris + parked_trucks, charge_props)
 	if TomatinaMap.street_profile_enabled():
 		_build_tomatina_arcade_solids(has_art)
 	if has_art and _tomatina_map_nodes != null:
-		_attach_tomatina_map_art(_tomatina_art)
+		_attach_tomatina_map_art(_tomatina_art, charge_props)
 	elif has_art:
-		_tomatina_art.build(self, debris, parked_trucks, truck)
+		_tomatina_art.build(self, debris, parked_trucks, truck, charge_props)
 	if _tomatina_map_nodes != null and not _tomatina_map_nodes.is_inside_tree():
 		_tomatina_map_nodes.free()
 		_tomatina_map_nodes = null
@@ -5928,6 +5958,145 @@ func _add_tomatina_supply(box: Dictionary) -> void:
 		# Tomatoes, so ketchup.
 		"sauce": STATION_SAUCES.find(ContaminationGrid.KIND_KETCHUP),
 	})
+
+
+func _add_tomatina_charge_prop(box: Dictionary, wall: StaticBody3D, station: int) -> ChargeProp:
+	var prop := ChargeProp.new()
+	prop.name = "ChargeProp%d" % _charge_props.size()
+	prop.world = self
+	prop.index = _charge_props.size()
+	prop.wall = wall
+	prop.box = box
+	prop.truck = TomatinaMap.is_charge_truck(box)
+	prop.station = station
+	add_child(prop)
+	prop.global_position = wall.global_position
+	wall.set_meta("charge_breakable", prop)
+	_charge_props.append(prop)
+	if station >= 0:
+		for drop in (8 if prop.truck else 4):
+			prop.drop_stations.append(_refill_stations.size())
+			_refill_stations.append({
+				"active": false, "position": Vector3.ZERO, "prop": prop.index, "drop": drop,
+				"sauce": _refill_stations[station].sauce,
+			})
+	return prop
+
+
+func _build_charge_prop_navigation() -> void:
+	var floor_cells := TomatinaMap.floor_cells()
+	var permanent := TomatinaMap.blocked_cells(true, false)
+	permanent.merge(TomatinaMap.market_gate_cells())
+	for prop in _charge_props:
+		if prop.box.get("jumpable", false):
+			continue
+		for cell: Vector2i in TomatinaMap._box_cells([prop.box] as Array[Dictionary]):
+			if floor_cells.has(cell) and not permanent.has(cell):
+				prop.nav_cells.append(cell)
+				_charge_prop_nav_counts[cell] = _charge_prop_nav_counts.get(cell, 0) + 1
+
+
+func break_tomatina_prop(prop: ChargeProp, direction: Vector3) -> void:
+	if not _is_authority() or prop.broken:
+		return
+	var drops := _charge_prop_drop_points(prop, direction)
+	apply_tomatina_prop_break(prop.index, direction, drops, 0, true)
+	if is_instance_valid(_net) and _net.is_server():
+		_net.broadcast_tomatina_prop_break(prop.index, direction, drops)
+
+
+func _charge_prop_drop_points(prop: ChargeProp, direction: Vector3) -> PackedVector3Array:
+	var drops := PackedVector3Array()
+	if prop.drop_stations.is_empty():
+		return drops
+	var centre := prop.global_position
+	var half: Vector3 = prop.box.size * 0.5
+	var floor_cells := TomatinaMap.floor_cells()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5179 + prop.index
+	var ignored: Array[RID] = [prop.wall.get_rid()]
+	for slot in prop.slot_fills:
+		ignored.append(slot.get_rid())
+	for attempt in prop.drop_stations.size() * 10:
+		var spread := PI * (0.56 if attempt < prop.drop_stations.size() else 1.0)
+		var outward := direction.rotated(Vector3.UP, rng.randf_range(-spread, spread))
+		var edge := minf(half.x / maxf(absf(outward.x), 0.001), half.z / maxf(absf(outward.z), 0.001))
+		var at := centre + outward * (edge + rng.randf_range(0.55, 1.7))
+		if not floor_cells.has(StreetMap.cell_at(at)):
+			continue
+		at.y = TomatinaMap.ground_height(at) + 0.23
+		var from := Vector3(centre.x, TomatinaMap.ground_height(centre) + 0.35, centre.z)
+		if not _tomatina_supply_line_clear(from, at + Vector3.UP * 0.12, ignored):
+			continue
+		var separated := true
+		for other in drops:
+			if at.distance_squared_to(other) < 0.50 ** 2:
+				separated = false
+				break
+		if separated:
+			drops.append(at)
+			if drops.size() == prop.drop_stations.size():
+				break
+	return drops
+
+
+func _tomatina_supply_line_clear(from: Vector3, to: Vector3, ignored: Array[RID]) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(from, to, 1, ignored)
+	var space := get_world_3d().direct_space_state
+	var hit := space.intersect_ray(ray)
+	while not hit.is_empty() and (hit.collider is MayoPlayer or hit.collider is MayoEnemy):
+		var excluded := ray.exclude
+		excluded.append(hit.rid)
+		ray.exclude = excluded
+		hit = space.intersect_ray(ray)
+	return hit.is_empty()
+
+
+func apply_tomatina_prop_break(index: int, direction: Vector3, drops: PackedVector3Array,
+		spent: int, animated: bool) -> void:
+	if index < 0 or index >= _charge_props.size():
+		return
+	var prop := _charge_props[index]
+	if prop.broken:
+		return
+	prop.set_intact(false)
+	if prop.station >= 0:
+		_refill_stations[prop.station].active = false
+	for cell in prop.nav_cells:
+		_charge_prop_nav_counts[cell] -= 1
+		if _charge_prop_nav_counts[cell] == 0:
+			_nav.grid.set_point_solid(cell, false)
+	prop.set_meta("impact_direction", direction)
+	prop.drop_points = drops
+	prop.spent = spent
+	for drop in drops.size():
+		_refill_stations[prop.drop_stations[drop]].position = drops[drop]
+	prop.animate_break(direction, animated)
+
+
+func tomatina_prop_break_state() -> Array:
+	var state: Array = []
+	for prop in _charge_props:
+		if prop.broken:
+			state.append([prop.index, prop.get_meta("impact_direction"), prop.drop_points, prop.spent])
+	return state
+
+
+func apply_tomatina_prop_pickup(index: int, drop: int) -> void:
+	if index >= 0 and index < _charge_props.size():
+		_charge_props[index].consume(drop)
+
+
+func _reset_tomatina_charge_props() -> void:
+	for prop in _charge_props:
+		if not prop.broken:
+			continue
+		prop.reset()
+		if prop.station >= 0:
+			_refill_stations[prop.station].active = true
+		for cell in prop.nav_cells:
+			_charge_prop_nav_counts[cell] += 1
+			_nav.grid.set_point_solid(cell, true)
 
 
 ## A flat tinted patch over a rectangle of ground: a sign, not a surface.
@@ -6339,6 +6508,8 @@ func _build_enemies() -> void:
 	if map_kind == MapKind.FESTIVAL_STREET or map_kind == MapKind.TOMATINA:
 		_nav = StreetNav.new()
 		_nav.build()
+		if not _charge_props.is_empty():
+			_build_charge_prop_navigation()
 		if _tutorial_wreck != null and _tutorial_wreck.has_method("block_navigation"):
 			_tutorial_wreck.call("block_navigation", _nav)
 	else:
@@ -7859,6 +8030,10 @@ func _breakout_lane_clear(breakout: TomatinaBreakout, at: Vector3, ground: float
 	for body: MayoEnemy in _enemies:
 		if body.global_position.distance_squared_to(brute.global_position) < (BREAKOUT_RANGE + 5.0) ** 2:
 			ignored.append(body.get_rid())
+	for prop in _charge_props:
+		ignored.append(prop.wall.get_rid())
+		for slot in prop.slot_fills:
+			ignored.append(slot.get_rid())
 	query.exclude = ignored
 	var fraction := get_world_3d().direct_space_state.cast_motion(query)
 	return fraction.size() == 2 and fraction[0] >= 0.999
@@ -9540,7 +9715,19 @@ func station_in_reach(player: MayoPlayer) -> int:
 	var best_distance := refill_reach
 	for index in _refill_stations.size():
 		var station: Dictionary = _refill_stations[index]
+		if not station.get("active", true):
+			continue
 		var to_player: Vector3 = player.global_position - station["position"]
+		if station.has("drop"):
+			var gap := to_player.length()
+			if gap > 1.8 or gap > best_distance:
+				continue
+			if not _tomatina_supply_line_clear(player.global_position,
+					station.position + Vector3.UP * 0.1, [player.get_rid()]):
+				continue
+			best_distance = gap
+			best = index
+			continue
 		to_player.y = 0.0
 		var distance: float
 		if station.has("half_footprint"):
@@ -9625,10 +9812,19 @@ func refill_for(peer_id: int, sauce: int) -> bool:
 	var station := station_in_reach(shooter.player)
 	if station < 0:
 		return false
+	var source := _refill_stations[station]
+	var loose_tomato := source.has("drop")
 	if sauce == STATION_SAUCE_HERE:
-		sauce = int(_refill_stations[station].get("sauce", 0))
+		sauce = int(source.get("sauce", 0))
 	if not can_select_refill_sauce(sauce):
 		return false
+	if loose_tomato:
+		if shooter.player.state != MayoPlayer.State.NORMAL or sauce != int(source.sauce) \
+				or (shooter.sauce >= 0.999 and shooter.sauce_kind == STATION_SAUCES[sauce]):
+			return false
+		apply_tomatina_prop_pickup(source.prop, source.drop)
+		if is_instance_valid(_net) and _net.is_server():
+			_net.broadcast_tomatina_prop_pickup(source.prop, source.drop)
 	apply_refill(peer_id, sauce)
 	# The tutorial counts this one. Read off the top-up the game already did
 	# rather than from a request a client made, so a client cannot declare itself
