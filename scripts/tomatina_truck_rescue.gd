@@ -31,9 +31,11 @@ const STAIN := preload("res://scripts/tomatina_survivor_stains.gdshader")
 ## The stain box that goes with a person once they are out: across, front to
 ## back, and head to foot. Its top face is their front; the stain is drawn on
 ## the back as well, since the back is what is seen as they run.
-const SAUCE_BOX := Vector3(1.05, 0.85, 1.95)
+const SAUCE_BOX := Vector3(1.05, 0.6, 1.95)
 const SAUCE_BOX_CENTRE := Vector3(0.0, 0.98, 0.0)
 const PARKED := Vector3(0.0, -80.0, 0.0)
+## Where each rescued person ends up in the refuge, in cells from its middle.
+const REFUGE_SPOTS := [Vector2(-1.15, 0.9), Vector2(1.15, 0.9), Vector2(-1.15, -0.9), Vector2(1.15, -0.9)]
 
 const NOTICE_CUE := 28
 const CLEARED_CUE := 29
@@ -456,10 +458,12 @@ func _let_out(van: Dictionary) -> void:
 	if body != null and is_instance_valid(stain):
 		stain.attach_view(body)
 		stain.show_both_sides(true)
+		# Their clothes and skin wear the spatter shader too: see the survivors.
+		stain.lift_stain(0.006)
 		stain.move_to(_stain_place(person))
 	van["person"] = person
 	van["walked"] = -0.7
-	van["path"] = escape_path(door, int(van["leg"]))
+	van["path"] = escape_path(door, int(van["leg"]), number)
 	var animation := person.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if animation != null:
 		for clip: String in ["Panic", "Cheer"]:
@@ -476,7 +480,7 @@ func _let_out(van: Dictionary) -> void:
 
 ## From a van's door back down its leg to the refuge the leg starts from:
 ## across to the route line, along it, and into the middle of the room.
-func escape_path(door: Vector3, leg: int) -> PackedVector3Array:
+func escape_path(door: Vector3, leg: int, number := 0) -> PackedVector3Array:
 	var path := PackedVector3Array([door])
 	var curve: PackedVector2Array = TomatinaMap._routes[leg]
 	var here := TomatinaAuthoredMap.world_to_cell(door)
@@ -496,7 +500,10 @@ func escape_path(door: Vector3, leg: int) -> PackedVector3Array:
 	var rooms := TomatinaMap.safe_rooms()
 	if leg - 1 >= 0 and leg - 1 < rooms.size():
 		var room: Rect2i = rooms[leg - 1]
-		path.push_back(TomatinaMap.at_cell(Vector2(room.position) + Vector2(room.size) * 0.5))
+		# Each to a corner of their own: the middle of the room is the brazier,
+		# and four people on one spot are one person with eight arms.
+		var corner: Vector2 = REFUGE_SPOTS[number % REFUGE_SPOTS.size()]
+		path.push_back(TomatinaMap.at_cell(Vector2(room.position) + Vector2(room.size) * 0.5 + corner))
 	return path
 
 

@@ -21,6 +21,11 @@ uniform bool fine_contours = false;
 // A body that stands or runs is seen from in front and from behind, and has no
 // underside against the ground: the stain is drawn on both.
 uniform bool both_sides = false;
+// Metres the stain stands proud of the surface it is on. Zero for a body whose
+// own material is drawn before this pass. A body wearing a shader that happens
+// to be drawn after it would otherwise paint over the stain wherever the two
+// are at the same depth -- which is everywhere.
+uniform float lift = 0.0;
 uniform sampler2D contour_texture : filter_linear, repeat_disable, hint_default_black;
 
 #include "res://scripts/sauce_finish.gdshaderinc"
@@ -35,6 +40,7 @@ varying float ketchup_gloss;
 void vertex() {
 	box_position = (world_to_box * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	box_normal = (world_to_box * MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	VERTEX += NORMAL * lift;
 }
 
 // The top face's grid: u along +x, v along -z, cell (0,0) at the (-u, -v)

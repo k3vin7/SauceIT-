@@ -284,8 +284,62 @@ func _solo() -> void:
 			rinsed = true
 			break
 	_check(rinsed, "the hose did not wash the scarecrow (%d cells left)" % first.contamination.painted_cell_count())
+	# 물줄기는 허수아비에서 멈춘다: 뚫고 지나가지 않는다.
+	world.debug_aim_at(first.global_position)
+	await physics_frame
+	var jet: Dictionary = world._hose_path(world._local)
+	_check(not jet.hit.is_empty() and jet.hit.collider == first,
+		"the water went through the scarecrow (stopped at %s)" % [jet.hit.get("collider")])
+	var jet_end: Vector3 = jet.points[jet.points.size() - 1]
+	_check(Vector2(jet_end.x - first.global_position.x, jet_end.z - first.global_position.z).length() < first.radius + 0.4,
+		"the water ends %.2f m from the scarecrow" % jet_end.distance_to(first.global_position))
 	_check(first.health >= scarecrow_health - 0.01 and first.global_position.distance_to(stood) < 0.05,
 		"the hose hurt or pushed the scarecrow")
+	# 천장 조명처럼 작은 물건은 물이 닿지 않는 윗면과 뒷면까지 씻긴다.
+	var shade: ContaminableObject
+	for wall in world._walls:
+		# The lamp over the hall the hose reel stands in.
+		if absf(wall.size.x - 1.0) < 0.05 and absf(wall.size.y - 0.32) < 0.05 and wall.global_position.y > 4.0 				and (shade == null or wall.global_position.distance_to(reel)
+					< shade.global_position.distance_to(reel)):
+			shade = wall
+	_check(shade != null, "the office has no ceiling lamp to stain")
+	if shade != null:
+		for n in 3:
+			shade.paint_mayo(shade.global_position + Vector3(0.38, shade.size.y * 0.5, 0.38), Vector3.UP,
+				ContaminationGrid.KIND_KETCHUP)
+		var toward_reel := Vector3(reel.x - shade.global_position.x, 0.0, reel.z - shade.global_position.z).normalized()
+		var under := Vector3(shade.global_position.x, MayoPlayer.CAPSULE_HEIGHT * 0.5,
+			shade.global_position.z) + toward_reel * 2.4
+		world._local.player.global_position = under
+		world._local.player.velocity = Vector3.ZERO
+		# The far side from where the player stands, and the top.
+		for side: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+			shade.paint_mayo(shade.global_position + side * shade.size.x * 0.5, side, ContaminationGrid.KIND_KETCHUP)
+		_check(shade.grids[2].painted_cell_count() > 0 and shade.painted_cell_count() > shade.grids[2].painted_cell_count(),
+			"the lamp took no sauce on its top and far side")
+		rinsed = false
+		var struck = null
+		for index in 900:
+			# The jet pushes whoever holds it backwards: stood back in place each step.
+			world._local.player.global_position = under
+			world._local.player.velocity = Vector3.ZERO
+			# Waved about the lamp, as somebody hosing it down does: the nozzle is
+			# at the hip, so the water lands beside where the eye is looking.
+			var sweep := float(index) * 0.11
+			world.debug_aim_at(shade.global_position + Vector3(cos(sweep), 0.0, sin(sweep)) * (0.4 + 1.3 * fmod(sweep * 0.07, 1.0)))
+			world.debug_set_input(Vector2.ZERO, false, false)
+			await physics_frame
+			var lamp_jet: Dictionary = world._hose_path(world._local)
+			if not lamp_jet.hit.is_empty() and lamp_jet.hit.collider == shade:
+				struck = lamp_jet.hit.collider
+			if shade.painted_cell_count() == 0:
+				rinsed = true
+				break
+		_check(world._hose_slot_of(1) == 0, "the hose shut off under the lamp")
+		var last_jet: Dictionary = world._hose_path(world._local)
+		var jet_tip: Vector3 = last_jet.points[last_jet.points.size() - 1]
+		_check(rinsed, "the hose left %d cells of sauce on the ceiling lamp (water %s the lamp itself; jet ended %.2f m from it)"
+			% [shade.painted_cell_count(), "struck" if struck != null else "never struck", jet_tip.distance_to(shade.global_position)])
 	# 그리고 다른 사람의 몸과 안경도.
 	var guest_state: PackedFloat32Array = world.embedded_state()
 	guest_state[0] = 0.0
@@ -315,6 +369,13 @@ func _solo() -> void:
 			break
 	_check(rinsed, "the hose did not wash the other player (%d body, %d glasses)"
 		% [guest.contamination.painted_cell_count(), guest.visor.painted_cell_count()])
+	# 물줄기는 다른 사람의 몸에서도 멈춘다.
+	world.apply_embedded_peer(7, 1, guest_state)
+	world.debug_aim_at(guest.global_position)
+	await physics_frame
+	jet = world._hose_path(world._local)
+	_check(not jet.hit.is_empty() and jet.hit.collider == guest,
+		"the water went through the other player (stopped at %s)" % [jet.hit.get("collider")])
 	world.remove_embedded_peer(7)
 	world.perform_context_action(1, "hose", 0)
 	_check(world._hose_slot_of(1) < 0, "the hose did not close")
