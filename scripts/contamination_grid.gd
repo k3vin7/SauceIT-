@@ -481,26 +481,7 @@ func _remember_coat(coat: int, covered: Dictionary) -> void:
 ## authority and its peers without carrying a mask or a random seed in packets.
 func _paint_detail(centre: Vector2i, radius_meters: float, deposit: int, kind: int,
 		brush: int, track_coat: bool, coated: Dictionary) -> bool:
-	var seed := (centre.x * 31) ^ (centre.y * 73)
-	var variant := seed & 3
-	var style := brush & BRUSH_KIND_MASK
-	var phase := mini(brush >> BRUSH_PHASE_SHIFT, 4)
-	var sector := (style - BRUSH_STROKE) if style >= BRUSH_STROKE else posmod(seed, STROKE_DIRECTIONS)
-	var stamp := (phase * STROKE_DIRECTIONS + sector) * 32 + style
-	var shape := KIND_KETCHUP if shared_splat_shape else kind
-	var key := Vector4i(roundi(cell_size * 100000.0), roundi(radius_meters * 10000.0), shape, stamp * 4 + variant)
-	var rows: PackedInt32Array
-	if _detail_brushes.has(key):
-		rows = _detail_brushes[key]
-	else:
-		if _detail_brushes.size() >= DETAIL_BRUSH_LIMIT:
-			var oldest := Vector4i.ZERO
-			for cached_key in _detail_brushes:
-				oldest = cached_key
-				break
-			_detail_brushes.erase(oldest)
-		rows = _build_detail_brush(key, style, variant)
-		_detail_brushes[key] = rows
+	var rows := _detail_rows(centre, radius_meters, kind, brush)
 	var changed := false
 	var deduplicate := track_coat or (wrap_x and radius_meters * 4.0 >= extent.x)
 	var start := 0
@@ -548,6 +529,110 @@ func _paint_detail(centre: Vector2i, radius_meters: float, deposit: int, kind: i
 			changed = true
 	dirty = dirty or changed
 	return changed
+
+
+## The stamp a splat centred on this cell lays down: scanlines of
+## [row offset, first column offset, length, ink ...], relative to the centre.
+## A function of the centre, the brush and the sauce and nothing else.
+func _detail_rows(centre: Vector2i, radius_meters: float, kind: int, brush: int) -> PackedInt32Array:
+	var seed := (centre.x * 31) ^ (centre.y * 73)
+	var variant := seed & 3
+	var style := brush & BRUSH_KIND_MASK
+	var phase := mini(brush >> BRUSH_PHASE_SHIFT, 4)
+	var sector := (style - BRUSH_STROKE) if style >= BRUSH_STROKE else posmod(seed, STROKE_DIRECTIONS)
+	var stamp := (phase * STROKE_DIRECTIONS + sector) * 32 + style
+	var shape := KIND_KETCHUP if shared_splat_shape else kind
+	var key := Vector4i(roundi(cell_size * 100000.0), roundi(radius_meters * 10000.0), shape, stamp * 4 + variant)
+	if _detail_brushes.has(key):
+		return _detail_brushes[key]
+	if _detail_brushes.size() >= DETAIL_BRUSH_LIMIT:
+		var oldest := Vector4i.ZERO
+		for cached_key in _detail_brushes:
+			oldest = cached_key
+			break
+		_detail_brushes.erase(oldest)
+	var rows := _build_detail_brush(key, style, variant)
+	_detail_brushes[key] = rows
+	return rows
+
+
+## The pixels of the splat `paint_cell` lays at `centre`, as [column, row, ink]
+## triples in this grid's own cells -- the whole shape, or with `outside_only`
+## just the part of it that falls off the grid. For whoever has to carry that
+## part onto the surfaces next to this one (`SauceWrap`): the shape is whatever
+## this grid would have drawn, fine stamp or coarse splatter, and is not worked
+## out again anywhere else.
+func stamp_pixels(centre: Vector2i, radius_meters: float, kind: int, brush: int,
+		outside_only: bool) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if wrap_x:
+		return out
+	if cell_size <= 0.05:
+		var rows := _detail_rows(centre, radius_meters, kind, brush)
+		var start := 0
+		while start < rows.size():
+			var row := centre.y + rows[start]
+			var left := centre.x + rows[start + 1]
+			var length := rows[start + 2]
+			var data := start + 3
+			start = data + length
+			var row_inside := row >= 0 and row < height
+			if outside_only and row_inside and left >= 0 and left + length <= width:
+				continue
+			for offset in length:
+				var ink := rows[data + offset]
+				if ink == 0:
+					continue
+				var column := left + offset
+				if outside_only and row_inside and column >= 0 and column < width:
+					continue
+				out.push_back(column)
+				out.push_back(row)
+				out.push_back(ink)
+		return out
+	var splatter := shared_splat_shape or (scatter_ketchup and kind == KIND_KETCHUP)
+	var radius := maxf(1.0, radius_meters * (1.20 if splatter else 1.0) / cell_size)
+	# Nowhere near an edge: nothing of it is outside, and nothing is worked out.
+	var span := ceili(radius * (3.4 if splatter else 1.0)) + 2
+	if outside_only and centre.x - span >= 0 and centre.x + span < width \
+			and centre.y - span >= 0 and centre.y + span < height:
+		return out
+	var covered: Dictionary[Vector2i, bool] = {}
+	if splatter:
+		_splatter_cells(covered, centre, radius, false)
+	else:
+		_stamp_ellipse(covered, Vector2(centre), Vector2.RIGHT, Vector2.ONE * radius, false)
+	for cell: Vector2i in covered:
+		if outside_only and cell.x >= 0 and cell.x < width and cell.y >= 0 and cell.y < height:
+			continue
+		out.push_back(cell.x)
+		out.push_back(cell.y)
+		out.push_back(255)
+	return out
+
+
+## One pixel of a stamp that landed on some other surface, written here as it
+## is: no brush, no spread. It marks a clean cell or takes over another sauce's
+## at one layer, and never piles onto its own -- what spills over an edge does
+## not make the floor beside a wall any deeper than the wall's own splat was.
+func deposit_pixel(cell: Vector2i, ink: int, kind: int) -> bool:
+	if cell.y < 0 or cell.y >= height or cell.x < 0 or cell.x >= width:
+		return false
+	var index := cell.y * width + cell.x
+	var channels := 0
+	if index < contour_cells.size() and ink > contour_cells[index]:
+		contour_cells[index] = ink
+		channels = UPLOAD_CONTOUR
+	if ink >= 128 or contour_cells.is_empty():
+		var here := int(cells[index])
+		if (here & KIND_MASK) != kind or here >> KIND_BITS == 0:
+			_write_deposit(index, here, 1, kind)
+			channels |= UPLOAD_THICKNESS
+	if channels == 0:
+		return false
+	_touch_tile_span(cell.x, cell.y, cell.x, cell.y, channels)
+	dirty = true
+	return true
 
 
 static func _build_detail_brush(key: Vector4i, brush: int, variant: int) -> PackedInt32Array:
@@ -635,22 +720,7 @@ static func _add_detail_ellipse(pixels: Dictionary[Vector2i, int], centre: Vecto
 func _paint_splatter(centre: Vector2i, radius: float, deposit: int, kind: int,
 		track_coat: bool, coated: Dictionary) -> void:
 	var covered: Dictionary[Vector2i, bool] = {}
-	var origin := Vector2(centre)
-	var rotation := PI * _cell_noise(centre.x, centre.y)
-	var flow := Vector2.from_angle(rotation)
-	var bend := 0.48 * _cell_noise(centre.x + 13, centre.y - 5)
-	_stamp_ellipse(covered, origin - flow * radius * 0.14, flow, Vector2(1.10, 0.91) * radius)
-	var smear := flow.rotated(bend)
-	_stamp_ellipse(covered, origin + smear * radius * 0.84, smear, Vector2(0.86, 0.55) * radius)
-	for index in KETCHUP_DROP_ANGLES.size():
-		var skew := _cell_noise(centre.x + 17 * index, centre.y - 31)
-		var spread := _cell_noise(centre.x - 23, centre.y + 19 * index)
-		var axis := Vector2.from_angle(rotation + KETCHUP_DROP_ANGLES[index] + skew * 0.32)
-		var reach := maxf(3.0, radius * (2.70 + 0.49 * spread))
-		var drop := (origin + axis * reach).round()
-		var size := Vector2(0.37 + 0.18 * skew, 0.21 + 0.08 * skew) * radius
-		_stamp_ellipse(covered, drop, axis, size)
-
+	_splatter_cells(covered, centre, radius, true)
 	for cell: Vector2i in covered:
 		var index := cell.y * width + cell.x
 		var here := int(cells[index])
@@ -658,12 +728,41 @@ func _paint_splatter(centre: Vector2i, radius: float, deposit: int, kind: int,
 			_deposit_cell(cell, index, here, deposit, kind, track_coat, coated)
 
 
+## The cells a splatter centred here covers: a function of the centre cell and
+## the radius. `clipped` keeps to the grid; without it the shape runs on past
+## the edges, which is the part `stamp_pixels` is asked for.
+func _splatter_cells(covered: Dictionary[Vector2i, bool], centre: Vector2i, radius: float,
+		clipped: bool) -> void:
+	var origin := Vector2(centre)
+	var rotation := PI * _cell_noise(centre.x, centre.y)
+	var flow := Vector2.from_angle(rotation)
+	var bend := 0.48 * _cell_noise(centre.x + 13, centre.y - 5)
+	_stamp_ellipse(covered, origin - flow * radius * 0.14, flow, Vector2(1.10, 0.91) * radius, clipped)
+	var smear := flow.rotated(bend)
+	_stamp_ellipse(covered, origin + smear * radius * 0.84, smear, Vector2(0.86, 0.55) * radius, clipped)
+	for index in KETCHUP_DROP_ANGLES.size():
+		var skew := _cell_noise(centre.x + 17 * index, centre.y - 31)
+		var spread := _cell_noise(centre.x - 23, centre.y + 19 * index)
+		var axis := Vector2.from_angle(rotation + KETCHUP_DROP_ANGLES[index] + skew * 0.32)
+		var reach := maxf(3.0, radius * (2.70 + 0.49 * spread))
+		var drop := (origin + axis * reach).round()
+		var size := Vector2(0.37 + 0.18 * skew, 0.21 + 0.08 * skew) * radius
+		_stamp_ellipse(covered, drop, axis, size, clipped)
+
+
 func _stamp_ellipse(covered: Dictionary[Vector2i, bool], centre: Vector2,
-		axis: Vector2, radii: Vector2) -> void:
+		axis: Vector2, radii: Vector2, clipped := true) -> void:
 	var side := axis.orthogonal()
 	var span := (axis * radii.x).abs() + (side * radii.y).abs()
 	var first := Vector2i((centre - span).ceil())
 	var last := Vector2i((centre + span).floor())
+	if not clipped:
+		for row in range(first.y, last.y + 1):
+			for column in range(first.x, last.x + 1):
+				var free := Vector2(column, row) - centre
+				if (Vector2(free.dot(axis), free.dot(side)) / radii).length_squared() <= 1.0:
+					covered[Vector2i(column, row)] = true
+		return
 	for row in range(maxi(first.y, 0), mini(last.y + 1, height)):
 		for column in range(first.x, last.x + 1):
 			if not wrap_x and (column < 0 or column >= width):

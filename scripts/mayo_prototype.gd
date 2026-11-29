@@ -3453,6 +3453,10 @@ func _build_world() -> void:
 	_floor.paint_only = practice_range
 	_floor.floor_size = plane["size"]
 	_floor.position = plane["centre"]
+	if practice_range:
+		# Above the lines painted on the office floor, so the floor's own
+		# sauce is drawn over them -- see `_is_floor_decal`.
+		_floor.position.y += OFFICE_FLOOR_PAINT_LIFT
 	_floor.cell_size = grid_cell_size
 	_floor.brush_radius = contamination_brush_radius
 	if map_kind == MapKind.TOMATINA:
@@ -9449,6 +9453,48 @@ func _begin_landing(point: MayoPoint, hit_position: Vector3, hit_normal: Vector3
 	point.landing_age = 0.0
 
 
+## Whether an office surface is something flat laid on the floor -- a guide
+## line, a bay stripe: no thicker than `OFFICE_FLOOR_PAINT_LIFT`, lying on the
+## floor, and not one of the things that move. Sauce landing on one is the
+## floor's, and so is water.
+func _is_floor_decal(wall: ContaminableObject) -> bool:
+	if not practice_range:
+		return false
+	if wall.has_meta(&"floor_decal"):
+		return bool(wall.get_meta(&"floor_decal"))
+	var up := (wall.global_basis.inverse() * Vector3.UP).normalized()
+	var tall := (wall.size * 0.5).dot(up.abs()) * 2.0
+	var top := wall.global_position.y + tall * 0.5
+	var flat := not wall is TomatinaVictimCorpse and tall <= OFFICE_FLOOR_PAINT_LIFT + 0.02 		and top <= OFFICE_FLOOR_PAINT_LIFT and top > -0.05
+	if flat:
+		for follower: Array in _embedded_followers:
+			if follower[0] == wall:
+				flat = false
+				break
+	wall.set_meta(&"floor_decal", flat)
+	return flat
+
+
+## How far above the office floor its sauce is drawn: just over the thickest
+## line painted on it.
+const OFFICE_FLOOR_PAINT_LIFT := 0.04
+
+
+## What carries a splat over the edge of the face it landed on -- see
+## `SauceWrap`. Made on first use.
+func _wrap() -> SauceWrap:
+	if _sauce_wrap == null:
+		_sauce_wrap = SauceWrap.new()
+		_sauce_wrap.world = self
+	return _sauce_wrap
+
+
+var _sauce_wrap: SauceWrap
+## 소스 자국이 맞은 면의 가장자리에서 잘리지 않고, 넘친 부분이 옆 조각·옆면·바닥으로 그대로
+## 이어진다 (`SauceWrap`). 끄면 예전처럼 맞은 면에만 찍힌다.
+@export var sauce_wraps := true
+
+
 ## The server paints the floor and queues the same splat for the peers.
 ##
 ## The coat travels with the splat. A cell rises once per trigger pull rather
@@ -9479,6 +9525,8 @@ func _record_floor_splat(shooter: Shooter, burst_index: int,
 		_pending_splats.append_array(PackedInt32Array([
 			_splat_code(SPLAT_FLOOR, sauce, brush), shooter.coat_id,
 			cell.x, cell.y]))
+		if sauce_wraps:
+			_wrap().floor_splat(cell, sauce, brush)
 
 
 ## The server paints whatever was hit and queues the same splat for the peers.
@@ -9507,6 +9555,11 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		and not impact_direction.is_zero_approx()
 	if surface is ContaminableObject:
 		var wall := surface as ContaminableObject
+		if _is_floor_decal(wall):
+			# A line painted on the floor is the floor: one stain across both,
+			# in the floor's own finish, instead of a strip of another colour.
+			_record_floor_splat(shooter, shooter.burst_index, hit_position, sauce, impact_direction, brush)
+			return
 		if directional:
 			brush = ContaminationGrid.stroke_brush(wall.paint_tangent(hit_normal, impact_direction.normalized()))
 		if map_kind == MapKind.TOMATINA:
@@ -9518,6 +9571,8 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		_pending_splats.append_array(PackedInt32Array([
 			_splat_code(SPLAT_WALL, sauce, brush),
 			index * FACES_PER_WALL + splat.x, splat.y, splat.z]))
+		if sauce_wraps:
+			_wrap().wall_splat(index, splat.x, Vector2i(splat.y, splat.z), sauce, brush)
 		return
 	if directional and (surface is MayoPlayer or surface is MayoEnemy):
 		var travel := impact_direction.normalized()
@@ -9719,6 +9774,8 @@ func apply_splats(data: PackedInt32Array) -> void:
 		index += 4
 		if kind == SPLAT_FLOOR:
 			_floor.paint_mayo_cell(cell, target, sauce, brush)
+			if sauce_wraps:
+				_wrap().floor_splat(cell, sauce, brush)
 			continue
 		if kind == SPLAT_FLOOR_CLEAR:
 			if target >= 0 and target < HOSE_FLOOR_WASH_RADII.size():
@@ -9774,6 +9831,8 @@ func apply_splats(data: PackedInt32Array) -> void:
 		var face := target % FACES_PER_WALL
 		if wall_index >= 0 and wall_index < _walls.size():
 			_walls[wall_index].paint_mayo_cell(face, cell, sauce, brush)
+			if sauce_wraps:
+				_wrap().wall_splat(wall_index, face, cell, sauce, brush)
 
 
 ## The bottle and all three visible ribbons use the equipped sauce.
@@ -12063,6 +12122,8 @@ func _hose_hits_floor(hit: Dictionary) -> bool:
 		return true
 	if hit.collider is TomatinaVictimCorpse or hit.collider is MayoEnemy:
 		return false
+	if hit.collider is ContaminableObject and _is_floor_decal(hit.collider as ContaminableObject):
+		return true
 	# The office's low, flat things -- the rug, a drain, a tray -- carry their own
 	# sauce. Water landing on one has to wash that surface, not the floor under it:
 	# counted as floor, the rug's marks could never be cleaned off.

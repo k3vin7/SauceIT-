@@ -242,6 +242,107 @@ func _solo() -> void:
 	await _spray(world, Vector3(-2.0, 0.0, 12.5), Vector3(-4.8, 1.3, 12.0), 240)
 	_check(_wall_paint(world) > wall_before, "sauce left no mark on the hall wall")
 
+	# 자국은 맞은 조각의 가장자리에서 끊기지 않는다: 사물함 문짝 끝에 맞은 소스는 옆 문짝으로
+	# 이어지고, 바닥에 그린 노란 줄에 맞은 소스는 바닥의 것이다.
+	var doors: Array = []
+	for wall in world._walls:
+		if absf(wall.size.x - 0.74) < 0.03 and absf(wall.size.y - 2.72) < 0.03 and wall.size.z < 0.1:
+			doors.push_back(wall)
+	_check(doors.size() >= 2, "the lockers' doors are not there to stain (%d)" % doors.size())
+	if doors.size() >= 2:
+		doors.sort_custom(func(a, b): return a.global_position.distance_squared_to(doors[0].global_position) 			< b.global_position.distance_squared_to(doors[0].global_position))
+		var door: ContaminableObject = doors[0]
+		var beside: ContaminableObject = doors[1]
+		var toward: Vector3 = (beside.global_position - door.global_position)
+		toward.y = 0.0
+		var face_out: Vector3 = door.global_basis.z.normalized()
+		var edge: Vector3 = door.global_position + toward.normalized() * (door.size.x * 0.5 - 0.04) 			+ face_out * door.size.z * 0.5
+		var beside_before: int = beside.painted_cell_count()
+		world.sauce_wraps = false
+		world._record_splat(door, edge + Vector3.UP * 0.6, face_out, world._local, true, ContaminationGrid.KIND_KETCHUP)
+		_check(door.painted_cell_count() > 0, "a splat on a locker door left no mark")
+		_check(beside.painted_cell_count() == beside_before, "the old cut-off behaviour marked the next door")
+		world.sauce_wraps = true
+		world._record_splat(door, edge + Vector3.DOWN * 0.6, face_out, world._local, true, ContaminationGrid.KIND_KETCHUP)
+		_check(beside.painted_cell_count() > beside_before,
+			"a splat on the edge of a locker door stopped at the door")
+	# 옆 조각이 더 튀어나와 있을 때: 낮은 턱은 타고 넘어 그 앞면으로 이어지고, 넘친 길이보다
+	# 높은 턱은 옆면까지만 묻는다. 뒤를 보는 면에는 묻지 않는다.
+	var built: int = world._walls.size()
+	var high := Vector3(40.0, 30.0, 40.0)
+	world._create_wall("WrapHit", high, Vector3(1.0, 1.0, 0.2), Color.WHITE, false, true)
+	world._create_wall("WrapLowStep", high + Vector3(0.8, 0.0, 0.03), Vector3(0.6, 1.0, 0.26), Color.WHITE, false, true)
+	world._create_wall("WrapTallStep", high + Vector3(-0.8, 0.0, 0.7), Vector3(0.6, 1.0, 1.6), Color.WHITE, false, true)
+	await physics_frame
+	var hit_wall: ContaminableObject = world._walls[built]
+	var low_step: ContaminableObject = world._walls[built + 1]
+	var tall_step: ContaminableObject = world._walls[built + 2]
+	# Faces: 0 +X, 1 -X, 4 +Z (the fronts here), 5 -Z (the backs).
+	world._record_splat(hit_wall, high + Vector3(0.44, 0.0, 0.1), Vector3.BACK, world._local, true,
+		ContaminationGrid.KIND_KETCHUP)
+	_check(hit_wall.grids[4].painted_cell_count() > 0, "the test wall took no splat")
+	_check(low_step.grids[4].painted_cell_count() > 0,
+		"a splat did not carry over a low step onto the front of the neighbour that stands proud")
+	_check(low_step.grids[5].painted_cell_count() == 0 and hit_wall.grids[5].painted_cell_count() == 0,
+		"a splat was carried round onto a face that looks away from it")
+	world._record_splat(hit_wall, high + Vector3(-0.44, 0.0, 0.1), Vector3.BACK, world._local, true,
+		ContaminationGrid.KIND_KETCHUP)
+	_check(tall_step.grids[0].painted_cell_count() > 0,
+		"a splat did not run up the side of a neighbour that stands in its way")
+	_check(tall_step.grids[4].painted_cell_count() == 0,
+		"a splat reached the front of a neighbour standing a metre and a half proud")
+	# 앞을 덮고 있는 조각: 벽 위쪽을 따라 붙은 띠처럼 맞은 면 앞에 다른 조각이 서 있으면, 그 아래로
+	# 들어간 부분은 띠에 묻는다. 그리고 아랫면으로 접힌 자국은 모서리에서 바로 이어진다.
+	built = world._walls.size()
+	var higher := high + Vector3(0.0, 6.0, 0.0)
+	world._create_wall("WrapFace", higher, Vector3(1.0, 1.0, 0.2), Color.WHITE, false, true)
+	world._create_wall("WrapBand", higher + Vector3(0.0, 0.35, 0.13), Vector3(1.0, 0.3, 0.06), Color.WHITE, false, true)
+	await physics_frame
+	var face_wall: ContaminableObject = world._walls[built]
+	var band: ContaminableObject = world._walls[built + 1]
+	world._record_splat(face_wall, higher + Vector3(0.0, 0.12, 0.1), Vector3.BACK, world._local, true,
+		ContaminationGrid.KIND_KETCHUP)
+	_check(band.painted_cell_count() > 0,
+		"a splat under a band that stands in front of the wall left the band clean")
+	world._record_splat(face_wall, higher + Vector3(0.0, -0.42, 0.1), Vector3.BACK, world._local, true,
+		ContaminationGrid.KIND_KETCHUP)
+	# Face 3 looks down; its cells run across in x and from back to front in z.
+	_check(face_wall.grids[3].is_painted(Vector2(0.0, 0.05)),
+		"a splat folded onto the underside left a gap along the edge it came over")
+	# 사물함: 문짝 사이로 보이는 몸통에 맞은 소스는 양옆 문짝에 묻는다.
+	if doors.size() >= 2:
+		var locker_body: ContaminableObject
+		for wall in world._walls:
+			if absf(wall.size.x - 2.42) < 0.05 and absf(wall.size.y - 3.02) < 0.05 and wall.size.z > 0.5:
+				locker_body = wall
+		_check(locker_body != null, "the locker's body is not there to stain")
+		if locker_body != null:
+			var one: ContaminableObject = doors[0]
+			var two: ContaminableObject = doors[1]
+			var out_of: Vector3 = locker_body.global_basis.z.normalized()
+			var between: Vector3 = (one.global_position + two.global_position) * 0.5
+			between += out_of * (locker_body.size.z * 0.5 - (between - locker_body.global_position).dot(out_of))
+			for wall in [one, two]:
+				for grid in wall.grids:
+					grid.clear()
+			world._record_splat(locker_body, between + Vector3.UP * 0.3, out_of, world._local, true,
+				ContaminationGrid.KIND_MUSTARD)
+			_check(one.painted_cell_count() > 0 and two.painted_cell_count() > 0,
+				"sauce between two locker doors left the doors clean (%d and %d cells)"
+				% [one.painted_cell_count(), two.painted_cell_count()])
+	var decal: ContaminableObject
+	for wall in world._walls:
+		if world._is_floor_decal(wall) and (decal == null or wall.size.z > decal.size.z):
+			decal = wall
+	_check(decal != null, "the office floor has no painted line")
+	if decal != null:
+		var on_line: Vector3 = decal.global_position + Vector3.UP * decal.size.y * 0.5
+		var line_floor: int = world._floor.grid.painted_count
+		world._record_splat(decal, on_line, Vector3.UP, world._local, true, ContaminationGrid.KIND_KETCHUP)
+		_check(decal.painted_cell_count() == 0, "sauce on a floor line was kept on the line, not the floor")
+		_check(world._floor.grid.painted_count > line_floor, "sauce on a floor line left no mark on the floor")
+		_check(world._floor.global_position.y > on_line.y, "the floor's sauce is drawn under the line")
+
 	# 물 호스: 홀의 구석에서 잡고, 멀리 들고 가서도 바닥을 씻는다.
 	var reel: Vector3 = PracticeRange.HOSES[0]
 	await _stand(world, reel + Vector3(1.3, 0.0, -0.6), reel + Vector3.UP * 1.0)
