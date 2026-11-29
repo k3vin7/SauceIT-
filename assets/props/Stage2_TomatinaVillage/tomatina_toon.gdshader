@@ -4,6 +4,7 @@ render_mode specular_disabled, diffuse_lambert;
 uniform bool tomato_wall = false;
 uniform bool boundary_wall = false;
 uniform bool festival_before_attack = false;
+uniform vec4 paint_tint : source_color = vec4(1.0);
 varying vec3 wall_position;
 varying vec3 wall_normal;
 varying vec2 wall_origin;
@@ -19,8 +20,9 @@ void vertex() {
 }
 
 void fragment() {
-	float value = dot(COLOR.rgb, vec3(0.2126, 0.7152, 0.0722));
-	ALBEDO = mix(COLOR.rgb, vec3(value), 0.24) * 0.68 + vec3(0.046, 0.039, 0.036);
+	vec3 paint = COLOR.rgb * paint_tint.rgb;
+	float value = dot(paint, vec3(0.2126, 0.7152, 0.0722));
+	ALBEDO = mix(paint, vec3(value), 0.24) * 0.68 + vec3(0.046, 0.039, 0.036);
 	vec3 normal = normalize(wall_normal);
 	float across = abs(normal.x) > abs(normal.z) ? wall_position.z : wall_position.x;
 	float bounce = 0.13;

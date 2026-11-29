@@ -26,7 +26,7 @@ const VICTIM_LOOKS := [
 ]
 const ATTACK_AFTERMATH := ["FallenFront", "FallenBack", "FallenSide", "CollapsedStall",
 	"OverturnedHandcart", "CollapsedStoneWall", "BrokenFestivalBarrier", "Rubble",
-	"OverturnedTomatoTruck", "WreckBody", "BrokenBoards", "TornBuntingHeap"]
+	"OverturnedTomatoTruck", "WreckBody", "WreckCab", "BrokenBoards", "TornBuntingHeap"]
 const CARDINAL := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const CHUNK_SIZE := 42.0
 const HOUSE_CHUNK_WIDTH := 56.0
@@ -59,6 +59,7 @@ var _aftermath: Array[MultiMeshInstance3D] = []
 ## 묶음(MultiMesh)이 아닌 습격 흔적 -- 길에 쓰러진 사람들(`TomatinaVictims`)처럼 따로 서
 ## 있는 노드. 인트로의 "습격 전" 장면에서 묶음과 함께 숨긴다.
 var aftermath_nodes: Array[Node3D] = []
+var _intact_stalls: Array[Node3D] = []
 var _stained_materials: Array[ShaderMaterial] = []
 var _film_arcade_finish: ShaderMaterial
 static var _merged_victim_meshes: Dictionary[String, Mesh] = {}
@@ -325,6 +326,8 @@ func _add_village_occluder(parent: Node3D) -> void:
 
 
 func set_before_attack(enabled: bool) -> void:
+	for stall in _intact_stalls:
+		stall.visible = enabled
 	for batch in _aftermath:
 		batch.visible = not enabled
 	for node in aftermath_nodes:
@@ -365,8 +368,8 @@ func film_arcade(parent: Node3D, frontage: Transform3D) -> void:
 		parent.add_child(instance)
 
 
-const NO_SHADOW := ["BrokenBoards", "CrushedTomatoes", "FestivalTrashPile",
-	"TomatoBasketSpill", "TornBuntingHeap", "FacadeWindow", "FacadeLantern", "FacadePots"]
+const NO_SHADOW := ["BrokenBoards", "FestivalTrashPile",
+	"TornBuntingHeap", "FacadeWindow", "FacadeLantern", "FacadePots"]
 
 
 ## 모델 이름에 맞는 재질. 같은 `cache`를 쓰는 조각끼리 재질을 나눈다.
@@ -414,7 +417,7 @@ func _build_frontages() -> void:
 		var at_entrance := TomatinaMap.FESTIVAL_ENTRANCE.has_point(cell)
 		if open and patch < 9 and TomatinaMap.safe_room_at(cell) < 0 and not at_entrance:
 			var at := TomatinaMap.at_cell(Vector2(cell) + Vector2(0.38, 0.62))
-			_place_litter(at, cell, patch < 2, 1.38)
+			_place_litter(at, cell, patch < 2, 1.38, floor)
 		for step: Vector2i in CARDINAL:
 			if floor.has(cell + step):
 				continue
@@ -440,7 +443,7 @@ func _build_frontages() -> void:
 			if scatter < 5 and open and not at_entrance:
 				var at := base + facing * (0.82 + float(scatter) * 0.68)
 				at += Vector3(tangent.x, 0.0, tangent.y) * 0.44
-				_place_litter(at, cell, scatter == 2, 1.50 + float(scatter) * 0.29)
+				_place_litter(at, cell, scatter == 2, 1.50 + float(scatter) * 0.29, floor)
 			var house := house_behind(floor, cell, step)
 			if house.is_empty():
 				continue
@@ -511,10 +514,7 @@ func _place_street_front(base: Vector3, facing: Vector3, cell: Vector2i) -> void
 	else:
 		_place("TrimStone", front, facing, Vector3(2.65, 3.12, 0.22))
 		_place(key, front + facing * 0.15 + Vector3.UP * 0.16, facing, Vector3(2.25, 2.72, 0.16))
-		for index in 5:
-			var lift := 0.55 + float(index) * 0.42
-			_place("TrimStone", front + facing * 0.27 + Vector3.UP * lift, facing, Vector3(2.20, 0.06, 0.07))
-		_place(key, front + Vector3.UP * 3.07, facing, Vector3(3.1, 0.22, 0.55))
+		_place(key, front + Vector3.UP * 3.07, facing, Vector3(3.1, 0.22, 0.20))
 
 
 func _boundary_mesh() -> ArrayMesh:
@@ -636,11 +636,11 @@ func _build_backlots(floor: Dictionary) -> void:
 	record_tag = previous_tag
 
 
-func _place_litter(at: Vector3, cell: Vector2i, boards: bool, spread: float) -> void:
+func _place_litter(at: Vector3, cell: Vector2i, boards: bool, spread: float, floor: Dictionary) -> void:
 	var angle := float(posmod(cell.x * 9 + cell.y * 17, 37)) * 0.17
 	var facing := Vector3(sin(angle), 0.0, cos(angle))
 	var model := "BrokenBoards" if boards else "CrushedTomatoes"
-	_place(model, at, facing, Vector3(spread, 0.09 if boards else 0.07, spread * 0.72))
+	_place_litter_piece(model, at, facing, spread, floor)
 	# Every dirty patch gets a second, smaller festival-specific story beat.  The
 	# offset keeps the two silhouettes readable while both remain collisionless.
 	var variant: int = posmod(cell.x * 43 + cell.y * 67, 3)
@@ -648,8 +648,21 @@ func _place_litter(at: Vector3, cell: Vector2i, boards: bool, spread: float) -> 
 	var side := Vector3(facing.z, 0.0, -facing.x)
 	var accent_at := at + side * (spread * (0.28 if variant != 1 else -0.31))
 	accent_at += facing * spread * 0.16
-	var height := 0.34 if variant == 1 else 0.11
-	_place(accent, accent_at, -facing, Vector3(spread * 0.72, height, spread * 0.58))
+	_place_litter_piece(accent, accent_at, -facing, spread * 0.72, floor)
+
+
+func _place_litter_piece(key: String, at: Vector3, facing: Vector3, width: float, floor: Dictionary) -> void:
+	var bounds := mesh_for(key).get_aabb()
+	var scale := width / bounds.size.x
+	var size := bounds.size * scale
+	var side := Vector3.UP.cross(facing)
+	for x: float in [-0.5, 0.5]:
+		for z: float in [-0.5, 0.5]:
+			var corner := at + side * (size.x * x) + facing * (size.z * z)
+			if not floor.has(StreetMap.cell_at(corner)):
+				return
+	at.y = TomatinaMap.ground_height(at)
+	_place(key, at, facing, size)
 
 
 func _add_debris(box: Dictionary) -> void:
@@ -664,38 +677,39 @@ func _add_debris(box: Dictionary) -> void:
 		facing = box["facing"]
 		if absf(facing.x) > 0.5:
 			size = Vector3(size.z, size.y, size.x)
-	elif name.begins_with("TomatoCrateStack"):
-		key = "TomatoCrateStack"
 	elif TomatinaMap.is_refill_crate(box):
 		if name.ends_with("WreckCrate"):
 			key = "TomatoCrateWreck"
+		elif name.begins_with("TomatoCrateStack") and size.y > 1.4:
+			key = "TomatoCrateStack"
 		elif name.begins_with("TomatoCratesSupply"):
 			key = "TomatoCrateRefuge"
 		else:
 			key = "TomatoCrate"
-		var at: Vector3 = box["position"]
-		at.y -= size.y * 0.5
-		_place(key, at)
+		_add_uniform_ground_prop(key, box.position, facing, size)
 		return
-	elif name == "MarketBarrels" or name == "CrushedTomatoes":
+	elif name == "CrushedTomatoes":
+		_add_uniform_ground_prop(name, box.position, facing, size)
+		return
+	elif name == "MarketBarrels":
+		key = name
+	elif name in ["FestivalWaterTank", "FestivalTimberBarricade"]:
 		key = name
 	elif name.ends_with("WreckCanopy"):
 		key = "BrokenBoards"
 	elif name == "ParkedVan" or name == "LoadedTomatoTruck" or name == "OverturnedTomatoTruck":
 		match name:
 			"ParkedVan":
-				key = "SauceVan"
+				key = box.get("model", "SauceVan")
 			"LoadedTomatoTruck":
 				key = "TomatoTruck"
 			"OverturnedTomatoTruck":
 				key = name
-		if name == "OverturnedTomatoTruck":
-			var at: Vector3 = box["position"]
-			at.y = TomatinaMap.ground_height(at)
-			_place("BrokenBoards", at + Vector3(4.7, 0.0, 1.9), Vector3.BACK, Vector3(2.8, 0.10, 1.7))
 		facing = box["facing"]
 		if absf(facing.x) > 0.5:
 			size = Vector3(size.z, size.y, size.x)
+		_add_vehicle(key, box.position, facing, size)
+		return
 	elif name == "RefugeTent":
 		key = "RefugeTent"
 	elif name == "RefugeBrazier":
@@ -704,14 +718,25 @@ func _add_debris(box: Dictionary) -> void:
 		key = "PlanterTree"
 		size.y = 4.6
 	elif name.begins_with("PlazaStall"):
-		key = "MarketStall"
+		facing = Vector3.BACK if name == "PlazaStallVendor" else Vector3.FORWARD
+		var at := Vector3(box.position) - Vector3.UP * size.y * 0.5
+		if _prop_art_parent != null:
+			var intact := film_prop("MarketStall", _prop_art_parent, Vector3.ZERO,
+				Vector3(size.x, 3.05, size.z), atan2(facing.x, facing.z))
+			intact.global_position += at - _prop_art_parent.global_position
+			intact.hide()
+			_intact_stalls.append(intact)
+		_place("CollapsedStall", at, facing, size)
+		return
 	elif name == "SirenColumn":
 		return # Replaced by the dedicated pump generator model.
-	elif name.ends_with("WreckBody"):
-		key = "WreckBody"
-		if size.x > size.z:
-			facing = Vector3.RIGHT
+	elif name.ends_with("WreckBody") or name.ends_with("WreckCab"):
+		key = "WreckBody" if name.ends_with("WreckBody") else "WreckCab"
+		facing = box.get("facing", Vector3.BACK)
+		if absf(facing.x) > 0.5:
 			size = Vector3(size.z, size.y, size.x)
+		_add_vehicle(key, box.position, facing, size)
+		return
 	_add_box_model(key, box, facing, size)
 
 
@@ -807,6 +832,28 @@ func _add_box_model(key: String, box: Dictionary, facing: Vector3, size := Vecto
 	var footprint: Vector3 = box["size"]
 	at.y -= footprint.y * 0.5
 	_place(key, at, facing, footprint if size == Vector3.ZERO else size)
+
+
+func _add_uniform_ground_prop(key: String, at: Vector3, facing: Vector3, size: Vector3) -> void:
+	var native_size := mesh_for(key).get_aabb().size
+	var uniform_scale := minf(size.x / native_size.x, size.z / native_size.z)
+	at.y = TomatinaMap.ground_height(at)
+	_place(key, at, facing, native_size * uniform_scale)
+
+
+func _add_vehicle(key: String, at: Vector3, facing: Vector3, size: Vector3) -> void:
+	var mesh := mesh_for(key)
+	if mesh == null:
+		return
+	var bounds := mesh.get_aabb()
+	var scale := minf(size.x / bounds.size.x, size.z / bounds.size.z)
+	var half_track := bounds.size.x * scale * 0.42
+	var half_wheelbase := bounds.size.z * scale * (0.38 if key == "WreckCab" else 0.30)
+	var pose := TomatinaMap.vehicle_support(at, facing, half_track, half_wheelbase)
+	pose.basis = pose.basis.scaled_local(Vector3.ONE * scale)
+	var contact := Vector3(bounds.get_center().x, bounds.position.y, bounds.get_center().z)
+	pose.origin -= pose.basis * contact
+	add_placement(key, pose)
 
 
 ## The festival-goers lying in the street, in the order every peer builds them

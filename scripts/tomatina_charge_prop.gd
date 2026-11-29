@@ -123,6 +123,7 @@ func animate_break(direction: Vector3, animated: bool) -> void:
 			_flight.tween_method(_bounce.bind(tomato, start, landing,
 				Vector3(4.0, 6.0, 2.0), Vector3.ZERO, 1.15), 0.0, 1.0, BOUNCE_TIME)
 		else:
+			world.set_tomatina_tomato_pickup_visual(tomato, true)
 			world._refill_stations[drop_stations[drop]].active = true
 	if animated:
 		_flight.chain().tween_callback(_enable_drops)
@@ -133,6 +134,7 @@ func animate_break(direction: Vector3, animated: bool) -> void:
 func _enable_drops() -> void:
 	for drop in _tomatoes:
 		if not spent & (1 << drop):
+			world.set_tomatina_tomato_pickup_visual(_tomatoes[drop], true)
 			world._refill_stations[drop_stations[drop]].active = true
 
 

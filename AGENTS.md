@@ -27,3 +27,8 @@ FPS 측정, 렌더링 성능 벤치마크, 부하·장시간·4인 성능 테스
 
 - 게임을 실행하는 검증은 인게임 소리를 음소거한 상태로 진행한다. Godot을 직접 실행할 때는 `--audio-driver Dummy`를 사용한다.
 - 오디오 재생이나 음질을 확인하는 등 소리 관련 테스트에서는 오디오 출력을 활성화한다.
+
+## Windows Godot 실행 파일
+
+- 이 프로젝트는 GDScript를 사용한다. 에디터와 검증에는 일반판 Godot을 사용한다. 이 PC의 기본 설치 경로는 `%LOCALAPPDATA%\Programs\Godot\4.7.2\Godot_v4.7.2-stable_win64.exe`이며, 명령줄 검증에는 같은 폴더의 `_console.exe`를 사용한다.
+- `outputs`와 `.godot`의 임시 검증용 Godot 복사본을 실행 경로로 쓰지 않는다. 기본 경로가 바뀌면 설치된 일반판의 경로를 확인한 뒤 실행한다.

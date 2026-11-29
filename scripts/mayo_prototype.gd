@@ -8140,7 +8140,7 @@ func _build_street_breakout(enemy: MayoEnemy, tag: StringName, leg: int) -> void
 		var size := TomatinaBreakout.SHUTTER_SIZE
 		_create_wall("MarketShutter", sill + Vector3.UP * (size.y * 0.5), size, Color("725045"), true, true)
 	add_child(breakout)
-	breakout.build(enemy, _walls.back(), cab)
+	breakout.build(enemy, _walls.back(), cab, _tomatina_art)
 	_street_breakouts.append(breakout)
 
 
@@ -11465,13 +11465,14 @@ var _healing_deaths: Dictionary = {}
 var _pending_healing_deaths: Dictionary = {}
 var _healing_tomatoes: Dictionary = {}
 var _healing_rng := RandomNumberGenerator.new()
+var _tomatina_tomato_materials: Array[ShaderMaterial] = []
 
 
 func _make_healing_tomato(at: Vector3) -> MeshInstance3D:
 	var item := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.35
-	sphere.height = 0.55
+	sphere.height = 0.67 if map_kind == MapKind.TOMATINA else 0.55
 	item.mesh = sphere
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color("ed4932")
@@ -11479,10 +11480,8 @@ func _make_healing_tomato(at: Vector3) -> MeshInstance3D:
 	material.emission = Color("85301b")
 	item.material_override = material
 	if map_kind == MapKind.TOMATINA:
-		var matte := ShaderMaterial.new()
-		matte.shader = preload("res://assets/enemies/Stage2_PressKing/press_king_toon.gdshader")
-		matte.set_shader_parameter("pigment", TomatoVisuals.TOMATO)
-		item.material_override = matte
+		_ensure_tomatina_tomato_materials()
+		item.material_override = _tomatina_tomato_materials[0]
 	add_child(item)
 	item.global_position = at
 	var stem := MeshInstance3D.new()
@@ -11495,13 +11494,38 @@ func _make_healing_tomato(at: Vector3) -> MeshInstance3D:
 	green.albedo_color = Color("66dcd0") if map_kind == MapKind.TOMATINA else Color("65b840")
 	stem.material_override = green
 	if map_kind == MapKind.TOMATINA:
-		var matte := ShaderMaterial.new()
-		matte.shader = preload("res://assets/enemies/Stage2_PressKing/press_king_toon.gdshader")
-		matte.set_shader_parameter("pigment", Color("3a9e87"))
-		stem.material_override = matte
+		stem.material_override = _tomatina_tomato_materials[1]
 	item.add_child(stem)
-	stem.position.y = 0.32
+	stem.name = "Stem"
+	stem.position.y = 0.37 if map_kind == MapKind.TOMATINA else 0.32
 	return item
+
+
+## Animate only the rendered mesh so the world position still identifies the pickup.
+func set_tomatina_tomato_pickup_visual(tomato: MeshInstance3D, enabled: bool) -> void:
+	if map_kind != MapKind.TOMATINA:
+		return
+	var index := 2 if enabled else 0
+	var stem := tomato.get_node("Stem") as MeshInstance3D
+	tomato.material_override = _tomatina_tomato_materials[index]
+	stem.material_override = _tomatina_tomato_materials[index + 1]
+	tomato.extra_cull_margin = 0.65 if enabled else 0.0
+	stem.extra_cull_margin = tomato.extra_cull_margin
+
+
+func _ensure_tomatina_tomato_materials() -> void:
+	if not _tomatina_tomato_materials.is_empty():
+		return
+	var classic := preload("res://assets/enemies/Stage2_PressKing/press_king_toon.gdshader")
+	var pickup := preload("res://assets/cartoon/tomatina_pickup_tomato.gdshader")
+	for shader in [classic, pickup]:
+		for color in [TomatoVisuals.TOMATO, Color("3a9e87")]:
+			var material := ShaderMaterial.new()
+			material.shader = shader
+			material.set_shader_parameter("pigment", color)
+			if shader == pickup and _tomatina_tomato_materials.size() == 3:
+				material.set_shader_parameter("stem_offset", 0.37)
+			_tomatina_tomato_materials.append(material)
 
 
 func _queue_healing_drop(index: int) -> void:
@@ -11534,7 +11558,9 @@ func _advance_healing_tomatoes(delta: float) -> void:
 		if not ground.is_empty():
 			at = ground.position
 		at.y += 0.4
-		_healing_tomatoes[index] = {"node": _make_healing_tomato(at), "age": 0.0}
+		var tomato := _make_healing_tomato(at)
+		set_tomatina_tomato_pickup_visual(tomato, true)
+		_healing_tomatoes[index] = {"node": tomato, "age": 0.0}
 	for id in _healing_tomatoes.keys():
 		var entry: Dictionary = _healing_tomatoes[id]
 		entry.age += delta
@@ -11579,7 +11605,10 @@ func apply_healing_tomato_state(data: PackedFloat64Array) -> void:
 		if not _healing_tomatoes.has(id):
 			# With an age like the host's own entries: a peer that drops offline
 			# becomes the authority and ages whatever it still holds.
-			_healing_tomatoes[id] = {"node": _make_healing_tomato(at), "age": 0.0}
+			var tomato := _make_healing_tomato(at)
+			if id >= 0 and id < TOMATO_PROJECTILE_ID_START:
+				set_tomatina_tomato_pickup_visual(tomato, true)
+			_healing_tomatoes[id] = {"node": tomato, "age": 0.0}
 		_healing_tomatoes[id].node.global_position = at
 	for id in _healing_tomatoes.keys():
 		if not active.has(id):
@@ -11589,7 +11618,8 @@ func apply_healing_tomato_state(data: PackedFloat64Array) -> void:
 
 var _held_tomatoes: Dictionary = {}
 var _thrown_tomatoes: Dictionary = {}
-var _next_thrown_tomato := 1000000
+const TOMATO_PROJECTILE_ID_START := 1000000
+var _next_thrown_tomato := TOMATO_PROJECTILE_ID_START
 var _tomato_fire_block := false
 
 
@@ -13633,11 +13663,12 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 			var empty := slots.find(0, 1)
 			if empty < 0:
 				return
-			var node: Node3D = _healing_tomatoes[target_id].node
+			var node: MeshInstance3D = _healing_tomatoes[target_id].node
 			_record_motion_event(peer, 1, node.global_position)
 			if _held_tomatoes.has(peer):
 				node.queue_free()
 			else:
+				set_tomatina_tomato_pickup_visual(node, false)
 				_held_tomatoes[peer] = node
 			slots[empty] = 1
 			_item_selected[peer] = empty
@@ -13737,7 +13768,9 @@ func tomato_action(peer: int, action: int) -> void:
 			if _held_tomatoes.has(peer):
 				_healing_tomatoes[nearest].node.queue_free()
 			else:
-				_held_tomatoes[peer] = _healing_tomatoes[nearest].node
+				var tomato: MeshInstance3D = _healing_tomatoes[nearest].node
+				set_tomatina_tomato_pickup_visual(tomato, false)
+				_held_tomatoes[peer] = tomato
 			slots[empty] = 1
 			_item_selected[peer] = empty
 			_healing_tomatoes.erase(nearest)

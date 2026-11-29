@@ -115,6 +115,9 @@ static var _floor_legs: Dictionary
 static var _floor_bounds := Rect2i()
 static var _routes: Array[PackedVector2Array] = []
 static var _layout_ready := false
+static var _parked_trucks: Array[Dictionary] = []
+static var _debris: Array[Dictionary] = []
+static var _blocked_cells: Dictionary[int, Dictionary] = {}
 
 ## 노드로 편집한 맵(`TomatinaAuthoredMap`), 또는 null이면 이 파일의 원래 코드 설계.
 ## 월드가 빌드 직전에 `use_authored`로 정한다. null일 때의 동작은 전과 같다.
@@ -128,6 +131,9 @@ static func use_authored(data) -> void:
 	_floor_bounds = Rect2i()
 	_routes = []
 	_layout_ready = false
+	_parked_trucks.clear()
+	_debris.clear()
+	_blocked_cells.clear()
 
 
 static func safe_rooms() -> Array[Rect2i]:
@@ -342,8 +348,8 @@ static func breakout_truck_boxes(tag := &"") -> Array[Dictionary]:
 		var cargo: Vector2 = actor[1]
 		var suffix := String(actor[2]).trim_prefix("truck_ambush")
 		boxes.append(metre_box(cargo, Vector3(3.5, 3.25, 3.85), "AmbushTruckCargo" + suffix, Color("375b57")))
-		boxes.append(metre_box(cargo + Vector2.DOWN * (2.75 / StreetMap.CELL),
-			Vector3(3.45, 2.95, 1.76), "AmbushTruckCab" + suffix, Color("bdd2ad")))
+		boxes.append(metre_box(cargo + Vector2.DOWN * (3.10 / StreetMap.CELL),
+			Vector3(3.15, 3.05, 2.45), "AmbushTruckCab" + suffix, Color("bdd2ad")))
 	return boxes
 
 
@@ -791,6 +797,9 @@ static func market_gate_cells() -> Dictionary:
 
 
 static func blocked_cells(include_breakout_truck := true, include_charge_props := true) -> Dictionary:
+	var key := int(include_breakout_truck) | (int(include_charge_props) << 1)
+	if _blocked_cells.has(key):
+		return _blocked_cells[key].duplicate()
 	var props: Array[Dictionary] = []
 	for box in debris_boxes() + parked_trucks():
 		if box.get("jumpable", false) or (not include_charge_props and is_charge_prop(box)):
@@ -799,7 +808,8 @@ static func blocked_cells(include_breakout_truck := true, include_charge_props :
 	props.append_array(entrance_obstacles())
 	if include_breakout_truck:
 		props.append_array(breakout_truck_boxes())
-	return _box_cells(props)
+	_blocked_cells[key] = _box_cells(props)
+	return _blocked_cells[key].duplicate()
 
 
 ## The lattice cells the boxes' footprints cover.
@@ -907,6 +917,14 @@ static func is_aftermath_prop(box: Dictionary) -> bool:
 static func debris_boxes() -> Array[Dictionary]:
 	if authored != null:
 		return authored.debris.duplicate(true)
+	if _debris.is_empty():
+		_debris = _fixed_debris_boxes()
+		_add_festival_aftermath(_debris)
+		_add_route_supplies_and_cover(_debris)
+	return _debris.duplicate(true)
+
+
+static func _fixed_debris_boxes() -> Array[Dictionary]:
 	var boxes: Array[Dictionary] = []
 	_add_closed_passage_debris(boxes)
 	for leg in ROUTE_POINTS.size():
@@ -948,12 +966,12 @@ static func debris_boxes() -> Array[Dictionary]:
 	for leg in ROUTE_POINTS.size():
 		var fraction: float = [0.40, 0.53, 0.30, 0.51][leg]
 		var pose := _route_pose(leg, fraction)
-		var shoulder: float = [1.49, -1.93, 1.49, -1.49][leg]
+		var shoulder: float = [1.49, -1.60, 1.49, -1.49][leg]
 		var at := _alley_side(leg, fraction, shoulder)
 		boxes.push_back(_cargo_truck(at, pose[1], false))
 	for entry in [[0, 0.54, -1.68], [1, 0.32, 1.76], [2, 0.75, 1.66]]:
 		var at := _alley_side(int(entry[0]), float(entry[1]), float(entry[2]))
-		boxes.push_back(metre_box(at, Vector3(4.4, 3.4, 3.0), "PlazaStallAlley"))
+		boxes.push_back(metre_box(at, Vector3(4.4, 1.7, 3.0), "PlazaStallAlley"))
 	for entry in [[1, 0.61, -1.73], [2, 0.37, 1.74], [3, 0.41, -1.77]]:
 		var at := _alley_side(int(entry[0]), float(entry[1]), float(entry[2]))
 		boxes.push_back(metre_box(at, Vector3(2.5, 1.0, 2.5), "PlazaTreeAlley"))
@@ -979,16 +997,69 @@ static func debris_boxes() -> Array[Dictionary]:
 	boxes.push_back(metre_box(Vector2(25.5, 26.5), Vector3(3.5, 1.9, 2.5), "SirenColumn"))
 	boxes.push_back(metre_box(Vector2(23.0, 34.5), Vector3(3, 1.1, 3), "PlazaTreeWest"))
 	boxes.push_back(metre_box(Vector2(37.0, 34.5), Vector3(3, 1.1, 3), "PlazaTreeEast"))
-	boxes.push_back(metre_box(Vector2(22.7, 25.0), Vector3(5, 3.4, 3.4), "PlazaStallWest"))
-	boxes.push_back(metre_box(Vector2(38.5, 27.7), Vector3(4, 3.4, 3.4), "PlazaStallEast"))
-	_rubble(boxes, "Entry", Vector2(31.4, 223.8), Vector2(31.7, 224.1), Vector2(31.2, 224.5))
+	# A row of vendor pitches on the south side, away from the delivery bays.
+	for cell: Vector2 in [Vector2(23.75, 23.4), Vector2(25.3, 23.4), Vector2(26.65, 23.4)]:
+		boxes.push_back(metre_box(cell, Vector3(4.4, 1.7, 2.8), "PlazaStallVendor"))
+	_rubble(boxes, "Entry", Vector2(31.4, 223.8), Vector2(31.2, 224.5))
 	boxes.push_back(metre_box(Vector2(22.5, 32.0), Vector3(2.6, 1.2, 1.1), "TomatoCrateStackPlazaWest"))
 	boxes.push_back(metre_box(Vector2(36.0, 33.0), Vector3(2.6, 1.2, 1.1), "TomatoCratesPlazaEast"))
 	boxes.push_back(metre_box(Vector2(30.0, 27.0), Vector3(2.6, 1.2, 1.1), "TomatoCratesPlazaCentre"))
-	_wrecked_truck(boxes, "Plaza", Vector2(34.5, 34.5), Vector2(35.9, 34.5),
+	_wrecked_truck(boxes, "Plaza", Vector2(34.5, 34.5), Vector2(35.38, 34.5),
 		Vector2(34.5, 33.5), Vector2(33.2, 33.9))
-	_add_festival_aftermath(boxes)
 	return boxes
+
+
+static func _add_route_supplies_and_cover(boxes: Array[Dictionary]) -> void:
+	var taken := _box_cells(boxes + parked_trucks() + breakout_truck_boxes() + entrance_obstacles())
+	_ensure_layout()
+	for leg in ROUTE_POINTS.size():
+		for fraction: float in [0.19, 0.45, 0.78, 0.89]:
+			for side: float in [-1.0, 1.0]:
+				var cell := _alley_side(leg, fraction, side * 1.87)
+				var supply := metre_box(cell, Vector3(2.2, 1.2, 1.15),
+					"TomatoCratesSupplyRoute%d_%02d" % [leg + 1, roundi(fraction * 100)])
+				if _try_add_route_prop(boxes, taken, supply, leg):
+					break
+		for fraction: float in [0.29, 0.69]:
+			var tank := fraction > 0.5
+			for side: float in [1.0, -1.0]:
+				var cell := _alley_side(leg, fraction, side * 1.76)
+				if _try_add_route_prop(boxes, taken, _festival_cover(cell, tank), leg):
+					break
+	# Separate caches along both flanks, with a clear line from the approach to the rescue bay.
+	for cell: Vector2 in [Vector2(23.4, 23.55), Vector2(21.65, 27.2), Vector2(23.6, 30.2),
+			Vector2(25.35, 35.3), Vector2(33.9, 24.55), Vector2(36.25, 28.05),
+			Vector2(38.45, 31.4), Vector2(34.05, 36.1)]:
+		var supply := metre_box(cell, Vector3(2.2, 1.2, 1.15), "TomatoCratesSupplyPlaza%02d" % boxes.size())
+		_try_add_route_prop(boxes, taken, supply, 3)
+	for cell: Vector2 in [Vector2(22.45, 23.7), Vector2(24.35, 29.4), Vector2(36.35, 25.35),
+			Vector2(37.1, 30.3), Vector2(32.15, 34.7), Vector2(26.6, 32.75)]:
+		_try_add_route_prop(boxes, taken, _festival_cover(cell, cell.x > 30.0), 3)
+
+
+static func _festival_cover(cell: Vector2, tank: bool) -> Dictionary:
+	if tank:
+		return metre_box(cell, Vector3(1.65, 1.43, 1.48), "FestivalWaterTank", Color("8b9a83"))
+	return metre_box(cell, Vector3(2.75, 1.28, 1.36), "FestivalTimberBarricade", Color("94644b"))
+
+
+static func _try_add_route_prop(boxes: Array[Dictionary], taken: Dictionary,
+		box: Dictionary, leg: int) -> bool:
+	var footprint := _box_cells([box] as Array[Dictionary])
+	for cell: Vector2i in footprint:
+		if taken.has(cell) or _floor_legs.get(cell, -1) != leg or CAPRESE_RESCUE_BAY.has_point(cell):
+			return false
+		for arcade: Array in ARCADES:
+			if cell == arcade[0] and not _floor_legs.has(cell + Vector2i(arcade[1])):
+				return false
+		for refuge: Rect2i in SAFE_ROOMS:
+			if refuge.grow(1).has_point(cell):
+				return false
+	if not _leaves_aftermath_passage(footprint, taken):
+		return false
+	taken.merge(footprint)
+	boxes.push_back(box)
+	return true
 
 
 static func _add_side_street_cover(boxes: Array[Dictionary]) -> void:
@@ -1195,15 +1266,12 @@ const STEEL := Color("5c6470")
 const CANOPY := Color("c8b08a")
 
 
-## A building's corner down: a big chunk at `heap`, a piece of facade on its
-## edge at `facade`, a flat slab at `slab` that is jumped, and a small chunk
-## beside the big one.
+## Fallen masonry on the road: a heap, a small chunk, and a low slab.
 static func _rubble(boxes: Array[Dictionary], label: String, heap: Vector2,
-		facade: Vector2, slab: Vector2) -> void:
+		slab: Vector2) -> void:
 	boxes.push_back(metre_box(heap, Vector3(3.0, 2.0, 2.4), label + "RubbleHeap", RUBBLE))
 	boxes.push_back(metre_box(heap + Vector2(0.45, 0.35), Vector3(1.4, 0.9, 1.2),
 		label + "RubbleChunk", RUBBLE))
-	boxes.push_back(metre_box(facade, Vector3(0.6, 2.6, 3.4), label + "Facade", RUBBLE))
 	var low := metre_box(slab, Vector3(3.4, 0.4, 2.0), label + "Slab", RUBBLE)
 	low["jumpable"] = true
 	boxes.push_back(low)
@@ -1216,9 +1284,15 @@ static func _wrecked_truck(boxes: Array[Dictionary], label: String, body: Vector
 		cab: Vector2, canopy: Vector2, crate: Vector2) -> void:
 	var along_x := absf(cab.x - body.x) > absf(cab.y - body.y)
 	var body_size := Vector3(5.6, 2.4, 2.6) if along_x else Vector3(2.6, 2.4, 5.6)
-	var cab_size := Vector3(1.6, 1.8, 2.6) if along_x else Vector3(2.6, 1.8, 1.6)
-	boxes.push_back(metre_box(body, body_size, label + "WreckBody", STEEL))
-	boxes.push_back(metre_box(cab, cab_size, label + "WreckCab", STEEL))
+	var cab_size := Vector3(2.75, 2.7, 2.85) if along_x else Vector3(2.85, 2.7, 2.75)
+	var facing := Vector3(signf(cab.x - body.x), 0.0, 0.0) if along_x \
+		else Vector3(0.0, 0.0, signf(cab.y - body.y))
+	var rear := metre_box(body, body_size, label + "WreckBody", STEEL)
+	rear["facing"] = facing
+	boxes.push_back(rear)
+	var nose := metre_box(cab, cab_size, label + "WreckCab", STEEL)
+	nose["facing"] = facing
+	boxes.push_back(nose)
 	var cloth := metre_box(canopy, Vector3(3.0, 0.35, 2.4), label + "WreckCanopy", CANOPY)
 	cloth["jumpable"] = true
 	boxes.push_back(cloth)
@@ -1228,6 +1302,12 @@ static func _wrecked_truck(boxes: Array[Dictionary], label: String, body: Vector
 static func parked_trucks() -> Array[Dictionary]:
 	if authored != null:
 		return authored.parked.duplicate(true)
+	if _parked_trucks.is_empty():
+		_parked_trucks = _build_parked_trucks()
+	return _parked_trucks.duplicate(true)
+
+
+static func _build_parked_trucks() -> Array[Dictionary]:
 	var side := Vector3(3.0, 3.2, 6.4)
 	var end := Vector3(6.4, 3.2, 3.0)
 	var boxes: Array[Dictionary] = []
@@ -1238,7 +1318,7 @@ static func parked_trucks() -> Array[Dictionary]:
 		[Vector2(0.32, 1), Vector2(0.54, 1), Vector2(0.65, -1)],
 		[Vector2(0.23, -1), Vector2(0.32, 1), Vector2(0.56, 1), Vector2(0.65, -1), Vector2(0.91, -1)],
 		[Vector2(0.32, 1), Vector2(0.42, -1), Vector2(0.65, -1), Vector2(0.77, -1)],
-		[Vector2(0.32, 1), Vector2(0.48, 1), Vector2(0.65, -1), Vector2(0.78, 1)],
+		[Vector2(0.32, 1), Vector2(0.41, 1), Vector2(0.63, -1), Vector2(0.78, 1)],
 	]
 	for leg in stops.size():
 		for stop: Vector2 in stops[leg]:
@@ -1258,7 +1338,20 @@ static func parked_trucks() -> Array[Dictionary]:
 	boxes.push_back(_truck_against_wall(Vector2(40.0, 29.0), Vector3.LEFT, side, true))
 	boxes.push_back(_truck_against_wall(Vector2(40.0, 34.0), Vector3.LEFT, side))
 	boxes.push_back(_truck_against_wall(Vector2(36.0, 22.0), Vector3.BACK, end))
-	return boxes
+	var obstacles: Array[Rect2] = []
+	for prop in _fixed_debris_boxes() + entrance_obstacles() + breakout_truck_boxes():
+		if not prop.get("jumpable", false):
+			obstacles.push_back(_prop_footprint(prop))
+	var fitted: Array[Dictionary] = []
+	for index in boxes.size():
+		var box := boxes[index]
+		if not _fit_parked_truck(box, obstacles):
+			continue
+		if box.name == "ParkedVan":
+			box["model"] = ["SauceVan", "FestivalMinibus", "FestivalServicePickup"][index % 3]
+		obstacles.push_back(_prop_footprint(box))
+		fitted.push_back(box)
+	return fitted
 
 
 ## A truck parked with its back on the wall face at `wall_cell` (a whole cell
@@ -1269,13 +1362,58 @@ static func _truck_against_wall(wall_cell: Vector2, facing: Vector3, size: Vecto
 	var depth: float = size.x if absf(facing.x) > 0.5 else size.z
 	var position := face + facing * (depth * 0.5)
 	position.y = ground_height(position) + size.y * 0.5
-	var footprint := size
-	# The open cargo bed runs parallel to the curb and is visible from the road.
-	var direction := facing.cross(Vector3.UP) if loaded else facing
-	if not loaded and absf(facing.x) > 0.5:
-		footprint = Vector3(size.z, size.y, size.x)
-	return {"position": position, "size": footprint, "facing": direction,
+	# Park parallel to the curb so the vehicle's width, rather than its length,
+	# determines how far it extends into the street.
+	var direction := facing.cross(Vector3.UP)
+	return {"position": position, "size": size, "facing": direction,
 		"name": "LoadedTomatoTruck" if loaded else "ParkedVan", "color": STEEL}
+
+
+static func _fit_parked_truck(box: Dictionary, obstacles: Array[Rect2]) -> bool:
+	_ensure_layout()
+	var position: Vector3 = box.position
+	var size: Vector3 = box.size
+	var direction: Vector3 = box.facing
+	var inward_axis := Vector3.UP.cross(direction)
+	# Slide along the curb first, then inward to clear street corners and props.
+	for inward: float in [0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.25]:
+		for along: float in [0.0, -0.85, 0.85, -1.7, 1.7, -2.55, 2.55, -3.4, 3.4, -4.25, 4.25, -5.1, 5.1]:
+			var candidate := position + inward_axis * inward + direction * along
+			box["position"] = candidate
+			var clearance := _prop_footprint(box).grow(0.18)
+			if obstacles.any(func(prop: Rect2) -> bool: return clearance.intersects(prop)):
+				continue
+			var checked := {"position": candidate, "size": size + Vector3(0.12, 0.0, 0.12)}
+			var floor := _box_cells([checked] as Array[Dictionary])
+			if floor.keys().all(func(cell: Vector2i) -> bool: return _floor_legs.get(cell, -1) >= 0):
+				candidate.y = ground_height(candidate) + size.y * 0.5
+				box["position"] = candidate
+				return true
+	return false
+
+
+static func _prop_footprint(box: Dictionary) -> Rect2:
+	var size := Vector2(box.size.x, box.size.z)
+	return Rect2(Vector2(box.position.x, box.position.z) - size * 0.5, size)
+
+
+## Fit a rigid orientation to the support points on the road. The vertical
+## correction seats the highest contact without distorting the vehicle.
+static func vehicle_support(at: Vector3, facing: Vector3, half_track: float, half_wheelbase: float) -> Transform3D:
+	var side := Vector3.UP.cross(facing)
+	var heights := PackedFloat32Array()
+	for z: float in [-1.0, 1.0]:
+		for x: float in [-1.0, 1.0]:
+			heights.push_back(ground_height(at + side * x * half_track + facing * z * half_wheelbase))
+	var lateral := (heights[1] + heights[3] - heights[0] - heights[2]) / (4.0 * half_track)
+	var longitudinal := (heights[2] + heights[3] - heights[0] - heights[1]) / (4.0 * half_wheelbase)
+	var right := (side + Vector3.UP * lateral).normalized()
+	var forward := facing + Vector3.UP * longitudinal
+	var up := forward.cross(right).normalized()
+	var basis := Basis(right, up, right.cross(up))
+	at.y = (heights[0] + heights[1] + heights[2] + heights[3]) * 0.25
+	at.y += absf(heights[0] + heights[3] - heights[1] - heights[2]) * 0.25
+	return Transform3D(basis, at)
 
 
 ## The fire truck itself, parked at the back of its bay.

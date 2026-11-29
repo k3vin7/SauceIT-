@@ -370,9 +370,9 @@ finish("PlanterTree")
 
 def tomato(at, radius, index, stem=False):
     color = ("Scarlet", "Red", "Flame", "Scarlet")[index % 4]
-    gem(at, (radius, radius * 0.94, radius * 0.85), color, subdivisions=1)
+    gem(at, (radius, radius, radius * .94), color)
     if stem:
-        cone((at[0], at[1], at[2] + radius * .73), radius * .22,
+        cone((at[0], at[1], at[2] + radius * .96), radius * .22,
              radius * .11, radius * .35, "LeafDark", sides=5)
 
 
@@ -395,30 +395,41 @@ def cargo_tomatoes():
 
 
 def truck_wheel(x, y):
-    tire = cone((x, y, .58), .47, .47, .32, "Rubber", 12)
+    tire = cone((x, y, .48), .48, .48, .34, "Rubber", 12)
     tire.rotation_euler.y = math.pi / 2
-    hub = cone((x * 1.015, y, .58), .19, .19, .35, "Chrome", 10)
+    hub = cone((x * 1.022, y, .48), .245, .245, .34, "Slate", 10)
     hub.rotation_euler.y = math.pi / 2
+    cap = cone((x * 1.047, y, .48), .13, .13, .33, "Chrome", 8)
+    cap.rotation_euler.y = math.pi / 2
 
 
 def truck_cab(body, emergency=False):
-    # A compact European cab-over silhouette: the lower nose projects beyond
-    # the upright door while the windscreen leans back into a shallow roof.
-    box((0, -1.92, 1.19), (2.12, 1.47, 1.08), body)
-    box((0, -1.78, 1.96), (2.02, 1.20, .75), body, tilt=math.radians(-7))
-    box((0, -2.41, 2.03), (1.64, .075, .56), "Glass", tilt=math.radians(-7))
-    box((0, -2.445, 2.03), (.065, .085, .58), "Shade", tilt=math.radians(-7))
-    box((0, -1.72, 2.39), (1.98, 1.07, .13), body)
-    for x in (-1.025, 1.025):
-        box((x, -1.74, 1.91), (.07, .66, .55), "Glass")
-        box((x * 1.10, -2.12, 2.01), (.10, .14, .13), "Shade")
-        box((x * 1.16, -2.19, 2.01), (.11, .22, .08), "Glass")
-        box((x, -1.39, 1.28), (.075, .08, .48), "Shade")
-    box((0, -2.63, .88), (2.18, .17, .22), "Chrome")
-    box((0, -2.555, 1.23), (.72, .05, .22), "Shade")
-    for x in (-.73, .73):
-        box((x, -2.655, 1.13), (.31, .07, .22), "White")
-        box((x, -2.665, .78), (.23, .06, .10), "Gold")
+    profile = [(-2.44, .78), (-2.61, .98), (-2.60, 1.56), (-2.48, 1.72),
+               (-2.18, 2.30), (-2.05, 2.40), (-1.21, 2.40), (-1.04, 2.26), (-1.04, .78)]
+    vertices = [(x, y, z) for x in (-1.02, 1.02) for y, z in profile]
+    n = len(profile)
+    faces = [tuple(range(n)), tuple(reversed(range(n, n * 2)))]
+    faces.extend((i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n))
+    shell = bpy.data.meshes.new("CabShell")
+    shell.from_pydata(vertices, [], faces)
+    obj = bpy.data.objects.new("CabShell", shell)
+    bpy.context.collection.objects.link(obj)
+    paint(obj, body)
+    tilt = math.radians(-27)
+    for x in (-.425, .425):
+        box((x, -2.351, 2.008), (.77, .047, .57), "Glass", tilt=tilt)
+    for side in (-1, 1):
+        box((side * 1.032, -1.73, 1.98), (.04, .65, .41), "Glass", tilt=math.radians(-4))
+        box((side * 1.095, -2.10, 1.87), (.17, .09, .09), "Shade")
+        box((side * 1.16, -2.14, 1.96), (.09, .13, .21), "Shade")
+        box((side * 1.042, -1.44, 1.61), (.055, .21, .063), "Chrome")
+        box((side * .74, -2.63, 1.23), (.32, .092, .21), "White")
+        box((side * .74, -2.61, 1.04), (.21, .087, .076), "Gold")
+    box((0, -2.565, .91), (2.17, .21, .19), "Shade")
+    box((0, -2.623, 1.23), (.86, .073, .28), "Shade")
+    for z in (1.15, 1.23, 1.31):
+        box((0, -2.671, z), (.76, .031, .022), "Chrome")
+    box((0, -2.678, .91), (.40, .032, .105), "White")
     if emergency:
         box((0, -1.87, 2.52), (1.20, .24, .12), "Chrome")
         for x in (-.36, .36):
@@ -426,13 +437,17 @@ def truck_cab(body, emergency=False):
 
 
 def closed_truck_body(body, stripe):
-    box((0, .59, 1.64), (2.08, 3.50, 1.68), body)
-    box((0, .59, 2.52), (2.13, 3.55, .13), "Canvas")
-    box((0, 2.37, 1.61), (1.91, .07, 1.48), body)
-    box((0, 2.415, 1.72), (1.44, .035, .07), "Chrome")
-    for x in (-1.045, 1.045):
-        box((x, .56, 1.66), (.065, 3.35, .19), stripe)
-        box((x, 1.57, 1.29), (.07, .07, .78), "Shade")
+    box((0, .645, 1.64), (2.08, 3.39, 1.66), body)
+    box((0, .645, 2.52), (2.04, 3.36, .16), "Canvas")
+    for side in (-1, 1):
+        box((side * .49, 2.378, 1.68), (.94, .10, 1.46), body)
+        box((side * .49, 2.435, 1.98), (.66, .047, .45), "Glass")
+        box((side * .15, 2.468, 1.56), (.12, .046, .073), "Chrome")
+        box((side * .86, 2.43, .99), (.16, .055, .22), "Red")
+        box((side * 1.049, .65, 1.42), (.039, 3.23, .13), stripe)
+        box((side * 1.052, .76, 1.86), (.048, 1.24, .63), body)
+        box((side * 1.083, .34, 1.71), (.045, .20, .065), "Chrome")
+    box((0, 2.41, .79), (2.16, .21, .16), "Shade")
 
 
 def fire_engine_body():
@@ -454,14 +469,37 @@ def fire_engine_body():
 
 
 for name, body, stripe in [("FireEngine", "Scarlet", "White"), ("SauceVan", "Ochre", "Red"),
-                           ("WreckBody", "Blue", "Canvas"), ("TomatoTruck", "Blue", "Canvas"),
-                           ("OverturnedTomatoTruck", "Red", "Canvas")]:
+                           ("TomatoTruck", "Blue", "Canvas"),
+                           ("OverturnedTomatoTruck", "Red", "Canvas"),
+                           ("FestivalMinibus", "PlasterBlue", "ShutterTeal"),
+                           ("FestivalServicePickup", "PlasterSage", "Door")]:
     box((0, -.02, .74), (1.92, 4.90, .26), "Shade")
     carries_tomatoes = name.endswith("TomatoTruck")
     if carries_tomatoes:
         cargo_tomatoes()
     elif name == "FireEngine":
         fire_engine_body()
+    elif name == "FestivalMinibus":
+        box((0, .56, 1.59), (2.04, 3.48, 1.62), body)
+        box((0, .51, 2.48), (2, 3.6, .20), "Lime")
+        for side in (-1, 1):
+            box((side * 1.027, .53, 1.35), (.043, 3.32, .16), stripe)
+            for y in (-.63, .45, 1.54):
+                box((side * 1.027, y, 1.95), (.052, .8, .52), "Glass")
+            box((side * .51, 2.33, 1.97), (.79, .08, .54), "Glass")
+            box((side * .84, 2.34, 1.10), (.18, .09, .26), "Red")
+        box((0, 2.33, .82), (2.14, .18, .15), "Shade")
+    elif name == "FestivalServicePickup":
+        box((0, .62, 1.02), (2.07, 3.35, .31), body)
+        for side in (-1, 1):
+            box((side * .97, .61, 1.29), (.17, 3.37, .45), body)
+            box((side * .97, .61, 1.50), (.20, 3.39, .075), "Shade")
+        box((0, 2.28, 1.29), (1.91, .14, .44), body)
+        box((0, 2.35, .88), (2.13, .18, .16), "Shade")
+        for side in (-1, 1):
+            box((side * .86, 2.38, 1.27), (.19, .08, .23), "Red")
+        box((0, -.49, 1.24), (1.75, .55, .42), "Slate")
+        box((0, -.49, 1.47), (1.77, .56, .075), "Chrome")
     else:
         closed_truck_body(body, stripe)
     truck_cab(body, name == "FireEngine")
@@ -472,7 +510,7 @@ for name, body, stripe in [("FireEngine", "Scarlet", "White"), ("SauceVan", "Och
     # their round silhouette, unlike the former floating black cylinders.
     for x in (-1.075, 1.075):
         for y in (-1.60, 1.58):
-            box((x, y, .91), (.10, 1.10, .13), body)
+            box((x, y, 1.01), (.21, 1.14, .12), body)
     truck = finish(name)
     if name == "OverturnedTomatoTruck":
         truck.data.transform(Matrix.Rotation(math.radians(98), 4, "Y"))
@@ -480,18 +518,44 @@ for name, body, stripe in [("FireEngine", "Scarlet", "White"), ("SauceVan", "Och
         truck.data.transform(Matrix.Translation((0, 0, -ground)))
 
 
-for level, offset in [(0, -.56), (0, .56), (1, -.46)]:
-    z = level * .58
-    box((offset, 0, z + .09), (1.04, .73, .18), "Door")
+# The plaza wreck uses one detached cab and one rear box with an axle.
+closed_truck_body("Blue", "Canvas")
+box((0, .65, .66), (1.86, 3.44, .25), "Shade")
+for side in (-1, 1):
+    truck_wheel(side * 1.08, 1.48)
+    box((side * .66, -.76, .28), (.26, .68, .56), "Slate", tilt=.10 * side)
+    box((side * .63, -1.04, .96), (.38, .12, .50), "Terracotta", tilt=.25 * side)
+wreck = finish("WreckBody")
+for vertex in wreck.data.vertices:
+    vertex.co.y += .85 if vertex.co.y > .65 else -.85
+wreck.data.update()
+
+for name, paint_name in [("WreckCab", "Blue"), ("AmbushTruckCab", "PlasterSage")]:
+    truck_cab(paint_name)
     for side in (-1, 1):
-        for rail in (.26, .46):
-            box((offset, side * .34, z + rail), (1.04, .085, .14), "Wood")
-            box((offset + side * .48, 0, z + rail), (.085, .73, .14), "CanvasDark")
+        truck_wheel(side * 1.08, -2.02)
+    if name == "WreckCab":
+        # The torn frame rests on the pavement behind the front axle.
+        box((0, -1.11, .23), (1.66, .41, .46), "Shade", tilt=.13)
+        box((0, -1.21, .70), (1.91, .36, .54), "Shade")
+        for side in (-1, 1):
+            box((side * .68, -2.54, .56), (.22, .24, .31), "Slate", tilt=.16 * side)
+    finish(name)
+
+
+for level, offset in [(0, -.67), (0, .67), (1, -.61)]:
+    z = level * .69
+    box((offset, 0, z + .09), (1.29, 1.38, .18), "Door")
+    for side in (-1, 1):
+        for rail in (.26, .47, .63):
+            box((offset, side * .65, z + rail), (1.29, .078, .135), "Wood")
+            box((offset + side * .606, 0, z + rail), (.078, 1.38, .135), "CanvasDark")
         for end in (-1, 1):
-            box((offset + side * .46, end * .30, z + .27), (.12, .12, .54), "Door")
-    for index in range(5):
-        tomato((offset - .34 + (index % 3) * .31, -.13 + (index // 3) * .29,
-                z + .43), .18, index + level, index % 2 == 0)
+            box((offset + side * .56, end * .60, z + .35), (.13, .13, .70), "Door")
+    for index in range(9):
+        tomato((offset + (index % 3 - 1) * .36, (index // 3 - 1) * .38,
+                z + .57 - .035 * (index % 2)), .18 + .011 * (index % 3),
+               index + level, index % 2 == 0)
 finish("TomatoCrateStack")
 
 def extruded_fragment(outline, height, location, angle, top, sides):
@@ -521,6 +585,9 @@ for index, (x, y, radius) in enumerate([
         (-1.00, .16, .25), (-.70, -.34, .24), (-.56, .30, .18), (-.24, -.08, .32),
         (.10, .28, .17), (.34, -.37, .20), (.46, .12, .27), (.84, -.09, .22),
         (1.09, .22, .14), (-.19, .54, .13), (.18, -.56, .14)]):
+    if index % 3 != 1:
+        tomato((x, y, radius * .94), radius, index, index % 2 == 0)
+        continue
     outline = []
     for k in range(8):
         angle = k * math.tau / 8
@@ -528,9 +595,6 @@ for index, (x, y, radius) in enumerate([
         outline.append((math.cos(angle) * edge, math.sin(angle) * edge * .62))
     extruded_fragment(outline, .024, (x, y, .004), index * 1.43,
                        "Scarlet" if index % 3 else "Red", "Red")
-    if index % 2 == 0:
-        gem((x + .04, y - .01, .03), (radius * .52, radius * .38, .025),
-            "Flame" if index % 3 else "Scarlet", subdivisions=1)
     for seed in range(2):
         gem((x - .07 + seed * .065, y + .036, .055), (.021, .012, .007),
             "Gold", subdivisions=1)
@@ -583,7 +647,7 @@ for x in (-.80, -.05):
 for index, (x, y, radius) in enumerate([
         (.04, -.30, .18), (.27, -.09, .16), (.49, .18, .19), (.72, -.22, .15),
         (.93, .13, .17), (.32, .39, .14), (.67, .43, .16), (1.02, -.42, .13)]):
-    tomato((x, y, radius), radius, index, index % 3 == 0)
+    tomato((x, y, radius * .94), radius, index, index % 3 == 0)
 finish("TomatoBasketSpill")
 
 # Snapped bunting rope with bright triangular pennants tangled on the road.
@@ -742,6 +806,40 @@ for x, z, color in [(-1.04, .99, "Scarlet"), (-.58, .91, "Gold"), (.17, .83, "Sc
                               .02, (x, -.15, z), 0, color, "CanvasDark")
     panel.rotation_euler.x = -math.pi / 2
 finish("BrokenFestivalBarrier")
+
+# Freestanding festival crowd barrier with timber feet and a painted warning rail.
+for side in (-1, 1):
+    x = side * 1.035
+    box((x, 0, .09), (.36, 1.36, .18), "Door")
+    beam((x, -.34, .16), (x, 0, 1.18), .16, .16, "Wood")
+    beam((x, .38, .18), (x, 0, 1.04), .13, .13, "CanvasDark")
+    for z in (.62, 1.07):
+        box((x, -.175, z), (.10, .06, .10), "Slate")
+box((0, -.10, .62), (2.75, .16, .22), "Wood")
+for i in range(7):
+    box(((i - 3) * .38, -.12, 1.095), (.375, .20, .37),
+        "Scarlet" if i % 2 == 0 else "Canvas")
+finish("FestivalTimberBarricade")
+
+# Temporary water storage in a bolted metal cage on a short pallet.
+box((0, 0, .13), (1.65, 1.48, .14), "Wood")
+for x in (-.62, 0, .62):
+    box((x, 0, .033), (.18, 1.42, .076), "Door")
+box((0, 0, .745), (1.40, 1.10, 1.04), "Lime")
+box((0, 0, 1.265), (1.36, 1.06, .10), "Lime")
+cone((-.28, .19, 1.36), .14, .14, .14, "ShutterTeal", sides=10)
+for x in (-.74, .74):
+    for y in (-.62, .62):
+        box((x, y, .74), (.07, .07, 1.11), "Slate")
+    for z in (.32, .66, .99, 1.22):
+        box((x, 0, z), (.055, 1.26, .055), "Chrome")
+for y in (-.62, .62):
+    for z in (.32, .66, .99, 1.22):
+        box((0, y, z), (1.47, .055, .055), "Chrome")
+    for x in (-.31, .31):
+        box((x, y, .76), (.046, .046, .91), "Slate")
+cone((0, -.639, .37), .11, .08, .19, "ShutterTeal", sides=8, rotate=math.pi / 2)
+finish("FestivalWaterTank")
 
 def supply_crate(name, width, depth, height, columns, rows):
     box((0, 0, .08), (width, depth, .16), "Door")
