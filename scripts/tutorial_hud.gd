@@ -115,8 +115,7 @@ func _update_doctor_dialogue() -> void:
 		return
 	var width := minf(720.0, frame.size.x * SUBTITLE_MAX_WIDTH)
 	_doctor_dialogue.set_dialogue(line, width)
-	_doctor_dialogue.position = Vector2(frame.get_center().x - width * 0.5,
-		frame.end.y - SUBTITLE_MARGIN - _doctor_dialogue.size.y)
+	_doctor_dialogue.place_above_player_hud(frame)
 	_doctor_dialogue.modulate.a = alpha
 	var line_id := tutorial.current_line_id()
 	if line_id != _voiced_doctor_line and _doctor_dialogue.is_visible_in_tree():

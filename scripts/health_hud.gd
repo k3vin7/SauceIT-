@@ -18,6 +18,7 @@ const PressKingScript := preload("res://scripts/tomatina_press_king.gd")
 ## letterbox rather than under it.
 
 const HUD_WIDTH := 344.0
+const PLAYER_HUD_TOP_OFFSET := 194.0
 const ENEMY_BAR := Vector2(120.0, 10.0)
 ## How far above the enemy's own top the bar floats, in metres.
 const ENEMY_LIFT := 0.9
@@ -388,7 +389,7 @@ func _draw_player() -> void:
 	draw_string(font, at + Vector2(256.0, 41.0), sauce, HORIZONTAL_ALIGNMENT_RIGHT, 64.0, 13, sauce_color)
 	var status := _bottle_status()
 	if not status.is_empty():
-		var notice := Rect2(panel.position + Vector2(0.0, -86.0), Vector2(HUD_WIDTH, 25.0))
+		var notice := Rect2(panel.position.x, frame.end.y - PLAYER_HUD_TOP_OFFSET, HUD_WIDTH, 25.0)
 		draw_style_box(_plate, notice)
 		var color := UI.ACCENT if status.begins_with("소스 부족") else UI.GOLD
 		draw_string(font, notice.position + Vector2(0.0, 17.0), status,

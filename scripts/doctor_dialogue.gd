@@ -81,6 +81,12 @@ func set_dialogue(line: String, width: float) -> void:
 		_message.position.y + _message.size.y + PADDING * 1.25))
 
 
+func place_above_player_hud(frame: Rect2) -> void:
+	const HUD_GAP := 16.0
+	position = Vector2(frame.get_center().x - size.x * 0.5,
+		frame.end.y - HealthHud.PLAYER_HUD_TOP_OFFSET - HUD_GAP - size.y)
+
+
 func reveal_dialogue() -> void:
 	if is_instance_valid(_reveal):
 		_reveal.kill()

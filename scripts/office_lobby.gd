@@ -519,10 +519,14 @@ func talk_to_doctor() -> String:
 
 func _layout_doctor_dialogue() -> void:
 	var frame := get_viewport().get_visible_rect()
+	if _in_range and is_instance_valid(_range_world):
+		_range_world._layout_view()
+		var player_frame: Rect2 = _range_world._view_layout
+		if player_frame.has_area():
+			frame = player_frame
 	var width := minf(710.0, frame.size.x - 48.0)
 	_doctor_dialogue.set_dialogue(_doctor_line, width)
-	_doctor_dialogue.position = Vector2(frame.get_center().x - width * 0.5,
-		frame.end.y - _doctor_dialogue.size.y - 116.0)
+	_doctor_dialogue.place_above_player_hud(frame)
 
 
 # -- 슬롯머신 ------------------------------------------------------------------
@@ -1118,6 +1122,8 @@ func apply_view(fov_degrees: float, aspect: float) -> void:
 	if is_instance_valid(_range_world):
 		_range_world.apply_view(fov_degrees, aspect)
 	_match_range_view()
+	if is_instance_valid(_doctor_dialogue) and _doctor_dialogue.visible:
+		_layout_doctor_dialogue()
 
 
 func set_fps_display_visible(shown: bool) -> void:
