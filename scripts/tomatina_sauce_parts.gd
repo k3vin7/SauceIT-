@@ -314,15 +314,15 @@ func drop_coin(at: Vector3) -> void:
 	dirty = true
 
 
-## Authority only: `count` coins straight into every purse, with no coin on the
-## ground -- a searched body, the boss. `at` is where they came out of, which the
-## HUD flies them in from (see `note_burst`).
-func grant_coins(count: int, at := Vector3.INF) -> void:
+## Authority only: a direct purse credit. Peer zero shares the award with the team.
+func grant_coins(count: int, at := Vector3.INF, peer := 0) -> void:
 	if count <= 0:
 		return
 	for shooter in world._shooters.values():
-		shooter.coins += count
-	note_burst(at)
+		if peer == 0 or shooter.peer_id == peer:
+			shooter.coins += count
+	if peer == 0 or (world._local != null and world._local.peer_id == peer):
+		note_burst(at)
 	dirty = true
 	world._refresh_refuge_shop()
 

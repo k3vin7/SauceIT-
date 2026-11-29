@@ -342,6 +342,29 @@ func _steer(shooter, brain: Dictionary, goal: Vector3, stop: float, allow_run :=
 	var at: Vector3 = shooter.player.global_position
 	if _flat_distance(at, goal) <= stop:
 		return
+	var at_room := TomatinaMap.safe_room_at(StreetMap.cell_at(at))
+	var goal_room := TomatinaMap.safe_room_at(StreetMap.cell_at(goal))
+	if at_room != goal_room:
+		var room := at_room if at_room >= 0 else goal_room
+		var entrance: Node3D
+		var shortest := INF
+		for door in world._refuge_doors:
+			if door.room_index != room:
+				continue
+			var distance: float = _flat_distance(at, door.global_position) + _flat_distance(door.global_position, goal)
+			if distance < shortest:
+				shortest = distance
+				entrance = door
+		if entrance != null:
+			var same_side := -1.0 if at_room == room else 1.0
+			var step := entrance.global_basis.z * same_side * 1.75
+			if entrance.in_reach(at):
+				if autoplay and not entrance.opened:
+					entrance.set_open(true)
+				if entrance.is_passable():
+					_move_direction(shooter, brain, entrance.global_position - step - at, false)
+				return
+			goal = entrance.global_position + step
 	var aim := goal
 	if not world._nav.line_is_walkable(at, goal):
 		if brain.path_left <= 0.0 or _flat_distance(brain.path_goal, goal) > 4.5:

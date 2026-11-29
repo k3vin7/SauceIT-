@@ -352,13 +352,11 @@ static func refuge_shower_marker_at(room: int) -> Vector3:
 
 
 static func refuge_shop_at(room: int) -> Vector3:
-	return at_cell(Vector2(safe_rooms()[room].position) + Vector2(0.82, 1.62))
+	return refuge_counter_at(room) + Vector3.BACK * 1.65
 
 
-## The middle of the refuge's tent, 1.6 m up -- under the canopy. The shop
-## prompt is pinned here; `refuge_shop_at` stays where the player stands to use it.
-static func refuge_tent_at(room: int) -> Vector3:
-	return at_cell(Vector2(safe_rooms()[room].position) + Vector2(0.82, 0.82)) + Vector3.UP * 1.6
+static func refuge_counter_at(room: int) -> Vector3:
+	return at_cell(Vector2(safe_rooms()[room].position) + Vector2(1.7, 0.53))
 
 
 static func safe_room_at(cell: Vector2i) -> int:
@@ -950,8 +948,6 @@ static func debris_boxes() -> Array[Dictionary]:
 		spill["jumpable"] = true
 		boxes.push_back(spill)
 	for room in SAFE_ROOMS:
-		boxes.push_back(metre_box(Vector2(room.position.x + 0.82, room.position.y + 0.82),
-			Vector3(5.0, 2.4, 3.2), "RefugeTent", CANOPY))
 		for side in [-1.0, 1.0]:
 			var x: float = room.get_center().x + 0.5 + 1.7 * side
 			_add_supply_crate(boxes, Vector2(x, room.end.y - 0.74))

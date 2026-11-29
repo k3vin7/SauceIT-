@@ -1462,7 +1462,15 @@ func _advance_pending_attack(delta: float) -> MayoPlayer:
 	var reach := radius + _target_radius(victim) + contact_reach
 	var gap := Vector2(victim.global_position.x - global_position.x,
 		victim.global_position.z - global_position.z).length()
-	return victim if gap <= reach else null
+	return victim if gap <= reach and _refuge_contact_clear(victim) else null
+
+
+func _refuge_contact_clear(player: MayoPlayer) -> bool:
+	if nav == null or nav.refuge_doors.is_empty():
+		return true
+	var from_room := nav.refuge_at(global_position)
+	var to_room := nav.refuge_at(player.global_position)
+	return from_room == to_room or _has_clear_shot(player, global_position)
 
 
 func _play_death_animation() -> void:
@@ -1912,9 +1920,16 @@ func _choose_pursuit_target(targets: Array, limit: float, target_load: Dictionar
 		var score := distance - (2.5 if current else 0.0)
 		if kind == EnemyKind.TOMATO_GRUNT:
 			score += float(clampi(assigned, 0, 8)) * 0.85
-		if score >= best_score or (not horde_alert
-				and not _has_clear_shot(player, eye, kind == EnemyKind.TOMATO_BRUTE)):
+		if score >= best_score:
 			continue
+		if not horde_alert and not _has_clear_shot(player, eye, kind == EnemyKind.TOMATO_BRUTE):
+			if nav == null or nav.refuge_doors.is_empty():
+				continue
+			var room := nav.refuge_at(player.global_position)
+			var from_room := nav.refuge_at(global_position)
+			if room < 0 or from_room == room \
+					or nav.refuge_door_between(global_position, player.global_position, from_room, room, radius) == null:
+				continue
 		best = player
 		best_score = score
 	return best
@@ -2575,6 +2590,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 	var brute_charge_step := was_charging or is_charging()
 
 	var flat := Vector3.ZERO
+	_guiding_refuge_entry = false
 	if baited:
 		# The bait is walked to the same way a player is -- same router, same
 		# waypoints -- so it rounds the same corners rather than sliding at it.
@@ -2597,7 +2613,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 		* float(special.get("pace", 1.0))
 	if flat.length_squared() > 0.000001:
 		var direction := flat.normalized()
-		if not special.has("flat"):
+		if not special.has("flat") and not _guiding_refuge_entry:
 			direction = _crowd_direction(direction, delta)
 			pace *= _crowd_speed
 		velocity.x = direction.x * pace
@@ -2708,7 +2724,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 	# outside the other's, and any single constant would be wrong for one of
 	# them. `contact_reach` stands in for the unmodelled arms here exactly as it
 	# does flat.
-	if not _reaches_height(target):
+	if not _reaches_height(target) or not _refuge_contact_clear(target):
 		return null
 	if contact_permission.is_valid() and not contact_permission.call(self, target):
 		return null
@@ -2814,9 +2830,23 @@ func _crowd_direction(forward: Vector3, delta := 1.0 / 60.0) -> Vector3:
 	return _crowd_smoothed
 
 
+var _guiding_refuge_entry := false
+
+
 func _step_toward(goal: Vector3, delta: float) -> Vector3:
 	if nav == null:
 		return goal
+	if not nav.refuge_doors.is_empty():
+		var from_room := nav.refuge_at(global_position)
+		var to_room := nav.refuge_at(goal)
+		if from_room != to_room:
+			var door = nav.refuge_door_between(global_position, goal, from_room, to_room, radius)
+			if door == null:
+				return global_position
+			goal = door.crossing_target(global_position, from_room >= 0, radius)
+			if door.in_reach(global_position):
+				_guiding_refuge_entry = true
+				return goal
 	if staged_senses:
 		_direct_left -= delta
 		var new_goal := _direct_goal.distance_squared_to(goal) > 4.0

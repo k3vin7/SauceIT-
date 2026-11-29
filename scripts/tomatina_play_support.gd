@@ -432,6 +432,19 @@ func context_candidates(shooter) -> Array:
 			_candidate(out, shooter, "rescue", teammate.peer_id, down, "동료 구조 · 1초간 움직이지 않기", -4.0,
 				down + Vector3.UP * 0.7)
 	var at := player.global_position
+	for index in world._refuge_doors.size():
+		var door = world._refuge_doors[index]
+		if door.in_reach(at):
+			var handle: Vector3 = door.interaction_point()
+			_candidate(out, shooter, "refuge_door", index, handle,
+				"%s 문 %s" % [door.route_label(), "닫기" if door.opened else "열기"], 0.0, handle)
+	if is_instance_valid(world._refuge_survivors):
+		var survivors = world._refuge_survivors
+		for index in survivors.people.size():
+			var survivor = survivors.people[index]
+			if survivor.in_reach(at):
+				var point: Vector3 = survivor.talk_point()
+				_candidate(out, shooter, "survivor", index, point, survivors.prompt(index), 0.0, point)
 	if is_instance_valid(world._truck_arrival) and is_instance_valid(world._press_king) \
 			and not world._press_king.is_alive() and world._truck_arrival.in_reach(player) \
 			and TomatinaMap.in_rect(world._fire_truck_zone, at):
@@ -463,7 +476,8 @@ func context_candidates(shooter) -> Array:
 	room = world._refuge_shop_in_reach(at)
 	if room >= 0:
 		var shop := TomatinaMap.refuge_shop_at(room)
-		_candidate(out, shooter, "shop", room, shop, "장비 개조", 0.0, TomatinaMap.refuge_tent_at(room))
+		_candidate(out, shooter, "shop", room, shop, "장비 개조", 0.0,
+			TomatinaMap.refuge_counter_at(room) + Vector3.UP * 1.6)
 	var station: int = world.station_in_reach(player)
 	if station >= 0:
 		var supply: Dictionary = world._refill_stations[station]
@@ -514,8 +528,8 @@ func _candidate(out: Array, shooter, kind: String, id: int, at: Vector3, text: S
 	var distance := offset.length()
 	var facing: Vector3 = -world._aim_basis(shooter).z
 	var alignment := facing.dot(offset.normalized()) if distance > 0.01 else 1.0
-	if kind in ["pickup", "shop", "shower", "loot"]:
-		if alignment < -0.1:
+	if kind in ["pickup", "shop", "shower", "loot", "refuge_door", "survivor"]:
+		if alignment < (0.35 if kind == "survivor" else -0.1):
 			return
 		var query := PhysicsRayQueryParameters3D.create(eye, at, 1)
 		query.exclude = [shooter.player.get_rid()]

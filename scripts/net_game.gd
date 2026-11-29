@@ -121,7 +121,7 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## stands there, its keys arriving at a method that throws them away. The tag
 ## rides in the handshake payload so the mismatch is turned away with a reason
 ## before it can become a player.
-const PROTOCOL_VERSION := 41
+const PROTOCOL_VERSION := 45
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const ENEMY_SNAPSHOT_BATCH_SIZE := 36
@@ -3123,6 +3123,17 @@ func _confirm_contact() -> void:
 func request_context_action(kind: String, target: int) -> void:
 	if _online and _joined:
 		_context_action.rpc_id(1, kind, target)
+
+
+func send_refuge_gift(peer: int, survivor_id: int, count: int) -> void:
+	if _online and is_server():
+		_receive_refuge_gift.rpc_id(peer, survivor_id, count)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_refuge_gift(survivor_id: int, count: int) -> void:
+	if _world_ready():
+		world.receive_refuge_gift(survivor_id, count)
 
 
 @rpc("any_peer", "call_remote", "reliable")
