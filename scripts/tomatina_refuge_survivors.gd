@@ -6,6 +6,11 @@ const UI := preload("res://scripts/sauce_ui.gd")
 const DOCTOR := preload("res://scripts/doctor_dialogue.gd")
 const STAIN := preload("res://scripts/tomatina_survivor_stains.gdshader")
 const TALK_REACH := 2.8
+const SAUCE_HIT_LAYER := 1 << 17
+const NEARBY_REFRESH := 0.20
+const ANIMATION_DISTANCE_SQUARED := 24.0 ** 2
+const BENCH_SIZE := Vector3(1.83, 0.57, 0.76)
+const BENCH_CENTRE := Vector3(0, 0.285, -0.16)
 const WRAPS := {
 	"wrist": ["Fore.R", 0.21, 0.128, 0.14],
 	"arm": ["Upper.L", 0.24, 0.156, 0.21],
@@ -15,6 +20,20 @@ const WRAPS := {
 	"ankle": ["Shin.L", 0.28, 0.165, 0.15],
 }
 const CUES := DOCTOR.VoiceCue
+const SAUCE_REACTIONS := {
+	"루시아": [CUES.SCOLD, "제 얼굴에 쏜 건 봤어요. 과실 비율은 그쪽이 100이에요. 이번엔 계단 핑계도 못 대요."],
+	"파블로": [CUES.GRUMBLE, "어쩔 수 없네요. 다시 씻으러 가야겠어요. 이제 스파게티 냄새는 두 배겠네요."],
+	"알바": [CUES.SCOLD, "벽에 시범으로 뿌리라고요. 제 어깨에다가 주의 표시를 칠하라는 뜻이 아니잖아요."],
+	"이네스": [CUES.SCOLD, "막 씻었는데 또 묻었잖아요! 관리자 나오라고 해요. 이번에는 그 소스통도 같이 데려오고요."],
+	"라울": [CUES.GRUMBLE, "어얼 수 업네오. 다시 씨으러 가야게써오. 이으 더 빠지며 그때는 항이할 거예오."],
+	"카르멘": [CUES.CURIOUS, "제 손에 토마토 하나만 있었으면 하네요. 방금 누구 앞으로 던질지도 정했고요."],
+	"하비에르": [CUES.CHUCKLE, "토마토 축제니까 묻는 건 당연하죠. 의자가 공짜인 것도 이제 설명이 되네요."],
+	"누리아": [CUES.AFFIRM, "토마토 축제니까 묻는 건 당연하죠. 이제 호스 시범은 본인이 받으시는 거예요."],
+	"디에고": [CUES.GRUMBLE, "부축해 주러 온 줄 알았더니 소스 서비스였군요. 이번 별점은 하나예요."],
+	"마테오": [CUES.AFFIRM, "급수대에서 일해 봐서 아는데, 사람한테 뿌렸으면 물도 좀 가져다주면 좋거든요."],
+	"엘레나": [CUES.SCOLD, "무릎 때문에 못 일어나는 거 아시죠? 이젠 이 의자째로 따라가서 따질 거예요."],
+	"세르히오": [CUES.GRUMBLE, "제 손에 토마토 하나만 있었으면 좋겠네요. 팔이 안 되면 반대 손으로 던지면 되죠."],
+}
 ## Seat X and Z in cells, then yaw. Negative offsets are measured from the far wall.
 const SEATS := [
 	[Vector3(0.83, 3.18, PI * 0.5), Vector3(-0.78, 2.05, -PI * 0.5), Vector3(2.94, 1.05, 0)],
@@ -87,17 +106,24 @@ const PEOPLE := [
 	],
 ]
 
+class SauceTarget extends StaticBody3D:
+	var survivor_id: int
+
+
 class Survivor extends Node3D:
 	var person: Dictionary
 	var room_index: int
 	var skeleton: Skeleton3D
 	var body_bone: int
+	var breath_axis: Vector3
+	var breath_rest: Quaternion
 	var head_bone: int
 	var mouth_bone: int
 	var head_rest: Quaternion
 	var mouth_rest: Vector3
 	var phase := 0.0
 	var replying := 0.0
+	var stain_materials: Array[ShaderMaterial] = []
 
 	func talk_point() -> Vector3:
 		return global_position + Vector3.UP * 1.63
@@ -105,10 +131,24 @@ class Survivor extends Node3D:
 	func in_reach(at: Vector3) -> bool:
 		return talk_point().distance_squared_to(at) <= TALK_REACH * TALK_REACH
 
+	func stop_reply() -> void:
+		if replying > 0.0:
+			replying = 0.0
+			skeleton.set_bone_pose_scale(mouth_bone, mouth_rest)
+
 
 var world: Node3D
 var people: Array[Survivor] = []
+var _room_people: Dictionary[int, PackedInt32Array] = {}
+var _no_survivors := PackedInt32Array()
+var _bench_meshes: Array[ArrayMesh] = [null, null]
+var _bench_shape := BoxShape3D.new()
+var _nearby: Array[Survivor] = []
+var _nearby_clock := 0.0
 var claimed_rooms := 0
+var sauce_marks: Dictionary[int, int] = {}
+var _first_hits: Dictionary[Vector2i, bool] = {}
+var _pending_reactions: Dictionary[int, bool] = {}
 var _panel: PanelContainer
 var _speaker: Label
 var _line: Label
@@ -120,9 +160,14 @@ var _page := 0
 var _seconds := 0.0
 
 
+func _ready() -> void:
+	_bench_shape.size = BENCH_SIZE
+
+
 func build_room(room: Rect2i, index: int) -> void:
 	if index >= PEOPLE.size():
 		return
+	var indices := PackedInt32Array()
 	for side in PEOPLE[index].size():
 		var survivor := Survivor.new()
 		survivor.name = "Survivor%d" % people.size()
@@ -138,25 +183,69 @@ func build_room(room: Rect2i, index: int) -> void:
 		survivor.position = TomatinaMap.at_cell(Vector2(room.position) + seat)
 		survivor.rotation.y = placement.z
 		add_child(survivor)
+		indices.append(people.size())
+		_build_sauce_target(survivor, people.size())
 		people.append(survivor)
 		_build_recovery_seat(survivor, side)
 		_build_guest(survivor, side)
+	_room_people[index] = indices
+
+
+func people_in_room(index: int) -> PackedInt32Array:
+	return _room_people.get(index, _no_survivors)
+
+
+func _build_sauce_target(survivor: Survivor, id: int) -> void:
+	# Hit by sauce rays only. Players still move around the existing bench collider.
+	var target := SauceTarget.new()
+	target.name = "SauceTarget"
+	target.survivor_id = id
+	target.collision_layer = SAUCE_HIT_LAYER
+	target.collision_mask = 0
+	target.add_to_group("mayo_contaminable")
+	var torso := REFUGE.box_shape(Vector3(1.00, 0.72, 0.66))
+	torso.position = Vector3(0, 1.00, -0.05)
+	target.add_child(torso)
+	var head := REFUGE.box_shape(Vector3(0.89, 0.67, 0.74))
+	head.position = Vector3(0, 1.64, -0.07)
+	target.add_child(head)
+	var knees := REFUGE.box_shape(Vector3(0.78, 0.42, 0.45))
+	knees.position = Vector3(0, 0.61, 0.31)
+	target.add_child(knees)
+	survivor.add_child(target)
 
 
 func _build_recovery_seat(survivor: Survivor, side: int) -> void:
-	var wood := REFUGE.finish(Color("645044"))
-	var canvas := REFUGE.finish(Color("797d66"))
-	REFUGE.box(survivor, "Bench", Vector3(0, 0.285, -0.16), Vector3(1.83, 0.57, 0.76), wood, true)
-	REFUGE.box(survivor, "SeatPad", Vector3(0, 0.60, -0.16), Vector3(1.77, 0.066, 0.71), canvas)
+	var variant := 0 if side == 0 else 1
+	if _bench_meshes[variant] == null:
+		_bench_meshes[variant] = _bake_bench(0.67 if variant == 0 else -0.67)
+	var visual := MeshInstance3D.new()
+	visual.name = "RecoverySeat"
+	visual.mesh = _bench_meshes[variant]
+	survivor.add_child(visual)
+	var body := StaticBody3D.new()
+	body.collision_mask = 0
+	body.position = BENCH_CENTRE
+	var shape := CollisionShape3D.new()
+	shape.shape = _bench_shape
+	body.add_child(shape)
+	survivor.add_child(body)
+
+
+static func _bake_bench(kit_x: float) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wood := Color("645044")
+	REFUGE.append_colored_box(surface, BENCH_CENTRE, BENCH_SIZE, wood)
+	REFUGE.append_colored_box(surface, Vector3(0, 0.60, -0.16), Vector3(1.77, 0.066, 0.71), Color("797d66"))
 	for x in [-0.73, 0.73]:
-		REFUGE.box(survivor, "BackrestPost", Vector3(x, 0.73, -0.54), Vector3(0.09, 0.64, 0.11), wood)
-	REFUGE.box(survivor, "Backrest", Vector3(0, 0.97, -0.56), Vector3(1.83, 0.28, 0.10), wood)
-	var kit_x := 0.67 if side == 0 else -0.67
-	REFUGE.box(survivor, "AidKit", Vector3(kit_x, 0.76, -0.04), Vector3(0.42, 0.26, 0.41),
-		REFUGE.finish(Color("b2ac8b")))
-	var mark := REFUGE.finish(Color("884e4a"))
-	REFUGE.box(survivor, "AidKitMark", Vector3(kit_x, 0.76, 0.169), Vector3(0.155, 0.047, 0.014), mark)
-	REFUGE.box(survivor, "AidKitMark", Vector3(kit_x, 0.76, 0.178), Vector3(0.045, 0.15, 0.013), mark)
+		REFUGE.append_colored_box(surface, Vector3(x, 0.73, -0.54), Vector3(0.09, 0.64, 0.11), wood)
+	REFUGE.append_colored_box(surface, Vector3(0, 0.97, -0.56), Vector3(1.83, 0.28, 0.10), wood)
+	REFUGE.append_colored_box(surface, Vector3(kit_x, 0.76, -0.04), Vector3(0.42, 0.26, 0.41), Color("b2ac8b"))
+	var mark := Color("884e4a")
+	REFUGE.append_colored_box(surface, Vector3(kit_x, 0.76, 0.169), Vector3(0.155, 0.047, 0.014), mark)
+	REFUGE.append_colored_box(surface, Vector3(kit_x, 0.76, 0.178), Vector3(0.045, 0.15, 0.013), mark)
+	return REFUGE.commit_colored_mesh(surface, true)
 
 
 func _build_guest(survivor: Survivor, side: int) -> void:
@@ -188,13 +277,15 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 				stain_zone = 2
 			"Lip": tint = skin.lerp(Color("77443c"), 0.45)
 			_: continue
-		if not clean and stain_zone >= 0:
+		if stain_zone >= 0:
 			var stains := ShaderMaterial.new()
 			stains.shader = STAIN
 			stains.set_shader_parameter("base_color", tint)
 			stains.set_shader_parameter("zone", stain_zone)
 			stains.set_shader_parameter("pattern", float(people.size()) * 2.17)
+			stains.set_shader_parameter("existing_stain", not clean)
 			mesh.set_surface_override_material(surface, stains)
+			survivor.stain_materials.append(stains)
 			continue
 		var material := original.duplicate() as StandardMaterial3D
 		material.albedo_color = tint
@@ -207,6 +298,10 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 	var skeleton := guest.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	survivor.skeleton = skeleton
 	survivor.body_bone = skeleton.find_bone("Body")
+	var body_axes := skeleton.get_bone_global_rest(survivor.body_bone).basis.get_rotation_quaternion()
+	survivor.breath_axis = body_axes.inverse() * Vector3.RIGHT
+	survivor.breath_rest = skeleton.get_bone_rest(survivor.body_bone).basis.get_rotation_quaternion() \
+		* Quaternion(survivor.breath_axis, deg_to_rad(10.0))
 	survivor.head_bone = skeleton.find_bone("Head")
 	survivor.mouth_bone = skeleton.find_bone("Mouth")
 	var dressing: Array = WRAPS[survivor.person.injury]
@@ -300,19 +395,62 @@ func talk(index: int) -> bool:
 	if _panel == null or index < 0 or index >= people.size():
 		return false
 	var survivor := people[index]
-	_page = (_page + 1) % survivor.person.lines.size() if _active == index else 0
+	if not _nearby.has(survivor):
+		_nearby.append(survivor)
+	var reacts := _pending_reactions.erase(index)
+	_page = -1 if reacts else ((_page + 1) % survivor.person.lines.size() if _active == index else 0)
 	if _active >= 0:
-		people[_active].replying = 0.0
+		people[_active].stop_reply()
 	_active = index
 	_speaker.text = survivor.person.name
-	_line.text = survivor.person.lines[_page]
+	var cue: int
+	if reacts:
+		var reaction: Array = SAUCE_REACTIONS[survivor.person.name]
+		_line.text = reaction[1]
+		cue = reaction[0]
+	else:
+		_line.text = survivor.person.lines[_page]
+		cue = survivor.person.voice[_page]
 	_pending_thanks = false
 	_thanks.hide()
 	_seconds = clampf(3.4 + _line.text.length() * 0.082, 4.0, 8.0)
 	survivor.replying = minf(_seconds - 1.0, 1.2 + _line.text.length() * 0.055)
 	_panel.show()
-	_play_voice(survivor, survivor.person.voice[_page], 1.0 if _page == 0 else 0.98)
-	return _page == 0
+	_play_voice(survivor, cue, 1.0 if _page <= 0 else 0.98)
+	return reacts or _page == 0
+
+
+func register_hit(index: int, peer: int, sauce: int) -> bool:
+	apply_sauce(index, sauce)
+	var hit := Vector2i(peer, index)
+	if _first_hits.has(hit):
+		return false
+	_first_hits[hit] = true
+	return true
+
+
+func queue_reaction(index: int) -> void:
+	if index >= 0 and index < people.size():
+		_pending_reactions[index] = true
+
+
+func apply_sauce(index: int, sauce: int) -> void:
+	if index < 0 or index >= people.size() or sauce < 0 or sauce >= world.SAUCE_TINTS.size():
+		return
+	if sauce_marks.get(index, -1) == sauce:
+		return
+	sauce_marks[index] = sauce
+	for material in people[index].stain_materials:
+		material.set_shader_parameter("sprayed_sauce", world.SAUCE_TINTS[sauce])
+
+
+func reset_sauce() -> void:
+	for index in sauce_marks:
+		for material in people[index].stain_materials:
+			material.set_shader_parameter("sprayed_sauce", Color.TRANSPARENT)
+	sauce_marks.clear()
+	_first_hits.clear()
+	_pending_reactions.clear()
 
 
 func _play_voice(survivor: Survivor, cue: int, emphasis: float) -> void:
@@ -362,7 +500,7 @@ func _play_pending_thanks() -> void:
 func dismiss() -> void:
 	if _active < 0:
 		return
-	people[_active].replying = 0.0
+	people[_active].stop_reply()
 	_active = -1
 	_panel.hide()
 
@@ -378,17 +516,26 @@ func _process(delta: float) -> void:
 				or world.is_cinematic_active() or player.state != MayoPlayer.State.NORMAL \
 				or people[_active].global_position.distance_squared_to(player.global_position) > 4.5 ** 2:
 			dismiss()
-	for survivor in people:
-		if survivor.global_position.distance_squared_to(player.global_position) > 24.0 ** 2:
-			continue
+	_nearby_clock -= delta
+	if _nearby_clock <= 0.0:
+		_nearby_clock = NEARBY_REFRESH
+		_nearby.clear()
+		var position := player.global_position
+		for survivor in people:
+			if survivor.global_position.distance_squared_to(position) <= ANIMATION_DISTANCE_SQUARED:
+				_nearby.append(survivor)
+	for survivor in _nearby:
 		survivor.phase += delta
-		survivor.replying = maxf(0.0, survivor.replying - delta)
 		var breathing := sin(survivor.phase * 2.3)
-		_pose(survivor.skeleton, survivor.body_bone, 10.0 + breathing * 1.35)
-		var answering := survivor.replying > 0.0
+		survivor.skeleton.set_bone_pose_rotation(survivor.body_bone, survivor.breath_rest \
+			* Quaternion(survivor.breath_axis, breathing * deg_to_rad(1.35)))
+		if survivor.replying > 0.0:
+			if survivor.replying <= delta:
+				survivor.stop_reply()
+			else:
+				survivor.replying -= delta
+				var jaw := survivor.mouth_rest
+				jaw.y += 0.18 * (1.0 + sin(survivor.phase * 18.0))
+				survivor.skeleton.set_bone_pose_scale(survivor.mouth_bone, jaw)
 		survivor.skeleton.set_bone_pose_rotation(survivor.head_bone,
-			survivor.head_rest * Quaternion(Vector3.RIGHT, -0.085 if answering else breathing * 0.023))
-		var jaw := survivor.mouth_rest
-		if answering:
-			jaw.y += 0.18 * (1.0 + sin(survivor.phase * 18.0))
-		survivor.skeleton.set_bone_pose_scale(survivor.mouth_bone, jaw)
+			survivor.head_rest * Quaternion(Vector3.RIGHT, -0.085 if survivor.replying > 0.0 else breathing * 0.023))

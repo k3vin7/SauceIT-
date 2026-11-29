@@ -20,6 +20,7 @@ var _plaster := finish(Color("c3ae92"))
 var _masonry := finish(Color("776b5b"))
 var _timber := finish(Color("523c32"))
 var _steel := finish(Color("26373a"))
+static var _vertex_color_finishes: Array[StandardMaterial3D] = [null, null]
 
 
 func build(room: Rect2i, index: int) -> void:
@@ -82,18 +83,18 @@ func _wall_section(wall: Node3D, start: float, end: float, accent: StandardMater
 		var repairs := SurfaceTool.new()
 		repairs.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for index in 4:
-			_add_board(repairs, Vector3(x + (index - 1.5) * 0.46, 4.59 + sin(index * 2.1) * 0.12, 0.32),
+			append_colored_box(repairs, Vector3(x + (index - 1.5) * 0.46, 4.59 + sin(index * 2.1) * 0.12, 0.32),
 				Vector3(0.4, 1.28 - 0.07 * index, 0.15), Color("775943").lightened(index * 0.06),
 				(index - 1.5) * 0.045)
-		_add_board(repairs, Vector3(x, 4.53, 0.43), Vector3(1.96, 0.17, 0.11), Color("503d31"), -0.09)
+		append_colored_box(repairs, Vector3(x, 4.53, 0.43), Vector3(1.96, 0.17, 0.11), Color("503d31"), -0.09)
 		for index in 3:
-			_add_board(repairs, Vector3(x + (index - 1) * 0.60, 0.58, 0.31),
+			append_colored_box(repairs, Vector3(x + (index - 1) * 0.60, 0.58, 0.31),
 				Vector3(0.57, 1.15 + 0.12 * (index % 2), 0.10), Color("7c7664").darkened(index * 0.08),
 				(index - 1) * 0.045)
 		_board_mesh(wall, "SalvagedWallRepairs", repairs)
 
 
-static func _add_board(surface: SurfaceTool, at: Vector3, size: Vector3, tint: Color, angle := 0.0) -> void:
+static func append_colored_box(surface: SurfaceTool, at: Vector3, size: Vector3, tint: Color, angle := 0.0) -> void:
 	var board := BoxMesh.new()
 	board.size = size
 	var arrays := board.get_mesh_arrays()
@@ -106,13 +107,21 @@ static func _add_board(surface: SurfaceTool, at: Vector3, size: Vector3, tint: C
 	surface.append_from(mesh, 0, Transform3D(Basis(Vector3.BACK, angle), at))
 
 
+static func commit_colored_mesh(surface: SurfaceTool, srgb := false) -> ArrayMesh:
+	var variant := int(srgb)
+	if _vertex_color_finishes[variant] == null:
+		var material := finish(Color.WHITE)
+		material.vertex_color_use_as_albedo = true
+		material.vertex_color_is_srgb = srgb
+		_vertex_color_finishes[variant] = material
+	surface.set_material(_vertex_color_finishes[variant])
+	return surface.commit()
+
+
 static func _board_mesh(parent: Node3D, title: String, surface: SurfaceTool) -> void:
-	var material := finish(Color.WHITE)
-	material.vertex_color_use_as_albedo = true
-	surface.set_material(material)
 	var visual := MeshInstance3D.new()
 	visual.name = title
-	visual.mesh = surface.commit()
+	visual.mesh = commit_colored_mesh(surface)
 	parent.add_child(visual)
 
 
@@ -162,18 +171,18 @@ func _build_door(door: Door, slide_side: float, exterior: String, interior: Stri
 	door.add_child(leaf)
 	var panel := SurfaceTool.new()
 	panel.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_board(panel, Vector3.UP * (DOOR_HEIGHT * 0.5), Vector3(3.78, 3.39, 0.10), Color("493e33"))
+	append_colored_box(panel, Vector3.UP * (DOOR_HEIGHT * 0.5), Vector3(3.78, 3.39, 0.10), Color("493e33"))
 	for index in 8:
 		var shade := Color("71634d").lightened(0.045 * ((index * 3) % 5))
-		_add_board(panel, Vector3((index - 3.5) * 0.48, DOOR_HEIGHT * 0.5 + 0.018, 0),
+		append_colored_box(panel, Vector3((index - 3.5) * 0.48, DOOR_HEIGHT * 0.5 + 0.018, 0),
 			Vector3(0.472, DOOR_HEIGHT - 0.065, 0.16), shade)
 	for side: float in [-1.0, 1.0]:
 		for y: float in [0.56, 2.74]:
-			_add_board(panel, Vector3(0, y, side * 0.106), Vector3(3.72, 0.21, 0.085), Color("493c30"))
-		_add_board(panel, Vector3(0, 1.65, side * 0.113), Vector3(3.67, 0.18, 0.082), Color("66513d"), 0.57)
-		_add_board(panel, Vector3(-slide_side * 1.22, 1.53, side * 0.18),
+			append_colored_box(panel, Vector3(0, y, side * 0.106), Vector3(3.72, 0.21, 0.085), Color("493c30"))
+		append_colored_box(panel, Vector3(0, 1.65, side * 0.113), Vector3(3.67, 0.18, 0.082), Color("66513d"), 0.57)
+		append_colored_box(panel, Vector3(-slide_side * 1.22, 1.53, side * 0.18),
 			Vector3(0.18, 0.52, 0.20), Color("383b35"))
-		_add_board(panel, Vector3(side * 1.30, DOOR_HEIGHT - 0.05, 0),
+		append_colored_box(panel, Vector3(side * 1.30, DOOR_HEIGHT - 0.05, 0),
 			Vector3(0.23, 0.27, 0.21), Color("383b35"))
 	_board_mesh(leaf, "PlankDoor", panel)
 	var body := StaticBody3D.new()
@@ -241,7 +250,7 @@ class Door extends Node3D:
 	var authoritative := true
 	var _travel := 0.0
 	var _blocker: CollisionShape3D
-	var _occupancy := BoxShape3D.new()
+	var _occupancy := PhysicsShapeQueryParameters3D.new()
 	var _leaf: Node3D
 	var _slide_distance := 0.0
 
@@ -249,7 +258,10 @@ class Door extends Node3D:
 		_blocker = blocker
 		_leaf = leaf
 		_slide_distance = slide_side * (DOOR_WIDTH + 0.15)
-		_occupancy.size = Vector3(DOOR_WIDTH + 0.08, DOOR_HEIGHT, 0.48)
+		var space := BoxShape3D.new()
+		space.size = Vector3(DOOR_WIDTH + 0.08, DOOR_HEIGHT, 0.48)
+		_occupancy.shape = space
+		_occupancy.collision_mask = ACTOR_MASK
 		set_physics_process(false)
 
 	func in_reach(at: Vector3) -> bool:
@@ -304,8 +316,5 @@ class Door extends Node3D:
 			set_physics_process(false)
 
 	func _occupied() -> bool:
-		var query := PhysicsShapeQueryParameters3D.new()
-		query.shape = _occupancy
-		query.transform = global_transform.translated_local(_blocker.position)
-		query.collision_mask = ACTOR_MASK
-		return not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+		_occupancy.transform = global_transform.translated_local(_blocker.position)
+		return not get_world_3d().direct_space_state.intersect_shape(_occupancy, 1).is_empty()

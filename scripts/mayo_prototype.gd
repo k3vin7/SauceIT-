@@ -1334,6 +1334,7 @@ const BREAKOUT_BREACH_CUE := 23
 const BREAKOUT_TAG := -994
 const REFUGE_DOOR_TAG := -993
 const REFUGE_GIFT_TAG := -992
+const REFUGE_STAIN_TAG := -991
 const TomatinaRefuge := preload("res://scripts/tomatina_refuge.gd")
 const RefugeSurvivors := preload("res://scripts/tomatina_refuge_survivors.gd")
 var _refuge_doors: Array[TomatinaRefuge.Door] = []
@@ -3596,6 +3597,7 @@ func reset_for_join() -> void:
 	if is_instance_valid(_refuge_survivors):
 		_refuge_survivors.dismiss()
 		_refuge_survivors.claimed_rooms = 0
+		_refuge_survivors.reset_sauce()
 	if _refuge_shop_room >= 0:
 		_close_refuge_shop()
 	for peer_id in _shooters.keys():
@@ -8149,31 +8151,29 @@ func _advance_enemies(delta: float) -> void:
 		targets.push_back(shooter.player)
 	var encounter_targets := [[], [], [], []]
 	var encounter_bounds: Array[Rect2] = [Rect2(), Rect2(), Rect2(), Rect2()]
-	var refuge_targets: Array[Array] = []
+	var refuge_targets: Dictionary[int, Array] = {}
 	var alley_targets := []
 	var indices: Variant = _enemies.size()
 	if map_kind == MapKind.TOMATINA:
 		_update_tomatina_checkpoint(targets)
-		for index in TomatinaMap.safe_rooms().size():
-			refuge_targets.append([])
-		var entrances := PackedInt32Array()
-		entrances.resize(refuge_targets.size())
-		for door in _refuge_doors:
-			if door.opened and door.is_passable() and door.encounter >= 0:
-				entrances[door.room_index] |= 1 << door.encounter
+		var entrances: Dictionary[int, int] = {}
 		for player: MayoPlayer in targets:
 			var position := player.global_position
 			var room := _nav.refuge_at(position)
+			if room >= 0:
+				if not refuge_targets.has(room):
+					refuge_targets[room] = []
+					entrances[room] = _nav.open_refuge_encounters(room)
+				refuge_targets[room].append(player)
+				for entrance_leg in encounter_targets.size():
+					if entrances[room] & (1 << entrance_leg):
+						_add_encounter_target(encounter_targets, encounter_bounds, entrance_leg, player)
+				continue
 			var leg := TomatinaMap.encounter_at(StreetMap.cell_at(position))
 			if leg >= 0:
 				_add_encounter_target(encounter_targets, encounter_bounds, leg, player)
 				if leg == 3 and not TomatinaMap.in_rect(_plaza_rect, position):
 					alley_targets.push_back(player)
-			elif room >= 0:
-				refuge_targets[room].append(player)
-				for entrance_leg in encounter_targets.size():
-					if entrances[room] & (1 << entrance_leg):
-						_add_encounter_target(encounter_targets, encounter_bounds, entrance_leg, player)
 		if not _horde_spawned:
 			_advance_alley_ambushes(encounter_targets)
 		for breakout in _street_breakouts:
@@ -8229,15 +8229,19 @@ func _advance_enemies(delta: float) -> void:
 				elif leg == 3:
 					chasing = alley_targets
 			var at := enemy.global_position
-			var room := _nav.refuge_at(at)
-			if room >= 0 and not refuge_targets[room].is_empty():
-				chasing = refuge_targets[room]
+			var room := -1
+			if not refuge_targets.is_empty():
+				room = _nav.refuge_at(at)
+				if refuge_targets.has(room):
+					chasing = refuge_targets[room]
 			if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
 				if enemy.vanished or enemy._rested:
 					continue
 				var reach := enemy.sight_range + 1.0
 				var can_sense := not chasing.is_empty() and (room >= 0 \
 					or encounter_bounds[leg].grow(reach).has_point(Vector2(at.x, at.z)))
+				if not can_sense and not chasing.is_empty() and refuge_targets.is_empty():
+					can_sense = _nav.refuge_at(at) >= 0
 				if can_sense and chasing.size() > 1:
 					# A split team can enclose a long, empty stretch of street.
 					can_sense = false
@@ -9276,6 +9280,16 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		shooter: Shooter, damaging := true, stored_sauce := -1, damage := -1.0,
 		impact_direction := Vector3.ZERO, brush := ContaminationGrid.BRUSH_POOL) -> void:
 	var sauce := shooter.sauce_kind if stored_sauce < 0 else stored_sauce
+	if surface is RefugeSurvivors.SauceTarget:
+		var id := (surface as RefugeSurvivors.SauceTarget).survivor_id
+		if not damaging:
+			_refuge_survivors.apply_sauce(id, sauce)
+		elif _refuge_survivors.register_hit(id, shooter.peer_id, sauce):
+			if shooter == _local:
+				_refuge_survivors.queue_reaction(id)
+			else:
+				_net.send_refuge_reaction(shooter.peer_id, id)
+		return
 	var directional := map_kind == MapKind.TOMATINA and brush == ContaminationGrid.BRUSH_POOL \
 		and not impact_direction.is_zero_approx()
 	if surface is ContaminableObject:
@@ -13138,6 +13152,9 @@ func tomatina_status() -> PackedFloat64Array:
 		data.append_array(PackedFloat64Array([REFUGE_DOOR_TAG, open_doors]))
 	if is_instance_valid(_refuge_survivors):
 		data.append_array(PackedFloat64Array([REFUGE_GIFT_TAG, _refuge_survivors.claimed_rooms]))
+		for id in _refuge_survivors.sauce_marks:
+			var sauce := _refuge_survivors.sauce_marks[id]
+			data.append_array(PackedFloat64Array([REFUGE_STAIN_TAG, (id << 3) | sauce]))
 	if is_instance_valid(_press_king):
 		data.append_array(PackedFloat64Array([PRESS_KING_WASH_TAG, _press_king.wash_progress()]))
 	if _finale_elapsed >= FINALE_DURATION and not is_instance_valid(_press_king):
@@ -13202,6 +13219,11 @@ func apply_tomatina_status(data: PackedFloat64Array) -> void:
 			if is_instance_valid(_refuge_survivors):
 				_refuge_survivors.claimed_rooms |= int(data[at + 1])
 			continue
+		if data[at] == REFUGE_STAIN_TAG:
+			if is_instance_valid(_refuge_survivors):
+				var stain := int(data[at + 1])
+				_refuge_survivors.apply_sauce(stain >> 3, stain & 7)
+			continue
 		if data[at] == HOSE_PENDING_TAG:
 			_hose_wave_pending = int(data[at + 1])
 			continue
@@ -13224,6 +13246,11 @@ func apply_tomatina_status(data: PackedFloat64Array) -> void:
 			_hose_users[-int(data[at]) - 1] = int(data[at + 1])
 			continue
 	_update_stage_objective()
+
+
+func receive_refuge_reaction(survivor_id: int) -> void:
+	if is_instance_valid(_refuge_survivors):
+		_refuge_survivors.queue_reaction(survivor_id)
 
 
 func receive_refuge_gift(survivor_id: int, count: int) -> void:

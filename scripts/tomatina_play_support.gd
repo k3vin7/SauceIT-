@@ -440,7 +440,8 @@ func context_candidates(shooter) -> Array:
 				"%s 문 %s" % [door.route_label(), "닫기" if door.opened else "열기"], 0.0, handle)
 	if is_instance_valid(world._refuge_survivors):
 		var survivors = world._refuge_survivors
-		for index in survivors.people.size():
+		var room: int = world._nav.refuge_at(at)
+		for index in survivors.people_in_room(room):
 			var survivor = survivors.people[index]
 			if survivor.in_reach(at):
 				var point: Vector3 = survivor.talk_point()
