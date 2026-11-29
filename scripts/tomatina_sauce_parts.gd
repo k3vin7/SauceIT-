@@ -540,6 +540,7 @@ func advance_projectiles(delta: float, authority: bool) -> void:
 		return
 	var space := get_world_3d().direct_space_state
 	var query := _projectile_ray
+	query.collision_mask = world.GAMEPLAY_RAY_MASK
 	query.collide_with_areas = true
 	var self_exclusions: Dictionary[int, Array] = {}
 	var last_peer := -1

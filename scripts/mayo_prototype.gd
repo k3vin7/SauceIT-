@@ -3465,7 +3465,7 @@ func _build_world() -> void:
 		_floor.tile_sample_margin = 2
 		_floor.upload_tiles_per_frame = 1
 		if TomatinaMap.street_profile_enabled():
-			_floor.terrain_height = TomatinaMap.STREET_PROFILE.height_at
+			_floor.terrain_height = TomatinaMap.ground_height
 			_floor.terrain_regions = TomatinaMap.STREET_PROFILE.relief_bounds()
 		TomatinaVillageArt.configure_pavement(_floor)
 	add_child(_floor)
@@ -3859,6 +3859,8 @@ func _create_shooter(peer_id: int, is_local: bool, slot := 0) -> Shooter:
 	shooter.player = PlayerScript.new()
 	if map_kind == MapKind.TOMATINA:
 		shooter.player.set_collision_layer_value(SauceParts.MORTAR_PREVIEW_ACTOR_LAYER, true)
+		if not practice_range:
+			shooter.player.collision_mask |= TomatinaMap.BOUNDARY_GUARD_MASK
 	shooter.player.peer_id = peer_id
 	# The name is the address the network state is applied through, so it must
 	# be derived from the peer id and nothing else.
@@ -5839,6 +5841,20 @@ func _build_tomatina_arcade_solids(has_art: bool) -> void:
 	_create_wall(corner.name, corner.position, corner.size, corner.color)
 
 
+func _build_tomatina_boundary_guard() -> void:
+	var shell := ConcavePolygonShape3D.new()
+	shell.set_faces(TomatinaMap.boundary_guard_faces())
+	shell.backface_collision = true
+	var collider := CollisionShape3D.new()
+	collider.shape = shell
+	var boundary := StaticBody3D.new()
+	boundary.name = "TomatinaBoundaryGuard"
+	boundary.collision_layer = TomatinaMap.BOUNDARY_GUARD_MASK
+	boundary.collision_mask = 0
+	boundary.add_child(collider)
+	add_child(boundary)
+
+
 func _build_tomatina() -> void:
 	_sauce_parts = SauceParts.new()
 	_sauce_parts.name = "SauceParts"
@@ -5851,6 +5867,8 @@ func _build_tomatina() -> void:
 	var parked_trucks := TomatinaMap.parked_trucks()
 	var truck := TomatinaMap.fire_truck_box()
 	var charge_props := {}
+	if not practice_range:
+		_build_tomatina_boundary_guard()
 	for box in TomatinaMap.boundary_boxes():
 		# 연습장의 벽은 사무실의 벽과 물건들이다: 그 위에 자국만 얹는다.
 		_create_wall("TomatinaWall%02d" % _walls.size(), box["position"], box["size"],
@@ -7420,7 +7438,7 @@ func _advance_spits(delta: float) -> void:
 			var gravity_step := Vector3.DOWN * PressKing.LOB_GRAVITY * delta
 			to += gravity_step * delta * 0.5
 			spit.velocity += gravity_step
-		var query := PhysicsRayQueryParameters3D.create(from, to)
+		var query := PhysicsRayQueryParameters3D.create(from, to, GAMEPLAY_RAY_MASK)
 		query.collide_with_areas = false
 		if spit.spitter != null and is_instance_valid(spit.spitter):
 			query.exclude = [spit.spitter.get_rid()]
@@ -7822,6 +7840,7 @@ func tutorial_is_solo() -> bool:
 ## The layer a body goes on once it is down: one nothing walks into, and one the
 ## stream's raycast still finds, so a corpse can be painted but cannot be leant on.
 const CORPSE_LAYER := 2
+const GAMEPLAY_RAY_MASK := 0xffffffff ^ TomatinaMap.BOUNDARY_GUARD_MASK
 
 
 ## Takes a body that is down out of everybody's way.
@@ -9095,7 +9114,7 @@ func cast_sauce_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryPara
 func _target_along_aim(shooter: Shooter, reach: float) -> Vector3:
 	var eye := shooter.aim_pivot.global_position
 	var end := eye + shooter.attack_direction * reach
-	var query := PhysicsRayQueryParameters3D.create(eye, end)
+	var query := PhysicsRayQueryParameters3D.create(eye, end, GAMEPLAY_RAY_MASK)
 	query.exclude = sauce_self_exclusions(shooter)
 	query.collide_with_areas = true
 	var hit := cast_sauce_ray(get_world_3d().direct_space_state, query)
@@ -9248,6 +9267,7 @@ func _simulate_points(delta: float, shooter: Shooter = null) -> void:
 		return
 	var space_state := get_world_3d().direct_space_state
 	var query := _stream_ray
+	query.collision_mask = GAMEPLAY_RAY_MASK
 	query.collide_with_areas = true
 	var own_body := sauce_self_exclusions(shooter)
 	var no_exclusions: Array[RID] = []
@@ -10870,6 +10890,7 @@ func _simulate_specks(delta: float) -> void:
 	var space_state := get_world_3d().direct_space_state
 	var phase_slot := int(Engine.get_physics_frames()) % maxi(impact_raycast_stride, 1)
 	var query := PhysicsRayQueryParameters3D.new()
+	query.collision_mask &= GAMEPLAY_RAY_MASK
 	var paints := impact_paints and _is_authority()
 	var drag := maxf(1.0 - impact_drag * delta, 0.0)
 	var gravity_step := gravity_acceleration * impact_gravity_scale * delta
@@ -13770,7 +13791,7 @@ func _advance_thrown_tomatoes(delta: float) -> void:
 		var start: Vector3 = entry.node.global_position
 		entry.velocity += Vector3.DOWN * 9.8 * delta
 		var end: Vector3 = start + entry.velocity * delta
-		var query := PhysicsRayQueryParameters3D.create(start,end)
+		var query := PhysicsRayQueryParameters3D.create(start, end, GAMEPLAY_RAY_MASK)
 		if _shooters.has(entry.owner):
 			query.exclude = [_shooters[entry.owner].player.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)

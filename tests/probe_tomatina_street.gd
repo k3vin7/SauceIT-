@@ -8,6 +8,52 @@ var runtime: Runtime
 var static_query := PhysicsRayQueryParameters3D.new()
 
 
+func _check_refuge_grades() -> void:
+	for room in TomatinaMap.safe_rooms():
+		for x in range(room.position.x, room.end.x + 1):
+			for z in range(room.position.y, room.end.y + 1):
+				_check(is_zero_approx(TomatinaMap.at_cell(Vector2(x, z)).y),
+					"refuge perimeter and interior must be flat")
+	for door in runtime._refuge_doors:
+		for offset in [-1.5, 1.5]:
+			var threshold: Vector3 = door.global_position + door.global_basis.z * offset
+			var hit := _ray(threshold + Vector3.UP * 0.1, threshold - Vector3.UP * 0.1)
+			_check(hit.get("collider") == runtime._floor and absf(hit.position.y - door.global_position.y) < 0.01,
+				"the walkable floor must meet the door threshold on both sides")
+
+
+func _check_boundary_guard(player: MayoPlayer) -> void:
+	var guard := runtime.get_node_or_null("TomatinaBoundaryGuard") as StaticBody3D
+	_check(guard != null and player.collision_mask & TomatinaMap.BOUNDARY_GUARD_MASK != 0,
+		"players must collide with the exterior guard")
+	if guard == null:
+		return
+	var floor := TomatinaMap.floor_cells()
+	var ray := PhysicsRayQueryParameters3D.new()
+	ray.collision_mask = TomatinaMap.BOUNDARY_GUARD_MASK
+	var tested := {}
+	for cell: Vector2i in floor:
+		for side: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]:
+			if floor.has(cell + side):
+				continue
+			var outward := Vector3(side.x, 0, side.y)
+			var inside := StreetMap.cell_corner(cell) + Vector3(0.5, 0, 0.5) * StreetMap.CELL + Vector3.UP * 15.0
+			var move := outward * StreetMap.CELL
+			ray.from = inside
+			ray.to = inside + move
+			_check(runtime.get_world_3d().direct_space_state.intersect_ray(ray).get("collider") == guard,
+				"open map edge above the facade at %s" % cell)
+			if not tested.has(side):
+				tested[side] = true
+				var info := KinematicCollision3D.new()
+				_check(player.test_move(Transform3D(Basis.IDENTITY, inside), move, info)
+					and info.get_collider() == guard, "a jumping player capsule can cross the perimeter")
+	_check(tested.size() == 4, "all four exterior orientations must be exercised")
+	var street := TomatinaMap.at_cell(Vector2(TomatinaMap.START_PLAZA.get_center())) + Vector3.UP * 15.0
+	_check(not player.test_move(Transform3D(Basis.IDENTITY, street), Vector3.FORWARD * 2.0),
+		"the perimeter should leave interior air clear")
+
+
 func _initialize() -> void:
 	MayoTutorial.disabled = true
 	call_deferred("_run")
@@ -26,6 +72,8 @@ func _run() -> void:
 	static_query.exclude = ignored
 	static_query.collision_mask = 1
 	_check_floor_geometry()
+	_check_refuge_grades()
+	_check_boundary_guard(player)
 	_check_side_streets(player, ignored)
 
 	var approach := TomatinaMap.at_cell(TomatinaMap.STREET_PROFILE.MARKET_APPROACH)
@@ -38,6 +86,11 @@ func _run() -> void:
 	var uphill := _ray(rise + Vector3.UP, rise - Vector3.UP)
 	_check(uphill.get("collider") == runtime._floor and uphill.normal.y < cos(deg_to_rad(12.0)),
 		"the market ramp still has a shallow physical grade")
+	var direction := (Vector3(crest.x, 0, crest.z) - Vector3(approach.x, 0, approach.z)).normalized()
+	var left := TomatinaMap.ground_height(rise - direction * 4.0)
+	var right := TomatinaMap.ground_height(rise + direction * 4.0)
+	_check(absf(left + right - rise.y * 2.0) < 0.03,
+		"the middle of the market climb should have a constant grade")
 	_check_fall_camera_on_hill(player, rise)
 	_check(TomatinaMap.at_cell(Vector2(33.2, 74.5)).y < -0.65,
 		"rescue street lost its downhill section")

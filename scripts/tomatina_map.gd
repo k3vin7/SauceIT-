@@ -15,6 +15,7 @@ extends RefCounted
 const SEED := 0x70A7A70
 const STREET_PROFILE := preload("res://scripts/tomatina_street_profile.gd")
 const BOUNDARY_HEIGHT := 6.8
+const BOUNDARY_GUARD_MASK := 1 << 31
 const START_PLAZA := Rect2i(26, 224, 8, 6)
 const FESTIVAL_ENTRANCE := Rect2i(26, 230, 8, 6)
 const ENTRANCE_CELL := Vector2(29.8, 230.75)
@@ -164,6 +165,25 @@ static func boundary_boxes() -> Array[Dictionary]:
 		position.y = low + size.y * 0.5
 		out.push_back({"position": position, "size": size})
 	return out
+
+
+## A vertical, movement-only perimeter. Building roofs and rubble can be
+## climbed without leaving a route over the low facade or through a corner.
+static func boundary_guard_faces() -> PackedVector3Array:
+	var floor := floor_cells()
+	var faces := PackedVector3Array()
+	for cell: Vector2i in floor:
+		for step: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]:
+			if floor.has(cell + step):
+				continue
+			var corner := cell + Vector2i(maxi(0, step.x), maxi(0, step.y))
+			var along := Vector2i(absi(step.y), absi(step.x))
+			var a := StreetMap.cell_corner(corner) + Vector3.DOWN * 16.0
+			var b := StreetMap.cell_corner(corner + along) + Vector3.DOWN * 16.0
+			var c := b + Vector3.UP * 48.0
+			var d := a + Vector3.UP * 48.0
+			faces.append_array(PackedVector3Array([a, b, c, a, c, d]))
+	return faces
 
 
 ## The first player gets the centered arrival shot; teammates start beside the truck.
@@ -813,7 +833,7 @@ static func at_cell(cell: Vector2) -> Vector3:
 
 
 static func ground_height(at: Vector3) -> float:
-	return STREET_PROFILE.height_at(at) if street_profile_enabled() else 0.0
+	return STREET_PROFILE.height_at(at, safe_rooms()) if street_profile_enabled() else 0.0
 
 
 static func street_profile_enabled() -> bool:
