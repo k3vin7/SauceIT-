@@ -31,6 +31,20 @@ func attach_view(view: MeshInstance3D) -> void:
 	_refresh_overlay()
 
 
+## For a body that is not lying down: the stain shows on the side facing away
+## from the box's top as well.
+func show_both_sides(value: bool) -> void:
+	if _overlay != null:
+		_overlay.set_shader_parameter("both_sides", value)
+
+
+## For a body that moves: the box goes with it, and the overlay is aimed again.
+func move_to(place: Transform3D) -> void:
+	global_transform = place
+	if _overlay != null:
+		_overlay.set_shader_parameter("world_to_box", place.affine_inverse())
+
+
 func paint_mayo(world_position: Vector3, _world_normal: Vector3,
 		kind := ContaminationGrid.KIND_MAYO, brush := ContaminationGrid.BRUSH_POOL) -> Vector3i:
 	return super.paint_mayo(world_position, global_transform.basis.y, kind, brush)

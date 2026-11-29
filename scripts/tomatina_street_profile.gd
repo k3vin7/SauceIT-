@@ -7,7 +7,9 @@ const MARKET_CREST := Vector2(18.7, 163.55)
 const MARKET_BEND := Vector2(20.5, 163.0)
 const MARKET_AMBUSH := Vector2(22.43, 164.67)
 const MARKET_SHUTTER := Vector2(22.34, 164.30)
-const TRUCK_AMBUSH := Vector2(24.4, 58.6)
+# On the third leg with the other brute truck and the stranded vans
+# (`TomatinaTruckRescue`): that leg is the one the trucks are on.
+const TRUCK_AMBUSH := Vector2(20.6, 88.4)
 const TERRACE_BOWLER := Vector2(27.90, 210.25)
 const RESCUE_CLIMB_BOWLER := Vector2(17.0, 91.8)
 const CROSS_STREET_BOWLER := Vector2(32.1, 41.45)

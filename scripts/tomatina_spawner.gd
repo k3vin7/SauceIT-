@@ -221,6 +221,11 @@ func front_section(players: Array) -> int:
 		if TomatinaMap.in_rect(world._plaza_rect, at):
 			return PLAZA_SECTION
 		front = maxi(front, TomatinaMap.encounter_at(StreetMap.cell_at(at)))
+		# Sat in a refuge with a door open: the furthest leg it is open to.
+		var open := open_refuge_legs(at)
+		for leg in 4:
+			if open & (1 << leg):
+				front = maxi(front, leg)
 	return front
 
 
@@ -281,7 +286,9 @@ func advance(delta: float) -> void:
 
 
 ## The players a summons is placed around and a summoned grunt comes for:
-## standing, and on the street rather than in a refuge.
+## standing, and either on the street or in a refuge with a door left open. A
+## refuge is only a rest with its doors shut: open one and they come in, shut
+## it and they stop, open it again and they start again.
 func _street_players() -> Array:
 	var out: Array = []
 	for shooter in world._shooters.values():
@@ -289,9 +296,20 @@ func _street_players() -> Array:
 		if player.state == MayoPlayer.State.DEAD:
 			continue
 		var at := player.global_position
-		if TomatinaMap.encounter_at(StreetMap.cell_at(at)) >= 0 or TomatinaMap.in_rect(world._plaza_rect, at):
+		if TomatinaMap.encounter_at(StreetMap.cell_at(at)) >= 0 or TomatinaMap.in_rect(world._plaza_rect, at) \
+				or open_refuge_legs(at) != 0:
 			out.push_back(player)
 	return out
+
+
+## The legs the refuge at `at` is open to, as bits, or 0: not in a refuge, or
+## every door of it shut.
+func open_refuge_legs(at: Vector3) -> int:
+	var nav: StreetNav = world._nav
+	if nav == null or nav.refuge_doors.is_empty():
+		return 0
+	var room := nav.refuge_at(at)
+	return nav.open_refuge_encounters(room) if room >= 0 else 0
 
 
 func street_players() -> Array:

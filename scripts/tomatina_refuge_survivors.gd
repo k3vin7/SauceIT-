@@ -7,6 +7,10 @@ const DOCTOR := preload("res://scripts/doctor_dialogue.gd")
 const STAIN := preload("res://scripts/tomatina_survivor_stains.gdshader")
 const TALK_REACH := 2.8
 const SAUCE_HIT_LAYER := 1 << 17
+## The stain box round somebody sitting: 1.1 m across, 0.9 m front to back and
+## from the seat to the top of the head, centred on the torso.
+const SAUCE_BOX := Vector3(1.1, 0.9, 1.72)
+const SAUCE_BOX_CENTRE := Vector3(0.0, 1.13, 0.06)
 const NEARBY_REFRESH := 0.20
 const ANIMATION_DISTANCE_SQUARED := 24.0 ** 2
 const BENCH_SIZE := Vector3(1.83, 0.57, 0.76)
@@ -106,7 +110,11 @@ const PEOPLE := [
 	],
 ]
 
-class SauceTarget extends StaticBody3D:
+## What sauce lands on: the same stain box a body lying in the street has
+## (`TomatinaVictimCorpse`), stood on end so that its top face is the person's
+## front. The splat goes where it hit and is the sauce's own shape and finish,
+## travels the splat batch like every other wall, and washes off like one.
+class SauceTarget extends TomatinaVictimCorpse:
 	var survivor_id: int
 
 
@@ -124,6 +132,7 @@ class Survivor extends Node3D:
 	var phase := 0.0
 	var replying := 0.0
 	var stain_materials: Array[ShaderMaterial] = []
+	var sauce_target: TomatinaVictimCorpse
 
 	func talk_point() -> Vector3:
 		return global_position + Vector3.UP * 1.63
@@ -188,6 +197,10 @@ func build_room(room: Rect2i, index: int) -> void:
 		people.append(survivor)
 		_build_recovery_seat(survivor, side)
 		_build_guest(survivor, side)
+		# The stain is drawn over the person's own mesh, which exists only now.
+		var view := survivor.find_child("GuestBody", true, false) as MeshInstance3D
+		if view != null and survivor.sauce_target != null:
+			survivor.sauce_target.attach_view(view)
 	_room_people[index] = indices
 
 
@@ -196,23 +209,25 @@ func people_in_room(index: int) -> PackedInt32Array:
 
 
 func _build_sauce_target(survivor: Survivor, id: int) -> void:
-	# Hit by sauce rays only. Players still move around the existing bench collider.
+	# Found by the stream's casts, walked through by everyone -- the corpse
+	# layer. Players still move around the existing bench collider.
 	var target := SauceTarget.new()
 	target.name = "SauceTarget"
 	target.survivor_id = id
-	target.collision_layer = SAUCE_HIT_LAYER
+	# Across, front to back, and head to seat: the box's top face is the front.
+	target.size = SAUCE_BOX
+	target.paint_only = true
+	target.visible_surface = false
+	target.cell_size = world.grid_cell_size
+	target.brush_radius = world.contamination_brush_radius
+	target.collision_layer = world.CORPSE_LAYER
 	target.collision_mask = 0
-	target.add_to_group("mayo_contaminable")
-	var torso := REFUGE.box_shape(Vector3(1.00, 0.72, 0.66))
-	torso.position = Vector3(0, 1.00, -0.05)
-	target.add_child(torso)
-	var head := REFUGE.box_shape(Vector3(0.89, 0.67, 0.74))
-	head.position = Vector3(0, 1.64, -0.07)
-	target.add_child(head)
-	var knees := REFUGE.box_shape(Vector3(0.78, 0.42, 0.45))
-	knees.position = Vector3(0, 0.61, 0.31)
-	target.add_child(knees)
 	survivor.add_child(target)
+	target.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), SAUCE_BOX_CENTRE)
+	# Every peer builds the rooms in the same order: the wall index is what a
+	# splat on this person is sent as.
+	world._walls.push_back(target)
+	survivor.sauce_target = target
 
 
 func _build_recovery_seat(survivor: Survivor, side: int) -> void:
@@ -420,8 +435,9 @@ func talk(index: int) -> bool:
 	return reacts or _page == 0
 
 
-func register_hit(index: int, peer: int, sauce: int) -> bool:
-	apply_sauce(index, sauce)
+## Whether this is the first time `peer` has put sauce on this person, which is
+## what they answer back to. The mark itself is the stain box's.
+func register_hit(index: int, peer: int, _sauce: int) -> bool:
 	var hit := Vector2i(peer, index)
 	if _first_hits.has(hit):
 		return false

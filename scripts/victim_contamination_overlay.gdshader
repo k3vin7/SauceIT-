@@ -18,6 +18,9 @@ uniform vec3 box_size = vec3(1.65, 0.48, 2.15);
 // Half a single splat's worth, normalised -- see the enemy overlay.
 uniform float paint_threshold = 0.00784;
 uniform bool fine_contours = false;
+// A body that stands or runs is seen from in front and from behind, and has no
+// underside against the ground: the stain is drawn on both.
+uniform bool both_sides = false;
 uniform sampler2D contour_texture : filter_linear, repeat_disable, hint_default_black;
 
 #include "res://scripts/sauce_finish.gdshaderinc"
@@ -41,7 +44,7 @@ vec2 top_uv(vec3 at) {
 }
 
 void fragment() {
-	if (normalize(box_normal).y < -0.2) {
+	if (!both_sides && normalize(box_normal).y < -0.2) {
 		discard;
 	}
 	vec2 uv = top_uv(box_position);

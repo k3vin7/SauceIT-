@@ -97,6 +97,23 @@ func run() -> void:
 	_check(world._stage_objective.text.contains("구조 1/%d" % rescue.vans.size()),
 		"the mission card did not count the rescue (%s)" % world._stage_objective.text)
 	if is_instance_valid(person):
+		# Sauce shows on them: a stream that finds them is theirs to wear.
+		var target := van["stain"] as TomatinaVictimCorpse
+		_check(is_instance_valid(target) and world._walls.has(target), "the person has nothing for sauce to land on")
+		if is_instance_valid(target):
+			await physics_frame
+			await physics_frame
+			var chest := person.global_position + Vector3.UP * 1.1
+			_check(target.global_position.distance_to(chest) < 0.6, "the stain box is not on the person")
+			var query := PhysicsRayQueryParameters3D.create(chest + Vector3(0.0, 0.0, 4.0), chest, world.CORPSE_LAYER)
+			var found: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(query)
+			_check(not found.is_empty() and found.collider == target, "a ray at the person misses them")
+			var before_paint: int = target.painted_cell_count()
+			world._record_splat(target, chest, Vector3.BACK, world._local, true, ContaminationGrid.KIND_KETCHUP)
+			_check(target.painted_cell_count() > before_paint, "sauce on the person left no mark")
+			var body := person.find_child("GuestBody", true, false) as MeshInstance3D
+			await _run_for(0.1)
+			_check(body.material_overlay != null, "the mark on the person is not drawn on them")
 		var path: PackedVector3Array = van["path"]
 		var length := 0.0
 		for index in range(1, path.size()):
@@ -113,7 +130,7 @@ func run() -> void:
 			waited += 1.0
 		print("run of %.0f m took about %.0f s more" % [length, waited])
 		_check(room.has_point(StreetMap.cell_at(person.global_position)), "the person never reached the refuge")
-	# Down the street: van, van, brute truck, brute truck, van.
+	# All on the third leg, and down it: van, van, brute truck, brute truck, van, van.
 	var order: Array = []
 	for other in rescue.vans:
 		order.push_back([world._spawner.along_street(other["door"]), "van"])
@@ -131,7 +148,12 @@ func run() -> void:
 	var kinds: Array = []
 	for entry in order:
 		kinds.push_back(entry[1])
-	_check(kinds == ["van", "van", "brute", "brute", "van"], "the trucks are not van, van, brute, brute, van")
+	_check(kinds == ["van", "van", "brute", "brute", "van", "van"], "the trucks are not van, van, brute, brute, van, van")
+	for other in rescue.vans:
+		_check(int(other["leg"]) == 2, "a stranded van is off the third leg")
+	for breakout in world._street_breakouts:
+		if TomatinaMap.is_truck_ambush(breakout.tag):
+			_check(breakout.leg == 2, "a brute truck is off the third leg")
 
 	# Trying a brute truck's cargo door brings the brute out.
 	for index in world._street_breakouts.size():

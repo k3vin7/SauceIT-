@@ -7,8 +7,8 @@ extends Node3D
 ## the door with the interact key, and they get out and run for the refuge the
 ## party last passed.
 ##
-## Down the street it goes two stranded vans, the two brute trucks, and one
-## last van. A brute truck goes off when the party walks past it, as it always
+## They are all on one leg of the street, the third: two stranded vans, the
+## two brute trucks, and two more vans. A brute truck goes off when the party walks past it, as it always
 ## did; somebody who walks up and tries its door instead gets the brute at
 ## arm's length (`TRAP_CUE` is only the doctor saying so).
 ##
@@ -26,15 +26,23 @@ enum State { SIEGED, CLEARED, RESCUED }
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
 const GUEST := preload("res://assets/characters/Stage2_FestivalGuest/Stage2_FestivalGuest.glb")
 const SCREAM := preload("res://assets/audio/tomatina_intro/panic_breath.wav")
+## The tomato spatter they come out wearing, as the refuges' people wear it.
+const STAIN := preload("res://scripts/tomatina_survivor_stains.gdshader")
+## The stain box that goes with a person once they are out: across, front to
+## back, and head to foot. Its top face is their front; the stain is drawn on
+## the back as well, since the back is what is seen as they run.
+const SAUCE_BOX := Vector3(1.05, 0.85, 1.95)
+const SAUCE_BOX_CENTRE := Vector3(0.0, 0.98, 0.0)
+const PARKED := Vector3(0.0, -80.0, 0.0)
 
 const NOTICE_CUE := 28
 const CLEARED_CUE := 29
 const OPEN_CUE := 30
 const TRAP_CUE := 31
 ## Which vans: the parked van nearest each of these, a leg and how far along it.
-## None on the first leg, which has no refuge behind it to run to. The brute
-## trucks stand between the second and the third.
-const SITES := [[1, 0.56], [2, 0.42], [3, 0.65]]
+## All on the third leg, the one between two refuges that is given over to
+## trucks: the brute trucks stand between the second van and the third.
+const SITES := [[2, 0.32], [2, 0.42], [2, 0.65], [2, 0.77]]
 const RING_GRUNTS := 8
 const RING_META := &"truck_siege"
 ## How near a player has to come for the doctor to point the van out, and how
@@ -160,6 +168,22 @@ func build() -> void:
 			"person": null, "path": PackedVector3Array(), "walked": 0.0,
 			"horn_left": 0.6 + 0.7 * vans.size(), "scream_left": 2.0 + 0.9 * vans.size()}
 		_build_lamps(van, size, reach)
+		# What sauce lands on once the person is out: a stain box like any
+		# other, built now with the roster so its wall index is the same on
+		# every peer, and kept under the floor until there is somebody to wear it.
+		var stain := TomatinaVictimCorpse.new()
+		stain.name = "RescuedSauce%d" % vans.size()
+		stain.size = SAUCE_BOX
+		stain.paint_only = true
+		stain.visible_surface = false
+		stain.cell_size = world.grid_cell_size
+		stain.brush_radius = world.contamination_brush_radius
+		stain.collision_layer = world.CORPSE_LAYER
+		stain.collision_mask = 0
+		add_child(stain)
+		stain.global_position = middle + PARKED
+		world._walls.push_back(stain)
+		van["stain"] = stain
 		var voice := AudioStreamPlayer3D.new()
 		voice.bus = "SFX"
 		voice.max_distance = HEARD_WITHIN
@@ -200,6 +224,11 @@ func reset() -> void:
 		if is_instance_valid(van["person"]):
 			(van["person"] as Node3D).queue_free()
 		van["person"] = null
+		var stain := van["stain"] as TomatinaVictimCorpse
+		if is_instance_valid(stain):
+			stain.global_position = (van["at"] as Vector3) + PARKED
+			for grid in stain.grids:
+				grid.clear()
 	_radio_left = 0.0
 	if is_instance_valid(_radio):
 		_radio.hide()
@@ -401,10 +430,33 @@ func _let_out(van: Dictionary) -> void:
 		var prop := person.find_child(hidden, true, false) as Node3D
 		if prop != null:
 			prop.hide()
+	# Shut in a van with tomatoes bursting on it: they come out already
+	# spattered. What the party then puts on them is real sauce, where it hit.
+	var number := vans.find(van)
+	var body := person.find_child("GuestBody", true, false) as MeshInstance3D
+	if body != null:
+		for surface in body.mesh.get_surface_count():
+			var original := body.mesh.surface_get_material(surface) as StandardMaterial3D
+			if original == null:
+				continue
+			var zone: int = {"Shirt": 0, "Trousers": 1, "Skin": 2, "Cheeks": 2}.get(original.resource_name, -1)
+			if zone < 0:
+				continue
+			var stained := ShaderMaterial.new()
+			stained.shader = STAIN
+			stained.set_shader_parameter("base_color", original.albedo_color)
+			stained.set_shader_parameter("zone", zone)
+			stained.set_shader_parameter("pattern", float(number + 1) * 2.17)
+			body.set_surface_override_material(surface, stained)
 	var door: Vector3 = van["door"]
 	person.global_position = door
 	var nose: Vector3 = van["nose"]
 	person.rotation.y = atan2(nose.x, nose.z)
+	var stain := van["stain"] as TomatinaVictimCorpse
+	if body != null and is_instance_valid(stain):
+		stain.attach_view(body)
+		stain.show_both_sides(true)
+		stain.move_to(_stain_place(person))
 	van["person"] = person
 	van["walked"] = -0.7
 	van["path"] = escape_path(door, int(van["leg"]))
@@ -448,10 +500,18 @@ func escape_path(door: Vector3, leg: int) -> PackedVector3Array:
 	return path
 
 
+## Where a person's stain box sits: round them, its top face to their front.
+func _stain_place(person: Node3D) -> Transform3D:
+	return person.global_transform * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), SAUCE_BOX_CENTRE)
+
+
 func _advance_person(van: Dictionary, delta: float) -> void:
 	var person := van["person"] as Node3D
 	if not is_instance_valid(person):
 		return
+	var stain := van["stain"] as TomatinaVictimCorpse
+	if is_instance_valid(stain):
+		stain.move_to(_stain_place(person))
 	var path: PackedVector3Array = van["path"]
 	var before := float(van["walked"])
 	van["walked"] = before + delta * (1.0 if before < 0.0 else RUN_SPEED)

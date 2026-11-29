@@ -285,7 +285,7 @@ func _check_truck_breakouts(player: MayoPlayer) -> void:
 	if runtime._street_breakouts.size() < 3:
 		return
 	var targets := {
-		&"truck_ambush": Vector2(24.18, 56.95),
+		&"truck_ambush": Vector2(20.38, 86.75),
 		&"truck_ambush_rescue": Vector2(26.5, 81.85),
 	}
 	for truck in runtime._street_breakouts:

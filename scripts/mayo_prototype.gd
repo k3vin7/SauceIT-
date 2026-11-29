@@ -9415,15 +9415,14 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		impact_direction := Vector3.ZERO, brush := ContaminationGrid.BRUSH_POOL) -> void:
 	var sauce := shooter.sauce_kind if stored_sauce < 0 else stored_sauce
 	if surface is RefugeSurvivors.SauceTarget:
+		# They answer back the first time each player does it. The mark itself
+		# is painted below, where it landed, like on any other surface.
 		var id := (surface as RefugeSurvivors.SauceTarget).survivor_id
-		if not damaging:
-			_refuge_survivors.apply_sauce(id, sauce)
-		elif _refuge_survivors.register_hit(id, shooter.peer_id, sauce):
+		if damaging and _refuge_survivors.register_hit(id, shooter.peer_id, sauce):
 			if shooter == _local:
 				_refuge_survivors.queue_reaction(id)
 			else:
 				_net.send_refuge_reaction(shooter.peer_id, id)
-		return
 	var directional := map_kind == MapKind.TOMATINA and brush == ContaminationGrid.BRUSH_POOL \
 		and not impact_direction.is_zero_approx()
 	if surface is ContaminableObject:

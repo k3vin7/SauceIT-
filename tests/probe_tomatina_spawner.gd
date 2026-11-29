@@ -202,6 +202,59 @@ func run() -> void:
 		player.global_position = inside + Vector3.UP * 1.28
 		await _run_for(1.0)
 	_check(world._enemies.size() == resting, "grunts were summoned while the party rested in a refuge")
+
+	# Only with its doors shut. Open one and they are summoned again and come
+	# for the player inside; shut it and it is a rest again; open it once more
+	# and they start once more.
+	var door_count := 0
+	for door in world._refuge_doors:
+		if door.room_index == 0:
+			door_count += 1
+	_check(door_count > 0, "the first refuge has no doors to open")
+	for round in 2:
+		for door in world._refuge_doors:
+			if door.room_index == 0:
+				door.set_open(true, true)
+		var shut_count: int = world._enemies.size()
+		for second in 14:
+			player.global_position = inside + Vector3.UP * 1.28
+			await _run_for(1.0)
+		_check(world._enemies.size() > shut_count,
+			"nothing was summoned with the refuge door open (time %d)" % (round + 1))
+		_check(spawner.street_players().has(player), "a player in an open refuge is not come for")
+		for door in world._refuge_doors:
+			if door.room_index == 0:
+				door.set_open(false, true)
+		await _run_for(1.5)
+		var closed_count: int = world._enemies.size()
+		for second in 6:
+			player.global_position = inside + Vector3.UP * 1.28
+			await _run_for(1.0)
+		_check(world._enemies.size() == closed_count,
+			"grunts were still summoned after the door was shut (time %d)" % (round + 1))
+		_check(not spawner.street_players().has(player), "a player behind shut doors is still come for")
+
+	# The people sat in the refuges take sauce the way everything else does:
+	# a mark where it landed, on a stain box the splat batch knows.
+	var survivors = world._refuge_survivors
+	_check(survivors != null and not survivors.people.is_empty(), "nobody is sat in the refuges")
+	if survivors != null and not survivors.people.is_empty():
+		var sat = survivors.people[0]
+		var box: TomatinaVictimCorpse = sat.sauce_target
+		_check(box != null and world._walls.has(box), "a refuge survivor has no stain box the world knows")
+		if box != null:
+			var front: Vector3 = sat.global_position + Vector3.UP * 1.2 + sat.global_basis.z * 3.0
+			var chest: Vector3 = sat.global_position + Vector3.UP * 1.2
+			var query := PhysicsRayQueryParameters3D.create(front, chest, world.CORPSE_LAYER)
+			var found: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(query)
+			_check(not found.is_empty() and found.collider == box, "a ray at a refuge survivor misses them")
+			var marks: int = box.painted_cell_count()
+			world._record_splat(box, found.get("position", chest), sat.global_basis.z, world._local, true,
+				ContaminationGrid.KIND_KETCHUP)
+			_check(box.painted_cell_count() > marks, "sauce on a refuge survivor left no mark")
+			await _run_for(0.1)
+			var view := sat.find_child("GuestBody", true, false) as MeshInstance3D
+			_check(view != null and view.material_overlay != null, "the mark is not drawn on the survivor")
 	_finish()
 
 
