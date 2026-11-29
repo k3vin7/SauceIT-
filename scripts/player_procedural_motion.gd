@@ -21,6 +21,8 @@ var equip_left := 0.0
 ## Where the hands hold a bottle stood on end to be shaken, from its socket.
 const GRIP_SPREAD := 0.17
 const GRIP_LIFT := 0.30
+const CARRY_EYE_CLEARANCE := 0.31
+const NOZZLE_FACE_CLEARANCE := 0.16
 
 
 func configure(owner_shooter, owner_world) -> void:
@@ -90,8 +92,10 @@ func _process_modification() -> void:
 		displacement += body.global_basis * (Vector3(0.0, 0.22, 0.0) * upright \
 			+ Vector3(0.0, sin(clock * 42.0) * 0.16, 0.0) * shooter.bottle_shake_show)
 	var slot: int = world.selected_item_slot(shooter.peer_id)
-	if slot == 0 and hose_grips.is_empty():
-		displacement += Vector3.UP * 0.14 * (1.0 - upright)
+	if socket >= 0 and slot == 0 and hose_grips.is_empty():
+		var grip_y := skeleton.to_global(skeleton.get_bone_global_pose(socket).origin).y
+		var limit: float = world.player_eye_position(shooter).y - CARRY_EYE_CLEARANCE
+		displacement.y -= maxf(0.0, grip_y + displacement.y - limit) * (1.0 - upright)
 	if slot != previous_slot:
 		equip_left = 0.3
 		previous_slot = slot
@@ -125,8 +129,17 @@ func _process_modification() -> void:
 			if not current.is_zero_approx() and desired.dot(forward) > 0.05:
 				turn = Basis(Quaternion.IDENTITY.slerp(Quaternion(current.normalized(), desired), 1.0 - upright))
 			var axes := skeleton.global_basis.orthonormalized()
+			var lower := Vector3.ZERO
+			var head: int = bones["Head"]
+			if head >= 0 and shooter.face_width > 0.0:
+				var face: Transform3D = skeleton.global_transform * skeleton.get_bone_global_pose(head) * shooter.face_frame
+				var half_height: float = shooter.face_width * VisorContamination.LENS_SIZE.y / VisorContamination.LENS_SIZE.x * 0.5
+				var eyes_y := (face * (Vector3.DOWN * half_height)).y
+				var nozzle_y := (grip + turn * current).y
+				lower.y = -clampf(nozzle_y - eyes_y + NOZZLE_FACE_CLEARANCE, 0.0, 0.72) * (1.0 - upright)
+				pose.origin += skeleton.global_basis.inverse() * lower
 			for hand_side in hand_targets:
-				hand_targets[hand_side] = grip + turn * ((hand_targets[hand_side] as Vector3) + retreat - grip)
+				hand_targets[hand_side] = grip + turn * ((hand_targets[hand_side] as Vector3) + retreat - grip) + lower
 			pose.basis = axes.transposed() * turn * axes * pose.basis
 		if upright > 0.001:
 			# Tipped about the body's own side-to-side axis, so the nozzle that

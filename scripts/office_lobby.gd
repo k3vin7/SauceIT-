@@ -17,7 +17,7 @@ extends TruckLobby
 ##     몸으로 걷는다: 병을 들고 사무실 어디서나 뛰고 쏘며, 지도·사물함·슬롯머신·트럭도 그
 ##     몸으로 쓴다(2026-11-28). 그 월드는 화면마다 따로 돌지만 팀원끼리 서로 보인다: 저마다
 ##     자기 상태를 보내고, 받은 쪽은 자기 월드에 그 팀원의 몸을 세워 그대로 움직이게 한다
-##     (`accept_range_state`). 줄기와 자국은 그 몸에서 각자 계산하므로 모두에게 같이 보인다.
+##     (`accept_range_state`). 몸에 묻은 자국은 사격한 쪽의 충돌 결과를 공유한다.
 ## 출발 조건은 "전원이 캐릭터를 골랐고(`MayoNet.can_start_stage`) 전원이 구역 위에 있다"이다.
 ## 누가 구역에 있는지는 각자 자기 화면의 몸 위치로 세고(방장이 보내 준 자세), 실제 출발은
 ## 방장만 일으킨다.
@@ -1016,7 +1016,7 @@ func _dress_occupant(peer_id: int, body: CharacterBody3D, index: int) -> void:
 		var geometry := child as GeometryInstance3D
 		geometry.layers = 1 << (OfficeMirror.AVATAR_LAYER - 1)
 		geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	visual.visible = session == null or session.has_character(peer_id)
+	visual.visible = not _in_range and (session == null or session.has_character(peer_id))
 	# 연습장의 몸으로 걷는 중에 사물함에서 캐릭터를 바꿨다: 그 몸도 갈아입힌다.
 	if _in_range and is_instance_valid(_range_world):
 		_range_world.set_character_variant(1, index)
@@ -1115,6 +1115,23 @@ func _build_range() -> void:
 	_range_world.name = "RangeWorld"
 	_range_world.mouse_sensitivity = mouse_sensitivity
 	add_child(_range_world)
+	_range_world.embedded_body_splats.connect(_send_range_body_splats)
+
+
+func _send_range_body_splats(data: PackedInt32Array) -> void:
+	if session == null or not session.is_online():
+		return
+	for i in range(1, data.size(), 4):
+		data[i] = _local_id() if data[i] == 1 else data[i] - _range_world.EMBEDDED_PEER_BASE
+	session.send_range_body_splats(data)
+
+
+func accept_range_body_splats(data: PackedInt32Array) -> void:
+	if not is_instance_valid(_range_world) or not _range_world.load_complete:
+		return
+	for i in range(1, data.size(), 4):
+		data[i] = 1 if data[i] == _local_id() else _range_world.EMBEDDED_PEER_BASE + data[i]
+	_range_world.apply_splats(data)
 
 
 ## 옵션 화면이 부른다(`GameOptions.apply_world`): 시야각은 사무실의 눈과 연습장의 눈이 같이 쓴다.
@@ -1180,6 +1197,7 @@ func _update_range(_delta: float) -> void:
 			_show_office_view()
 		return
 	_expire_range_peers()
+	_range_world.sync_embedded_body_splats = session != null and session.is_online()
 	_follow_moving_props()
 	# 샤워기가 틀어져 있으면 그 아래에 선 사람(나와 팀원)의 몸과 안경이 씻긴다.
 	if _prop_on(PROP_SHOWER) and _shower_position.is_finite():
@@ -1226,6 +1244,7 @@ func _enter_range(body: CharacterBody3D) -> void:
 	var eye := _range_world.get("_camera") as Camera3D
 	if eye != null:
 		eye.set_cull_mask_value(OfficeMirror.AVATAR_LAYER, false)
+	_show_office_body(_local_id(), false)
 	_follow_range(body, body.position)
 	# 내가 들어오기 전에 묻은 소스를 방장에게 받는다.
 	if session != null and session.is_online() and not session.is_server():

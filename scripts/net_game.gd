@@ -121,7 +121,7 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## stands there, its keys arriving at a method that throws them away. The tag
 ## rides in the handshake payload so the mismatch is turned away with a reason
 ## before it can become a player.
-const PROTOCOL_VERSION := 46
+const PROTOCOL_VERSION := 47
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const ENEMY_SNAPSHOT_BATCH_SIZE := 36
@@ -2526,10 +2526,41 @@ func _submit_range_state(data: PackedFloat32Array) -> void:
 		lobby_space.accept_range_state(sender, data)
 
 
-## Whoever walks into an office that has already been sprayed asks the host for
-## the marks that are there: every screen works its own out from then on, but
-## nothing replays what happened before it arrived. One message per marked
-## surface, as the stage's late join does.
+## Forward the shooter's packed body and face hits to the other office views.
+func send_range_body_splats(data: PackedInt32Array) -> void:
+	if not _online or not _joined or not _lobby_space_ready():
+		return
+	for offset in range(0, data.size(), 256):
+		var batch := data.slice(offset, offset + 256)
+		if is_server():
+			_apply_range_body_splats.rpc(local_id(), batch)
+		else:
+			_submit_range_body_splats.rpc_id(1, batch)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _submit_range_body_splats(data: PackedInt32Array) -> void:
+	if not is_server() or not _lobby_space_ready() or data.size() > 256 or data.size() % 4 != 0:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if not _slots.has(sender):
+		return
+	for i in range(0, data.size(), 4):
+		var surface := data[i] & 0xff
+		if surface not in [2, 3] or data[i] < 0 or data[i] > 0x7ffff or not _slots.has(data[i + 1]) \
+				or data[i + 2] < 0 or data[i + 2] > 512 or data[i + 3] < 0 or data[i + 3] > 512:
+			return
+	_apply_range_body_splats.rpc(sender, data)
+	_apply_range_body_splats(sender, data)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _apply_range_body_splats(sender: int, data: PackedInt32Array) -> void:
+	if sender != local_id() and _lobby_space_ready() and lobby_space.has_method("accept_range_body_splats"):
+		lobby_space.accept_range_body_splats(data)
+
+
+## A new office occupant receives the floor and wall marks already present.
 func request_range_snapshot() -> void:
 	if not _online or multiplayer.is_server() or not _lobby_space_ready():
 		return

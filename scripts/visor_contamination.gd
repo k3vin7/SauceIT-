@@ -190,6 +190,11 @@ func place_lens(top_centre: Transform3D, width: float) -> void:
 	_lens.position = Vector3(0.0, -LENS_SIZE.y * scale * 0.5, 0.0)
 
 
+func set_face_mesh_visible(enabled: bool) -> void:
+	if _lens != null:
+		_lens.visible = enabled
+
+
 ## The lenses as another player sees them: a small quad on the face carrying the
 ## same mask. Its own UVs are used, so the grid's (0,0) corner has to be the
 ## quad's (-u, -v) corner, which is the convention ContaminationGrid.cell_of

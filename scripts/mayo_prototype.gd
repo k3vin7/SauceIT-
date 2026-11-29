@@ -113,6 +113,9 @@ signal sauce_stage_changed(peer_id: int, stage: int)
 signal menu_requested
 signal tutorial_completed
 signal stage_cleared
+signal embedded_body_splats(data: PackedInt32Array)
+var sync_embedded_body_splats := false
+var _embedded_body_splats := PackedInt32Array()
 ## Floats per enemy in an enemy state packet: position xyz, yaw, health, and
 ## how far over it has fallen.
 const ENEMY_STATE_STRIDE := 7
@@ -1902,6 +1905,9 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(_net):
 		_net.end_of_frame(_pending_splats)
 	_pending_splats.clear()
+	if not _embedded_body_splats.is_empty():
+		embedded_body_splats.emit(_embedded_body_splats)
+		_embedded_body_splats.clear()
 	# Sending the frame's splats and player states is part of the frame, and was
 	# being left out of it: the total used to be taken before this ran.
 	if debug_profile_enabled:
@@ -3304,7 +3310,8 @@ func set_first_person(enabled: bool) -> void:
 		if is_instance_valid(shooter.body_mesh):
 			shooter.body_mesh.visible = false
 		if is_instance_valid(shooter.player_visual):
-			shooter.player_visual.visible = shooter != _local or not enabled
+			shooter.player_visual.visible = shooter != _local or not enabled or embedded
+			_set_embedded_mirror_layer(shooter)
 		if is_instance_valid(shooter.weapon):
 			shooter.weapon.visible = shooter == _local and enabled \
 				and (_tutorial == null or _tutorial.has_bottle(shooter.peer_id))
@@ -4123,8 +4130,8 @@ func embedded_pose() -> Array:
 # -- 사무실의 팀원들 --------------------------------------------------------------
 # 품긴 월드는 화면마다 하나씩 따로 돈다(저마다 자기 것의 주인이다). 팀원이 보이게 하는 길은
 # 그 팀원의 몸을 내 월드에 하나 세우고, 그 팀원이 보내 주는 상태 -- 선 자리, 겨눈 곳, 쏘는 중인지,
-# 무엇을 들었는지 -- 대로 움직이게 하는 것이다. 줄기와 자국과 물은 그 몸에서 내 월드가 직접
-# 계산한다: 모든 화면이 같은 것을 같은 식으로 계산하므로 자국을 따로 보낼 필요가 없다.
+# 무엇을 들었는지 -- 대로 움직이게 하는 것이다. 줄기와 물은 내 월드가 계산하고,
+# 팀원 몸의 자국은 사격한 쪽의 충돌 결과를 공유한다.
 # 연습 봇(`PlayerBotTeam`)이 서는 방식과 같고, 머리 대신 팀원의 패킷이 움직인다는 점만 다르다.
 
 ## 팀원의 몸에 붙이는 번호의 시작. 이 월드의 내 몸은 언제나 1번이라, 세션의 번호(방장이 1번)를
@@ -4661,6 +4668,7 @@ func _build_player_body(shooter: Shooter) -> void:
 	visor.configure(body_cell_size, contamination_brush_radius)
 	aim_pivot.add_child(visor)
 	shooter.player.visor = visor
+	visor.set_face_mesh_visible(shooter.face_anchor == null)
 
 	_build_weapon(shooter)
 
@@ -4683,7 +4691,7 @@ func _build_player_visual(shooter: Shooter) -> void:
 	visual.rotation.y = PI
 	shooter.player.add_child(visual)
 	shooter.player_visual = visual
-	visual.visible = not shooter.is_local or not _first_person
+	visual.visible = not shooter.is_local or not _first_person or embedded
 
 	var players := visual.find_children("*", "AnimationPlayer", true, false)
 	if players.is_empty():
@@ -4736,6 +4744,16 @@ func _build_player_visual(shooter: Shooter) -> void:
 		if source_material is StandardMaterial3D:
 			shooter.character_gauge_material = source_material.duplicate() as StandardMaterial3D
 			shooter.character_gauge.material_override = shooter.character_gauge_material
+	_set_embedded_mirror_layer(shooter)
+
+
+func _set_embedded_mirror_layer(shooter: Shooter) -> void:
+	if not embedded or not shooter.is_local:
+		return
+	var layer := 1 << (preload("res://scripts/office_mirror.gd").AVATAR_LAYER - 1)
+	for mesh: GeometryInstance3D in shooter.player_visual.find_children("*", "GeometryInstance3D", true, false):
+		mesh.layers = layer if _first_person else 1
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## **The sauce in the character's bottle, made rigid.** The imported SauceFill
@@ -4975,6 +4993,8 @@ func set_character_variant(peer_id: int, requested_index: int) -> void:
 	shooter.character_gauge_material = null
 	_apply_player_character_size(shooter, index)
 	_build_player_visual(shooter)
+	if shooter.player.visor != null:
+		shooter.player.visor.set_face_mesh_visible(shooter.face_anchor == null)
 	if shooter.player_visual != null and shooter.player.contamination != null:
 		shooter.player.contamination.add_visual_overlay(shooter.player_visual)
 	_update_aim(shooter)
@@ -9451,6 +9471,9 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		# that stops at a body it plainly hit.
 		if damaging and sauce == ContaminationGrid.KIND_MUSTARD:
 			player.splash_mustard()
+		if sync_embedded_body_splats and shooter != _local:
+			return
+		var splat_start := _pending_splats.size()
 		var body_brush := brush
 		if map_kind == MapKind.TOMATINA and player.contamination != null:
 			var body := player.contamination
@@ -9460,6 +9483,8 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 			_pending_splats.append_array(PackedInt32Array([
 				_splat_code(SPLAT_BODY, sauce, body_brush), player.peer_id, cell.x, cell.y]))
 		_record_visor_splat(player, hit_position, sauce, impact_direction, brush)
+		if sync_embedded_body_splats and _pending_splats.size() > splat_start:
+			_embedded_body_splats.append_array(_pending_splats.slice(splat_start))
 		return
 	if surface is StallRoof:
 		var roof := surface as StallRoof

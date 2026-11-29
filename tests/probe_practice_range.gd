@@ -404,12 +404,43 @@ func _party() -> void:
 	_check(guest_world._floor.grid.painted_count > guest_floor, "the guest's own sauce left no mark")
 	_check(await _until(func(): return host_world._floor.grid.painted_count > host_floor, 600),
 		"the guest's sauce left no mark on the host's screen")
-	# 방장이 참가자의 몸에 쏜다: 방장의 화면에서 그 몸에 묻는다.
+	# The guest faces away. Both copies of the body must receive the same rear hit.
+	await _stand(guest_world, Vector3(14.0, 0.0, 17.0), Vector3(30.0, 1.0, 17.0))
+	for frame in 12:
+		await physics_frame
+	proxy.player.contamination.clear()
+	guest_world._local.player.contamination.clear()
 	var body_before: int = proxy.player.contamination.painted_cell_count() if proxy != null else 0
 	host_world._local.sauce = 1.0
 	await _spray(host_world, Vector3(11.0, 0.0, 17.0), Vector3(14.0, 1.2, 17.0), 240)
 	_check(proxy != null and proxy.player.contamination.painted_cell_count() > body_before,
 		"sauce does not land on a teammate")
+	var local_body: BodyContamination = guest_world._local.player.contamination
+	_check(await _until(func(): return (local_body.painted_cell_count() > 0
+		and local_body.cells_md5() == proxy.player.contamination.cells_md5()), 180),
+		"the shooter and the guest's mirrored body do not share the same rear stain")
+	var mirror_layer := preload("res://scripts/office_mirror.gd").AVATAR_LAYER
+	var mirror_meshes: Array[Node] = guest_world._local.player_visual.find_children("*", "MeshInstance3D", true, false)
+	var painted_mirror_mesh := false
+	for mesh: MeshInstance3D in mirror_meshes:
+		if mesh.visible and mesh.get_layer_mask_value(mirror_layer) and mesh.material_overlay is ShaderMaterial:
+			painted_mirror_mesh = painted_mirror_mesh or mesh.material_overlay.get_shader_parameter("mask_texture") == local_body.grid.texture
+	_check(painted_mirror_mesh and not guest_world._camera.get_cull_mask_value(mirror_layer),
+		"the mirror does not render the local body and its own paint texture")
+	# Exercise the client-to-host relay as well as the host's broadcast.
+	await _stand(host_world, Vector3(11.0, 0.0, 17.0), Vector3(2.0, 1.0, 17.0))
+	for frame in 12:
+		await physics_frame
+	var host_proxy = guest_world.shooter_for(guest_world.EMBEDDED_PEER_BASE + 1)
+	var host_body: BodyContamination = host_world._local.player.contamination
+	host_body.clear()
+	host_proxy.player.contamination.clear()
+	var rear: Vector3 = host_proxy.player.global_position + host_proxy.player.global_basis.z * 0.6
+	guest_world._record_splat(host_proxy.player, rear, host_proxy.player.global_basis.z,
+		guest_world._local, true, ContaminationGrid.KIND_MAYO, -1.0, -host_proxy.player.global_basis.z)
+	_check(await _until(func(): return (host_body.painted_cell_count() > 0
+		and host_body.cells_md5() == host_proxy.player.contamination.cells_md5()), 180),
+		"the host did not receive the guest's rear hit")
 	guest_world.perform_context_action(1, "range_part", 5)
 	_check(guest_world._local.sauce_part == 0, "a part was fitted from across the room")
 

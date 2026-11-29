@@ -34,6 +34,7 @@ const BUILDING := Rect2(-13.175, -10.175, 50.35, 46.35)
 const FLOOR_LIFT := 0.006
 ## 소스가 묻는 벽면이 사무실 벽면보다 나와 있는 두께.
 const WALL_SKIN := 0.01
+const MIRROR_PATH := "Annex/ShowerRoom/Mirror"
 ## 거리 표지를 벽면에서 띄우는 거리.
 const LINER := 0.12
 ## 문을 지나 이 x를 넘어서면 연습장의 몸이 된다. 한번 바뀌면 방을 나서도 그대로다.
@@ -107,19 +108,45 @@ static func floor_plane() -> Dictionary:
 ## 노드를 사무실이 매번 따라가게 해서(`OfficeLobby`), 묻은 소스가 물건과 같이 움직인다.
 static func walls() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for box in _office_boxes():
+	var scene := load(OFFICE_SCENE) as PackedScene
+	if scene == null:
+		return out
+	var state := scene.get_state()
+	for box in _office_boxes(state):
 		var place: Transform3D = box[0]
 		out.append({"position": place.origin, "size": (box[1] as Vector3) + Vector3.ONE * WALL_SKIN * 2.0,
 			"basis": place.basis, "solid": bool(box[2]), "follow": str(box[3]) if box.size() > 3 else ""})
+	var mirror := _mirror_paint_box(state)
+	if not mirror.is_empty():
+		out.append(mirror)
 	return out
 
 
+## The mirror is a mesh, so the baked CSG paint boxes do not include its glass.
+static func _mirror_paint_box(state: SceneState) -> Dictionary:
+	var place := Transform3D.IDENTITY
+	var glass: QuadMesh
+	for node in state.get_node_count():
+		var path := String(state.get_node_path(node)).trim_prefix("./")
+		if path != MIRROR_PATH and not MIRROR_PATH.begins_with(path + "/"):
+			continue
+		for property in state.get_node_property_count(node):
+			match state.get_node_property_name(node, property):
+				&"transform":
+					place *= state.get_node_property_value(node, property) as Transform3D
+				&"mesh":
+					if path == MIRROR_PATH:
+						glass = state.get_node_property_value(node, property) as QuadMesh
+	if glass == null:
+		return {}
+	# Centre the collider on the glass so its painted face stays in front of
+	# the reflection without interfering with the reflection camera's clip.
+	return {"position": place.origin, "size": Vector3(glass.size.x, glass.size.y, 0.008),
+		"basis": place.basis.orthonormalized(), "solid": false}
+
+
 ## 구운 씬의 뿌리에 적혀 있는 상자 목록. 씬을 세우지 않고 읽는다.
-static func _office_boxes() -> Array:
-	var scene := load(OFFICE_SCENE) as PackedScene
-	if scene == null:
-		return []
-	var state := scene.get_state()
+static func _office_boxes(state: SceneState) -> Array:
 	for index in state.get_node_property_count(0):
 		if state.get_node_property_name(0, index) == &"metadata/" + SAUCE_BOXES:
 			return state.get_node_property_value(0, index)
