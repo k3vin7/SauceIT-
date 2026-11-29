@@ -235,8 +235,10 @@ const STREET_ELITES := [
 	["BOWLING_TOMATO", STREET_PROFILE.TERRACE_BOWLER, &"terrace_bowler"],
 	["BOWLING_TOMATO", STREET_PROFILE.RESCUE_CLIMB_BOWLER, &"rescue_climb_bowler"],
 ]
+# Down the street the trucks read: two stranded vans, two brute trucks, one more
+# stranded van (`TomatinaTruckRescue.SITES`). The brute truck that stood on the
+# first leg is gone so that the vans come first.
 const STREET_REINFORCEMENTS := [
-	["TOMATO_BRUTE", Vector2(32.5, 200.5), &"truck_ambush_terrace"],
 	["TOMATO_BRUTE", Vector2(26.5, 83.5), &"truck_ambush_rescue"],
 	["BOWLING_TOMATO", Vector2(18.42, 162.64), &"market_bowler_north"],
 	["BOWLING_TOMATO", Vector2(19.09, 163.95), &"market_bowler_south"],

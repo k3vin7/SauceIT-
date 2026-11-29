@@ -281,12 +281,11 @@ func _check_bowling_groups(player: MayoPlayer) -> void:
 
 
 func _check_truck_breakouts(player: MayoPlayer) -> void:
-	_check(runtime._street_breakouts.size() == 4, "the street should have a shutter and three truck ambushes")
-	if runtime._street_breakouts.size() < 4:
+	_check(runtime._street_breakouts.size() == 3, "the street should have a shutter and two truck ambushes")
+	if runtime._street_breakouts.size() < 3:
 		return
 	var targets := {
 		&"truck_ambush": Vector2(24.18, 56.95),
-		&"truck_ambush_terrace": Vector2(32.5, 198.85),
 		&"truck_ambush_rescue": Vector2(26.5, 81.85),
 	}
 	for truck in runtime._street_breakouts:

@@ -491,6 +491,19 @@ func context_candidates(shooter) -> Array:
 		var body: int = world._victims.in_reach(at)
 		if body >= 0:
 			_add_loot_candidate(out, shooter, body)
+	# A stranded van whose ring is gone, and the cargo door of a brute truck
+	# that has not gone off: the first lets somebody out, the second does not.
+	if is_instance_valid(world._truck_rescue):
+		var van: int = world._truck_rescue.van_in_reach(player)
+		if van >= 0:
+			var door: Vector3 = world._truck_rescue.vans[van]["door"]
+			_candidate(out, shooter, "van_rescue", van, door + Vector3.UP * 1.2, "문 열기 · 사람 구출", -1.5,
+				door + Vector3.UP * 1.6)
+		var truck: int = world.ambush_truck_in_reach(player)
+		if truck >= 0:
+			var cargo: Vector3 = world._street_breakouts[truck].global_position
+			_candidate(out, shooter, "ambush_truck", truck, cargo, "짐칸 열어 보기", 0.5,
+				cargo + Vector3.UP * 1.2)
 	return out
 
 

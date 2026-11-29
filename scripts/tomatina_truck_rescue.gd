@@ -1,0 +1,482 @@
+class_name TomatinaTruckRescue
+extends Node3D
+
+## Stage 2's stranded vans. Some of the vans parked along the street have a
+## festival-goer shut inside and a ring of grunts around them: the horn goes,
+## somebody inside is screaming, the hazard lights blink. Clear the ring, open
+## the door with the interact key, and they get out and run for the refuge the
+## party last passed.
+##
+## Down the street it goes two stranded vans, the two brute trucks, and one
+## last van. A brute truck goes off when the party walks past it, as it always
+## did; somebody who walks up and tries its door instead gets the brute at
+## arm's length (`TRAP_CUE` is only the doctor saying so).
+##
+## Optional: nothing waits on it and nothing is given for it. The mission card
+## counts the people got out.
+##
+## **Each step is a combat cue from the authority** (reliable, like
+## every cue), so every peer moves a van through the same states in the same
+## order: noticed, cleared, opened. The grunts of a ring are ordinary placed
+## bodies, built with the roster on every peer. The person is drawn by each
+## peer for itself, along the leg's own route line -- the same line everywhere.
+
+enum State { SIEGED, CLEARED, RESCUED }
+
+const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
+const GUEST := preload("res://assets/characters/Stage2_FestivalGuest/Stage2_FestivalGuest.glb")
+const SCREAM := preload("res://assets/audio/tomatina_intro/panic_breath.wav")
+
+const NOTICE_CUE := 28
+const CLEARED_CUE := 29
+const OPEN_CUE := 30
+const TRAP_CUE := 31
+## Which vans: the parked van nearest each of these, a leg and how far along it.
+## None on the first leg, which has no refuge behind it to run to. The brute
+## trucks stand between the second and the third.
+const SITES := [[1, 0.56], [2, 0.42], [3, 0.65]]
+const RING_GRUNTS := 8
+const RING_META := &"truck_siege"
+## How near a player has to come for the doctor to point the van out, and how
+## near the door has to be to open it.
+const NOTICE_RANGE := 30.0
+const OPEN_RANGE := 4.6
+const RUN_SPEED := 6.2
+const HORN_EVERY := 2.6
+const SCREAM_EVERY := 5.5
+const HEARD_WITHIN := 48.0
+const LINE_SECONDS := 7.0
+const LINES := {
+	NOTICE_CUE: ["저 승합차 안에 사람이 갇혔어요! 둘러싼 토마토부터 처치해 주세요!", DoctorDialogue.VoiceCue.STARTLED],
+	CLEARED_CUE: ["좋아요, 다 치웠어요! 승합차 문을 열어서 꺼내 주세요.", DoctorDialogue.VoiceCue.AFFIRM],
+	OPEN_CUE: ["구조 완료! 지나온 피난처로 대피시켰어요. 잘했어요!", DoctorDialogue.VoiceCue.CHUCKLE],
+	TRAP_CUE: ["아니, 그 트럭엔 사람이 없어요! 피해요!", DoctorDialogue.VoiceCue.SCOLD],
+}
+
+var world
+## One per van: "at" its middle, "door" where the person steps out, "leg",
+## "state", "noticed", "ring" the indices of its grunts, and what is drawn.
+var vans: Array[Dictionary] = []
+
+var _radio: Panel
+var _radio_left := 0.0
+var _clock := 0.0
+var _horn: AudioStreamWAV
+
+
+## The vans this stage strands, and the leg each stands on. Static and seedless:
+## the same answer on every peer.
+static func sites() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var taken := {}
+	var parked := TomatinaMap.parked_trucks()
+	for site: Array in SITES:
+		var leg: int = site[0]
+		var want := TomatinaMap.at_cell(TomatinaMap._route_pose(leg, float(site[1]))[0])
+		var best := -1
+		var best_gap := INF
+		for index in parked.size():
+			var box: Dictionary = parked[index]
+			if box["name"] != "ParkedVan" or taken.has(index):
+				continue
+			var middle: Vector3 = box["position"]
+			if TomatinaMap.encounter_at(StreetMap.cell_at(middle)) != leg:
+				continue
+			var gap := Vector2(middle.x - want.x, middle.z - want.z).length_squared()
+			if gap < best_gap:
+				best_gap = gap
+				best = index
+		if best >= 0:
+			taken[best] = true
+			out.push_back({"box": parked[best], "leg": leg})
+	return out
+
+
+## Where a van's ring stands: around its nose and sides, on the street, clear
+## of every other prop.
+static func ring_spots(box: Dictionary, count: int) -> Array[Vector3]:
+	var middle: Vector3 = box["position"]
+	var size: Vector3 = box["size"]
+	var nose := Vector3(box.get("facing", Vector3.BACK))
+	nose.y = 0.0
+	nose = nose.normalized()
+	var floor := TomatinaMap.floor_cells()
+	var props: Array[Dictionary] = TomatinaMap.debris_boxes() + TomatinaMap.parked_trucks()
+	var open: Array[Vector3] = []
+	for step in 21:
+		var turn := deg_to_rad(lerpf(-110.0, 110.0, float(step) / 20.0))
+		var out := nose.rotated(Vector3.UP, turn)
+		# The edge of the box in this direction, and a body's width beyond it.
+		var reach := 1.0 / maxf(absf(out.x) / (size.x * 0.5), absf(out.z) / (size.z * 0.5))
+		for extra: float in [1.25, 2.6]:
+			var spot := middle + out * (reach + extra)
+			if not floor.has(StreetMap.cell_at(spot)) or int(floor[StreetMap.cell_at(spot)]) < 0:
+				continue
+			var clear := true
+			for other in props:
+				var at: Vector3 = other["position"]
+				var extent: Vector3 = other["size"]
+				if other.get("jumpable", false) or at.distance_squared_to(middle) < 0.01:
+					continue
+				if absf(spot.x - at.x) < extent.x * 0.5 + 0.7 and absf(spot.z - at.z) < extent.z * 0.5 + 0.7:
+					clear = false
+					break
+			if clear:
+				spot.y = TomatinaMap.ground_height(spot)
+				open.push_back(spot)
+	var picked: Array[Vector3] = []
+	count = mini(count, open.size())
+	for index in count:
+		picked.push_back(open[int((float(index) + 0.5) * open.size() / count)])
+	return picked
+
+
+## With the roster, on every peer: the vans, their rings, and what is drawn.
+func build() -> void:
+	vans.clear()
+	for site in sites():
+		var box: Dictionary = site["box"]
+		var middle: Vector3 = box["position"]
+		var size: Vector3 = box["size"]
+		var nose := Vector3(box.get("facing", Vector3.BACK))
+		nose.y = 0.0
+		nose = nose.normalized()
+		var reach := 1.0 / maxf(absf(nose.x) / (size.x * 0.5), absf(nose.z) / (size.z * 0.5))
+		var door := middle + nose * (reach + 1.0)
+		door.y = TomatinaMap.ground_height(door)
+		var ring: Array[int] = []
+		for spot in ring_spots(box, RING_GRUNTS):
+			var index: int = world._add_tomatina_enemy(MayoTutorial.KIND_TOMATO_GRUNT, spot)
+			if index < 0:
+				continue
+			var enemy: MayoEnemy = world._enemies[index]
+			enemy.set_meta("encounter", int(site["leg"]))
+			enemy.set_meta(RING_META, vans.size())
+			enemy.facing_yaw = atan2(-(middle.x - spot.x), -(middle.z - spot.z))
+			enemy.rotation.y = enemy.facing_yaw
+			ring.push_back(index)
+		var van := {"at": middle, "door": door, "nose": nose, "leg": int(site["leg"]),
+			"state": State.SIEGED, "noticed": false, "ring": ring, "lamps": [] as Array[MeshInstance3D],
+			"person": null, "path": PackedVector3Array(), "walked": 0.0,
+			"horn_left": 0.6 + 0.7 * vans.size(), "scream_left": 2.0 + 0.9 * vans.size()}
+		_build_lamps(van, size, reach)
+		var voice := AudioStreamPlayer3D.new()
+		voice.bus = "SFX"
+		voice.max_distance = HEARD_WITHIN
+		voice.unit_size = 9.0
+		add_child(voice)
+		voice.global_position = middle
+		van["voice"] = voice
+		vans.push_back(van)
+
+
+func _build_lamps(van: Dictionary, size: Vector3, reach: float) -> void:
+	var nose: Vector3 = van["nose"]
+	var across := nose.cross(Vector3.UP)
+	var half_width := (size.x if absf(nose.z) > 0.5 else size.z) * 0.5
+	var lamp := BoxMesh.new()
+	lamp.size = Vector3(0.26, 0.2, 0.26)
+	for side: float in [-1.0, 1.0]:
+		var light := MeshInstance3D.new()
+		light.name = "HazardLamp"
+		light.mesh = lamp
+		var glow := StandardMaterial3D.new()
+		glow.albedo_color = Color("ffb02e")
+		glow.emission_enabled = true
+		glow.emission = Color("ff9a1f")
+		glow.emission_energy_multiplier = 2.4
+		light.material_override = glow
+		light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(light)
+		light.global_position = (van["at"] as Vector3) + nose * (reach + 0.04) \
+			+ across * side * (half_width - 0.3) + Vector3.UP * (size.y * 0.5 + 0.18)
+		(van["lamps"] as Array[MeshInstance3D]).push_back(light)
+
+
+func reset() -> void:
+	for van in vans:
+		van["state"] = State.SIEGED
+		van["noticed"] = false
+		if is_instance_valid(van["person"]):
+			(van["person"] as Node3D).queue_free()
+		van["person"] = null
+	_radio_left = 0.0
+	if is_instance_valid(_radio):
+		_radio.hide()
+
+
+func rescued_count() -> int:
+	var done := 0
+	for van in vans:
+		if int(van["state"]) == State.RESCUED:
+			done += 1
+	return done
+
+
+## " · 구조 1/3" for the mission card, or nothing where no van is stranded.
+func objective_suffix() -> String:
+	return "" if vans.is_empty() else " · 구조 %d/%d" % [rescued_count(), vans.size()]
+
+
+## Which van this player could open now, or -1: its ring gone, nobody out yet,
+## and the door within reach.
+func van_in_reach(player: MayoPlayer) -> int:
+	for number in vans.size():
+		var van := vans[number]
+		if int(van["state"]) == State.CLEARED and _within([player], van["door"], OPEN_RANGE):
+			return number
+	return -1
+
+
+## The door, opened. Authority only; the validity is the caller's
+## (`perform_context_action` checks the same reach every prompt is offered on).
+func open(number: int) -> void:
+	if number >= 0 and number < vans.size() and int(vans[number]["state"]) == State.CLEARED:
+		_send(vans[number], OPEN_CUE)
+
+
+## Somebody tried the door of a brute truck. Said once per truck, by the doctor.
+func warn_of_trap(at: Vector3) -> void:
+	world.show_combat_warning(at, Vector3.ZERO, 0.0, TRAP_CUE)
+	if is_instance_valid(world._net) and world._net.is_online():
+		world._net.broadcast_combat_warning(at, Vector3.ZERO, 0.0, TRAP_CUE)
+
+
+## One physics step, on the authority: who has come near, which ring is gone.
+func advance(_delta: float) -> void:
+	if not world._stage_input_enabled or world.is_cinematic_active():
+		return
+	var players: Array = []
+	for shooter in world._shooters.values():
+		if shooter.player.state != MayoPlayer.State.DEAD:
+			players.push_back(shooter.player)
+	if players.is_empty():
+		return
+	for van in vans:
+		var state := int(van["state"])
+		if state == State.RESCUED:
+			continue
+		if state == State.SIEGED:
+			if not bool(van["noticed"]) and _within(players, van["at"], NOTICE_RANGE):
+				_send(van, NOTICE_CUE)
+			var standing := false
+			for index: int in van["ring"]:
+				if world._enemies[index].is_alive():
+					standing = true
+					break
+			if not standing:
+				_send(van, CLEARED_CUE)
+
+
+func _within(players: Array, at: Vector3, reach: float) -> bool:
+	for player: MayoPlayer in players:
+		if Vector2(player.global_position.x - at.x, player.global_position.z - at.z).length_squared() \
+				< reach * reach:
+			return true
+	return false
+
+
+func _send(van: Dictionary, cue: int) -> void:
+	var at: Vector3 = van["at"]
+	world.show_combat_warning(at, Vector3.ZERO, 0.0, cue)
+	if is_instance_valid(world._net) and world._net.is_online():
+		world._net.broadcast_combat_warning(at, Vector3.ZERO, 0.0, cue)
+
+
+## Every peer's side of a step, the authority's included.
+func receive(cue: int, at: Vector3) -> void:
+	if cue == TRAP_CUE:
+		_say(cue)
+		return
+	var van := {}
+	for candidate in vans:
+		if (candidate["at"] as Vector3).distance_squared_to(at) < 1.0:
+			van = candidate
+			break
+	if van.is_empty():
+		return
+	match cue:
+		NOTICE_CUE:
+			if bool(van["noticed"]):
+				return
+			van["noticed"] = true
+		CLEARED_CUE:
+			if int(van["state"]) != State.SIEGED:
+				return
+			van["noticed"] = true
+			van["state"] = State.CLEARED
+		OPEN_CUE:
+			if int(van["state"]) == State.RESCUED:
+				return
+			van["state"] = State.RESCUED
+			_let_out(van)
+			world._update_stage_objective()
+	_say(cue)
+
+
+# --- what is seen and heard -----------------------------------------------------
+
+func _say(cue: int) -> void:
+	if not is_instance_valid(world._hud_layer):
+		return
+	if not is_instance_valid(_radio):
+		_radio = DoctorDialogue.new()
+		_radio.name = "RescueDoctorMessage"
+		world._hud_layer.add_child(_radio)
+	var line: Array = LINES[cue]
+	var frame: Rect2 = world._view_layout
+	if not frame.has_area():
+		frame = _radio.get_viewport_rect()
+	_radio.set_dialogue(line[0], minf(560.0, frame.size.x - 40.0))
+	_place_radio()
+	_radio.reveal_dialogue()
+	_radio.play_voice(line[1])
+	_radio_left = LINE_SECONDS
+
+
+## On the left under the mission card, where the boss briefing also sits.
+func _place_radio() -> void:
+	var frame: Rect2 = world._view_layout
+	if not frame.has_area():
+		frame = _radio.get_viewport_rect()
+	var card: Control = world._objective_card
+	if is_instance_valid(card) and card.visible:
+		_radio.position = card.position + Vector2(0.0, card.size.y + 8.0)
+	else:
+		_radio.position = frame.position + Vector2(20.0, 18.0)
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	if is_instance_valid(_radio) and _radio.visible:
+		_radio_left -= delta
+		if _radio_left <= 0.0 or world.is_cinematic_active():
+			_radio.hide()
+		else:
+			_place_radio()
+	var ear := Vector3.INF
+	if world._local != null:
+		ear = world._local.player.global_position
+	for van in vans:
+		var state := int(van["state"])
+		# Hazard lights: blinking while somebody is inside, out once they are not.
+		var lit := state != State.RESCUED and (state == State.CLEARED or fmod(_clock, 0.9) < 0.45)
+		for lamp: MeshInstance3D in van["lamps"]:
+			lamp.visible = lit
+		if state == State.SIEGED and ear != Vector3.INF and not world.muted \
+				and world._stage_input_enabled and not world.is_cinematic_active() \
+				and ear.distance_squared_to(van["at"]) < HEARD_WITHIN * HEARD_WITHIN:
+			_advance_distress(van, delta)
+		_advance_person(van, delta)
+
+
+## The horn in two short blasts, and now and then the person inside.
+func _advance_distress(van: Dictionary, delta: float) -> void:
+	var voice: AudioStreamPlayer3D = van["voice"]
+	van["horn_left"] = float(van["horn_left"]) - delta
+	van["scream_left"] = float(van["scream_left"]) - delta
+	if float(van["scream_left"]) <= 0.0 and not voice.playing:
+		van["scream_left"] = SCREAM_EVERY
+		voice.stream = SCREAM
+		voice.pitch_scale = 1.25
+		voice.volume_db = -3.0
+		voice.play()
+	elif float(van["horn_left"]) <= 0.0 and not voice.playing:
+		van["horn_left"] = HORN_EVERY
+		if _horn == null:
+			_horn = world._placeholder_tone(392.0, 0.42)
+		voice.stream = _horn
+		voice.pitch_scale = 1.0
+		voice.volume_db = -5.0
+		voice.play()
+
+
+## Out of the door, a start, and then down the leg's route line to the refuge
+## at its beginning.
+func _let_out(van: Dictionary) -> void:
+	var person := GUEST.instantiate() as Node3D
+	person.name = "RescuedGuest"
+	add_child(person)
+	for hidden: String in ["FireHelmet", "BeerMug"]:
+		var prop := person.find_child(hidden, true, false) as Node3D
+		if prop != null:
+			prop.hide()
+	var door: Vector3 = van["door"]
+	person.global_position = door
+	var nose: Vector3 = van["nose"]
+	person.rotation.y = atan2(nose.x, nose.z)
+	van["person"] = person
+	van["walked"] = -0.7
+	van["path"] = escape_path(door, int(van["leg"]))
+	var animation := person.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if animation != null:
+		for clip: String in ["Panic", "Cheer"]:
+			if animation.has_animation(clip):
+				animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+		animation.play("Startle" if animation.has_animation("Startle") else "Panic")
+	if not world.muted:
+		var voice: AudioStreamPlayer3D = van["voice"]
+		voice.stream = SCREAM
+		voice.pitch_scale = 1.4
+		voice.volume_db = -4.0
+		voice.play()
+
+
+## From a van's door back down its leg to the refuge the leg starts from:
+## across to the route line, along it, and into the middle of the room.
+func escape_path(door: Vector3, leg: int) -> PackedVector3Array:
+	var path := PackedVector3Array([door])
+	var curve: PackedVector2Array = TomatinaMap._routes[leg]
+	var here := TomatinaAuthoredMap.world_to_cell(door)
+	var closest := INF
+	var segment := 1
+	var joined := curve[0]
+	for index in range(1, curve.size()):
+		var nearest := Geometry2D.get_closest_point_to_segment(here, curve[index - 1], curve[index])
+		var gap := here.distance_squared_to(nearest)
+		if gap < closest:
+			closest = gap
+			segment = index
+			joined = nearest
+	path.push_back(TomatinaMap.at_cell(joined))
+	for index in range(segment - 1, -1, -1):
+		path.push_back(TomatinaMap.at_cell(curve[index]))
+	var rooms := TomatinaMap.safe_rooms()
+	if leg - 1 >= 0 and leg - 1 < rooms.size():
+		var room: Rect2i = rooms[leg - 1]
+		path.push_back(TomatinaMap.at_cell(Vector2(room.position) + Vector2(room.size) * 0.5))
+	return path
+
+
+func _advance_person(van: Dictionary, delta: float) -> void:
+	var person := van["person"] as Node3D
+	if not is_instance_valid(person):
+		return
+	var path: PackedVector3Array = van["path"]
+	var before := float(van["walked"])
+	van["walked"] = before + delta * (1.0 if before < 0.0 else RUN_SPEED)
+	var walked := float(van["walked"])
+	if walked < 0.0:
+		return
+	var animation := person.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if before < 0.0 and animation != null and animation.has_animation("Panic"):
+		animation.play("Panic", 0.15, 1.5)
+	var left := walked
+	for index in range(1, path.size()):
+		var span := path[index - 1].distance_to(path[index])
+		if left <= span and span > 0.0:
+			var at := path[index - 1].lerp(path[index], left / span)
+			at.y = TomatinaMap.ground_height(at)
+			var heading := path[index] - path[index - 1]
+			person.global_position = at
+			person.rotation.y = lerp_angle(person.rotation.y, atan2(heading.x, heading.z), minf(1.0, delta * 9.0))
+			return
+		left -= span
+	# Arrived: safe, and glad of it.
+	var last := path[path.size() - 1]
+	last.y = TomatinaMap.ground_height(last)
+	if person.global_position.distance_squared_to(last) > 0.0001 or not person.has_meta("safe"):
+		person.global_position = last
+		person.set_meta("safe", true)
+		if animation != null and animation.has_animation("Cheer"):
+			animation.play("Cheer", 0.2)

@@ -445,35 +445,52 @@ func _build_frontages() -> void:
 				var at := base + facing * (0.82 + float(scatter) * 0.68)
 				at += Vector3(tangent.x, 0.0, tangent.y) * 0.44
 				_place_litter(at, cell, scatter == 2, 1.50 + float(scatter) * 0.29)
-			var outside := cell + step
-			var across := cell.x if step.y != 0 else cell.y
-			var paired := floor.has(cell + tangent) and not floor.has(outside + tangent)
-			var previous_edge := floor.has(cell - tangent) and not floor.has(outside - tangent)
-			if paired and posmod(across, 2) != 0:
+			var house := house_behind(floor, cell, step)
+			if house.is_empty():
 				continue
-			if not paired and (previous_edge or posmod(cell.x * 37 + cell.y * 19, 3) == 0):
-				continue
-			# Leave a clear backdrop for the extraction bay and the bell tower.
-			if outside.y < 22 and outside.x >= 25 and outside.x <= 39:
-				continue
-			var depth := 7.8
-			if floor.has(outside + step) or floor.has(outside + step + tangent):
-				depth = StreetMap.CELL * 0.45
-			var shift := StreetMap.CELL * 0.5 if paired else 0.0
-			var behind := base + Vector3(tangent.x, 0.0, tangent.y) * shift
-			behind -= facing * (depth * 0.5 + 0.18)
-			var variant := posmod(cell.x * 71 + cell.y * 29, HOUSES.size())
-			var height := 8.7 + 0.9 * float(posmod(cell.x * 17 + cell.y * 31, 6))
-			if cell.y > 120 and cell.y < 185:
-				height += 1.35
-			elif cell.y < 48:
-				height -= 0.85
-			var width := StreetMap.CELL * (1.92 if paired else 0.94)
-			_place(HOUSES[variant], behind, facing, Vector3(width, height, depth))
-			var anchor := behind + facing * (depth * 0.46 + 0.07) + Vector3.UP * (height * 0.84)
+			var behind: Vector3 = house["behind"]
+			var house_size: Vector3 = house["size"]
+			_place(HOUSES[int(house["variant"])], behind, facing, house_size)
+			var anchor := behind + facing * (house_size.z * 0.46 + 0.07) + Vector3.UP * (house_size.y * 0.84)
 			_facades.push_back(Transform3D(Basis.looking_at(-facing), anchor))
 
 	_build_backlots(floor)
+
+
+## The house standing behind one curb edge -- `cell` is the street cell, `step`
+## the way out of the street -- or `{}` where that edge has none. One rule for
+## the model placed there and for whatever jumps off its roof
+## (`TomatinaSpawner`): "behind" is the middle of its footprint on the ground,
+## "size" its width, height and depth, "facing" the way its front looks.
+static func house_behind(floor: Dictionary, cell: Vector2i, step: Vector2i) -> Dictionary:
+	var tangent := Vector2i(-step.y, step.x)
+	var facing := Vector3(-step.x, 0.0, -step.y)
+	var base := TomatinaMap.at_cell(Vector2(cell) + Vector2(0.5, 0.5) + Vector2(step) * 0.5)
+	var outside := cell + step
+	var across := cell.x if step.y != 0 else cell.y
+	var paired := floor.has(cell + tangent) and not floor.has(outside + tangent)
+	var previous_edge := floor.has(cell - tangent) and not floor.has(outside - tangent)
+	if paired and posmod(across, 2) != 0:
+		return {}
+	if not paired and (previous_edge or posmod(cell.x * 37 + cell.y * 19, 3) == 0):
+		return {}
+	# Leave a clear backdrop for the extraction bay and the bell tower.
+	if outside.y < 22 and outside.x >= 25 and outside.x <= 39:
+		return {}
+	var depth := 7.8
+	if floor.has(outside + step) or floor.has(outside + step + tangent):
+		depth = StreetMap.CELL * 0.45
+	var shift := StreetMap.CELL * 0.5 if paired else 0.0
+	var behind := base + Vector3(tangent.x, 0.0, tangent.y) * shift
+	behind -= facing * (depth * 0.5 + 0.18)
+	var height := 8.7 + 0.9 * float(posmod(cell.x * 17 + cell.y * 31, 6))
+	if cell.y > 120 and cell.y < 185:
+		height += 1.35
+	elif cell.y < 48:
+		height -= 0.85
+	var width := StreetMap.CELL * (1.92 if paired else 0.94)
+	return {"behind": behind, "facing": facing, "size": Vector3(width, height, depth),
+		"variant": posmod(cell.x * 71 + cell.y * 29, HOUSES.size())}
 
 
 func _place_facade_detail(base: Vector3, facing: Vector3, scatter: int) -> void:

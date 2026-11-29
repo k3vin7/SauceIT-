@@ -577,6 +577,9 @@ enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA }
 ## 사격 연습장으로 띄운다(`PracticeRange`). `map_kind`는 TOMATINA여야 한다: 사격·파츠·반동이
 ## 전부 스테이지 2의 것 그대로이고, 맵과 표적과 장비 고르는 법만 다르다.
 @export var practice_range := false
+## 스테이지 2의 일반 토마토를 미리 세워 두지 않고, 일행이 지나가는 동안 상자·토마토 트럭·
+## 지붕에서 주기적으로 소환한다 (`TomatinaSpawner`). 끄면 예전처럼 처음부터 서 있다.
+@export var tomatina_dynamic_spawns := true
 ## 다른 공간(사무실)이 이 월드를 품고 있다. 하늘·해·음악·마우스·카메라를 스스로 잡지 않고,
 ## 품은 쪽이 `set_embedded_active`로 넘겨줄 때만 움직인다. Esc와 캐릭터 바꾸기도 품은
 ## 쪽의 것이다.
@@ -1295,6 +1298,11 @@ const TOMATO_BURST_PAINT_PER_TICK := 64
 const TOMATO_BURST_PAINT_PER_FRAME := 96
 ## Solo reinforcement budget across the three finale approaches (up from 48).
 const TOMATINA_HORDE_BASE := 86
+## How many of the placed grunts nearest the arch still stand there when the
+## rest are summoned: the ones the opening narration shows.
+const OPENING_GRUNTS := 3
+## Where a body that was taken away, not killed, is put.
+const RETIRED_ENEMY_DEPTH := -60.0
 const FINALE_DURATION := 30.0
 const FINALE_WAVES := [0.0, 9.0, 19.0]
 const FINALE_SPAWN_INTERVAL := 0.28
@@ -1436,6 +1444,8 @@ const TOMATINA_KINDS := {
 var _fire_truck_zone := Rect2()
 var _plaza_rect := Rect2()
 var _horde_spawned := false
+var _spawner: TomatinaSpawner
+var _truck_rescue: TomatinaTruckRescue
 ## Bodies of the horde still to be built, and how many have been: the edge a
 ## body comes in from is decided by its number, so the stagger changes when
 ## each arrives and nothing about where.
@@ -1800,6 +1810,10 @@ func _physics_process(delta: float) -> void:
 			debug_timings_us.enemy_ai += Time.get_ticks_usec() - step_started
 			step_started = Time.get_ticks_usec()
 		_advance_horde_spawn(delta)
+		if is_instance_valid(_spawner) and _is_authority():
+			_spawner.advance(delta)
+		if is_instance_valid(_truck_rescue) and _is_authority():
+			_truck_rescue.advance(delta)
 		_advance_released_hoses(delta, true)
 		_advance_fire_hoses(delta)
 		_advance_hose_wave(delta)
@@ -5399,6 +5413,8 @@ var _tomatina_art: TomatinaVillageArt
 const TomatinaBreakout := preload("res://scripts/tomatina_breakout.gd")
 const BREAKOUT_RANGE := 16.0
 const BREAKOUT_RATTLE_SECONDS := 0.30
+## How near a brute truck's cargo a player has to stand to try its door.
+const AMBUSH_TRUCK_REACH := 4.8
 const BREAKOUT_LATCH := preload("res://assets/audio/tomatina_intro/bongo_latch.wav")
 var _street_breakouts: Array[TomatinaBreakout] = []
 var _tomatina_entrance: Node3D
@@ -5673,6 +5689,11 @@ func receive_tomatina_supply_intro(enemy_index: int, focus: Vector3) -> void:
 	else:
 		# A guest may still be watching the cold open when the first player crosses.
 		_pending_tomatina_supply_intro = [enemy_index, focus]
+
+
+## The narration at the arch is still to come: it exists and has not begun.
+func tomatina_supply_intro_pending() -> bool:
+	return is_instance_valid(_tomatina_supply_intro) and not _tomatina_supply_intro._played
 
 
 func tomatina_supply_intro_active() -> bool:
@@ -6530,7 +6551,28 @@ func _build_enemies() -> void:
 				if _nav.is_walkable(cell):
 					_nav.grid.set_point_solid(cell, true)
 		var prepared := 0
-		for entry in TomatinaMap.roster():
+		var summoned := dynamic_spawns_enabled()
+		var roster := TomatinaMap.roster()
+		# The grunts the doctor points out as the party walks in stay where
+		# they always stood: the opening narration holds them and films them.
+		var opening_grunts := {}
+		if summoned:
+			var gate := TomatinaMap.entrance_position()
+			var by_gap: Array = []
+			for slot in roster.size():
+				if roster[slot][0] != "TOMATO_GRUNT":
+					continue
+				var stood := TomatinaMap.at_cell(roster[slot][1])
+				if stood.z < gate.z:
+					by_gap.push_back([stood.distance_squared_to(gate), slot])
+			by_gap.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+			for pick in mini(OPENING_GRUNTS, by_gap.size()):
+				opening_grunts[int(by_gap[pick][1])] = true
+		for slot in roster.size():
+			var entry: Array = roster[slot]
+			# Summoned as the party goes instead -- see `TomatinaSpawner`.
+			if summoned and entry[0] == "TOMATO_GRUNT" and not opening_grunts.has(slot):
+				continue
 			var site := TomatinaMap.at_cell(entry[1])
 			var tag: Variant = entry[2] if entry.size() > 2 else null
 			var deck := TomatinaMap.balcony_deck_height(site) if tag == &"terrace_spitter" else INF
@@ -6561,6 +6603,23 @@ func _build_enemies() -> void:
 			prepared += 1
 			if staged_loading and prepared % LOAD_ENEMY_BATCH == 0:
 				await get_tree().process_frame
+		if summoned:
+			# The stranded vans and the rings around them, before anything
+			# that is appended at runtime: their grunts are placed bodies.
+			if is_instance_valid(_truck_rescue):
+				_truck_rescue.free()
+			_truck_rescue = TomatinaTruckRescue.new()
+			_truck_rescue.name = "TomatinaTruckRescue"
+			_truck_rescue.world = self
+			add_child(_truck_rescue)
+			_truck_rescue.build()
+			if is_instance_valid(_spawner):
+				_spawner.free()
+			_spawner = TomatinaSpawner.new()
+			_spawner.name = "TomatinaSpawner"
+			_spawner.world = self
+			add_child(_spawner)
+			_spawner.build()
 		_apply_enemy_sight_rings()
 		rescale_enemies()
 		return
@@ -6655,6 +6714,25 @@ func tutorial() -> MayoTutorial:
 	return _tutorial
 
 
+## Whether this world summons its grunts as the party goes. The node-edited map
+## keeps the bodies somebody placed on it by hand.
+func dynamic_spawns_enabled() -> bool:
+	return tomatina_dynamic_spawns and map_kind == MapKind.TOMATINA and not practice_range 		and TomatinaMap.authored == null
+
+
+## Takes a summoned body out of the fight without killing it: no burst, no
+## drop, no credit. It goes under the floor first, which is how every peer
+## tells this from a death -- see `apply_enemy_state`.
+func retire_tomatina_enemy(index: int) -> void:
+	var enemy := _enemies[index]
+	_healing_deaths[index] = true
+	enemy.set_meta("kill_finished", true)
+	enemy.hurt_by = 0
+	enemy.global_position = Vector3(enemy.global_position.x, RETIRED_ENEMY_DEPTH, enemy.global_position.z)
+	enemy.health = 0.0
+	enemy.vanish()
+
+
 ## Adds one body the tutorial asked for and returns its index in the enemy list,
 ## or -1. **Append only**: the index is how the state packet and the splat batch
 ## address a body, so nothing is ever taken out of the middle of the list.
@@ -6691,6 +6769,10 @@ func tutorial_add_enemy(kind: int, at: Vector3) -> int:
 			spawned.show_sight_rings = show_enemy_sight
 			if spawned.grade == MayoEnemy.Grade.HEAVY:
 				rescale_enemies()
+			# The festival's tomatoes turn where they lie: every body that
+			# arrives mid-fight does it in a puff of smoke.
+			if is_instance_valid(_spawner) and _stage_input_enabled and kind != MayoTutorial.KIND_PRESS_KING:
+				_spawner.show_poof(spawned.global_position)
 		return tomato_index
 	var enemy := MayoEnemy.new()
 	enemy.authority = _is_authority()
@@ -7514,6 +7596,10 @@ func _reset_tomatina_finale() -> void:
 		var enemy: MayoEnemy = _enemies.pop_back()
 		enemy.free()
 	_tutorial_spawned.clear()
+	if is_instance_valid(_spawner):
+		_spawner.reset()
+	if is_instance_valid(_truck_rescue):
+		_truck_rescue.reset()
 	_horde_spawned = false
 	_horde_pending = 0
 	_horde_spawned_count = 0
@@ -7868,6 +7954,8 @@ func _update_stage_objective(alive := -1) -> void:
 			objective = "교회 광장으로 이동"
 			if _local != null and TomatinaMap.in_rect(_plaza_rect, _local.player.global_position):
 				objective = "발전기를 켜세요"
+			if is_instance_valid(_truck_rescue):
+				objective += _truck_rescue.objective_suffix()
 		elif _finale_elapsed < FINALE_DURATION:
 			objective = "발전기 가동 · 광장 방어 %d초" % ceili(FINALE_DURATION - _finale_elapsed)
 		elif not is_instance_valid(_press_king):
@@ -8015,6 +8103,38 @@ func _advance_street_breakout(breakout: TomatinaBreakout, delta: float, players:
 		_emit_breakout_cue(breakout, BREAKOUT_RATTLE_CUE, Vector3.ZERO, BREAKOUT_RATTLE_SECONDS)
 
 
+## Which brute truck this player is standing at the cargo door of, or -1. One
+## that has gone off, or is rattling already, has nothing left to try.
+func ambush_truck_in_reach(player: MayoPlayer) -> int:
+	for index in _street_breakouts.size():
+		var breakout := _street_breakouts[index]
+		if breakout.opened or breakout.windup > 0.0 or not TomatinaMap.is_truck_ambush(breakout.tag):
+			continue
+		var offset := player.global_position - breakout.global_position
+		if Vector2(offset.x, offset.z).length_squared() < AMBUSH_TRUCK_REACH * AMBUSH_TRUCK_REACH:
+			return index
+	return -1
+
+
+## Somebody tried the cargo door: the brute comes out at them, by the same
+## rattle and charge as when the party walks past, without waiting for a lane.
+func _spring_ambush_truck(index: int, player: MayoPlayer) -> void:
+	if not _is_authority() or index < 0 or index >= _street_breakouts.size():
+		return
+	var breakout := _street_breakouts[index]
+	if breakout.opened or breakout.windup > 0.0:
+		return
+	var charge := player.global_position - breakout.enemy.global_position
+	charge.y = 0.0
+	if charge.is_zero_approx():
+		charge = Vector3.BACK
+	breakout.charge = charge
+	breakout.windup = BREAKOUT_RATTLE_SECONDS
+	_emit_breakout_cue(breakout, BREAKOUT_RATTLE_CUE, Vector3.ZERO, BREAKOUT_RATTLE_SECONDS)
+	if is_instance_valid(_truck_rescue):
+		_truck_rescue.warn_of_trap(breakout.global_position)
+
+
 func _breakout_lane_clear(breakout: TomatinaBreakout, at: Vector3, ground: float) -> bool:
 	# Sweep the brute's width so a clear eye line around the pier can't send
 	# its shoulders into stone. Only the breakable part is removed by the charge.
@@ -8160,6 +8280,9 @@ func _advance_enemies(delta: float) -> void:
 			_active_tomatina_order.sort()
 			_active_tomatina_order_dirty = false
 		indices = _active_tomatina_order
+	# A summoned grunt comes for whoever is on the street, whichever leg it
+	# popped on: it follows the party out of its section until it is left behind.
+	var street_targets: Array = _spawner.street_players() if is_instance_valid(_spawner) else []
 	# The first active steerer takes a spatial snapshot for the rest of the tick.
 	# A quiet encounter needs no buckets even if the whole roster is loaded.
 	var buckets: Dictionary
@@ -8180,6 +8303,9 @@ func _advance_enemies(delta: float) -> void:
 		var enemy: MayoEnemy = _enemies[index]
 		if enemy.hidden_in_breakout or enemy.vanished:
 			continue
+		# Still hopping down from where it popped: the spawner is moving it.
+		if is_instance_valid(_spawner) and _spawner.is_jumping(index):
+			continue
 		# Which of the party this one is coming for. Normally all of them, and the
 		# body picks the nearest; the tutorial narrows it for the opening fight so
 		# a party of two is not both rushers' problem while the other player
@@ -8188,7 +8314,9 @@ func _advance_enemies(delta: float) -> void:
 		if map_kind == MapKind.TOMATINA:
 			var leg := int(enemy.get_meta("encounter", 3))
 			chasing = encounter_targets[leg]
-			if enemy.has_meta("alley_ambush"):
+			if enemy.has_meta(TomatinaSpawner.STREET_SPAWN):
+				chasing = street_targets
+			elif enemy.has_meta("alley_ambush"):
 				var group := int(enemy.get_meta("alley_ambush"))
 				if _horde_spawned or not _sprung_alley_ambushes.has(group):
 					chasing = []
@@ -8525,6 +8653,8 @@ func debug_clear_enemies() -> void:
 	for enemy in _enemies:
 		enemy.queue_free()
 	_enemies.clear()
+	if is_instance_valid(_spawner):
+		_spawner.reset()
 	_active_tomatina_enemies.clear()
 	_active_tomatina_order.clear()
 	_active_tomatina_order_dirty = false
@@ -8593,6 +8723,10 @@ func apply_enemy_state(data: PackedFloat32Array, interpolate := false, start := 
 		# after a wall. The stains arrived down the splat batch already; the
 		# radius is the same on every peer by construction.
 		if was_alive and not enemy.is_alive() and not _is_authority():
+			# Taken away rather than killed (`retire_tomatina_enemy`): nothing to draw.
+			if enemy.global_position.y <= RETIRED_ENEMY_DEPTH + 1.0 					and enemy.kind != MayoEnemy.EnemyKind.TOMATO_BALL:
+				enemy.vanish()
+				continue
 			if _is_overripe(enemy):
 				enemy.vanish()
 				continue
@@ -12788,6 +12922,15 @@ func _on_special_warning(enemy: MayoEnemy, direction: Vector3, duration: float) 
 
 
 func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:
+	if cue == TomatinaSpawner.STIR_CUE:
+		if is_instance_valid(_spawner):
+			_spawner.show_stir(at, duration)
+		return
+	if cue in [TomatinaTruckRescue.NOTICE_CUE, TomatinaTruckRescue.CLEARED_CUE,
+			TomatinaTruckRescue.OPEN_CUE, TomatinaTruckRescue.TRAP_CUE]:
+		if is_instance_valid(_truck_rescue):
+			_truck_rescue.receive(cue, at)
+		return
 	if cue == BREAKOUT_RATTLE_CUE or cue == BREAKOUT_BREACH_CUE:
 		for breakout in _street_breakouts:
 			if at.distance_squared_to(breakout.global_position) > 0.01:
@@ -13197,6 +13340,11 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 	if not valid:
 		return
 	match kind:
+		"van_rescue":
+			if is_instance_valid(_truck_rescue):
+				_truck_rescue.open(target_id)
+		"ambush_truck":
+			_spring_ambush_truck(target_id, shooter.player)
 		"rescue":
 			if not _rescue_attempts.has(peer):
 				_rescue_attempts[peer] = {"peer": target_id, "left": TOMATINA_RESCUE_TIME,
