@@ -8,7 +8,6 @@ const PARTICLE_FIRE := preload("res://assets/props/Stage2_TomatinaVillage/tomati
 const FLAME_VOLUME := preload("res://assets/props/Stage2_TomatinaVillage/tomatina_flame_volume.gdshader")
 const FESTIVAL_DECOR := preload("res://scripts/tomatina_festival_decor.gd")
 const HOUSES := ["HouseCream", "HousePeach", "HouseLime", "HouseSage", "HouseBlue", "HouseHoney"]
-const BANNERS := ["BannerWater", "BannerMarket", "BannerFestival"]
 const VICTIM_MODELS := ["FallenFront", "FallenBack", "FallenSide"]
 ## 쓰러진 손님의 생김새: [피부, 머리카락]. 모델 셋이 전부 같은 피부·머리색으로 만들어져 있어
 ## 거리의 시체가 전부 한 사람처럼 보였다(2026-11-28). 시체마다 이 가운데 하나를 입힌다 --
@@ -165,10 +164,7 @@ func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dicti
 		_add_debris(parked_trucks[index])
 		_prop_art_parent = null
 	for index in TomatinaMap.safe_rooms().size():
-		var room: Rect2i = TomatinaMap.safe_rooms()[index]
-		var centre := Vector2(float(room.get_center().x) + 0.5, float(room.position.y) + 1.5)
 		record_tag = "room:%d" % index
-		_place(BANNERS[index], TomatinaMap.at_cell(centre))
 		_place("RefugeShower", TomatinaMap.refuge_shower_at(index))
 	record_tag = "landmark"
 	_place("Church", TomatinaMap.at_cell(Vector2(36.5, 20.6)), Vector3.BACK, Vector3(17, 15, 9))

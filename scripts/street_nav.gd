@@ -58,6 +58,52 @@ var _region := Rect2i()
 ## Optional physical passage narrower than a lattice cell. Tutorial-only,
 ## configured per world; normal maps retain their existing routing.
 var passage := Rect2()
+var refuge_doors: Array = []
+var _refuge_cells := {}
+var _doors_by_room: Dictionary[int, Array] = {}
+
+
+func configure_refuges(doors: Array) -> void:
+	refuge_doors = doors
+	_doors_by_room.clear()
+	_refuge_cells.clear()
+	for door in doors:
+		if not _doors_by_room.has(door.room_index):
+			_doors_by_room[door.room_index] = []
+		_doors_by_room[door.room_index].append(door)
+	for index in TomatinaMap.safe_rooms().size():
+		var room := TomatinaMap.safe_rooms()[index]
+		for y in range(room.position.y, room.end.y):
+			for x in range(room.position.x, room.end.x):
+				_refuge_cells[Vector2i(x, y)] = index
+
+
+func refuge_at(at: Vector3) -> int:
+	return int(_refuge_cells.get(StreetMap.cell_at(at), -1))
+
+
+func open_refuge_encounters(room: int) -> int:
+	var legs := 0
+	for door in _doors_by_room.get(room, []):
+		if door.opened and door.is_passable() and door.encounter >= 0:
+			legs |= 1 << door.encounter
+	return legs
+
+
+func refuge_door_between(from: Vector3, to: Vector3, from_room: int, to_room: int, radius: float):
+	var room := from_room if from_room >= 0 else to_room
+	var outside := to if from_room >= 0 else from
+	var leg := TomatinaMap.encounter_at(StreetMap.cell_at(outside))
+	var best
+	var shortest := INF
+	for door in _doors_by_room.get(room, []):
+		if not door.can_cross(radius) or (leg >= 0 and leg != door.encounter):
+			continue
+		var length: float = from.distance_to(door.global_position) + to.distance_to(door.global_position)
+		if length < shortest:
+			shortest = length
+			best = door
+	return best
 
 
 func build() -> void:

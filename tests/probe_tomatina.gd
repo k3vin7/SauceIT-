@@ -39,6 +39,9 @@ func _run() -> void:
 	if OS.get_cmdline_user_args().has("--network"):
 		await _run_network()
 		return
+	if OS.get_cmdline_user_args().has("--refuge"):
+		await _run_refuge()
+		return
 	if OS.get_cmdline_user_args().has("--profile"):
 		await _run_profile()
 		return
@@ -683,8 +686,6 @@ func _run() -> void:
 	_check(scene._tomatina_checkpoint == 0 and player.health == player.max_health \
 		and teammate.health == teammate.max_health and scene._local.sauce == 0.0,
 		"the refuge failed to heal the party or granted sauce without a supply prop")
-	scene._damage_player(player, player.max_health * 2.0)
-	_check(player.state == MayoPlayer.State.NORMAL, "the refuge did not protect the player")
 	shoved.global_position = nearby
 	player.global_position = nearby + Vector3.RIGHT * 3.0
 	teammate.global_position = nearby + Vector3.BACK * 4.0
@@ -1436,6 +1437,66 @@ func _probe_cheese_thread(scene) -> void:
 	player.frame_movement = Vector3.ZERO
 	caster.global_position = previous_caster
 	caster._visible_target = null
+
+
+func _run_refuge() -> void:
+	var scene = load(StageRegistry.scene_path("stage_2")).instantiate()
+	root.add_child(scene)
+	await _frames(2)
+	scene.debug_clear_enemies()
+	var player: MayoPlayer = scene._local.player
+	var interact := InputEventKey.new()
+	interact.physical_keycode = KEY_E
+	interact.pressed = true
+	_check(scene._refuge_doors.size() == 6, "each refuge needs two doors")
+	for door in scene._refuge_doors:
+		_check(door.encounter >= 0, "door needs an adjacent street encounter")
+		var middle: Vector3 = door.global_position + Vector3.UP * 1.28
+		var outer: Vector3 = middle + door.global_basis.z * 2.4
+		var inner: Vector3 = middle - door.global_basis.z * 2.4
+		_check(not scene._tomatina_static_hit(outer, inner).is_empty(), "closed door lacks a collider")
+		player.global_position = outer
+		await _frames(1)
+		scene.debug_aim_at(door.interaction_point())
+		scene._unhandled_input(interact)
+		await _frames(44)
+		_check(door.is_passable() and scene._tomatina_static_hit(outer, inner).is_empty(),
+			"E should open a clear passage from outside")
+		player.global_position = inner
+		await _frames(1)
+		scene.debug_aim_at(door.interaction_point())
+		scene._unhandled_input(interact)
+		await _frames(44)
+		_check(not door.is_passable() and not scene._tomatina_static_hit(outer, inner).is_empty(),
+			"E should close the passage from inside")
+
+	var gate = scene._refuge_doors[2]
+	var outward: Vector3 = gate.global_basis.z
+	var centre: Vector3 = gate.global_position
+	player.global_position = centre - outward * 4.5 + gate.global_basis.x * 2.0 + Vector3.UP * 1.28
+	var index: int = scene._add_tomatina_enemy(MayoTutorial.KIND_TOMATO_GRUNT, centre + outward * 5.0)
+	var grunt: MayoEnemy = scene.enemy_at(index)
+	grunt.set_meta("encounter", gate.encounter)
+	await _frames(36)
+	_check(scene._nav.refuge_at(grunt.global_position) < 0 and grunt._visible_target == null,
+		"a grunt outside a sealed refuge should stay outside")
+	gate.set_open(true, true)
+	for frame in 175:
+		await physics_frame
+		if scene._nav.refuge_at(grunt.global_position) == gate.room_index and player.health < player.max_health:
+			break
+	_check(scene._nav.refuge_at(grunt.global_position) == gate.room_index and player.health < player.max_health,
+		"a grunt should follow the player through an open refuge door and attack inside")
+	player.global_position -= outward * 1.0
+	gate.set_open(false, true)
+	await _frames(12)
+	_check(grunt._visible_target == player and not gate.is_passable(),
+		"closing a refuge door should not make an intruder forget the player")
+	for failure in failures:
+		push_error(failure)
+	if failures.is_empty():
+		print("TOMATINA_REFUGE_OK")
+	quit(0 if failures.is_empty() else 1)
 
 
 func _make_network_world(view_name: String) -> Node3D:

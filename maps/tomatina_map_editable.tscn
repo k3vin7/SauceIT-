@@ -1507,11 +1507,6 @@ script = ExtResource("4_qpe3m")
 room_name = "급수 마당"
 metadata/_edit_group_ = true
 
-[node name="Art_BannerWater_000" type="MeshInstance3D" parent="SafeRooms/Room0" unique_id=1493955270]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -4.6080017)
-script = ExtResource("5_qby28")
-model = "BannerWater"
-
 [node name="Art_RefugeShower_000" type="MeshInstance3D" parent="SafeRooms/Room0" unique_id=817417656]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.9119987, 0, -6.220825)
 script = ExtResource("5_qby28")
@@ -1522,11 +1517,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -57.6, 0, 135.936)
 script = ExtResource("4_qpe3m")
 room_name = "시장 피난처"
 metadata/_edit_group_ = true
-
-[node name="Art_BannerMarket_000" type="MeshInstance3D" parent="SafeRooms/Room1" unique_id=522631407]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -4.6080017)
-script = ExtResource("5_qby28")
-model = "BannerMarket"
 
 [node name="Art_RefugeShower_001" type="MeshInstance3D" parent="SafeRooms/Room1" unique_id=944490631]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.9119987, 0, -6.2207947)
@@ -1539,11 +1529,6 @@ script = ExtResource("4_qpe3m")
 room_name = "축제 본부"
 size_cells = Vector2i(7, 5)
 metadata/_edit_group_ = true
-
-[node name="Art_BannerFestival_000" type="MeshInstance3D" parent="SafeRooms/Room2" unique_id=1621213465]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -4.6080017)
-script = ExtResource("5_qby28")
-model = "BannerFestival"
 
 [node name="Art_RefugeShower_002" type="MeshInstance3D" parent="SafeRooms/Room2" unique_id=1907671714]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.52, 0, -6.2207947)
@@ -3311,19 +3296,6 @@ model = "Rubble"
 
 [node name="Refuges" type="Node3D" parent="Props" unique_id=182488313]
 
-[node name="113_RefugeTent" type="MeshInstance3D" parent="Props/Refuges" unique_id=905592777]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 26.818558, 0, 450.7546)
-script = ExtResource("6_80yyn")
-prop_name = "RefugeTent"
-size = Vector3(5, 2.4, 3.2)
-color = Color(0.78431374, 0.6901961, 0.5411765, 1)
-metadata/_edit_group_ = true
-
-[node name="Art_RefugeTent_000" type="MeshInstance3D" parent="Props/Refuges/113_RefugeTent" unique_id=1776634955]
-transform = Transform3D(1.0309279, 0, 0, 0, 0.9775968, 0, 0, 0, 0.9876543, 0, 0, -0.0049438477)
-script = ExtResource("5_qby28")
-model = "RefugeTent"
-
 [node name="116_RefugeBrazier" type="MeshInstance3D" parent="Props/Refuges" unique_id=1633280265]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.56, 0, 458.496)
 script = ExtResource("6_80yyn")
@@ -3365,19 +3337,6 @@ light_energy = 1.35
 omni_range = 7.5
 omni_attenuation = 1.45
 
-[node name="117_RefugeTent" type="MeshInstance3D" parent="Props/Refuges" unique_id=1410955843]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -65.34144, 0, 128.19456)
-script = ExtResource("6_80yyn")
-prop_name = "RefugeTent"
-size = Vector3(5, 2.4, 3.2)
-color = Color(0.78431374, 0.6901961, 0.5411765, 1)
-metadata/_edit_group_ = true
-
-[node name="Art_RefugeTent_001" type="MeshInstance3D" parent="Props/Refuges/117_RefugeTent" unique_id=1160084390]
-transform = Transform3D(1.0309279, 0, 0, 0, 0.9775968, 0, 0, 0, 0.9876543, 0, 0, -0.0049438477)
-script = ExtResource("5_qby28")
-model = "RefugeTent"
-
 [node name="120_RefugeBrazier" type="MeshInstance3D" parent="Props/Refuges" unique_id=1413497622]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -57.6, 0, 135.936)
 script = ExtResource("6_80yyn")
@@ -3418,19 +3377,6 @@ light_color = Color(1, 0.5764706, 0.32156864, 1)
 light_energy = 1.35
 omni_range = 7.5
 omni_attenuation = 1.45
-
-[node name="121_RefugeTent" type="MeshInstance3D" parent="Props/Refuges" unique_id=1929260357]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 40.64256, 0, -129.85344)
-script = ExtResource("6_80yyn")
-prop_name = "RefugeTent"
-size = Vector3(5, 2.4, 3.2)
-color = Color(0.78431374, 0.6901961, 0.5411765, 1)
-metadata/_edit_group_ = true
-
-[node name="Art_RefugeTent_002" type="MeshInstance3D" parent="Props/Refuges/121_RefugeTent" unique_id=1815386046]
-transform = Transform3D(1.0309279, 0, 0, 0, 0.9775968, 0, 0, 0, 0.9876543, 0, 0, -0.0049438477)
-script = ExtResource("5_qby28")
-model = "RefugeTent"
 
 [node name="124_RefugeBrazier" type="MeshInstance3D" parent="Props/Refuges" unique_id=699194236]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 52.992, 0, -122.112)
