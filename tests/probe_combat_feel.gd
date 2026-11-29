@@ -4,9 +4,10 @@ class FeedbackWorld:
 	extends "res://scripts/mayo_prototype.gd"
 	var accents: Array[int] = []
 
-	func _broadcast_enemy_shake(enemy: MayoEnemy, degrees: float, seconds: float, accent := 0) -> void:
+	func _broadcast_enemy_shake(enemy: MayoEnemy, degrees: float, seconds: float,
+			accent := 0, sauce := -1) -> void:
 		accents.append(accent)
-		super._broadcast_enemy_shake(enemy, degrees, seconds, accent)
+		super._broadcast_enemy_shake(enemy, degrees, seconds, accent, sauce)
 
 var failures: Array[String] = []
 

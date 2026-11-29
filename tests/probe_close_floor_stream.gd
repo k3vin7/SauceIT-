@@ -1,6 +1,6 @@
 extends SceneTree
 
-const RANGE := preload("res://stage_range.tscn")
+const RANGE := preload("res://office_range.tscn")
 
 var failures: Array[String] = []
 

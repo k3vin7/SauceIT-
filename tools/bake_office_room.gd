@@ -16,6 +16,10 @@ const SAUCE_BOXES := "sauce_boxes"
 ## holds them: the paint on a wheel or a pot sits a little off its curve, which
 ## reads better than sauce vanishing into it.
 const SAUCE_MIN_SIDE := 0.06
+## Made of light, so sauce flies straight through and leaves nothing: the
+## doctor's figure and the beam that projects it. The pedestal under them is
+## real metal and takes sauce like anything else.
+const SAUCE_NEVER := ["DoctorHologram/Doctor", "DoctorHologram/Beam"]
 ## Things that move after the bake. Each keeps a node of its own in the baked
 ## room (never merged into the batch), so the sauce on it has something to follow.
 const SAUCE_MOVING := ["ShowerBooth/Curtain", "ShowerBooth/ShowerHead", "DoctorHologram", "Locker/Door",
@@ -98,7 +102,7 @@ func _sauce_boxes(office: Node3D) -> Array:
 		var shape := node as CSGShape3D
 		var path := str(office.get_path_to(shape))
 		if not shape.is_root_shape() or not shape.is_visible_in_tree() or shape.get_child_count() > 0 \
-				or str(shape.name).begins_with("Floor"):
+				or str(shape.name).begins_with("Floor") or _starts_with_any(path, SAUCE_NEVER):
 			continue
 		var size := Vector3.ZERO
 		if shape is CSGBox3D:
@@ -126,7 +130,11 @@ func _sauce_boxes(office: Node3D) -> Array:
 
 
 func _moves(path: String) -> bool:
-	for prefix: String in SAUCE_MOVING:
+	return _starts_with_any(path, SAUCE_MOVING)
+
+
+func _starts_with_any(path: String, prefixes: Array) -> bool:
+	for prefix: String in prefixes:
 		if path.begins_with(prefix):
 			return true
 	return false

@@ -145,7 +145,7 @@ func _run() -> void:
 		await _frames(2)
 		_check(completion_saw_world[0],
 			"tutorial world was detached in the middle of its completion callback")
-		_check(app.flow == SauceApp.Flow.RECRUITMENT,
+		_check(app.flow == SauceApp.Flow.OFFICE,
 			"tutorial completion did not route to recruitment")
 		var routed_save := SauceSaveStore.new(app_save)
 		routed_save.load_data()
@@ -163,7 +163,7 @@ func _run() -> void:
 			"completed profile did not offer tutorial replay on the title screen")
 		returning_app._start_game()
 		await _frames(2)
-		_check(returning_app.flow == SauceApp.Flow.RECRUITMENT,
+		_check(returning_app.flow == SauceApp.Flow.OFFICE,
 			"returning completed profile did not skip the tutorial")
 		var cancel := InputEventAction.new()
 		cancel.action = "ui_cancel"
