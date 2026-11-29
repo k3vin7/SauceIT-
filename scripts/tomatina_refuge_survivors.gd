@@ -7,10 +7,16 @@ const DOCTOR := preload("res://scripts/doctor_dialogue.gd")
 const STAIN := preload("res://scripts/tomatina_survivor_stains.gdshader")
 const TALK_REACH := 2.8
 const SAUCE_HIT_LAYER := 1 << 17
-## The stain box round somebody sitting: 1.1 m across, 0.9 m front to back and
+## The stain box round somebody sitting: 1.1 m across, 0.6 m front to back (no
+## deeper than the torso, so sauce coming in from the side lands near where it
+## is seen to) and
 ## from the seat to the top of the head, centred on the torso.
-const SAUCE_BOX := Vector3(1.1, 0.9, 1.72)
-const SAUCE_BOX_CENTRE := Vector3(0.0, 1.13, 0.06)
+const SAUCE_BOX := Vector3(1.1, 0.6, 1.72)
+const SAUCE_BOX_CENTRE := Vector3(0.0, 1.13, 0.0)
+## The shirt, trousers and skin wear the spatter shader, which is drawn after
+## the sauce overlay: without this the sauce showed only on the hair, the eyes
+## and the mouth, which do not.
+const STAIN_LIFT := 0.006
 const NEARBY_REFRESH := 0.20
 const ANIMATION_DISTANCE_SQUARED := 24.0 ** 2
 const BENCH_SIZE := Vector3(1.83, 0.57, 0.76)
@@ -201,6 +207,7 @@ func build_room(room: Rect2i, index: int) -> void:
 		var view := survivor.find_child("GuestBody", true, false) as MeshInstance3D
 		if view != null and survivor.sauce_target != null:
 			survivor.sauce_target.attach_view(view)
+			survivor.sauce_target.lift_stain(STAIN_LIFT)
 	_room_people[index] = indices
 
 

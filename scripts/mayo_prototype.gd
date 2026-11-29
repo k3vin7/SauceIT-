@@ -1401,6 +1401,8 @@ enum HoseContact { NONE, MIST, CORE }
 const HOSE_GROUND_Y := 0.1
 ## The patch of wall one tick of water strips clean, in metres.
 const HOSE_WALL_WASH_RADIUS := 0.9
+## The largest side of something the office's water washes on every face.
+const OFFICE_WASH_ALL_ROUND := 1.6
 const HOSE_BODY_WASH_RADIUS := 0.29
 const HOSE_VISOR_WASH_RADIUS := 0.16
 ## How far from the nozzle the mist begins.
@@ -4802,6 +4804,23 @@ func _rigid_sauce_fill(source: MeshInstance3D) -> MeshInstance3D:
 	fill.mesh = source.mesh
 	fill.cast_shadow = source.cast_shadow
 	fill.layers = source.layers
+	# **Where it is, for culling.** The bounds stored with a skinned mesh are
+	# not the bounds of its raw vertices, which are what this unskinned copy
+	# draws: culled by the stored ones, the sauce was dropped from the picture
+	# whenever the camera looked at the bottle from most directions, and the
+	# bottle read as empty. The bounds are taken from the vertices instead.
+	var bounds := AABB()
+	var counted := false
+	for surface in source.mesh.get_surface_count():
+		var vertices: PackedVector3Array = source.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+		for vertex in vertices:
+			if counted:
+				bounds = bounds.expand(vertex)
+			else:
+				bounds = AABB(vertex, Vector3.ZERO)
+				counted = true
+	if counted:
+		fill.custom_aabb = bounds.grow(0.02 * maxf(bounds.size.length(), 0.001))
 	frame.add_child(fill)
 	source.visible = false
 	return fill
@@ -9358,13 +9377,14 @@ func _simulate_points(delta: float, shooter: Shooter = null) -> void:
 
 	# Keep strand order and the existing back-to-front droplet order while
 	# removing points in one pass, even when a whole strand lands together.
+	var strand_cutoff := _strand_cutoff()
 	var first_kept := points.size()
 	for i in range(points.size() - 1, -1, -1):
 		var point := points[i]
 		if point.phase == PointPhase.LANDING and point.landing_age >= landing_transition_time:
 			if droplets_on_floor if point.landed_on_floor else droplets_on_surfaces:
 				_spawn_landing_droplets(point.position, point.sauce if point.sauce >= 0 else shooter.sauce_kind)
-		elif point.position.y >= -1.0:
+		elif point.position.y >= strand_cutoff:
 			first_kept -= 1
 			if first_kept != i:
 				points[first_kept] = point
@@ -9373,6 +9393,26 @@ func _simulate_points(delta: float, shooter: Shooter = null) -> void:
 		for i in retained:
 			points[i] = points[i + first_kept]
 		points.resize(retained)
+
+
+## The height under which a point of sauce has fallen out of the world and is
+## dropped. A metre under the lowest ground there is, not a metre under zero:
+## stage 2's street dips to 2.45 m below zero before the last refuge, and with
+## the line at -1 every point there was dropped the tick it left the nozzle --
+## the bottle hissed and emptied and nothing came out.
+func _strand_cutoff() -> float:
+	if is_nan(_strand_floor):
+		_strand_floor = -1.0
+		if map_kind == MapKind.TOMATINA and not practice_range and TomatinaMap.street_profile_enabled():
+			var lowest := 0.0
+			for cell: Vector2i in TomatinaMap.floor_cells():
+				for corner: Vector2 in [Vector2(0.5, 0.5), Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, Vector2.ONE]:
+					lowest = minf(lowest, TomatinaMap.at_cell(Vector2(cell) + corner).y)
+			_strand_floor = lowest - 1.0
+	return _strand_floor
+
+
+var _strand_floor := NAN
 
 
 ## Settles a point onto whatever it hit. The offset is along the surface's own
@@ -11825,11 +11865,22 @@ func _hose_path(shooter: Shooter, max_flight_time := HOSE_MAX_FLIGHT_TIME) -> Di
 	# Fallen bodies and the office's paintable props are on the corpse layer.
 	var query := PhysicsRayQueryParameters3D.create(eye, origin, 1 | CORPSE_LAYER)
 	query.exclude = [shooter.player.get_rid()]
-	var hit := _static_body_on_ray(get_world_3d().direct_space_state, query, true)
+	var hit := _hose_ray(get_world_3d().direct_space_state, query)
 	shooter.hose_path_frame = frame
 	shooter.hose_path_limit = max_flight_time
 	shooter.hose_path = _trace_hose_water(origin, velocity, max_flight_time, query, hit)
 	return shooter.hose_path
+
+
+## What the water stops at. On the street it goes through the living -- the jet
+## rakes a whole line of tomatoes -- and stops at walls and the fallen. In the
+## office it stops at whoever is stood in it as well: a teammate, the
+## scarecrow. They are washed where it lands on them, and what is behind them
+## stays dry.
+func _hose_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D) -> Dictionary:
+	if practice_range:
+		return space.intersect_ray(query)
+	return _static_body_on_ray(space, query, true)
 
 
 func _trace_hose_water(origin: Vector3, velocity: Vector3, limit: float,
@@ -11841,7 +11892,7 @@ func _trace_hose_water(origin: Vector3, velocity: Vector3, limit: float,
 		var next_time := minf(duration + HOSE_TRACE_STEP, limit)
 		query.from = points[-1]
 		query.to = _hose_water_position(origin, velocity, next_time)
-		hit = _static_body_on_ray(space, query, true)
+		hit = _hose_ray(space, query)
 		if not hit.is_empty():
 			var fraction := query.from.distance_to(hit.position) / maxf(query.from.distance_to(query.to), 0.001)
 			duration = lerpf(duration, next_time, clampf(fraction, 0.0, 1.0))
@@ -11862,6 +11913,10 @@ func _begin_hose_release(peer: int, active_path: Dictionary, shown_tip: Vector3)
 		# Continue this same parabola once to find where it will land.
 		var query := PhysicsRayQueryParameters3D.new()
 		query.collision_mask = 1 | CORPSE_LAYER
+		# Not whoever let it go: in the office the water stops at bodies.
+		var holder: Shooter = _shooters.get(peer)
+		if holder != null and is_instance_valid(holder.player):
+			query.exclude = [holder.player.get_rid()]
 		path = _trace_hose_water(active_path.origin, active_path.velocity, HOSE_MAX_FLIGHT_TIME, query, {})
 	if path.duration <= 0.01:
 		return
@@ -11877,6 +11932,10 @@ func _begin_hose_release(peer: int, active_path: Dictionary, shown_tip: Vector3)
 
 func _released_hose_path(released: ReleasedHoseStream) -> Dictionary:
 	var trajectory := released.path
+	# Water let go of keeps the place it was going to land, and in the office
+	# that can be somebody who has since left the room.
+	if not trajectory.hit.is_empty() and not is_instance_valid(trajectory.hit.get("collider")):
+		trajectory.hit = {}
 	var first := released.elapsed if released.elapsed < trajectory.duration else released.previous_elapsed
 	var last := minf(released.elapsed + released.emitted_age, trajectory.duration)
 	var tail := _hose_water_position(trajectory.origin, trajectory.velocity, first)
@@ -12030,6 +12089,8 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 		released_impact_age := -1.0) -> void:
 	var points: PackedVector3Array = path.points
 	var hit: Dictionary = path.hit
+	if not hit.is_empty() and not is_instance_valid(hit.get("collider")):
+		hit = {}
 	var washed_ground := _hose_hits_floor(hit)
 	if washed_ground:
 		if released_impact_age < 0.0:
@@ -12145,21 +12206,53 @@ func _hose_contact(points: PackedVector3Array, centre: Vector3,
 ## and water landing on one of them splashes the rest. Everything with sauce on
 ## it within the splash is washed where it is nearest the impact, so a rug comes
 ## clean under the hose instead of one layer at a time.
+##
+## **A small thing is washed all round.** A lamp hanging from the ceiling, a
+## mug, a pot: sauce comes down onto the top of it and the far side of it, where
+## water thrown from the floor never lands, and washing only the face the water
+## hit left marks nobody could get off. Anything no bigger than
+## `OFFICE_WASH_ALL_ROUND` across that the splash reaches is washed clean, every
+## face of it, the one that was struck included. A wall or a counter is still
+## washed only on the side the water came at, and only where it landed.
 func _wash_office_surfaces_near(at: Vector3, normal: Vector3, struck: Node) -> void:
 	for index in _walls.size():
 		var wall := _walls[index]
-		if wall == struck or wall.painted_cell_count() == 0:
+		if wall.painted_cell_count() == 0:
 			continue
 		var local := wall.to_local(at)
 		var half := wall.size * 0.5
 		var nearest := local.clamp(-half, half)
 		if nearest.distance_to(local) > HOSE_WALL_WASH_RADIUS:
 			continue
-		# Washed on whichever of its faces looks back at the water.
-		var washed := wall.wash_at(wall.to_global(nearest), normal, HOSE_WALL_WASH_RADIUS)
-		if washed.x >= 0:
-			_pending_splats.append_array(PackedInt32Array([SPLAT_WALL_CLEAR,
-				index * FACES_PER_WALL + washed.x, washed.y, washed.z]))
+		var small := maxf(wall.size.x, maxf(wall.size.y, wall.size.z)) <= OFFICE_WASH_ALL_ROUND
+		if not small or wall is TomatinaVictimCorpse:
+			if wall == struck:
+				continue
+			# Washed on whichever of its faces looks back at the water.
+			var washed := wall.wash_at(wall.to_global(nearest), normal, HOSE_WALL_WASH_RADIUS)
+			if washed.x >= 0:
+				_pending_splats.append_array(PackedInt32Array([SPLAT_WALL_CLEAR,
+					index * FACES_PER_WALL + washed.x, washed.y, washed.z]))
+			continue
+		for face in wall.face_count():
+			if wall.grids[face].painted_cell_count() == 0:
+				continue
+			var out: Vector3 = ContaminableObject.FACE_BASIS[face][0]
+			var across: Vector3 = ContaminableObject.FACE_BASIS[face][1]
+			var along: Vector3 = ContaminableObject.FACE_BASIS[face][2]
+			var reach := Vector2(half.dot(across.abs()), half.dot(along.abs()))
+			# The whole face, not the disc nearest the impact: one wash disc from
+			# the middle covers a face up to 1.2 m across, and four, one a
+			# quarter, cover the largest thing that counts as small.
+			var spots: Array[Vector2] = [Vector2.ZERO]
+			if maxf(reach.x, reach.y) > 0.6:
+				spots = [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(-0.5, 0.5), Vector2(0.5, 0.5)]
+			for spot in spots:
+				var on_face := out * half.dot(out.abs()) + across * reach.x * spot.x + along * reach.y * spot.y
+				var cleaned := wall.wash_at(wall.to_global(on_face), wall.global_basis * out, HOSE_WALL_WASH_RADIUS)
+				if cleaned.x >= 0:
+					_pending_splats.append_array(PackedInt32Array([SPLAT_WALL_CLEAR,
+						index * FACES_PER_WALL + cleaned.x, cleaned.y, cleaned.z]))
 
 
 func _wash_hose_surface(hit: Dictionary) -> void:
