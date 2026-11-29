@@ -20,7 +20,10 @@ const BOUNCE := 0.25
 const SETTLE_SPEED := 0.4
 
 const MAX_PIECES := 12
+const PLANK_COUNT := 6
 var _batch: MultiMeshInstance3D
+var _planks: MultiMeshInstance3D
+var _tomato_count := 0
 var _positions: Array[Vector3] = []
 var _rotations: Array[Vector3] = []
 var _scales: Array[Vector3] = []
@@ -35,6 +38,7 @@ var _settled := 0
 var _active_count := 0
 var terrain_height: Callable
 static var _shared_mesh: SphereMesh
+static var _plank_mesh: BoxMesh
 static var _skin_materials := {}
 
 
@@ -59,7 +63,7 @@ static func piece_material(skin: Color) -> StandardMaterial3D:
 
 ## `radius` is the body that burst; `skin` is its colour. The pieces are a
 ## few flattened chunks of it, so a big tomato leaves big pieces.
-func setup(centre: Vector3, radius: float, skin: Color) -> void:
+func setup(centre: Vector3, radius: float, skin: Color, with_planks := false) -> void:
 	global_position = Vector3(centre.x, 0.0, centre.z)
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
@@ -77,6 +81,27 @@ func setup(centre: Vector3, radius: float, skin: Color) -> void:
 	_batch.material_override = piece_material(skin)
 	_batch.multimesh.visible_instance_count = count
 	_batch.show()
+	_tomato_count = count
+	if with_planks:
+		if _planks == null:
+			if _plank_mesh == null:
+				_plank_mesh = BoxMesh.new()
+				_plank_mesh.size = Vector3.ONE * 2.0
+			_planks = MultiMeshInstance3D.new()
+			_planks.name = "WoodPlanks"
+			_planks.cast_shadow = _batch.cast_shadow
+			_planks.visibility_range_end = _batch.visibility_range_end
+			_planks.material_override = piece_material(TomatoVisuals.CRATE)
+			var planks := MultiMesh.new()
+			planks.transform_format = MultiMesh.TRANSFORM_3D
+			planks.mesh = _plank_mesh
+			planks.instance_count = PLANK_COUNT
+			_planks.multimesh = planks
+			add_child(_planks)
+		_planks.show()
+		count += PLANK_COUNT
+	elif _planks != null:
+		_planks.hide()
 	_active_count = count
 	_settled = 0
 	_washed_count = 0
@@ -89,6 +114,7 @@ func setup(centre: Vector3, radius: float, skin: Color) -> void:
 	_spins.resize(count)
 	_rest_heights.resize(count)
 	for index in count:
+		var plank := index >= _tomato_count
 		var piece_radius := radius * rng.randf_range(0.28, 0.5)
 		# Flattened: a piece of skin lying on the road, not a marble.
 		var squash := rng.randf_range(0.35, 0.55)
@@ -101,6 +127,9 @@ func setup(centre: Vector3, radius: float, skin: Color) -> void:
 			+ Vector3.UP * rng.randf_range(2.0, 4.0)
 		_spins[index] = Vector3(rng.randf_range(-6.0, 6.0), 0.0, rng.randf_range(-6.0, 6.0))
 		_rest_heights[index] = piece_radius * squash * 0.8
+		if plank:
+			_scales[index] = radius * Vector3(rng.randf_range(0.40, 0.75), 0.055, rng.randf_range(0.09, 0.16))
+			_rest_heights[index] = _scales[index].y
 		_write_piece_transform(index)
 	_piece_bounds_dirty = true
 	set_process(true)
@@ -138,7 +167,14 @@ func _process(delta: float) -> void:
 
 func _write_piece_transform(index: int) -> void:
 	var basis := Basis.from_euler(_rotations[index]).scaled_local(_scales[index])
-	_batch.multimesh.set_instance_transform(index, Transform3D(basis, _positions[index]))
+	_set_piece_transform(index, Transform3D(basis, _positions[index]))
+
+
+func _set_piece_transform(index: int, transform: Transform3D) -> void:
+	if index < _tomato_count:
+		_batch.multimesh.set_instance_transform(index, transform)
+	else:
+		_planks.multimesh.set_instance_transform(index - _tomato_count, transform)
 
 
 func piece_count() -> int:
@@ -207,7 +243,7 @@ func _wash_piece(index: int) -> void:
 	if not _velocities[index].is_zero_approx():
 		_settled += 1
 	_velocities[index] = Vector3.ZERO
-	_batch.multimesh.set_instance_transform(index, Transform3D(Basis().scaled(Vector3.ZERO), _positions[index]))
+	_set_piece_transform(index, Transform3D(Basis().scaled(Vector3.ZERO), _positions[index]))
 
 
 func settled() -> bool:

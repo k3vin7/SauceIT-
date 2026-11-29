@@ -6820,6 +6820,7 @@ func _add_tomatina_enemy(kind: int, at: Vector3) -> int:
 		MayoTutorial.KIND_BOWLING_TOMATO:
 			enemy.name = "Tomatina%02d_Bowler" % index
 			enemy.build_bowling_tomato(body_cell_size, contamination_brush_radius)
+			enemy.burst_radius = 3.0
 			speed_fraction = 0.0
 		MayoTutorial.KIND_KETCHUP_SPITTER:
 			enemy.name = "Tomatina%02d_Spitter" % index
@@ -7166,6 +7167,9 @@ func _tomato_down(enemy: MayoEnemy) -> void:
 			var skin := TomatoVisuals.OVERRIPE if enemy.burst_tier >= 2 else TomatoVisuals.TOMATO
 			_leave_debris(enemy.global_position, enemy.radius, skin)
 			enemy.vanish()
+		MayoEnemy.EnemyKind.BOWLING_TOMATO:
+			_leave_debris(enemy.global_position, enemy.radius, TomatoVisuals.TOMATO, true)
+			enemy.vanish()
 		MayoEnemy.EnemyKind.CAPRESE_CRAWLER:
 			# The skewer comes apart too. It used to be left to topple like the
 			# others, but it already lies flat: a four-metre chain turned ninety
@@ -7179,7 +7183,7 @@ func _tomato_down(enemy: MayoEnemy) -> void:
 			enemy.collision_layer = CORPSE_LAYER | SauceParts.MORTAR_PREVIEW_ACTOR_MASK
 
 
-func _leave_debris(centre: Vector3, radius: float, skin: Color) -> void:
+func _leave_debris(centre: Vector3, radius: float, skin: Color, with_planks := false) -> void:
 	var debris: TomatoDebris
 	if _debris.size() >= TOMATO_DEBRIS_CAP:
 		debris = _debris.pop_front()
@@ -7188,7 +7192,7 @@ func _leave_debris(centre: Vector3, radius: float, skin: Color) -> void:
 		debris.name = "TomatoDebris%d" % _debris.size()
 		add_child(debris)
 	debris.terrain_height = _floor.terrain_height
-	debris.setup(centre, radius, skin)
+	debris.setup(centre, radius, skin, with_planks)
 	_debris.push_back(debris)
 
 
