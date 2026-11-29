@@ -11,12 +11,11 @@ extends Control
 ## draws off the view frame rather than the window, so nothing lands under the
 ## letterbox.
 ##
-## **Placeholder presentation.** The captions stand in for the doctor's voice
-## lines and the marker is a drawn diamond rather than authored signage; both are
-## meant to be replaced, and everything about how they look lives in the block of
-## constants below so that swap is a local one.
+## Doctor captions pair with short vocal cues. The marker is drawn from the
+## constants below so authored signage can replace it locally.
 
 # --- subtitles --------------------------------------------------------------
+const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
 const SUBTITLE_SIZE := 22
 const SUBTITLE_MARGIN := 118.0
 const SUBTITLE_MAX_WIDTH := 0.72
@@ -75,12 +74,18 @@ var tutorial: MayoTutorial
 var frame := Rect2()
 
 var _clock := 0.0
+var _doctor_dialogue: DoctorDialogue
+var _voiced_doctor_line := -1
 
 
 func _ready() -> void:
 	name = "TutorialHud"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_doctor_dialogue = DoctorDialogue.new()
+	_doctor_dialogue.speaker_name = "소세지 박사"
+	add_child(_doctor_dialogue)
+	_doctor_dialogue.hide()
 
 
 func set_frame(new_frame: Rect2) -> void:
@@ -90,9 +95,35 @@ func set_frame(new_frame: Rect2) -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	_update_doctor_dialogue()
 	# The arrow tracks the camera and the marker tracks the player, so there is
 	# nothing to be gained by trying to redraw only on a change.
 	queue_redraw()
+
+
+func _update_doctor_dialogue() -> void:
+	if tutorial == null or not tutorial.is_running() or frame.size.x <= 0.0 \
+			or tutorial.current_speaker() != "박사":
+		_doctor_dialogue.hide()
+		_voiced_doctor_line = -1
+		return
+	var line := tutorial.current_line()
+	var alpha := tutorial.current_line_alpha()
+	_doctor_dialogue.visible = not line.is_empty() and alpha > 0.01
+	if not _doctor_dialogue.visible:
+		_voiced_doctor_line = -1
+		return
+	var width := minf(720.0, frame.size.x * SUBTITLE_MAX_WIDTH)
+	_doctor_dialogue.set_dialogue(line, width)
+	_doctor_dialogue.position = Vector2(frame.get_center().x - width * 0.5,
+		frame.end.y - SUBTITLE_MARGIN - _doctor_dialogue.size.y)
+	_doctor_dialogue.modulate.a = alpha
+	var line_id := tutorial.current_line_id()
+	if line_id != _voiced_doctor_line and _doctor_dialogue.is_visible_in_tree():
+		_voiced_doctor_line = line_id
+		var cue := DoctorDialogue.VoiceCue.AFFIRM if line_id == MayoTutorial.SAY_INTRODUCE \
+			else DoctorDialogue.VoiceCue.CURIOUS
+		_doctor_dialogue.play_voice(cue)
 
 
 func _draw() -> void:
@@ -111,6 +142,8 @@ func _draw() -> void:
 # ---------------------------------------------------------------------------
 
 func _draw_subtitle() -> void:
+	if tutorial.current_speaker() == "박사":
+		return
 	var line: String = tutorial.current_line()
 	if line.is_empty():
 		return

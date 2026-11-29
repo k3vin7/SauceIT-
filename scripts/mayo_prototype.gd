@@ -2796,7 +2796,7 @@ func _read_local_input() -> void:
 	elif not shop_open and _input_enabled:
 		move = Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 		run = _local.player.run_held()
-		jump = Input.is_action_pressed("jump")
+		jump = _local.player.jump_wanted()
 	_net.send_input(move, run, jump, _local.firing, _local.aim_yaw, _local.aim_pitch,
 		_local.requested_character_index, _local.bottle_shake_input)
 
@@ -3122,7 +3122,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if tomatina_intro_active():
+	if tomatina_intro_active() or tomatina_supply_intro_active():
 		if event.is_action_pressed("mute_sound"):
 			set_muted(not muted)
 		get_viewport().set_input_as_handled()
@@ -3819,6 +3819,12 @@ func _create_shooter(peer_id: int, is_local: bool, slot := 0) -> Shooter:
 	# be derived from the peer id and nothing else.
 	shooter.player.name = "Player_%d" % peer_id
 	shooter.player.position = spawn_position_for(slot)
+	if stage_mode and not practice_range and has_stage_intro():
+		shooter.sauce = 0.0
+		var offset := shooter.player.position - TomatinaMap.entrance_position()
+		shooter.aim_yaw = atan2(offset.x, offset.z)
+		shooter.aim_pitch = TomatinaMap.ENTRANCE_LOOK_PITCH
+		shooter.player.rotation.y = shooter.aim_yaw
 	add_child(shooter.player)
 	_build_player_body(shooter)
 	_shooters[peer_id] = shooter
@@ -4472,7 +4478,8 @@ func set_network_panel_open(open: bool) -> void:
 	if not is_instance_valid(_net_panel):
 		return
 	_net_panel.visible = open
-	_input_enabled = not open and _stage_input_enabled and _menu_input_enabled
+	_input_enabled = not open and _stage_input_enabled and _menu_input_enabled \
+		and not tomatina_supply_intro_active()
 	if open:
 		_cancel_local_tomato_charge()
 	if DisplayServer.get_name() == "headless":
@@ -4482,8 +4489,8 @@ func set_network_panel_open(open: bool) -> void:
 
 func set_menu_input_enabled(enabled: bool) -> void:
 	_menu_input_enabled = enabled
-	_input_enabled = enabled and _stage_input_enabled
-	if not enabled and not _local_loot_hold.is_empty():
+	_input_enabled = enabled and _stage_input_enabled and not tomatina_supply_intro_active()
+	if not _input_enabled and not _local_loot_hold.is_empty():
 		_end_local_loot_hold("loot_cancel")
 	if _local != null:
 		_local.player.frozen = not _input_enabled
@@ -4508,7 +4515,7 @@ func set_gameplay_input_enabled(enabled: bool) -> void:
 		_loot_attempts.clear()
 		_tomato_charge_started.clear()
 	_stage_input_enabled = enabled
-	_input_enabled = enabled and _menu_input_enabled
+	_input_enabled = enabled and _menu_input_enabled and not tomatina_supply_intro_active()
 	set_physics_process(enabled)
 	if _local != null:
 		_local.player.frozen = not _input_enabled
@@ -5383,6 +5390,8 @@ const BREAKOUT_LATCH := preload("res://assets/audio/tomatina_intro/bongo_latch.w
 var _street_breakouts: Array[TomatinaBreakout] = []
 var _tomatina_entrance: Node3D
 var _tomatina_intro: Node3D
+var _tomatina_supply_intro: CanvasLayer
+var _pending_tomatina_supply_intro: Array = []
 
 
 func prepare_stage_intro() -> void:
@@ -5630,6 +5639,46 @@ func has_stage_intro() -> bool:
 func skip_stage_intro() -> void:
 	if tomatina_intro_active():
 		_tomatina_intro.skip()
+
+
+func start_tomatina_supply_intro() -> void:
+	if is_instance_valid(_tomatina_supply_intro):
+		return
+	_tomatina_supply_intro = preload("res://scripts/tomatina_supply_intro.gd").new()
+	_tomatina_supply_intro.world = self
+	add_child(_tomatina_supply_intro)
+	if not _pending_tomatina_supply_intro.is_empty():
+		_tomatina_supply_intro.begin(_pending_tomatina_supply_intro[0], _pending_tomatina_supply_intro[1])
+		_pending_tomatina_supply_intro.clear()
+
+
+func receive_tomatina_supply_intro(enemy_index: int, focus: Vector3) -> void:
+	if not has_stage_intro():
+		return
+	if is_instance_valid(_tomatina_supply_intro):
+		_tomatina_supply_intro.begin(enemy_index, focus)
+	else:
+		# A guest may still be watching the cold open when the first player crosses.
+		_pending_tomatina_supply_intro = [enemy_index, focus]
+
+
+func tomatina_supply_intro_active() -> bool:
+	return is_instance_valid(_tomatina_supply_intro) and _tomatina_supply_intro.active
+
+
+func vote_tomatina_text_advance(peer_id: int, page: int) -> void:
+	if tomatina_supply_intro_active():
+		_tomatina_supply_intro.vote_to_advance(peer_id, page)
+
+
+func confirm_tomatina_text_advance(page: int) -> void:
+	if tomatina_supply_intro_active():
+		_tomatina_supply_intro.confirm_page_advance(page)
+
+
+func finish_tomatina_supply_intro() -> void:
+	if tomatina_supply_intro_active():
+		_tomatina_supply_intro.finish()
 
 
 ## 노드 맵 씬의 인스턴스(설계를 읽은 뒤 그림 노드만 월드에 붙인다). 원래 맵이면 null.
@@ -13593,6 +13642,7 @@ func first_person_visual_transform(shooter: Shooter) -> Transform3D:
 func _sync_camera_viewmodel() -> void:
 	if not is_instance_valid(_camera):
 		return
+	var supply_shot := tomatina_supply_intro_active()
 	for shooter: Shooter in _shooters.values():
 		if not is_instance_valid(shooter.weapon_sway):
 			continue
@@ -13608,7 +13658,7 @@ func _sync_camera_viewmodel() -> void:
 				shooter.weapon_sway.reparent(shooter.camera_viewmodel, false)
 			shooter.camera_viewmodel.transform = first_person_visual_transform(shooter)
 			shooter.camera_viewmodel.visible = _first_person and shooter.weapon.visible \
-				and _hose_slot_of(shooter.peer_id) < 0
+				and _hose_slot_of(shooter.peer_id) < 0 and not supply_shot
 			if is_instance_valid(shooter.first_person_arms):
 				if shooter.first_person_arms.get_parent() != _camera:
 					shooter.first_person_arms.reparent(_camera, false)
@@ -13657,6 +13707,7 @@ func finish_truck_escape() -> void:
 
 func is_cinematic_active() -> bool:
 	return tomatina_intro_active() \
+		or tomatina_supply_intro_active() \
 		or (is_instance_valid(_boss_entrance) and _boss_entrance.active) \
 		or (is_instance_valid(_truck_arrival) \
 			and (_truck_arrival.active or _truck_arrival.escape_active))

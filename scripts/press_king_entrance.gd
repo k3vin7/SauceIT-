@@ -176,6 +176,7 @@ func _build_titles() -> void:
 func start(at: Vector3) -> void:
 	if played or active:
 		return
+	world.finish_tomatina_supply_intro()
 	played = true
 	active = true
 	elapsed = 0.0

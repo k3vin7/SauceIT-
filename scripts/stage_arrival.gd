@@ -12,6 +12,7 @@ signal finished
 signal skip_requested
 
 const UI := preload("res://scripts/sauce_ui.gd")
+const TextAdvance := preload("res://scripts/cutscene_text_advance.gd")
 
 const DURATION := 6.5
 const FADE_SECONDS := 0.7
@@ -83,8 +84,8 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not active or not can_skip:
 		return
-	if event.is_action_pressed("ui_accept") or (InputMap.has_action("jump")
-			and event.is_action_pressed("jump")):
+	var key := TextAdvance.pressed_key(event)
+	if key == KEY_ENTER or key == KEY_KP_ENTER:
 		skip_requested.emit()
 		get_viewport().set_input_as_handled()
 
@@ -127,7 +128,7 @@ func _build_overlay(stage_name: String) -> void:
 	add_child(caption)
 	var hint := Label.new()
 	hint.theme = UI.theme()
-	hint.text = "Space · 건너뛰기" if can_skip else "방장이 건너뛸 수 있습니다"
+	hint.text = "Enter · 건너뛰기" if can_skip else "방장이 건너뛸 수 있습니다"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hint.add_theme_color_override("font_color", UI.MUTED)
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)

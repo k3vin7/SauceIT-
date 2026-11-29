@@ -474,6 +474,7 @@ var _visible_target: MayoPlayer
 var _noticed_for := 0.0
 var _memory_left := 0.0
 var _last_seen := Vector3.INF
+var _player_detection_blocked := false
 var _remote_position := Vector3.INF
 var _direct_left := 0.0
 var near_visuals := true
@@ -1650,7 +1651,7 @@ func take_sauce_hit(from := Vector3.INF, damage := -1.0) -> bool:
 	health = maxf(health - (damage if damage >= 0.0 else sauce_damage_per_hit), 0.0)
 	note_damage(before - health)
 	# Being hit is being told where you are, whatever the range says.
-	if sauce_alerts:
+	if sauce_alerts and not _player_detection_blocked:
 		_alerted = true
 		if staged_senses and from != Vector3.INF:
 			_last_seen = from
@@ -1888,6 +1889,19 @@ func _choose_pursuit_target(targets: Array, limit: float, target_load: Dictionar
 
 func is_alerted() -> bool:
 	return _alerted
+
+
+func set_player_detection_blocked(blocked: bool) -> void:
+	_player_detection_blocked = blocked
+	if not blocked:
+		return
+	_visible_target = null
+	_attack_target = null
+	_last_seen = Vector3.INF
+	_memory_left = 0.0
+	_noticed_for = 0.0
+	_alerted = false
+	sense_left = 0.0
 
 
 func needs_crowd_steering() -> bool:
@@ -2496,7 +2510,9 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 	# through everything below; it is simply walking at the drone instead.
 	var baited := bait != null and is_instance_valid(bait)
 
-	var target := _perceive(targets, delta, target_load) if staged_senses else _nearest(targets)
+	var target: MayoPlayer
+	if not _player_detection_blocked:
+		target = _perceive(targets, delta, target_load) if staged_senses else _nearest(targets)
 	# Noticed, or given up on. Measured flat: a player on a stall roof is as
 	# close as one standing under it, and height should not decide a chase.
 	if target != null:

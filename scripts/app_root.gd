@@ -23,6 +23,7 @@ const STATUS_TEXT := {
 	MayoNet.STAGE_LOAD_TIMEOUT: "로딩 시간이 초과되어 사무실로 돌아왔습니다.",
 }
 const CharacterSelectScript := preload("res://scripts/character_select.gd")
+const TextAdvance := preload("res://scripts/cutscene_text_advance.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 
 @export var save_path_override := ""
@@ -69,7 +70,7 @@ var _sensitivity_slider: HSlider
 ## paused and multiplayer input locked until those options are closed.
 var _options_owns_pause := false
 var _active_transition := 0
-## "Space · 건너뛰기" over a stage's own cold open, while it runs.
+## The skip hint over a stage's own cold open, while it runs.
 var _intro_hint_layer: CanvasLayer
 var _notice := ""
 var _fps_refresh_left := 0.0
@@ -112,8 +113,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if not _stage_intro_active() or not _may_skip_stage_intro():
 		return
-	if event.is_action_pressed("ui_accept") or (InputMap.has_action("jump")
-			and event.is_action_pressed("jump")):
+	if TextAdvance.pressed_key(event) in [KEY_SPACE, KEY_E, KEY_ENTER, KEY_KP_ENTER]:
 		_skip_stage_intro()
 		get_viewport().set_input_as_handled()
 
@@ -610,7 +610,7 @@ func _show_intro_hint() -> void:
 	add_child(_intro_hint_layer)
 	var hint := Label.new()
 	hint.theme = UI.theme()
-	hint.text = "Space · 건너뛰기" if _may_skip_stage_intro() else "방장이 건너뛸 수 있습니다"
+	hint.text = "Space / E / Enter · 건너뛰기" if _may_skip_stage_intro() else "방장이 건너뛸 수 있습니다"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hint.add_theme_color_override("font_color", UI.MUTED)
 	hint.add_theme_color_override("font_outline_color", Color.BLACK)

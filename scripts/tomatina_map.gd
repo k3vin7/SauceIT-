@@ -18,6 +18,8 @@ const BOUNDARY_HEIGHT := 6.8
 const START_PLAZA := Rect2i(26, 224, 8, 6)
 const FESTIVAL_ENTRANCE := Rect2i(26, 230, 8, 6)
 const ENTRANCE_CELL := Vector2(29.8, 230.75)
+const ENTRANCE_REFILL_CRATE_CELL := Vector2(28.0, 227.8)
+const ENTRANCE_LOOK_PITCH := deg_to_rad(-3.5)
 const FINISH_APPROACH := Rect2i(28, 36, 4, 9)
 const PLAZA := Rect2i(20, 22, 20, 15)
 const FIRE_BAY := Rect2i(27, 16, 6, 7)
@@ -164,9 +166,9 @@ static func boundary_boxes() -> Array[Dictionary]:
 	return out
 
 
-## Two ranks next to the parked truck, with the gate straight ahead.
+## The first player gets the centered arrival shot; teammates start beside the truck.
 const SPAWNS := [
-	Vector3(-1.9, 1.28, 8.4),
+	Vector3(0.0, 1.28, 15.0),
 	Vector3(1.8, 1.28, 8.4),
 	Vector3(-1.9, 1.28, 11.6),
 	Vector3(1.8, 1.28, 11.6),
@@ -920,7 +922,7 @@ static func debris_boxes() -> Array[Dictionary]:
 		for cache: Vector2 in caches:
 			_add_supply_crate(boxes, _alley_side(leg, cache.x, cache.y))
 	_add_side_street_cover(boxes)
-	_add_supply_crate(boxes, Vector2(28.0, 227.8))
+	_add_supply_crate(boxes, ENTRANCE_REFILL_CRATE_CELL)
 	_add_supply_crate(boxes, Vector2(33.5, 30.5))
 	_add_supply_crate(boxes, Vector2(27.0, 34.2))
 	for leg in ROUTE_POINTS.size():

@@ -29,6 +29,8 @@ signal character_requested
 const CharacterSelectScript := preload("res://scripts/character_select.gd")
 const ROOM_SCENE := preload("res://maps/command_runtime.scn")
 const OfficeMirror := preload("res://scripts/office_mirror.gd")
+const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
+const DoctorVoice := DoctorDialogue.VoiceCue
 const WaterSpray := preload("res://scripts/water_spray.gd")
 const SHOWER_WATER := preload("res://assets/cartoon/shower_water.tres")
 
@@ -70,27 +72,27 @@ const SHOWER_REACH := 0.9
 
 ## 박사 홀로그램에게 말을 걸면 하는 말. 아무 쓸모 없는 혼잣말이다 -- 말 건 사람의 화면에만
 ## 뜨고, 같은 말을 연달아 하지 않는다.
-const DOCTOR_LINES: Array[String] = [
-	"오늘은 왤케 머리가 비어 보이지...",
-	"와이프가 집에 들어오지 말라고 하네...",
-	"드디어 11연패를 깼어!",
-	"세계를 돌아다니고 싶다네.",
-	"마요네즈는 사실 과학이라네. 진짜야.",
-	"자네, 혹시 내 안경 못 봤나? ...아, 쓰고 있었군.",
-	"홀로그램이라 커피를 못 마셔. 이게 사는 건가.",
-	"어제 꿈에서 케첩이 나를 쫓아왔다네.",
-	"연구비가 또 깎였어. 슬롯머신이나 돌릴까.",
-	"내 박사 학위? 통신 강좌로 땄지. 비밀이네.",
-	"점심은 먹었나? 나는 3년째 못 먹었어.",
-	"사실 저 지도, 나도 볼 줄 몰라.",
-	"토마토는 채소일까 과일일까... 밤새 고민했네.",
-	"자네들 월급은 내가 주는 게 아니야. 나한테 묻지 말게.",
-	"12연패는 안 하겠지. 설마.",
-	"집에 가고 싶다... 아, 못 들어가지 참.",
-	"이 홀로그램 장치, 중고로 샀더니 자꾸 지지직거려.",
-	"머스타드를 발명한 사람은 천재야. 나는 아니고.",
-	"조용히 좀 해 주게. 지금 아무 생각도 안 하는 중이야.",
-	"은퇴하면 소스 가게를 차릴 걸세. 손님은 없겠지만.",
+const DOCTOR_LINES: Array[Array] = [
+	["오늘은 왤케 머리가 비어 보이지...", DoctorVoice.CURIOUS],
+	["와이프가 집에 들어오지 말라고 하네...", DoctorVoice.GRUMBLE],
+	["드디어 11연패를 깼어!", DoctorVoice.CHUCKLE],
+	["세계를 돌아다니고 싶다네.", DoctorVoice.AFFIRM],
+	["마요네즈는 사실 과학이라네. 진짜야.", DoctorVoice.AFFIRM],
+	["자네, 혹시 내 안경 못 봤나? ...아, 쓰고 있었군.", DoctorVoice.CURIOUS],
+	["홀로그램이라 커피를 못 마셔. 이게 사는 건가.", DoctorVoice.GRUMBLE],
+	["어제 꿈에서 케첩이 나를 쫓아왔다네.", DoctorVoice.STARTLED],
+	["연구비가 또 깎였어. 슬롯머신이나 돌릴까.", DoctorVoice.GRUMBLE],
+	["내 박사 학위? 통신 강좌로 땄지. 비밀이네.", DoctorVoice.CHUCKLE],
+	["점심은 먹었나? 나는 3년째 못 먹었어.", DoctorVoice.CURIOUS],
+	["사실 저 지도, 나도 볼 줄 몰라.", DoctorVoice.CHUCKLE],
+	["토마토는 채소일까 과일일까... 밤새 고민했네.", DoctorVoice.CURIOUS],
+	["자네들 월급은 내가 주는 게 아니야. 나한테 묻지 말게.", DoctorVoice.GRUMBLE],
+	["12연패는 안 하겠지. 설마.", DoctorVoice.STARTLED],
+	["집에 가고 싶다... 아, 못 들어가지 참.", DoctorVoice.GRUMBLE],
+	["이 홀로그램 장치, 중고로 샀더니 자꾸 지지직거려.", DoctorVoice.GRUMBLE],
+	["머스타드를 발명한 사람은 천재야. 나는 아니고.", DoctorVoice.AFFIRM],
+	["조용히 좀 해 주게. 지금 아무 생각도 안 하는 중이야.", DoctorVoice.SCOLD],
+	["은퇴하면 소스 가게를 차릴 걸세. 손님은 없겠지만.", DoctorVoice.CHUCKLE],
 ]
 const DOCTOR_LINE_TIME := 4.0
 
@@ -146,7 +148,8 @@ var viewmodel_scale := 1.0:
 ## 옆으로 긴 물건: Target -> [길이 방향(월드), 절반 길이(m)].
 var _spans: Dictionary = {}
 var _shower_water: GPUParticles3D
-var _doctor_label: Label
+var _doctor_dialogue: DoctorDialogue
+var _doctor_line := ""
 var _doctor_tween: Tween
 var _doctor_last := -1
 var _doctor_rng := RandomNumberGenerator.new()
@@ -497,18 +500,29 @@ func talk_to_doctor() -> String:
 	if pick == _doctor_last:
 		pick = (pick + 1) % DOCTOR_LINES.size()
 	_doctor_last = pick
-	var line := DOCTOR_LINES[pick]
-	if _doctor_label != null:
-		_doctor_label.text = "박사:  %s" % line
-		_doctor_label.modulate.a = 1.0
-		_doctor_label.visible = true
+	var entry := DOCTOR_LINES[pick]
+	var line: String = entry[0]
+	if _doctor_dialogue != null:
+		_doctor_line = line
+		_layout_doctor_dialogue()
+		_doctor_dialogue.modulate.a = 1.0
+		_doctor_dialogue.show()
+		_doctor_dialogue.play_voice(entry[1], _doctor_rng.randf_range(0.97, 1.03))
 		if _doctor_tween != null:
 			_doctor_tween.kill()
-		_doctor_tween = _doctor_label.create_tween()
+		_doctor_tween = _doctor_dialogue.create_tween()
 		_doctor_tween.tween_interval(DOCTOR_LINE_TIME)
-		_doctor_tween.tween_property(_doctor_label, "modulate:a", 0.0, 0.4)
-		_doctor_tween.tween_callback(_doctor_label.hide)
+		_doctor_tween.tween_property(_doctor_dialogue, "modulate:a", 0.0, 0.4)
+		_doctor_tween.tween_callback(_doctor_dialogue.hide)
 	return line
+
+
+func _layout_doctor_dialogue() -> void:
+	var frame := get_viewport().get_visible_rect()
+	var width := minf(710.0, frame.size.x - 48.0)
+	_doctor_dialogue.set_dialogue(_doctor_line, width)
+	_doctor_dialogue.position = Vector2(frame.get_center().x - width * 0.5,
+		frame.end.y - _doctor_dialogue.size.y - 116.0)
 
 
 # -- 슬롯머신 ------------------------------------------------------------------
@@ -1413,19 +1427,11 @@ func _build_ui() -> void:
 	_slot_announce.size = Vector2(800.0, 54.0)
 	_slot_announce.visible = false
 	layer.add_child(_slot_announce)
-	_doctor_label = Label.new()
-	_doctor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_doctor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_doctor_label.add_theme_font_size_override("font_size", 26)
-	_doctor_label.add_theme_color_override("font_color", Color("9ff3ff"))
-	_doctor_label.add_theme_color_override("font_outline_color", Color("0b2a33"))
-	_doctor_label.add_theme_constant_override("outline_size", 8)
-	_doctor_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_doctor_label.position = Vector2(-450.0, -190.0)
-	_doctor_label.size = Vector2(900.0, 70.0)
-	_doctor_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_doctor_label.visible = false
-	layer.add_child(_doctor_label)
+	_doctor_dialogue = DoctorDialogue.new()
+	_doctor_dialogue.speaker_name = "소세지 박사"
+	layer.add_child(_doctor_dialogue)
+	_doctor_dialogue.hide()
+	get_viewport().size_changed.connect(_layout_doctor_dialogue)
 	var cross := Label.new()
 	cross.text = "+"
 	cross.add_theme_font_size_override("font_size", 24)

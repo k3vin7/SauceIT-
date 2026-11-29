@@ -976,6 +976,39 @@ func _skip_intro(transition: int) -> void:
 	intro_skipped.emit(transition)
 
 
+func broadcast_tomatina_supply_intro(enemy_index: int, focus: Vector3) -> void:
+	if _online and is_server():
+		_begin_tomatina_supply_intro.rpc(_transition_id, enemy_index, focus)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _begin_tomatina_supply_intro(transition: int, enemy_index: int, focus: Vector3) -> void:
+	if transition == _transition_id and _world_ready():
+		world.receive_tomatina_supply_intro(enemy_index, focus)
+
+
+func request_tomatina_text_advance(page: int) -> void:
+	if _online and not is_server() and _world_ready():
+		_vote_tomatina_text_advance.rpc_id(1, _transition_id, page)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _vote_tomatina_text_advance(transition: int, page: int) -> void:
+	if is_server() and transition == _transition_id and _world_ready():
+		world.vote_tomatina_text_advance(multiplayer.get_remote_sender_id(), page)
+
+
+func broadcast_tomatina_text_advance(page: int) -> void:
+	if _online and is_server():
+		_confirm_tomatina_text_advance.rpc(_transition_id, page)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _confirm_tomatina_text_advance(transition: int, page: int) -> void:
+	if transition == _transition_id and _world_ready():
+		world.confirm_tomatina_text_advance(page)
+
+
 func finish_stage(summary := {}) -> void:
 	if not lobby_flow or not is_server() or session_phase != SessionPhase.STAGE:
 		return

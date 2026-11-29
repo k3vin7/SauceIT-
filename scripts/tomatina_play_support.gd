@@ -123,7 +123,7 @@ func advance(delta: float) -> void:
 				rows[enemy.hurt_by].specials += 1
 
 func request_special(enemy: MayoEnemy, target: MayoPlayer) -> bool:
-	if target == null:
+	if target == null or world.tomatina_supply_intro_active():
 		return false
 	var now := Time.get_ticks_msec()
 	for id in special_leases.keys():
@@ -146,6 +146,8 @@ func request_special(enemy: MayoEnemy, target: MayoPlayer) -> bool:
 	return true
 
 func request_contact(_enemy: MayoEnemy, target: MayoPlayer) -> bool:
+	if world.tomatina_supply_intro_active():
+		return false
 	var now := Time.get_ticks_msec()
 	if now < int(contact_leases.get(target.peer_id, 0)):
 		return false

@@ -1089,8 +1089,10 @@ func _probe_victim_hose(scene) -> void:
 func _probe_bottle_notice(scene) -> void:
 	var shooter = scene._local
 	var hud: HealthHud = scene._health_hud
+	var starting_sauce: float = shooter.sauce
+	_check(starting_sauce == 0.0, "the starting bottle is not empty")
+	shooter.sauce = 1.0
 	_check(hud._bottle_status().is_empty(), "a ready bottle should not show a warning")
-	var full: float = shooter.sauce
 	shooter.sauce = (scene.steady_level + scene.spluttering_level) * 0.5
 	_check(hud._bottle_status().begins_with("소스 잔량 낮음"), "low bottle notice is missing")
 	shooter.nozzle = scene.Nozzle.CAUGHT
@@ -1101,7 +1103,7 @@ func _probe_bottle_notice(scene) -> void:
 	scene._item_selected[shooter.peer_id] = 1
 	_check(hud._bottle_status().is_empty(), "the bottle notice should not cover another item")
 	scene._item_selected.erase(shooter.peer_id)
-	shooter.sauce = full
+	shooter.sauce = 1.0
 	var saved_time: float = shooter.burst_time
 	shooter.burst_time = shooter.burst_allowance + 0.1
 	shooter.fire_cooldown = scene.spent_burst_cooldown
@@ -1110,6 +1112,7 @@ func _probe_bottle_notice(scene) -> void:
 	shooter.burst_time = saved_time
 	shooter.fire_cooldown = 0.0
 	shooter.firing = false
+	shooter.sauce = starting_sauce
 
 
 func _set_mouse_button(button: MouseButton, pressed: bool) -> void:

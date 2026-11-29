@@ -345,7 +345,10 @@ func _finish() -> void:
 		if is_instance_valid(player):
 			player.frozen = frozen_before[player]
 	world._hud_layer.visible = hud_was_visible
+	if world._local != null:
+		world._local.player.wait_for_jump_release()
 	world.set_gameplay_input_enabled(true)
+	world.start_tomatina_supply_intro()
 	passengers.queue_free()
 	queue_free()
 

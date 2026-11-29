@@ -128,6 +128,7 @@ var mustard_slow := 0.0
 ## is -- the slip test is arranged the same way.
 var in_mustard := false
 var input_jump := false
+var _jump_needs_release := false
 var state := State.NORMAL
 ## +1 goes over backwards, -1 pitches forward. Set when the slip starts and
 ## held until the player is back on their feet; the prototype mirrors the
@@ -593,7 +594,13 @@ func jump_wanted() -> bool:
 		return false
 	if use_injected_input:
 		return input_jump
-	return Input.is_action_pressed("jump")
+	var held := Input.is_action_pressed("jump")
+	_jump_needs_release = _jump_needs_release and held
+	return held and not _jump_needs_release
+
+
+func wait_for_jump_release() -> void:
+	_jump_needs_release = Input.is_action_pressed("jump")
 
 
 ## Starts a wipe, if there is anything to wipe and the player is in a state to

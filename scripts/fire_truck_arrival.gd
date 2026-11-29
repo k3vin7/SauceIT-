@@ -193,6 +193,7 @@ func _truck_visual() -> Node3D:
 func start(at: Vector3) -> void:
 	if played or active:
 		return
+	world.finish_tomatina_supply_intro()
 	played = true
 	active = true
 	elapsed = 0
@@ -227,6 +228,7 @@ func start(at: Vector3) -> void:
 func start_escape() -> void:
 	if escape_active or escape_finished or not arrived:
 		return
+	world.finish_tomatina_supply_intro()
 	escape_active = true
 	escape_elapsed = 0.0
 	escape_camera_before = world._camera.global_transform
