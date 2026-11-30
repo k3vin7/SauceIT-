@@ -10170,6 +10170,10 @@ func _finish_wipes() -> void:
 			player.visor.clear()
 		_pending_splats.append_array(PackedInt32Array([
 			SPLAT_VISOR_CLEAR, player.peer_id, 0, 0]))
+		# 사무실: 화면마다 따로 도는 세계라서, 내가 닦은 것은 몸에 묻은 자국과 같은 길로 알린다.
+		if sync_embedded_body_splats and _local != null and player == _local.player:
+			_embedded_body_splats.append_array(PackedInt32Array([
+				SPLAT_VISOR_CLEAR, player.peer_id, 0, 0]))
 
 
 ## Whole-grid state for a peer that has just joined, so it starts from what is

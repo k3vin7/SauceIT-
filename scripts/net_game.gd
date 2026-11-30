@@ -2547,6 +2547,11 @@ func _submit_range_body_splats(data: PackedInt32Array) -> void:
 		return
 	for i in range(0, data.size(), 4):
 		var surface := data[i] & 0xff
+		# 4는 안경을 닦아 낸 것: 자기 안경만 닦을 수 있다.
+		if surface == 4:
+			if data[i] != 4 or data[i + 1] != sender or data[i + 2] != 0 or data[i + 3] != 0:
+				return
+			continue
 		if surface not in [2, 3] or data[i] < 0 or data[i] > 0x7ffff or not _slots.has(data[i + 1]) \
 				or data[i + 2] < 0 or data[i + 2] > 512 or data[i + 3] < 0 or data[i + 3] > 512:
 			return
