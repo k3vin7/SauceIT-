@@ -553,7 +553,7 @@ func advance_projectiles(delta: float, authority: bool) -> void:
 		var gravity: float = profile.gravity
 		shot.velocity += Vector3.DOWN * gravity * delta
 		var to: Vector3 = from + shot.velocity * delta
-		if shot.part == Part.ARC:
+		if shot.part == Part.ARC or shot.part == Part.BURST:
 			to = ballistic_position(shot.origin, shot.launch_velocity, gravity, float(shot.age) + delta)
 		var sweep: Vector3 = shot.get("sweep_from", from)
 		shot.erase("sweep_from")

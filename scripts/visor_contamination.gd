@@ -237,6 +237,5 @@ func _build_lens() -> void:
 	if grid.contour_texture != null:
 		material.set_shader_parameter("contour_texture", grid.contour_texture)
 	material.set_shader_parameter("lens_size", LENS_SIZE)
-	material.set_shader_parameter("mayo_color", mayo_color)
 	_lens.material_override = material
 	_hinge.add_child(_lens)

@@ -397,12 +397,28 @@ func _probe_visor_render() -> void:
 		_check(largest_jump < 0.025, "the visor opacity jumped on a cell edge for sauce %d" % sauce)
 	for y in [200, 400]:
 		_check(image.get_pixel(450, y).a > 0.77, "neighbouring sauces left a clear seam")
+	var mayo := image.get_pixel(750, 500)
+	var mustard := image.get_pixel(750, 300)
+	_check(mayo.b > mayo.r * 0.85 and mustard.b < mustard.r * 0.65,
+		"thick mayo lost its wall-like ivory color or mustard lost its yellow color")
+	var darkest_mayo := 1.0
+	var brightest_mayo := 0.0
+	for y in range(460, 541, 4):
+		for x in range(730, 871, 4):
+			var blue := image.get_pixel(x, y).b
+			darkest_mayo = minf(darkest_mayo, blue)
+			brightest_mayo = maxf(brightest_mayo, blue)
+	_check(brightest_mayo - darkest_mayo < 0.045, "the mayo patch has visible speckling")
 	visor.clear()
 	image = await _render_visor(viewport, visor)
 	_check(image.get_pixel(450, 100).a < 0.01, "wiped lenses still draw on the screen")
 
 	overlay.hide()
+	var environment := Environment.new()
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color.WHITE
 	var camera := Camera3D.new()
+	camera.environment = environment
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = VisorContamination.LENS_SIZE.y
 	camera.position.z = -2.0
@@ -413,6 +429,12 @@ func _probe_visor_render() -> void:
 	image = await _render_visor(viewport, visor)
 	_check(image.get_pixel(500, 300).a > 0.98 and image.get_pixel(20, 20).a < 0.01,
 		"the physical lens did not draw the ketchup patch over clean glass")
+	visor.clear()
+	visor.grid.fill_rect(Vector2i(3, 2), Vector2i(6, 3), 3, ContaminationGrid.KIND_MAYO)
+	image = await _render_visor(viewport, visor)
+	var lens_mayo := image.get_pixel(500, 300)
+	_check(lens_mayo.a > 0.98 and lens_mayo.r > 0.0 and lens_mayo.b > lens_mayo.r * 0.85,
+		"the physical lens did not draw thick ivory mayo (%s)" % lens_mayo)
 	viewport.queue_free()
 	_finish("VISOR_RENDER_OK")
 

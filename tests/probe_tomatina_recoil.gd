@@ -34,6 +34,7 @@ func _probe_offline() -> void:
 	root.add_child(world)
 	world.set_process(false)
 	world.set_physics_process(false)
+	world._truck_rescue.vans.clear()
 	world.debug_clear_enemies()
 	world.catch_chance = 0.0
 	world.lateral_position_jitter = 0.0
@@ -129,36 +130,33 @@ func _probe_offline() -> void:
 	_check(_reticle_direction(world).is_equal_approx(shooter.attack_direction), "shoulder reticle missed the nozzle direction")
 	world.set_first_person(true)
 
-	# Keep the authored launch pose still while comparing two shots at one target.
+	# Keep the launch pose still and place a small target on the centre of the sight.
 	shooter.procedural_motion.active = false
 	await process_frame
+	_prepare(world, shooter, Parts.Part.BURST)
+	var target := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.10
+	collision.shape = sphere
+	target.position = shooter.aim_pivot.global_position + shooter.attack_direction * 10.0
+	target.add_child(collision)
+	world.add_child(target)
+	await physics_frame
+
 	_fire_burst(world, shooter, false)
 	var shots: Array[Dictionary] = world._sauce_parts._projectiles
 	_check(shots.size() == 3, "expected three projectiles for the recoil target test")
 	if shots.size() == 3:
-		var first: Dictionary = shots.front()
-		var ticks_to_target := 19
-		# The burst integrates gravity before moving each tick. This small target
-		# sits on the first shot's trajectory, below the aim ray.
-		var centre: Vector3 = first.origin + first.launch_velocity * (STEP * ticks_to_target) \
-			+ Vector3.DOWN * (Parts.GRAVITY * STEP * STEP * ticks_to_target * (ticks_to_target + 1) * 0.5)
-		var target := StaticBody3D.new()
-		var collision := CollisionShape3D.new()
-		var sphere := SphereShape3D.new()
-		sphere.radius = 0.10
-		collision.shape = sphere
-		target.position = centre
-		target.add_child(collision)
-		world.add_child(target)
-		await physics_frame
 		for i in 25:
 			world._sauce_parts.advance_projectiles(STEP, true)
-		_check(shots.size() == 2, "only the first shot should hit without mouse correction")
+		_check(shots.size() == 2, "only the first shot should hit the reticle target without mouse correction")
 
 		_fire_burst(world, shooter, true)
 		for i in 25:
 			world._sauce_parts.advance_projectiles(STEP, true)
 		_check(shots.is_empty(), "pulling the mouse down did not land all three shots")
+	target.free()
 	shooter.procedural_motion.active = true
 
 	var expected_lift := {Parts.Part.ARC: 14.0, Parts.Part.CANNON: 19.0, Parts.Part.SNIPER: 6.0}
@@ -349,7 +347,11 @@ func _probe_network() -> void:
 	if host_copy == null or guest.shooter_ids().size() != 2:
 		failures.append("the loopback guest did not join")
 		return
+	host._truck_rescue.vans.clear()
 	host.debug_clear_enemies()
+	# The stage starts with empty bottles until players reach the supply stall.
+	host_copy.sauce = 1.0
+	host._local.sauce = 1.0
 	var expected_peak := float(Parts.SHOT_AIM_RECOIL[Parts.Part.BURST].lift) * Parts.BURST_SHOTS
 	_check(host.debug_equip_part(host_copy.peer_id, Parts.Part.BURST), "host could not equip the guest's burst valve")
 	for frame in 60:
@@ -360,10 +362,12 @@ func _probe_network() -> void:
 	guest.debug_set_input(Vector2.ZERO, false, true)
 	var host_peak := 0.0
 	var guest_peak := 0.0
-	for frame in 42:
+	for frame in 120:
 		await _network_tick()
 		host_peak = maxf(host_peak, rad_to_deg(host_copy.aim_recoil_pitch))
 		guest_peak = maxf(guest_peak, rad_to_deg(guest._local.aim_recoil_pitch))
+		if host_peak >= expected_peak - 0.01 and guest_peak >= expected_peak - 0.01:
+			break
 	guest.debug_clear_input_override()
 	_check(absf(host_peak - expected_peak) < 0.25 and absf(guest_peak - host_peak) < 0.25,
 		"guest burst kicks differed on host (%.2f°) and guest (%.2f°)" % [host_peak, guest_peak])

@@ -15,7 +15,6 @@ func bind(visor: VisorContamination) -> void:
 	if visor.grid.contour_texture != null:
 		shader_material.set_shader_parameter("contour_texture", visor.grid.contour_texture)
 	shader_material.set_shader_parameter("lens_size", VisorContamination.LENS_SIZE)
-	shader_material.set_shader_parameter("mayo_color", visor.mayo_color)
 	material = shader_material
 
 

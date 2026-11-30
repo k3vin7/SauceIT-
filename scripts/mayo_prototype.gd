@@ -2249,6 +2249,11 @@ func _part_aim_direction(shooter: Shooter, origin: Vector3) -> Vector3:
 	var to_target := target - origin
 	if to_target.dot(forward) <= 0.05:
 		return _world_nozzle_forward(shooter)
+	if shooter.sauce_part == SauceParts.Part.BURST:
+		var gravity := float(profile.gravity)
+		var flight_time := _reticle_flight_time(to_target, float(profile.speed), gravity)
+		if flight_time > 0.0:
+			return (to_target + Vector3.UP * (0.5 * gravity * flight_time * flight_time)).normalized()
 	return to_target.normalized()
 
 
@@ -9198,7 +9203,7 @@ func _emit_point(shooter: Shooter = null, first_step := -1.0) -> void:
 		# delivering. Near surfaces need less speed as the squeeze winds down.
 		var minimum := sqrt(maxf(0.0, gravity * (to_target.length() + to_target.y))) * 1.25
 		speed = maxf(speed, minf(minimum, full_speed))
-		flight_time = _stream_reticle_flight_time(to_target, speed, gravity)
+		flight_time = _reticle_flight_time(to_target, speed, gravity)
 	var velocity: Vector3
 	if flight_time > 0.0:
 		velocity = to_target / flight_time + Vector3.UP * (gravity * flight_time * 0.5)
@@ -9223,7 +9228,7 @@ const STREAM_PRESSURE_BOOST := 1.32
 
 ## Solve the shorter flight time at the selected speed. This form also works
 ## when the sight points straight up or down, since it divides by time, not XZ reach.
-static func _stream_reticle_flight_time(offset: Vector3, speed: float, gravity: float) -> float:
+static func _reticle_flight_time(offset: Vector3, speed: float, gravity: float) -> float:
 	var distance_squared := offset.length_squared()
 	var term := speed * speed - gravity * offset.y
 	var discriminant := term * term - gravity * gravity * distance_squared
