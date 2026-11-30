@@ -503,6 +503,11 @@ var bowling_lane := Vector3.ZERO
 var _ball_left := 0.0
 ## Player instance id -> seconds until the ball may knock them down again.
 var _ball_hit_cooldown: Dictionary = {}
+## 공이 그냥 지나가는 사람들: 넘어져 있거나, 방금 이 공에 맞은 사람. 사람 몸에 걸려 공이 멈춰
+## 서지 않게 한다. 다시 일어서고 맞은 지 1초가 지나면 빠진다.
+var _ball_passes: Array[MayoPlayer] = []
+## 이번 틱에 볼 수 있는 사람들. 볼러가 누구에게 굴릴지 고를 때 쓴다.
+var _special_targets: Array = []
 
 ## The spitter: holds its distance and fires a ketchup projectile at
 ## whoever it can see. The spit is a request the world fulfils -- it paints
@@ -1249,21 +1254,78 @@ func _advance_bowler(delta: float, target: MayoPlayer) -> Dictionary:
 		return {"flat": _charge_direction, "pace": 0.0}
 	if target == null or _launch_cooldown > 0.0:
 		return hold
-	var gap := Vector3(target.global_position.x - global_position.x, 0.0,
-		target.global_position.z - global_position.z)
-	if gap.length() > BOWLING_RANGE or gap.length() < radius * 2.0 or not _can_see_straight(target):
-		return hold
-	if not bowling_lane.is_zero_approx() and (gap.dot(bowling_lane) <= 0.0 \
-			or gap.cross(bowling_lane).length() > 3.6):
-		return hold
 	var ball := _free_ball()
 	if ball == null:
 		return hold
+	target = _bowling_target(target)
+	if target == null:
+		return hold
+	var gap := Vector3(target.global_position.x - global_position.x, 0.0,
+		target.global_position.z - global_position.z)
 	# Authored lanes can fire together because each ball follows its own lane.
 	if bowling_lane.is_zero_approx() and attack_permission.is_valid() and not attack_permission.call(self, target):
 		return hold
 	_start_warning(gap.normalized() if bowling_lane.is_zero_approx() else bowling_lane)
 	return {"flat": _charge_direction, "pace": 0.0}
+
+
+## 누구에게 굴릴지: 굴릴 수 있는 자리에 있는 사람 가운데 서 있는 사람이 먼저고, 그중 가장
+## 앞(볼러에게 가까운) 사람이다. 서 있는 사람이 없으면 넘어진 사람 중 가장 앞사람이다.
+func _bowling_target(noticed: MayoPlayer) -> MayoPlayer:
+	var best: MayoPlayer = null
+	var best_standing := false
+	var best_gap := INF
+	var seen_noticed := false
+	for entry in _special_targets:
+		var player := entry as MayoPlayer
+		if not is_instance_valid(player):
+			continue
+		seen_noticed = seen_noticed or player == noticed
+		if player.state == MayoPlayer.State.DEAD or not _can_bowl_at(player):
+			continue
+		var standing := not _ball_ignores(player)
+		var gap := Vector2(player.global_position.x - global_position.x,
+			player.global_position.z - global_position.z).length_squared()
+		if best == null or (standing and not best_standing) or (standing == best_standing and gap < best_gap):
+			best = player
+			best_standing = standing
+			best_gap = gap
+	if best == null and not seen_noticed and _can_bowl_at(noticed):
+		return noticed
+	return best
+
+
+func _can_bowl_at(player: MayoPlayer) -> bool:
+	var gap := Vector3(player.global_position.x - global_position.x, 0.0,
+		player.global_position.z - global_position.z)
+	if gap.length() > BOWLING_RANGE or gap.length() < radius * 2.0:
+		return false
+	if not bowling_lane.is_zero_approx() and (gap.dot(bowling_lane) <= 0.0 \
+			or gap.cross(bowling_lane).length() > 3.6):
+		return false
+	return _can_see_straight(player)
+
+
+## 넘어지는 중이거나 누워 있거나 일어나는 중인 사람: 공이 건드리지 않고 지나간다.
+static func _ball_ignores(player: MayoPlayer) -> bool:
+	return player.state == MayoPlayer.State.FALLING or player.state == MayoPlayer.State.DOWN \
+		or player.state == MayoPlayer.State.STANDING_UP or player.state == MayoPlayer.State.DEAD
+
+
+func _ball_pass(player: MayoPlayer) -> void:
+	if _ball_passes.has(player):
+		return
+	_ball_passes.append(player)
+	add_collision_exception_with(player)
+	player.add_collision_exception_with(self)
+
+
+func _ball_release(index: int) -> void:
+	var player := _ball_passes[index]
+	_ball_passes.remove_at(index)
+	if is_instance_valid(player):
+		remove_collision_exception_with(player)
+		player.remove_collision_exception_with(self)
 
 
 func _free_ball() -> MayoEnemy:
@@ -1316,6 +1378,11 @@ func _advance_ball(delta: float, _targets: Array) -> void:
 		_ball_hit_cooldown[id] = float(_ball_hit_cooldown[id]) - delta
 		if _ball_hit_cooldown[id] <= 0.0:
 			_ball_hit_cooldown.erase(id)
+	for index in range(_ball_passes.size() - 1, -1, -1):
+		var passed := _ball_passes[index]
+		if not is_instance_valid(passed) or (not _ball_ignores(passed) \
+				and not _ball_hit_cooldown.has(passed.get_instance_id())):
+			_ball_release(index)
 	if terrain_height.is_valid() and is_on_floor():
 		var heading := _ball_velocity.normalized()
 		var ahead: float = terrain_height.call(global_position + heading)
@@ -1340,9 +1407,13 @@ func _advance_ball(delta: float, _targets: Array) -> void:
 		if collider is MayoPlayer:
 			var player := collider as MayoPlayer
 			var id := player.get_instance_id()
+			# 닿은 사람은 누구든 지나간다: 맞고 쓰러진 사람 앞에 공이 서 있지 않는다.
+			_ball_pass(player)
 			if _ball_hit_cooldown.has(id):
 				continue
 			_ball_hit_cooldown[id] = 1.0
+			if _ball_ignores(player):
+				continue
 			player.apply_enemy_impact(_ball_velocity, 9.0, 3.0)
 			if player.can_slip():
 				player.begin_slip()
@@ -1354,6 +1425,8 @@ func _advance_ball(delta: float, _targets: Array) -> void:
 
 
 func _retire_ball() -> void:
+	for index in range(_ball_passes.size() - 1, -1, -1):
+		_ball_release(index)
 	_ball_live = false
 	_ball_velocity = Vector3.ZERO
 	velocity = Vector3.ZERO
@@ -2586,6 +2659,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 	# target decided and the body not yet moved, so a trick can redirect the
 	# walk below without a second movement pass.
 	var was_charging := is_charging()
+	_special_targets = targets
 	var special := _advance_special(delta, target)
 	var brute_charge_step := was_charging or is_charging()
 
