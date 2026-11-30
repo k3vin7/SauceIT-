@@ -254,11 +254,13 @@ func _solo() -> void:
 	world._floor.fill_rect(Vector3(-0.5, 0.0, 1.5), Vector3(0.5, 0.0, 2.5), 3, ContaminationGrid.KIND_KETCHUP)
 	var dirty: int = world._floor.grid.painted_count
 	_check(dirty > clean + 50, "the office floor took no sauce")
-	world._local.player.global_position = Vector3(0.0, MayoPlayer.CAPSULE_HEIGHT * 0.5, 5.0)
-	world._local.player.velocity = Vector3.ZERO
+	var firing_position := Vector3(0.0, MayoPlayer.CAPSULE_HEIGHT * 0.5, 5.0)
 	var goal: int = clean + (dirty - clean) / 4
 	var washed := false
+	# Brace at a fixed distance so recoil cannot carry the fixture out of the sweep.
 	for index in 600:
+		world._local.player.global_position = firing_position
+		world._local.player.velocity = Vector3.ZERO
 		world.debug_aim_at(Vector3(0.4 * sin(float(index) * 0.07), 0.0, 2.0 + 0.4 * cos(float(index) * 0.05)))
 		world.debug_set_input(Vector2.ZERO, false, false)
 		await physics_frame

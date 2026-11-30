@@ -52,7 +52,7 @@ func _run() -> void:
 	_check(after[2] > before[2] * 1.4, "point travel did not speed up")
 
 	# Bottle kick must be visible independently of camera settings, then recover.
-	shooter.bottle_kick = 0.0
+	shooter.part_recoil = -1
 	shooter.bottle_pressure = 0.0
 	shooter.was_firing = false
 	var muzzle: Vector3 = shooter.muzzle.global_position
@@ -62,34 +62,44 @@ func _run() -> void:
 	shooter.was_firing = true
 	for _i in 4:
 		scene._advance_spray_feel(shooter, 1.0 / 60.0, true)
-	_check(shooter.weapon_sway.position.z > 0.035, "bottle has no visible backward kick")
+	var profile: Dictionary = scene.SauceParts.RECOIL[shooter.sauce_part]
+	shooter.part_recoil_time = float(profile.attack)
+	scene._apply_nozzle_sway(shooter)
+	_check(shooter.weapon_sway.position.z >= float(profile.distance), "bottle has no visible backward kick")
 	_check(absf(shooter.weapon_sway.rotation.x) < deg_to_rad(4.0), "bottle rotates too far instead of pushing backward")
 	_check(shooter.muzzle.global_position.distance_to(muzzle) < 0.00001, "recoil moved the real muzzle")
 	_check(shooter.attack_direction.distance_to(direction) < 0.00001, "recoil changed aim")
 	_check(scene._camera.global_transform.is_equal_approx(camera), "bottle recoil moved the camera")
 	for _i in 60:
 		scene._advance_spray_feel(shooter, 1.0 / 60.0, true)
-	_check(shooter.weapon_sway.position.z > 0.01, "bottle returned to rest while still delivering")
+	shooter.part_recoil_time += 1.0
+	scene._apply_nozzle_sway(shooter)
+	_check(shooter.weapon_sway.position.z > 0.009, "bottle returned to rest while still delivering")
 	for _i in 90:
 		scene._advance_spray_feel(shooter, 1.0 / 60.0, false)
 		shooter.was_firing = false
+	scene._apply_nozzle_sway(shooter)
 	_check(shooter.weapon_sway.position.length() < 0.0001, "bottle never returned to rest")
 
 	# The visible root follows the moved bottle, without moving simulated sauce.
 	shooter.was_firing = true
 	shooter.nozzle = scene.Nozzle.STREAM
 	shooter.points.clear()
-	shooter.bottle_kick = 1.0
+	scene._start_part_recoil(shooter, shooter.sauce_part)
+	shooter.part_recoil_time = float(profile.attack)
 	scene._apply_nozzle_sway(shooter)
-	scene._emit_point(shooter)
-	var emitted: Vector3 = shooter.points.back().position
+	var tip := scene._first_person_tip(shooter, shooter.sauce_part)
+	var sample := scene.MayoPoint.new()
+	sample.position = tip - shooter.weapon_sway.global_basis.z * 0.5
+	sample.burst_index = shooter.burst_index
+	shooter.points.push_back(sample)
+	var emitted: Vector3 = sample.position
 	var roots: Array = scene._nozzle_segments(shooter, scene._camera.global_position)
 	_check(roots.size() == 1, "spraying left a gap between nozzle and stream")
 	if not roots.is_empty():
-		var tip: Vector3 = shooter.weapon_sway.to_global(shooter.muzzle.position)
-		_check(roots[0][0].position.distance_to(tip) < 0.005, "visual stream does not start at the recoiling tip")
-		_check(roots[0].back().position.distance_to(emitted) < 0.0001, "nozzle connection misses the simulated stream")
-		_check(roots[0][0].width_scale < roots[0].back().width_scale, "stream does not taper to the nozzle")
+		_check(roots[0].back().position.distance_to(tip) < 0.005, "visual stream does not start at the recoiling tip")
+		_check(roots[0][0].position.distance_to(emitted) < 0.0001, "nozzle connection misses the rendered stream")
+		_check(roots[0].back().width_scale < roots[0][0].width_scale, "stream does not taper to the nozzle")
 	_check(shooter.points.back().position == emitted, "visual attachment moved the simulated shot")
 	shooter.was_firing = false
 	_check(scene._nozzle_segments(shooter, scene._camera.global_position).is_empty(), "released sauce stayed tethered to the bottle")

@@ -46,7 +46,7 @@ func run() -> void:
 	var origin := Vector3(2000, 30, 0)
 	var velocity := Vector3(24, 0, 0)
 	var space: PhysicsDirectSpaceState3D = scene.get_world_3d().direct_space_state
-	var clear_arc: Array[Vector3] = scene.play_support._mortar_path(origin, velocity, origin, 9.8, 2.0, 1.0 / 60.0, space)
+	var clear_arc: Array[Vector3] = scene._sauce_aim_feedback._mortar_path(origin, velocity, origin, 9.8, 2.0, 1.0 / 60.0, space)
 	var blocker := CharacterBody3D.new()
 	blocker.position = origin + Vector3(4, 0, 0)
 	var blocker_collision := CollisionShape3D.new()
@@ -54,12 +54,12 @@ func run() -> void:
 	blocker.add_child(blocker_collision)
 	scene.add_child(blocker)
 	await physics_frame
-	var blocked_arc: Array[Vector3] = scene.play_support._mortar_path(origin, velocity, origin, 9.8, 2.0, 1.0 / 60.0, space)
+	var blocked_arc: Array[Vector3] = scene._sauce_aim_feedback._mortar_path(origin, velocity, origin, 9.8, 2.0, 1.0 / 60.0, space)
 	check(blocked_arc.back().x < origin.x + 4.1 and clear_arc.back().x > origin.x + 10.0,
 		"the cached mortar guide ignored a new moving collider")
 	blocker.position.z += 5.0
 	await physics_frame
-	var open_arc: Array[Vector3] = scene.play_support._mortar_path(origin, velocity, origin, 9.8, 2.0, 1.0 / 60.0, space)
+	var open_arc: Array[Vector3] = scene._sauce_aim_feedback._mortar_path(origin, velocity, origin, 9.8, 2.0, 1.0 / 60.0, space)
 	check(open_arc == clear_arc, "the mortar guide kept a stale moving collision")
 	scene.queue_free()
 	await process_frame

@@ -121,14 +121,14 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## stands there, its keys arriving at a method that throws them away. The tag
 ## rides in the handshake payload so the mismatch is turned away with a reason
 ## before it can become a player.
-const PROTOCOL_VERSION := 49
+const PROTOCOL_VERSION := 51
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const ENEMY_SNAPSHOT_BATCH_SIZE := 36
 const ENEMY_SNAPSHOT_NEAR_DISTANCE := 42.0
 const ENEMY_SNAPSHOT_FAR_PERIOD := 5
 const ENEMY_SNAPSHOT_REFRESH_PERIOD := 20
-var _tomatina_snapshot_phase := 0
+var _world_snapshot_phase := 0
 var _tomatina_snapshot_number := 0
 var _inventory_sent := PackedInt32Array()
 var _inventory_peers := PackedInt32Array()
@@ -348,7 +348,7 @@ func bind(new_world: Node) -> void:
 		_enemy_snapshots_by_peer.clear()
 		_enemy_snapshot_batches.clear()
 		_tomatina_snapshot_number = 0
-		_tomatina_snapshot_phase = 0
+		_world_snapshot_phase = 0
 		_clear_stage_input()
 		_reset_inventory_and_motion()
 	world = new_world
@@ -2123,12 +2123,6 @@ func end_of_frame(splats: PackedInt32Array) -> void:
 	var state := _collect_state(ids)
 	_apply_state.rpc(ids, state)
 	state_bytes_sent += (ids.size() + state.size()) * 4 * guests
-	# Enemies are the server's outright -- clients simulate none of them -- so
-	# they are sent, never asked for. Unreliable like the player state: a
-	# dropped frame is corrected by the next one.
-	var healing: PackedFloat64Array = world.healing_tomato_state()
-	_apply_healing_tomato_state.rpc(healing)
-	state_bytes_sent += healing.size() * 8 * guests
 	var peers_changed := _inventory_peers != peer_ids
 	var inventory: PackedInt32Array = world.inventory_state()
 	if peers_changed or _inventory_sent != inventory:
@@ -2136,20 +2130,23 @@ func end_of_frame(splats: PackedInt32Array) -> void:
 			state_bytes_sent += inventory.size() * 4 * guests
 			_inventory_sent = inventory
 			_inventory_peers = peer_ids
+	if world._sauce_parts.dirty:
+		world._sauce_parts.dirty = false
+		var shop: PackedInt32Array = world.sauce_shop_state()
+		var coins: PackedFloat32Array = world._sauce_parts.coin_state()
+		_apply_sauce_shop_state.rpc(shop, coins)
+		state_bytes_sent += (shop.size() + coins.size()) * 4 * guests
 	var stage_two: bool = world.map_kind == world.MapKind.TOMATINA
-	if stage_two:
-		if world._sauce_parts.dirty:
-			world._sauce_parts.dirty = false
-			var shop: PackedInt32Array = world.sauce_shop_state()
-			var coins: PackedFloat32Array = world._sauce_parts.coin_state()
-			_apply_sauce_shop_state.rpc(shop, coins)
-			state_bytes_sent += (shop.size() + coins.size()) * 4 * guests
-		_tomatina_snapshot_phase = (_tomatina_snapshot_phase + 1) % 3
-		if _tomatina_snapshot_phase != 0:
-			return
+	# Give the per-tick player pose and recoil room ahead of world snapshots.
+	_world_snapshot_phase = (_world_snapshot_phase + 1) % 3
+	if _world_snapshot_phase != 0:
+		return
+	var healing: PackedFloat64Array = world.healing_tomato_state()
+	_apply_healing_tomato_state.rpc(healing)
+	state_bytes_sent += healing.size() * 8 * guests
 	var motion: PackedFloat64Array = world.player_motion_state()
 	var now := _now()
-	if not stage_two or peers_changed or motion != _motion_sent or now >= _motion_refresh_at:
+	if peers_changed or motion != _motion_sent or now >= _motion_refresh_at:
 		_apply_player_motion_state.rpc(motion)
 		state_bytes_sent += motion.size() * 8 * guests
 		_motion_sent = motion

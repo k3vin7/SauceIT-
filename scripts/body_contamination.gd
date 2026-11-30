@@ -83,7 +83,6 @@ func configure(body: Node3D, mesh: MeshInstance3D, capsule_radius: float,
 	radius = capsule_radius
 	height = capsule_height
 	grid.wrap_x = true
-	grid.scatter_ketchup = true
 	# A body is reconfigured when its player switches character, and the grid
 	# rebuild underneath wipes the mask. The sauce already on them has to come
 	# through: a keypress is not a wash. Snapshot first, put it back after.
@@ -91,14 +90,12 @@ func configure(body: Node3D, mesh: MeshInstance3D, capsule_radius: float,
 	var kept_width := grid.width
 	var kept_height := grid.height
 	grid.configure(Vector2(TAU * radius, height + cap_depth * 2.0), cell_size,
-		clean_color, mayo_color)
+		clean_color)
 	_carry_over(kept, kept_width, kept_height)
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://scripts/body_contamination.gdshader")
 	material.set_shader_parameter("mask_texture", grid.texture)
-	material.set_shader_parameter("fine_contours", grid.contour_texture != null)
-	if grid.contour_texture != null:
-		material.set_shader_parameter("contour_texture", grid.contour_texture)
+	material.set_shader_parameter("contour_texture", grid.contour_texture)
 	material.set_shader_parameter("clean_color", clean_color)
 	material.set_shader_parameter("mayo_color", mayo_color)
 	material.set_shader_parameter("body_height", height)
@@ -168,9 +165,7 @@ func add_visual_overlay(visual_root: Node, only_when_painted := false) -> void:
 	_visual_overlay = ShaderMaterial.new()
 	_visual_overlay.shader = preload("res://scripts/enemy_contamination_overlay.gdshader")
 	_visual_overlay.set_shader_parameter("mask_texture", grid.texture)
-	_visual_overlay.set_shader_parameter("fine_contours", grid.contour_texture != null)
-	if grid.contour_texture != null:
-		_visual_overlay.set_shader_parameter("contour_texture", grid.contour_texture)
+	_visual_overlay.set_shader_parameter("contour_texture", grid.contour_texture)
 	_visual_overlay.set_shader_parameter("mayo_color", mayo_color)
 	_visual_overlay.set_shader_parameter("body_height", height)
 	_visual_overlay.set_shader_parameter("axis_offset", axis_offset)

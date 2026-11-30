@@ -32,7 +32,6 @@ const DEFAULT_ASPECT := 16.0 / 9.0
 @export_range(0.005, 0.2, 0.001, "suffix:m") var cell_size := 0.1
 ## The world's brush in metres, shared with the body, floor and walls.
 @export_range(0.01, 1.5, 0.005, "suffix:m") var brush_radius := 0.4
-@export var mayo_color := Color("fff0a8")
 ## The mask's own clean value. It is not painted onto the lens any more -- clean
 ## glass is drawn as nothing at all -- so this is only what an unpainted cell
 ## reads as to anything that asks the grid.
@@ -62,7 +61,7 @@ func configure(new_cell_size: float, new_brush_radius: float) -> void:
 
 
 func _ready() -> void:
-	grid.configure(LENS_SIZE, cell_size, lens_color, mayo_color)
+	grid.configure(LENS_SIZE, cell_size, lens_color)
 	_build_lens()
 
 
@@ -233,9 +232,7 @@ func _build_lens() -> void:
 	# only the sauce on it is drawn. See visor_lens.gdshader for why.
 	material.shader = preload("res://scripts/visor_lens.gdshader")
 	material.set_shader_parameter("mask_texture", grid.texture)
-	material.set_shader_parameter("fine_contours", grid.contour_texture != null)
-	if grid.contour_texture != null:
-		material.set_shader_parameter("contour_texture", grid.contour_texture)
+	material.set_shader_parameter("contour_texture", grid.contour_texture)
 	material.set_shader_parameter("lens_size", LENS_SIZE)
 	_lens.material_override = material
 	_hinge.add_child(_lens)

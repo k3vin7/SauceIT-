@@ -4,7 +4,6 @@
 
 uniform sampler2D mask_texture : filter_nearest, repeat_disable, hint_default_black;
 uniform vec2 lens_size;
-uniform bool fine_contours = false;
 uniform sampler2D contour_texture : filter_linear, repeat_disable, hint_default_black;
 
 float visor_mask_byte(ivec2 cell, ivec2 size) {
@@ -13,7 +12,7 @@ float visor_mask_byte(ivec2 cell, ivec2 size) {
 
 // Decode the four cells first. Filtering the packed bytes would mix sauce IDs
 // into the coat count, and taking the nearest cell would draw rectangular steps.
-vec4 visor_stain(vec2 uv, float paint_threshold, vec3 coat_opacity,
+vec4 visor_stain(vec2 uv, vec3 coat_opacity,
 		out float mayo_share, out float ketchup_share, out float depth) {
 	ivec2 size = textureSize(mask_texture, 0);
 	vec2 mask_position = uv * vec2(size);
@@ -48,17 +47,15 @@ vec4 visor_stain(vec2 uv, float paint_threshold, vec3 coat_opacity,
 	vec4 mayo_cells = 1.0 - ketchup_cells - mustard_cells;
 	vec4 ketchup_weights = painted * ketchup_cells;
 	float ketchup_coverage = dot(ketchup_weights, vec4(1.0));
-	float other_coverage = coverage - ketchup_coverage;
 	ketchup_share = dot(opacity, ketchup_cells) / max(total_opacity, 0.00001);
 	mayo_share = dot(opacity, mayo_cells) / max(total_opacity, 0.00001);
 
-	float fill = fine_contours ? stain_contour(contour_texture, uv) : smoothstep(0.22, 0.73, coverage);
+	float fill = stain_contour(contour_texture, uv);
 	vec3 color = vec3(0.0);
 	if (mayo_share > 0.0) {
 		// Sample the same ivory paste and wet rim as the wall.
-		vec2 surface = fine_contours ? vec2(fill, 0.0) : sauce_outline(mask_texture, uv, size, position, false, -1);
 		float strength = dot(painted * mayo_cells, layers) * (4.0 / 255.0);
-		color += mayo_share * sauce_splat_albedo(position, surface, strength, vec3(1.0, 0.0, 0.0), 1.0, 1.0);
+		color += mayo_share * sauce_splat_albedo(position, fill, strength, vec3(1.0, 0.0, 0.0), 1.0, 1.0);
 	}
 	float mustard_share = dot(opacity, mustard_cells) / max(total_opacity, 0.00001);
 	if (mustard_share > 0.00001) {
@@ -66,19 +63,14 @@ vec4 visor_stain(vec2 uv, float paint_threshold, vec3 coat_opacity,
 		float coats = dot(mustard_weights, layers) / dot(mustard_weights, vec4(1.0));
 		vec3 mustard = sauce_coating_detail(sauce_pigment(1), 1, grains, grain_footprint);
 		mustard *= mix(1.0, 0.72, smoothstep(1.0, 3.0, coats));
-		float strength = coverage * min(coats, 3.0) * (4.0 / 255.0);
-		color += mustard_share * (fine_contours ? mustard
-			: sauce_toon_finish(mustard, strength, paint_threshold, mask_position * 2.0));
+		color += mustard_share * mustard;
 	}
 	if (ketchup_coverage > 0.0) {
-		vec2 surface = fine_contours ? vec2(fill, 0.0) : ketchup_surface(mask_texture, uv, size, position, false);
 		float coats = dot(ketchup_weights, layers) / ketchup_coverage;
 		// Keep the paste texture visible in already opaque patches.
 		float strength = ketchup_coverage * (4.0 * min(coats, 3.0) + 2.0) / 255.0;
-		vec3 ketchup = ketchup_albedo(position, surface, strength);
+		vec3 ketchup = ketchup_albedo(position, fill, strength);
 		color += ketchup_share * ketchup;
-		// Adjacent sauces fill the join where their cells touch.
-		fill = mix(fill, surface.x, 1.0 - smoothstep(0.0, 0.25, other_coverage));
 	}
 	return vec4(color, fill * total_opacity / coverage);
 }

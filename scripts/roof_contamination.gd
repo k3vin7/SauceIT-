@@ -41,15 +41,12 @@ func configure(body: Node3D, mesh: MeshInstance3D, cone_radius: float,
 	# a square of twice that holds it whichever way it is cut.
 	var extent := _slant() * 2.0
 	grid.wrap_x = false
-	grid.configure(Vector2(extent, extent), cell_size, clean_color, mayo_color)
-	grid.scatter_ketchup = true
+	grid.configure(Vector2(extent, extent), cell_size, clean_color)
 
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://scripts/roof_contamination.gdshader")
 	material.set_shader_parameter("mask_texture", grid.texture)
-	material.set_shader_parameter("fine_contours", grid.contour_texture != null)
-	if grid.contour_texture != null:
-		material.set_shader_parameter("contour_texture", grid.contour_texture)
+	material.set_shader_parameter("contour_texture", grid.contour_texture)
 	material.set_shader_parameter("clean_color", clean_color)
 	material.set_shader_parameter("mayo_color", mayo_color)
 	material.set_shader_parameter("cone_radius", radius)

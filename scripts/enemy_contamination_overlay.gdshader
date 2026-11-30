@@ -28,8 +28,6 @@ uniform mat4 rest_to_body;
 // cut-off moves with it. Left at a thickness of 1's worth of byte, the linear
 // blend at a stain's edge would cross it an eighth of a cell in rather than
 // half of one, and every boundary on this surface would creep outwards.
-uniform float paint_threshold = 0.00784;
-uniform bool fine_contours = false;
 uniform sampler2D contour_texture : filter_linear, repeat_enable, hint_default_black;
 
 // The axis the unwrap turns about, in body space. Not always the origin: the
@@ -87,7 +85,7 @@ void fragment() {
 	vec2 grains = sauce_grain_position(about);
 	vec2 grain_footprint = fwidth(grains);
 	float coverage = texture(mask_texture, uv).r;
-	float contour = fine_contours ? stain_contour(contour_texture, uv) : step(paint_threshold, coverage);
+	float contour = stain_contour(contour_texture, uv);
 	if (contour < 0.50) {
 		discard;
 	}
@@ -95,23 +93,16 @@ void fragment() {
 	int kind = int(sauce_mask_sample(mask_texture, uv, size, true));
 	ketchup_gloss = 0.0;
 	if (kind == 2) {
-		vec2 surface = fine_contours ? vec2(contour, 0.0) : ketchup_surface(mask_texture, uv, size, about, true);
-		float fill = surface.x;
-		if (fill < 0.5) {
-			discard;
-		}
-		ALBEDO = ketchup_albedo(about, surface, coverage) * KETCHUP_COATING_GAIN;
+
+		ALBEDO = ketchup_albedo(about, contour, coverage) * KETCHUP_COATING_GAIN;
 		EMISSION = ALBEDO * KETCHUP_COATING_EMISSION;
-		ROUGHNESS = ketchup_roughness(fill);
+		ROUGHNESS = ketchup_roughness(contour);
 		SPECULAR = KETCHUP_COATING_SPECULAR;
-		ketchup_gloss = fill;
+		ketchup_gloss = contour;
 	} else {
 		ALBEDO = sauce_coating_pigment(kind, mayo_color.rgb);
 		if (dot(VERTEX, VERTEX) < 2304.0) {
 			ALBEDO = sauce_coating_detail(ALBEDO, kind, grains, grain_footprint);
-			if (!fine_contours) {
-				ALBEDO = sauce_toon_finish(ALBEDO, coverage, paint_threshold, uv * vec2(size));
-			}
 		}
 		EMISSION = ALBEDO * 0.28;
 		ROUGHNESS = sauce_coating_roughness(kind, 0.79);

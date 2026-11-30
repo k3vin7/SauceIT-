@@ -7,17 +7,15 @@ func run() -> void:
 	root.add_child(world)
 	var shooter = world._local
 	shooter.bottle_pickup_left = 0.0
-	shooter.bottle_kick = 1.0
 	shooter.bottle_pressure = 1.0
-	shooter.sway_pitch = 0.1
-	shooter.sway_yaw = 0.1
 	shooter.was_firing = true
 	world._apply_nozzle_sway(shooter)
-	assert(shooter.weapon_sway.transform == Transform3D.IDENTITY, "legacy firing sway remains")
+	assert(shooter.weapon_sway.position.z > 0.0, "firing pressure did not move the grip")
+	var firing_pose: Transform3D = shooter.weapon_sway.transform
 	shooter.bottle_shake_pose = 1.0
 	shooter.bottle_shake_show = 1.0
 	world._apply_nozzle_sway(shooter)
-	assert(shooter.weapon_sway.transform != Transform3D.IDENTITY, "intentional shaking removed")
+	assert(shooter.weapon_sway.transform != firing_pose, "intentional shaking removed")
 	var motion = world._viewmodel_inertia
 	shooter.player.velocity = Vector3.ZERO
 	for frame in 60:

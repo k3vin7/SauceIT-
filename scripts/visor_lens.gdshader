@@ -5,7 +5,6 @@ render_mode cull_disabled;
 // the face when the wearer turns or lifts their glasses.
 #include "res://scripts/visor_surface.gdshaderinc"
 
-uniform float paint_threshold = 0.00784;
 uniform float mayo_roughness = 0.34;
 uniform float deep_roughness = 0.06;
 
@@ -13,7 +12,7 @@ void fragment() {
 	float mayo_share;
 	float ketchup_share;
 	float depth;
-	vec4 stain = visor_stain(UV, paint_threshold, vec3(1.0), mayo_share, ketchup_share, depth);
+	vec4 stain = visor_stain(UV, vec3(1.0), mayo_share, ketchup_share, depth);
 	if (stain.a < 0.5) {
 		discard;
 	}

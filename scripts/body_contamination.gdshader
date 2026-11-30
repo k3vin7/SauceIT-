@@ -27,8 +27,6 @@ uniform float mayo_roughness = 0.34;
 // cut-off moves with it. Left at a thickness of 1's worth of byte, the linear
 // blend at a stain's edge would cross it an eighth of a cell in rather than
 // half of one, and every boundary on this surface would creep outwards.
-uniform float paint_threshold = 0.00784;
-uniform bool fine_contours = false;
 uniform sampler2D contour_texture : filter_linear, repeat_enable, hint_default_black;
 
 // The axis the unwrap turns about, in body space. Not always the origin: the
@@ -85,24 +83,22 @@ void fragment() {
 	vec2 grains = sauce_grain_position(about);
 	vec2 grain_footprint = fwidth(grains);
 	float coverage = texture(mask_texture, uv).r;
-	float contour = fine_contours ? stain_contour(contour_texture, uv) : step(paint_threshold, coverage);
+	float contour = stain_contour(contour_texture, uv);
 	ALBEDO = clean_color.rgb;
 	ROUGHNESS = clean_roughness;
 	if (contour > 0.0) {
 		ivec2 size = textureSize(mask_texture, 0);
 		int kind = int(sauce_mask_sample(mask_texture, uv, size, true));
 		if (kind == 2) {
-			vec2 surface = fine_contours ? vec2(contour, 0.0) : ketchup_surface(mask_texture, uv, size, about, true);
-			float fill = surface.x;
-			vec3 paste = ketchup_albedo(about, surface, coverage) * KETCHUP_COATING_GAIN;
-			ALBEDO = mix(clean_color.rgb, paste, fill);
-			EMISSION = paste * (fill * KETCHUP_COATING_EMISSION);
-			ROUGHNESS = mix(clean_roughness, ketchup_roughness(fill), fill);
-			SPECULAR = mix(0.5, KETCHUP_COATING_SPECULAR, fill);
+
+			vec3 paste = ketchup_albedo(about, contour, coverage) * KETCHUP_COATING_GAIN;
+			ALBEDO = mix(clean_color.rgb, paste, contour);
+			EMISSION = paste * (contour * KETCHUP_COATING_EMISSION);
+			ROUGHNESS = mix(clean_roughness, ketchup_roughness(contour), contour);
+			SPECULAR = mix(0.5, KETCHUP_COATING_SPECULAR, contour);
 		} else {
 			vec3 pigment = sauce_coating_detail(sauce_coating_pigment(kind, mayo_color.rgb), kind, grains, grain_footprint);
-			vec3 coat = (fine_contours ? pigment : sauce_toon_finish(pigment, coverage, paint_threshold, uv * vec2(size)));
-			ALBEDO = mix(clean_color.rgb, coat, contour);
+			ALBEDO = mix(clean_color.rgb, pigment, contour);
 			ROUGHNESS = mix(clean_roughness, sauce_coating_roughness(kind, mayo_roughness), contour);
 		}
 	}

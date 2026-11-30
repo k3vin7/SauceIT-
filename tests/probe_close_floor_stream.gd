@@ -14,6 +14,9 @@ func _run() -> void:
 	var world = RANGE.instantiate()
 	root.add_child(world)
 	await process_frame
+	while not world.load_complete:
+		await process_frame
+	world.embedded_enter(PracticeRange.SPAWN, 0.0, 0.0)
 	var shooter = world._local
 	world.catch_chance = 0.0
 	shooter.sauce_kind = ContaminationGrid.KIND_KETCHUP

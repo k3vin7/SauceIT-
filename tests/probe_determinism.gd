@@ -26,7 +26,7 @@ func _check(condition: bool, message: String) -> void:
 
 func _new_grid() -> ContaminationGrid:
 	var grid := ContaminationGrid.new()
-	grid.configure(Vector2(12.0, 12.0), 0.1, Color("53616d"), Color("fff0a8"))
+	grid.configure(Vector2(12.0, 12.0), 0.1, Color("53616d"))
 	return grid
 
 
@@ -162,15 +162,13 @@ func _run() -> void:
 func _probe_shared_sauce_splats() -> void:
 	for cell_size: float in [0.1, 0.05]:
 		var ketchup := ContaminationGrid.new()
-		ketchup.scatter_ketchup = true
-		ketchup.configure(Vector2(4.0, 4.0), cell_size, Color.GRAY, Color.WHITE)
+		ketchup.configure(Vector2(4.0, 4.0), cell_size, Color.GRAY)
 		var centre := ketchup.cell_of(Vector2(0.2, -0.1))
 		var brush := ketchup.position_brush(Vector2(0.2, -0.1), ContaminationGrid.stroke_brush(Vector2.RIGHT))
 		ketchup.paint_cell(centre, 0.27, 1, -1, ContaminationGrid.KIND_KETCHUP, brush)
 		for kind in [ContaminationGrid.KIND_MAYO, ContaminationGrid.KIND_MUSTARD]:
 			var sauce := ContaminationGrid.new()
-			sauce.shared_splat_shape = true
-			sauce.configure(Vector2(4.0, 4.0), cell_size, Color.GRAY, Color.WHITE)
+			sauce.configure(Vector2(4.0, 4.0), cell_size, Color.GRAY)
 			sauce.paint_cell(centre, 0.27, 1, -1, kind, brush)
 			var same_footprint := true
 			for index in ketchup.cells.size():
@@ -187,7 +185,7 @@ func _probe_detailed_stamps() -> void:
 	var author := ContaminationGrid.new()
 	var replica := ContaminationGrid.new()
 	for grid in [author, replica]:
-		grid.configure(Vector2(1.0, 1.0), 0.025, Color.GRAY, Color.WHEAT)
+		grid.configure(Vector2(1.0, 1.0), 0.025, Color.GRAY)
 		grid.wrap_x = true
 	var center := Vector2i(0, 20)
 	var sauce := ContaminationGrid.KIND_MUSTARD
@@ -196,7 +194,7 @@ func _probe_detailed_stamps() -> void:
 	replica.paint_cell(center, 0.2, 1, 7, sauce, brush)
 	_check(author.snapshot() == replica.snapshot(), "a directional fine stamp did not replay byte-for-byte")
 	var received := ContaminationGrid.new()
-	received.configure(Vector2(1.0, 1.0), 0.025, Color.GRAY, Color.WHEAT)
+	received.configure(Vector2(1.0, 1.0), 0.025, Color.GRAY)
 	_check(received.restore_cells(author.snapshot()) and received.snapshot() == author.snapshot(),
 		"a snapshot lost the continuous stain edge")
 	_check(author.cells[center.y * author.width + author.width - 1] > 0,

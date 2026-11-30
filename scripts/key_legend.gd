@@ -83,6 +83,9 @@ func _rows() -> Array:
 		return stage_rows
 	if world._local != null:
 		rows[7][2] = world.character_name_for(world._local)
+	rows.append(["E", "파츠 선택대에서 노즐 교체", ""])
+	rows.append(["우클릭 + 마우스", "소스통 흔들기", ""])
+	rows.append(["휠 클릭", "누르는 동안 저격 노즐 조준", ""])
 	rows.append(["F1", "카메라", "1인칭" if world._first_person else "3인칭"])
 	var panel_open: bool = world._net_panel != null and world._net_panel.visible
 	rows.append(["F2", "연결 메뉴", "열림" if panel_open else "닫힘"])

@@ -17,8 +17,6 @@ var pavement_mask: Texture2D
 var pavement_bounds := Rect2()
 var terrain_height: Callable
 var terrain_regions: Array[Rect2] = []
-var shared_splat_shape := false
-@export var mayo_color := Color("fff0a8")
 ## How much thicker a cell gets per **pass** -- one trigger pull -- rather than
 ## per splat that lands on it. A burst lays one layer down over everything it
 ## reaches; see `ContaminationGrid._coats` for why. The threshold below is set
@@ -55,47 +53,6 @@ var shared_splat_shape := false
 ## what a frame with sauce landing on it actually costs. Bigger tiles mean fewer
 ## draw calls and a larger upload when one is touched; smaller means the reverse.
 @export_range(32, 4096, 32) var tile_cells := 512
-## Extra samples across each tile edge, for the filtered sauce contour.
-var tile_sample_margin := 0
-
-@export_group("Slippery Look")
-## Deep mayo is drawn in its own colour rather than a darker shade of the same
-## one. The point is that it reads **at a glance while running**, and a gradient
-## does not: a runner has to be able to tell at the edge of the patch, not by
-## comparing two shades of cream.
-@export var deep_color := Color("e8cf4a")
-
-@export_subgroup("Thickness Steps")
-## The stain is drawn in **steps**, not one flat colour and not a ramp, so the
-## sauce piling up is legible before it flips.
-##
-## How many steps there is room for follows from `slip_thickness`. At three
-## passes to slip there are three:
-##
-##     1 pass   white, the stain
-##     2        heavy cream -- one more pass and this is dangerous
-##     3        yellow and wet
-##
-## `mayo_color_mid` and its threshold are the fourth, and are only drawn if the
-## deep band is moved out to four passes or more. They are left in rather than
-## deleted because `slip_thickness` is a knob and the shader has the slot.
-##
-## Each boundary is a hard edge on a cell boundary rather than a blend, for the
-## same reason the deep band is: it has to be readable at a glance at a run, and
-## a hard edge is what reads.
-@export var mayo_color_mid := Color("f5e195")
-## The one that matters most: this is the warning. It has to be clearly apart
-## from the yellow rather than a shade towards it, so it is duller rather than
-## brighter -- same lightness, much less saturation, and the deep band's wet
-## shine on top of that.
-@export var mayo_color_thick := Color("e6cd80")
-## Where white becomes light cream.
-@export_range(1, 63, 1) var stain_mid_thickness := 2
-## Where light cream becomes heavy cream. Clamped below `slip_thickness`, since
-## a step at or past it would simply never be drawn.
-@export_range(1, 63, 1) var stain_thick_thickness := 2
-@export_range(0.0, 1.0, 0.01) var mayo_roughness := 0.34
-@export_range(0.0, 1.0, 0.01) var deep_roughness := 0.06
 
 class FloorBatch:
 	var clean: MeshInstance3D
@@ -236,36 +193,6 @@ func deep_cell_count() -> int:
 	return grid.deep_count
 
 
-## Where the two middle steps actually sit, as (mid, thick).
-##
-## Ordered here rather than trusted from the inspector: a step at or past the
-## deep band would never be drawn, and one past the other would swallow it, so
-## both are pulled back into range instead of quietly disappearing.
-func step_bounds() -> Vector2i:
-	var thick := clampi(stain_thick_thickness, 1, maxi(slip_thickness - 1, 1))
-	return Vector2i(clampi(stain_mid_thickness, 1, thick), thick)
-
-
-## Which of the four bands a thickness is drawn in: 0 clean, 1 white, 2 light
-## cream, 3 heavy cream, 4 deep. This is the shader's own arithmetic, so a check
-## can confirm the band that gets drawn and the thickness that is stored agree.
-func step_for_thickness(thickness: int) -> int:
-	if thickness <= 0:
-		return 0
-	if thickness >= slip_thickness:
-		return 4
-	var bounds := step_bounds()
-	if thickness >= bounds.y:
-		return 3
-	if thickness >= bounds.x:
-		return 2
-	return 1
-
-
-func stain_step_at(world_position: Vector3) -> int:
-	return step_for_thickness(thickness_at(world_position))
-
-
 func cells_md5() -> String:
 	return grid.cells_md5()
 
@@ -355,7 +282,6 @@ func _build_clean_batches(tiles: Array[MeshInstance3D]) -> void:
 	var clean_material := grid.tile_material(0).duplicate() as ShaderMaterial
 	clean_material.set_shader_parameter("mask_texture", null)
 	clean_material.set_shader_parameter("contour_texture", null)
-	clean_material.set_shader_parameter("fine_contours", false)
 	_clean_batch_materials[0] = clean_material
 	var batches: Dictionary[Vector2i, FloorBatch] = {}
 	for index in tiles.size():
@@ -473,42 +399,20 @@ func _terrain_tile(region: Rect2, has_relief: bool) -> ArrayMesh:
 	return mesh
 
 
-## Pushes the look and the threshold into every tile's material. The shader
-## needs the threshold because the deep band is drawn from the same number the
-## slip test reads -- that is what stops the two from ever disagreeing.
 func _push_shader_values() -> void:
 	for index in grid.tile_count():
 		var tile := grid.tile_material(index)
-		tile.set_shader_parameter("shared_splat_finish", shared_splat_shape)
 		if pavement_mask != null:
 			tile.set_shader_parameter("paved", true)
 			tile.set_shader_parameter("pavement_mask", pavement_mask)
 			tile.set_shader_parameter("pavement_origin", pavement_bounds.position)
 			tile.set_shader_parameter("pavement_size", pavement_bounds.size)
 		tile.set_shader_parameter("paint_only", paint_only)
-		tile.set_shader_parameter("deep_color", deep_color)
-		tile.set_shader_parameter("mayo_color_mid", mayo_color_mid)
-		tile.set_shader_parameter("mayo_color_thick", mayo_color_thick)
-		tile.set_shader_parameter("mayo_roughness", mayo_roughness)
-		tile.set_shader_parameter("deep_roughness", deep_roughness)
-		# Normalised, because the texture reads back 0..1 -- and shifted up by
-		# the sauce bits first, because a thickness of `t` is stored as
-		# `t << KIND_BITS`. Every cut-off below is a thickness, so they all move
-		# by the same factor and the bands land exactly where they did.
-		var pack := float(1 << ContaminationGrid.KIND_BITS)
-		tile.set_shader_parameter("paint_threshold",
-			maxf(float(thickness_per_pass) * 0.5, 0.5) * pack / 255.0)
-		var bounds := step_bounds()
-		tile.set_shader_parameter("mid_threshold", float(bounds.x) * pack / 255.0)
-		tile.set_shader_parameter("thick_threshold", float(bounds.y) * pack / 255.0)
-		tile.set_shader_parameter("slip_threshold", float(slip_thickness) * pack / 255.0)
 
 
 func _rebuild_grid() -> void:
 	grid.track_tile_paint = batch_clean_tiles
-	grid.configure(floor_size, cell_size, clean_color, mayo_color, tile_cells, tile_sample_margin)
-	grid.scatter_ketchup = pavement_mask != null
-	grid.shared_splat_shape = shared_splat_shape
+	grid.configure(floor_size, cell_size, clean_color, tile_cells)
 	# The grid keeps the count of cells past it, so it has to know where it is.
 	grid.deep_threshold = slip_thickness
 	_push_shader_values()

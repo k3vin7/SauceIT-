@@ -16,8 +16,6 @@ uniform vec4 mayo_color : source_color = vec4(1.0, 0.941, 0.659, 1.0);
 uniform mat4 world_to_box;
 uniform vec3 box_size = vec3(1.65, 0.48, 2.15);
 // Half a single splat's worth, normalised -- see the enemy overlay.
-uniform float paint_threshold = 0.00784;
-uniform bool fine_contours = false;
 // A body that stands or runs is seen from in front and from behind, and has no
 // underside against the ground: the stain is drawn on both.
 uniform bool both_sides = false;
@@ -57,7 +55,7 @@ void fragment() {
 	vec2 grains = sauce_grain_position(box_position);
 	vec2 grain_footprint = fwidth(grains);
 	float coverage = texture(mask_texture, uv).r;
-	float contour = fine_contours ? stain_contour(contour_texture, uv) : step(paint_threshold, coverage);
+	float contour = stain_contour(contour_texture, uv);
 	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || contour < 0.50) {
 		discard;
 	}
@@ -65,18 +63,14 @@ void fragment() {
 	int kind = int(sauce_mask_sample(mask_texture, uv, size, false));
 	ketchup_gloss = 0.0;
 	if (kind == 2) {
-		vec2 surface = fine_contours ? vec2(contour, 0.0) : ketchup_surface(mask_texture, uv, size, box_position, false);
-		if (surface.x < 0.5) {
-			discard;
-		}
-		ALBEDO = ketchup_albedo(box_position, surface, coverage) * KETCHUP_COATING_GAIN;
+		ALBEDO = ketchup_albedo(box_position, contour, coverage) * KETCHUP_COATING_GAIN;
 		EMISSION = ALBEDO * KETCHUP_COATING_EMISSION;
-		ROUGHNESS = ketchup_roughness(surface.x);
+		ROUGHNESS = ketchup_roughness(contour);
 		SPECULAR = KETCHUP_COATING_SPECULAR;
-		ketchup_gloss = surface.x;
+		ketchup_gloss = contour;
 	} else {
 		vec3 pigment = sauce_coating_detail(sauce_coating_pigment(kind, mayo_color.rgb), kind, grains, grain_footprint);
-		ALBEDO = fine_contours ? pigment : sauce_toon_finish(pigment, coverage, paint_threshold, uv * vec2(size));
+		ALBEDO = pigment;
 		EMISSION = ALBEDO * 0.28;
 		ROUGHNESS = sauce_coating_roughness(kind, 0.79);
 	}

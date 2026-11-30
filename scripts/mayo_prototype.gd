@@ -8,6 +8,7 @@ const CrosshairScript := preload("res://scripts/crosshair.gd")
 const NetPanelScript := preload("res://scripts/net_panel.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 const SauceParts := preload("res://scripts/tomatina_sauce_parts.gd")
+const SauceAimFeedback := preload("res://scripts/sauce_aim_feedback.gd")
 const BodyContaminationScript := preload("res://scripts/body_contamination.gd")
 const VisorScript := preload("res://scripts/visor_contamination.gd")
 const VisorOverlayScript := preload("res://scripts/visor_overlay.gd")
@@ -379,17 +380,6 @@ class Shooter:
 	## be: only the host rolls, and the answer travels in the state packet, so
 	## this one is free to be random.
 	var catch_rng := RandomNumberGenerator.new()
-	## The dice for how firing *looks and sounds*, kept apart from both of the
-	## above for the same reason `catch_rng` is kept apart from `rng`: nothing
-	## drawn from it reaches the simulation, so it must not be allowed to shift
-	## the strand's own jitter sequence that `probe_determinism` rests on.
-	## Randomized rather than seeded -- two players' bottles shaking in step
-	## would read as one animation played twice.
-	var feel_rng := RandomNumberGenerator.new()
-	## Camera kick from the start of a squirt, in radians, and always a pitch:
-	## the bottle is squeezed, not fired, so it noses up and settles back.
-	var bottle_kick := 0.0
-	var bottle_kick_pending := 0.0
 	var bottle_pressure := 0.0
 	var part_recoil := -1
 	var part_recoil_time := 0.0
@@ -412,7 +402,6 @@ class Shooter:
 	## How far the bottle has been stood on end for it, 0 level and 1 upright.
 	## Eased, where the shake itself follows the hand.
 	var bottle_shake_pose := 0.0
-	var recoil_pitch := 0.0
 	## The fire main opening: a pitch the nozzle and (for the local player)
 	## the view are thrown up by, fed in over `HOSE_KICK_ATTACK` and settled
 	## by `_update_hose_visuals`. `hose_was_open` is the edge it fires on.
@@ -427,11 +416,6 @@ class Shooter:
 	var hose_path_frame := -1
 	var hose_path_limit := -1.0
 	var hose_path: Dictionary = {}
-	## The part of the kick that has not been let into the view yet. A squirt's
-	## kick is fed in over `recoil_attack_seconds` rather than applied whole on
-	## the frame the trigger goes down: the same 4 degrees arriving in one frame
-	## is a snap, and arriving over three or four is a shove.
-	var recoil_pending := 0.0
 	## Seconds of credit left on "this stream is landing on a body". Held as a
 	## short countdown rather than as a flag because the stream lands in points
 	## and a raw per-frame flag flickers several times a second on a target
@@ -440,18 +424,6 @@ class Shooter:
 	## The same thing faded to 0..1, which is what the reticle and the sound
 	## actually read.
 	var connection := 0.0
-	## Where the nozzle is pointed away from where the bottle is held, in
-	## radians. **Visual only** -- see `_apply_nozzle_sway` for why it can never
-	## reach the strand.
-	var sway_pitch := 0.0
-	var sway_yaw := 0.0
-	## What it is moving toward, and how long until the next one is drawn. The
-	## sway walks between held targets rather than being re-rolled every frame:
-	## fresh noise at 60 Hz reads as a buzz, not as a hand.
-	var sway_target_pitch := 0.0
-	var sway_target_yaw := 0.0
-	var sway_retarget := 0.0
-	## Node the bottle's meshes hang off, which is the thing the sway turns.
 	var weapon_sway: Node3D
 	## The hit shake: how much is left of it, how long it ran for, and which way
 	## the enemy that caused it was. Driven by an RPC rather than by the enemy
@@ -823,7 +795,7 @@ enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA }
 @export_range(1, 8, 1) var spacing_constraint_passes := 3
 
 @export_group("Landing and Grid")
-@export_range(0.05, 0.5, 0.005, "suffix:m") var grid_cell_size := 0.1
+@export_range(0.05, 0.5, 0.005, "suffix:m") var grid_cell_size := 0.05
 ## Splat radius in metres. Converted to cells internally, so changing the
 ## cell size does not change how big a splat is.
 ## Every surface that can take sauce uses this, so a splat is the same size on
@@ -832,7 +804,7 @@ enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA }
 ## Bodies carry their own grid size, independently of the floor and walls. The
 ## brush is still shared, so a splat stays the same size in metres on every
 ## surface even when this cell size changes.
-@export_range(0.005, 0.2, 0.001, "suffix:m") var body_cell_size := 0.1
+@export_range(0.005, 0.2, 0.001, "suffix:m") var body_cell_size := 0.025
 @export_range(0.05, 0.5, 0.01, "suffix:s") var landing_transition_time := 0.16
 ## Kept at what the droplet pool can hold for two players firing at once. See
 ## the note on POOL_SIZE before raising it.
@@ -902,49 +874,6 @@ enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA }
 		if is_instance_valid(_key_legend):
 			_key_legend.visible = value
 
-@export_group("Firing Feel")
-## Bottle-only recoil. Its fixed muzzle and camera remain independent.
-@export_range(0.0, 0.12, 0.005, "suffix:m") var bottle_recoil_distance := 0.065
-@export_range(0.0, 20.0, 0.5, "suffix:°") var bottle_recoil_degrees := 2.0
-## Pressure keeps the hand pushed back after the initial kick has settled.
-@export_range(0.0, 0.06, 0.001, "suffix:m") var bottle_pressure_distance := 0.022
-@export_range(0.02, 0.5, 0.005, "suffix:s") var bottle_recoil_attack := 0.035
-@export_range(0.02, 1.0, 0.01, "suffix:s") var bottle_recoil_settle := 0.13
-
-## How far the view noses up at the start of a squirt. One impulse per squirt,
-## and a squirt that runs its allowance out and restarts by itself is a new one,
-## so holding the trigger gives a kick per burst rather than a continuous climb.
-## **Off.** Every one of the four numbers that moves the view is shipped at
-## zero, to be turned up one at a time: taken together they read as a much
-## bigger shake than any of them is, and there is no way to tell which one is
-## doing it while they are all on. The mechanisms are all here and tested --
-## this is a starting value, not a removal.
-@export_range(0.0, 15.0, 0.1, "suffix:°") var recoil_kick_degrees := 0.0
-## How long the kick takes to arrive. Zero puts it all in on one frame, which is
-## what this did first and what made 4 degrees read as a punch -- the view
-## teleported rather than moved. Spread over a few frames the same angle reads
-## as the bottle being squeezed.
-@export_range(0.0, 0.5, 0.005, "suffix:s") var recoil_attack_seconds := 0.05
-## How long the kick takes to come back **while the squirt is still running**.
-## An exponential settle rather than a sprung one: a spring stiff enough to
-## return in a tenth of a second overshoots at 60 Hz, and the overshoot reads as
-## a second, smaller kick downward that nothing in the fiction caused.
-@export_range(0.02, 1.0, 0.01, "suffix:s") var recoil_settle_seconds := 0.10
-## And how long whatever is left of it takes once the trigger is let go.
-@export_range(0.02, 1.0, 0.01, "suffix:s") var recoil_release_seconds := 0.16
-## The bottle's own wander while sauce is coming out, drawn between these two.
-@export_range(0.0, 15.0, 0.1, "suffix:°") var nozzle_sway_min_degrees := 0.6
-@export_range(0.0, 15.0, 0.1, "suffix:°") var nozzle_sway_max_degrees := 1.2
-## How often a new wander target is drawn.
-@export_range(0.01, 1.0, 0.01, "suffix:s") var nozzle_sway_interval := 0.07
-## How fast the bottle chases the target it was given.
-@export_range(0.02, 1.0, 0.01, "suffix:s") var nozzle_sway_follow_seconds := 0.05
-## The share of the bottle's wander the view is allowed to pick up. Small on
-## purpose: the hand shakes, the head does not.
-## Off with the rest of them -- see `recoil_kick_degrees`. The bottle still
-## wanders; this is only how much of that the *view* picks up.
-@export_range(0.0, 1.0, 0.01) var camera_sway_fraction := 0.0
-
 @export_group("Party Scaling")
 ## How much tougher a heavy gets per extra player. Solo health times
 ## `1 + heavy_health_per_player * (players - 1)`: at 0.6 a four-player heavy has
@@ -974,8 +903,6 @@ enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA }
 @export_range(0.02, 2.0, 0.01, "suffix:s") var hit_credit_seconds := 0.2
 ## How hard the view kicks when an enemy you are hitting flinches, and when one
 ## goes down. The kick is toward the enemy, so it reads as the hit connecting.
-## **Both off** -- see `recoil_kick_degrees`. Who the shake is sent to is still
-## worked out and still sent; these decide how far it moves anything.
 @export_range(0.0, 20.0, 0.1, "suffix:°") var flinch_shake_degrees := 0.0
 @export_range(0.02, 1.0, 0.01, "suffix:s") var flinch_shake_seconds := 0.12
 @export_range(0.0, 30.0, 0.1, "suffix:°") var kill_shake_degrees := 0.0
@@ -1345,7 +1272,6 @@ const BREAKOUT_BREACH_CUE := 23
 const BREAKOUT_TAG := -994
 const REFUGE_DOOR_TAG := -993
 const REFUGE_GIFT_TAG := -992
-const REFUGE_STAIN_TAG := -991
 const TomatinaRefuge := preload("res://scripts/tomatina_refuge.gd")
 const RefugeSurvivors := preload("res://scripts/tomatina_refuge_survivors.gd")
 var _refuge_doors: Array[TomatinaRefuge.Door] = []
@@ -1396,6 +1322,7 @@ const HOSE_STEP := 0.5
 const HOSE_FLOOR_WASH_HEIGHT := 0.65
 const HOSE_FLOOR_WASH_RADII := [0.36, 0.44, 0.52, 0.60, 0.68, 0.76, 0.86]
 const HOSE_IMPACT_WASH_STEP := 0.03
+const OFFICE_HOSE_IMPACT_CELL_SIZE := 0.1
 const HOSE_FLOOR_WASH_OFFSETS := [-1.0, -0.5, 0.0, 0.5, 1.0]
 enum HoseContact { NONE, MIST, CORE }
 const HOSE_GROUND_Y := 0.1
@@ -1608,7 +1535,7 @@ var _enemy_splat_clock: Dictionary = {}
 var _hit_credit: Dictionary = {}
 var _splat_voices: Array[AudioStreamPlayer3D] = []
 var _splat_voice_cursor := 0
-## The world's own dice for effects, alongside each shooter's `feel_rng`. An
+## The world's own dice for effects. An
 ## impact belongs to the surface that was hit rather than to the player who hit
 ## it -- two players hosing one monster is one monster being hit -- so the
 ## scatter and the pitch are drawn here. **Never `_rng`**: that is the local
@@ -1761,14 +1688,14 @@ func _physics_process(delta: float) -> void:
 	# Every peer simulates every strand off the aim it has for that shooter, so
 	# nothing about the strand itself goes over the wire. Only the server's copy
 	# is allowed to paint, and it broadcasts the cells it painted.
-	var tomatina := map_kind == MapKind.TOMATINA
-	var authoritative_recoil := tomatina and _is_authority()
+	var authoritative_recoil := _is_authority()
 	for shooter in _shooters.values():
 		if authoritative_recoil:
 			_advance_stream_aim_recoil(shooter, delta)
-		if tomatina and (authoritative_recoil or shooter.is_local):
+		if authoritative_recoil or shooter.is_local:
 			_advance_aim_recoil(shooter, delta)
 		_update_aim(shooter)
+	_sauce_aim_feedback.advance(delta)
 	if is_instance_valid(play_support):
 		play_support.advance(delta)
 	if debug_profile_enabled:
@@ -1892,9 +1819,7 @@ func _physics_process(delta: float) -> void:
 		step_started = Time.get_ticks_usec()
 	for shooter in _shooters.values():
 		_for_each_lane(shooter, _trim_safety_cap.bind(shooter))
-		if map_kind != MapKind.TOMATINA:
-			_update_visuals(shooter)
-	_ribbons_dirty = map_kind == MapKind.TOMATINA
+	_ribbons_dirty = true
 	if debug_profile_enabled:
 		debug_timings_us.ribbon_update += Time.get_ticks_usec() - step_started
 		step_started = Time.get_ticks_usec()
@@ -2057,10 +1982,7 @@ func _advance_strand(shooter: Shooter, delta: float) -> void:
 	var delivering := shooter.nozzle == Nozzle.STREAM
 	_report_air_shot(shooter, delta)
 
-	# The squirt's own feel, run for every shooter rather than for the local one
-	# alone: everybody else's bottle is visible and carries their sauce level,
-	# so it should shake in their hands too. What *is* local-only is inside --
-	# the camera reads `_local` and nothing else, and only `_local` is heard.
+	# Track pressure for each shooter and play the local bottle's audio.
 	_advance_spray_feel(shooter, delta, delivering)
 	if delivering:
 		if not shooter.was_firing:
@@ -2112,7 +2034,7 @@ func _advance_part_trigger(shooter: Shooter, delta: float) -> void:
 	else:
 		shooter.part_press_left = maxf(0.0, shooter.part_press_left - delta)
 	shooter.part_trigger_down = shooter.firing
-	if shooter.player.state != MayoPlayer.State.NORMAL or shooter.player.is_wiping() \
+	if not has_sauce_bottle(shooter.peer_id) or shooter.player.state != MayoPlayer.State.NORMAL or shooter.player.is_wiping() \
 			or selected_item_slot(shooter.peer_id) != 0 or _hose_slot_of(shooter.peer_id) >= 0 \
 			or (shooter.is_local and _refuge_shop_room >= 0):
 		shooter.part_shots_left = 0
@@ -2153,8 +2075,13 @@ func _charge_hold_seconds(shooter: Shooter) -> float:
 
 
 ## 휠 클릭을 누르는 동안만 저격 노즐의 화면을 확대한다.
+func has_sauce_bottle(peer: int) -> bool:
+	return _tutorial == null or _tutorial.has_bottle(peer)
+
+
 func _sniper_aiming() -> bool:
-	if _local == null or not _input_enabled or _local.sauce_part != SauceParts.Part.SNIPER:
+	if _local == null or not _input_enabled or not has_sauce_bottle(_local.peer_id) \
+			or _local.sauce_part != SauceParts.Part.SNIPER:
 		return false
 	return Input.is_action_pressed("aim_sniper") and _local.sauce > 0.0 \
 		and selected_item_slot(_local.peer_id) == 0 and _hose_slot_of(_local.peer_id) < 0 \
@@ -2305,7 +2232,7 @@ func show_part_volley(peer: int, part: int, sauce: int, origin: Vector3, forward
 			# to the interpolated bottle pose visible on this client.
 			draw_from = part_launch_origin(shooter, part)
 	_sauce_parts.show_volley(peer, part, sauce, origin, forward, draw_from, sweep_from)
-	if map_kind == MapKind.TOMATINA and shooter != null and (shooter.is_local or _is_authority()):
+	if shooter != null and (shooter.is_local or _is_authority()):
 		var pitch_scale := 1.0
 		if part == SauceParts.Part.ARC:
 			var velocity := forward * float(SauceParts.PROJECTILES[part].speed)
@@ -2437,17 +2364,10 @@ func _spray_pressure(shooter: Shooter) -> float:
 
 ## One squirt starting: the view noses up, and the bottle is heard.
 func _begin_spray_feel(shooter: Shooter) -> void:
-	var previewed := shooter.is_local and not _is_authority() and Time.get_ticks_msec() - _preview_fire_ms < 250
-	if map_kind == MapKind.TOMATINA and shooter.is_local:
-		_start_part_recoil(shooter, shooter.sauce_part)
-	else:
-		# Let the kick in over its attack without stacking pulses on a held trigger.
-		shooter.recoil_pending = deg_to_rad(recoil_kick_degrees)
-		if not previewed:
-			shooter.bottle_kick_pending = 1.0
-		_draw_sway_target(shooter)
 	if not shooter.is_local:
 		return
+	var previewed := not _is_authority() and Time.get_ticks_msec() - _preview_fire_ms < 250
+	_start_part_recoil(shooter, shooter.sauce_part)
 	# Clearing the exported clips leaves this layer silent.
 	if spray_start_sound != null and not previewed:
 		_spray_edge_audio.stream = spray_start_sound
@@ -2472,21 +2392,7 @@ func _end_spray_feel(shooter: Shooter) -> void:
 		_spray_edge_audio.play()
 
 
-## Draws where the nozzle wanders to next, as a direction and a magnitude rather
-## than as two independent numbers: rolling pitch and yaw separately piles the
-## targets into the corners of a square and leaves the middle empty, so the
-## bottle spends its time at the extremes of both axes at once.
-func _draw_sway_target(shooter: Shooter) -> void:
-	var low := minf(nozzle_sway_min_degrees, nozzle_sway_max_degrees)
-	var high := maxf(nozzle_sway_min_degrees, nozzle_sway_max_degrees)
-	var magnitude := deg_to_rad(shooter.feel_rng.randf_range(low, high))
-	var angle := shooter.feel_rng.randf_range(0.0, TAU)
-	shooter.sway_target_pitch = sin(angle) * magnitude
-	shooter.sway_target_yaw = cos(angle) * magnitude
-	shooter.sway_retarget = nozzle_sway_interval
-
-
-## The recoil, the wander and the loop, advanced one physics step.
+## Advances bottle pressure, contact feedback and the local spray loop.
 ##
 ## `delivering` is the nozzle's answer, not the trigger's: a squirt held back by
 ## a catch is not a squirt, and shaking the bottle and hissing through a moment
@@ -2499,20 +2405,14 @@ func _advance_spray_feel(shooter: Shooter, delta: float, delivering: bool) -> vo
 	elif not delivering and shooter.was_firing:
 		_end_spray_feel(shooter)
 
-	var first_person_recoil := map_kind == MapKind.TOMATINA and shooter.is_local
-	if not first_person_recoil:
-		_advance_spray_sway(shooter, delta, delivering)
 	if delivering or shooter.bottle_pressure > 0.001:
 		var pressure_target := lerpf(0.45, 1.0, _spray_pressure(shooter)) if delivering else 0.0
-		var pressure_settle := 0.08 if delivering else recoil_release_seconds
+		var pressure_settle := 0.08 if delivering else 0.16
 		shooter.bottle_pressure = lerpf(shooter.bottle_pressure, pressure_target,
 			1.0 - exp(-delta / maxf(pressure_settle, 0.001)))
 	else:
 		shooter.bottle_pressure = 0.0
 
-	# The local Tomatina viewmodel uses the render loop for its pose.
-	if not first_person_recoil:
-		_apply_nozzle_sway(shooter)
 	shooter.on_target_left = maxf(shooter.on_target_left - delta, 0.0)
 	var wanted := 1.0 if (shooter.on_target_left > 0.0 and delivering) else 0.0
 	if shooter.connection != wanted:
@@ -2526,37 +2426,6 @@ func _advance_spray_feel(shooter: Shooter, delta: float, delivering: bool) -> vo
 	if delivering and shooter.is_local:
 		_update_spray_loop(shooter)
 
-
-func _advance_spray_sway(shooter: Shooter, delta: float, delivering: bool) -> void:
-	# The kick arrives over the attack and decays on a tick-independent curve.
-	if shooter.recoil_pending > 0.0:
-		var arriving := deg_to_rad(recoil_kick_degrees) * delta \
-			/ maxf(recoil_attack_seconds, 0.001)
-		arriving = minf(arriving, shooter.recoil_pending)
-		shooter.recoil_pitch += arriving
-		shooter.recoil_pending -= arriving
-	var settle := recoil_settle_seconds if delivering else recoil_release_seconds
-	shooter.recoil_pitch *= exp(-delta / maxf(settle, 0.001))
-
-	var kick_arriving := minf(shooter.bottle_kick_pending,
-		delta / maxf(bottle_recoil_attack, 0.001))
-	shooter.bottle_kick = minf(shooter.bottle_kick + kick_arriving, 1.0)
-	shooter.bottle_kick_pending -= kick_arriving
-	shooter.bottle_kick *= exp(-delta / maxf(bottle_recoil_settle, 0.001))
-
-	if delivering:
-		shooter.sway_retarget -= delta
-		if shooter.sway_retarget <= 0.0:
-			_draw_sway_target(shooter)
-		var chase := 1.0 - exp(-delta / maxf(nozzle_sway_follow_seconds, 0.001))
-		shooter.sway_pitch = lerpf(shooter.sway_pitch, shooter.sway_target_pitch, chase)
-		shooter.sway_yaw = lerpf(shooter.sway_yaw, shooter.sway_target_yaw, chase)
-	else:
-		# Home on the release constant, the same as the recoil, so the bottle
-		# comes back level over the same moment the view does.
-		var release := 1.0 - exp(-delta / maxf(recoil_release_seconds, 0.001))
-		shooter.sway_pitch = lerpf(shooter.sway_pitch, 0.0, release)
-		shooter.sway_yaw = lerpf(shooter.sway_yaw, 0.0, release)
 
 func _start_part_recoil(shooter: Shooter, part: int, pitch_scale := 1.0) -> void:
 	shooter.part_recoil = part
@@ -2579,7 +2448,7 @@ func _apply_nozzle_sway(shooter: Shooter) -> void:
 		return
 	var displacement := Vector3.ZERO
 	var angles := Vector3.ZERO
-	if map_kind == MapKind.TOMATINA and shooter.is_local:
+	if shooter.is_local:
 		if shooter.bottle_pressure > 0.0:
 			var equipped: Dictionary = SauceParts.RECOIL[shooter.sauce_part]
 			displacement.z = float(equipped.get("pressure", 0.0)) * shooter.bottle_pressure
@@ -2604,12 +2473,6 @@ func _apply_nozzle_sway(shooter: Shooter) -> void:
 				displacement.z += float(profile.distance) * amount
 				angles.x += deg_to_rad(float(profile.pitch)) * amount * shooter.part_recoil_pitch_scale
 				angles.z += deg_to_rad(float(profile.get("roll", 0.0))) * amount
-	else:
-		var kick := shooter.bottle_kick + shooter.bottle_pressure * 0.18
-		displacement.z = bottle_recoil_distance * shooter.bottle_kick + bottle_pressure_distance * shooter.bottle_pressure
-		angles = Vector3(
-			shooter.sway_pitch + deg_to_rad(bottle_recoil_degrees) * kick,
-			shooter.sway_yaw, -deg_to_rad(bottle_recoil_degrees) * kick * 0.15)
 	# A fresh bottle comes up into the hand, including when picking the same
 	# sauce again. Only the meshes move; aiming and the physical muzzle do not.
 	if shooter.bottle_pickup_left > 0.0:
@@ -2803,7 +2666,7 @@ func _read_local_input() -> void:
 		shake = clampf(debug_input_shake, 0.0, 1.0)
 	_local.bottle_shake_input = shake
 	_local.firing = live and _fire_held() and not shaking
-	if map_kind == MapKind.TOMATINA and not _is_authority():
+	if not _is_authority():
 		if _local.firing and not _preview_fire_down and _local.sauce > 0.0 and selected_item_slot(_local.peer_id) == 0 \
 				and not SauceParts.PROJECTILES.has(_local.sauce_part):
 			_preview_fire_ms = Time.get_ticks_msec()
@@ -2899,10 +2762,9 @@ func _process(_delta: float) -> void:
 	# Visual only. `attack_direction` is still settled in the physics tick, so
 	# what the strand does and where the server thinks the body is are untouched.
 	_place_viewmodel()
-	if map_kind == MapKind.TOMATINA:
-		if _local.part_recoil >= 0:
-			_local.part_recoil_time += _delta
-		_apply_nozzle_sway(_local)
+	if _local.part_recoil >= 0:
+		_local.part_recoil_time += _delta
+	_apply_nozzle_sway(_local)
 	_update_camera()
 	if map_kind == MapKind.TOMATINA:
 		_update_hose_visuals(_delta)
@@ -2912,10 +2774,10 @@ func _process(_delta: float) -> void:
 		_viewmodel_animation.name = "FirstPersonAnimation"
 		add_child(_viewmodel_animation)
 	_viewmodel_animation.advance(_delta, _local,
-		map_kind == MapKind.TOMATINA and _first_person and _input_enabled
+		_first_person and _input_enabled
 		and _local.player.state == MayoPlayer.State.NORMAL, camera_motion_scale)
 	_viewmodel_inertia.advance(_delta, _local,
-		map_kind == MapKind.TOMATINA and _first_person and _input_enabled
+		_first_person and _input_enabled
 		and _local.player.state == MayoPlayer.State.NORMAL, camera_motion_scale)
 	_report_view(_delta)
 	_update_deep_readout(_delta)
@@ -3252,6 +3114,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_request_refill(STATION_SAUCE_HERE)
 				get_viewport().set_input_as_handled()
 				return
+			var pick := _local_sauce_part_pick()
+			if not pick.is_empty():
+				request_range_part(int(pick[1]))
+				get_viewport().set_input_as_handled()
+				return
 			_request_tomato_action(0)
 			return
 	if event is InputEventMouseButton and event.pressed:
@@ -3426,6 +3293,14 @@ func _capture_mouse() -> void:
 
 
 func _build_world() -> void:
+	_sauce_parts = SauceParts.new()
+	_sauce_parts.name = "SauceParts"
+	_sauce_parts.world = self
+	add_child(_sauce_parts)
+	_sauce_aim_feedback = SauceAimFeedback.new()
+	_sauce_aim_feedback.name = "SauceAimFeedback"
+	_sauce_aim_feedback.world = self
+	add_child(_sauce_aim_feedback)
 	# Which design the lattice carries, before anything reads it: the floor
 	# plane, the walls and the router all ask `StreetMap`, and `StreetMap`
 	# answers for whichever map this is.
@@ -3460,15 +3335,12 @@ func _build_world() -> void:
 	_floor.position = plane["centre"]
 	_floor.cell_size = grid_cell_size
 	_floor.brush_radius = contamination_brush_radius
+	# Keep paint uploads local to the affected tiles on every map.
+	_floor.tile_cells = 224
+	_floor.batch_clean_tiles = true
+	_floor.upload_tiles_per_frame = 1
 	if map_kind == MapKind.TOMATINA:
 		_floor.clean_color = Color("5c5c5c")
-		_floor.shared_splat_shape = true
-		# Cap each paint upload at one roughly 11 m tile. The cell grid stays
-		# shared with collision, so the contour and network positions line up.
-		_floor.tile_cells = 224
-		_floor.batch_clean_tiles = true
-		_floor.tile_sample_margin = 2
-		_floor.upload_tiles_per_frame = 1
 		if TomatinaMap.street_profile_enabled():
 			_floor.terrain_height = TomatinaMap.ground_height
 			_floor.terrain_regions = TomatinaMap.STREET_PROFILE.relief_bounds()
@@ -3483,10 +3355,15 @@ func _build_world() -> void:
 	# which also stops a level change from moving a test's target.
 	if map_kind == MapKind.TUTORIAL_RECTANGLE:
 		_build_tutorial_space()
+		for station in _refill_stations:
+			var at: Vector3 = station.position + station.facing * 2.5
+			_build_sauce_part_rack(Vector3(at.x, 1.12, at.z), false)
 	elif map_kind == MapKind.TOMATINA:
 		await _build_tomatina()
 	else:
 		_build_street()
+		if stage_mode:
+			_build_sauce_part_rack(Vector3(0.0, 1.12, -0.65), false)
 
 	if is_instance_valid(external_net):
 		_net = external_net
@@ -3538,8 +3415,7 @@ func _build_world() -> void:
 	_stage_roster_initialized = stage_mode and not _enemies.is_empty()
 	_update_stage_objective()
 	_build_sauce_audio()
-	if map_kind == MapKind.TOMATINA:
-		_prepare_tomatina_blast_effects()
+	_prepare_tomatina_blast_effects()
 	# After the street, because it bakes the street's own cells into a texture.
 	# The tomato stage gets one too, in the same top-right corner.
 	if map_kind == MapKind.FESTIVAL_STREET or map_kind == MapKind.TOMATINA:
@@ -3625,7 +3501,7 @@ func reset_for_join() -> void:
 	if is_instance_valid(_refuge_survivors):
 		_refuge_survivors.dismiss()
 		_refuge_survivors.claimed_rooms = 0
-		_refuge_survivors.reset_sauce()
+		_refuge_survivors.reset_reactions()
 	if _refuge_shop_room >= 0:
 		_close_refuge_shop()
 	for peer_id in _shooters.keys():
@@ -3642,7 +3518,7 @@ func reset_for_join() -> void:
 		_reset_tomatina_charge_props()
 		for breakout in _street_breakouts:
 			breakout.reset()
-		_sauce_parts.reset()
+	_sauce_parts.reset()
 	# A tutorial roster is appended by the host. Discard offline spawns before
 	# receiving that roster, otherwise late joining duplicates enemy indices.
 	if _tutorial != null:
@@ -3858,14 +3734,9 @@ func _create_shooter(peer_id: int, is_local: bool, slot := 0) -> Shooter:
 	shooter.rng.seed = 0x4d41594f + peer_id - 1
 	# Not seeded to match: see `catch_rng`. It is the host's alone.
 	shooter.catch_rng.randomize()
-	# Nor this one: see `feel_rng`. It decides nothing, so it is free to differ
-	# between peers and between runs.
-	shooter.feel_rng.randomize()
 	shooter.player = PlayerScript.new()
-	if map_kind == MapKind.TOMATINA:
-		shooter.player.set_collision_layer_value(SauceParts.MORTAR_PREVIEW_ACTOR_LAYER, true)
-		if not practice_range:
-			shooter.player.collision_mask |= TomatinaMap.BOUNDARY_GUARD_MASK
+	if map_kind == MapKind.TOMATINA and not practice_range:
+		shooter.player.collision_mask |= TomatinaMap.BOUNDARY_GUARD_MASK
 	shooter.player.peer_id = peer_id
 	# The name is the address the network state is applied through, so it must
 	# be derived from the peer id and nothing else.
@@ -3937,8 +3808,7 @@ func _build_crosshair() -> void:
 	# Above the sauce, so there is always something to aim with.
 	_crosshair = CrosshairScript.new()
 	_crosshair.visible = show_crosshair
-	if map_kind == MapKind.TOMATINA:
-		(_crosshair as Crosshair).outline_color = Color("151823")
+	(_crosshair as Crosshair).outline_color = Color("151823")
 	layer.add_child(_crosshair)
 	_hud_layer = layer
 	if is_instance_valid(_refuge_survivors):
@@ -3994,6 +3864,8 @@ var _refuge_shop_wallet: Label
 var _refuge_shop_buttons: Array[Button] = []
 var _refuge_shop_equipped := UI.box(Color("253f3e"), UI.MINT, 8, 14.0)
 var _sauce_parts: SauceParts
+var _sauce_aim_feedback: SauceAimFeedback
+var _sauce_part_racks: Array[Node3D] = []
 
 
 func _build_refuge_shop_panel() -> void:
@@ -4038,6 +3910,8 @@ func _build_refuge_shop_panel() -> void:
 
 
 func _refuge_shop_in_reach(at: Vector3) -> int:
+	if map_kind != MapKind.TOMATINA or practice_range:
+		return -1
 	var room := TomatinaMap.safe_room_at(StreetMap.cell_at(at))
 	if room < 0 or at.y < 0.0 or at.y > 2.5:
 		return -1
@@ -4239,19 +4113,55 @@ func range_picks(shooter: Shooter) -> Array:
 		var held := shooter.sauce_kind == STATION_SAUCES[sauce]
 		out.append(["range_sauce", sauce, spot,
 			"%s 다시 채우기" % SAUCE_NAMES[sauce] if held else "%s 받기" % SAUCE_NAMES[sauce]])
-	for part in SauceParts.CATALOG.size():
-		if shooter.sauce_part == part:
-			continue
-		var spot := PracticeRange.part_spot(part)
-		if Vector2(spot.x - at.x, spot.z - at.z).length() > PracticeRange.PICK_REACH:
-			continue
-		out.append(["range_part", part, spot, "%s 끼우기" % SauceParts.CATALOG[part][0]])
+	out.append_array(sauce_part_picks(shooter))
 	# 토마토 상자: 지닌물건에 빈 칸이 있는 동안 얼마든지 집는다.
 	var crate := PracticeRange.TOMATO_SPOT
 	if Vector2(crate.x - at.x, crate.z - at.z).length() <= PracticeRange.PICK_REACH \
 			and item_slots(shooter.peer_id).find(0, 1) >= 0:
 		out.append(["range_tomato", 0, crate, "토마토 집기"])
 	return out
+
+
+## Part selection uses the same physical display in the range and on the street.
+func sauce_part_picks(shooter: Shooter) -> Array:
+	var out: Array = []
+	if not has_sauce_bottle(shooter.peer_id) or shooter.player.state != MayoPlayer.State.NORMAL:
+		return out
+	var player_at := shooter.player.global_position
+	for rack in _sauce_part_racks:
+		for part in rack.get_child_count():
+			if part == shooter.sauce_part:
+				continue
+			var spot: Vector3 = rack.get_child(part).global_position
+			if Vector2(spot.x - player_at.x, spot.z - player_at.z).length_squared() <= PracticeRange.PICK_REACH ** 2 \
+					and absf(spot.y - player_at.y) < 1.5:
+				out.append(["range_part", part, spot, "%s 끼우기" % SauceParts.CATALOG[part][0]])
+	return out
+
+
+func _local_sauce_part_pick() -> Array:
+	if _local == null:
+		return []
+	var eye := player_eye_position(_local)
+	var forward := -_aim_basis(_local).z
+	var best := []
+	var best_score := INF
+	for pick in sauce_part_picks(_local):
+		var offset: Vector3 = pick[2] - eye
+		var score := offset.length() * 0.15 + 1.0 - forward.dot(offset.normalized())
+		if score < best_score:
+			best_score = score
+			best = pick
+	return best
+
+
+func local_sauce_part_hint() -> String:
+	if not _input_enabled or _refuge_shop_room >= 0 or _wants_station_refill():
+		return ""
+	var pick := _local_sauce_part_pick()
+	if pick.is_empty():
+		return ""
+	return "[%s] %s" % [preload("res://scripts/game_options.gd").key_label("interact", "E"), pick[3]]
 
 
 ## 병을 `sauce`(`STATION_SAUCES`의 번호)로 가득 채운다. 이미 든 소스를 고르면 다시 채우기다.
@@ -4266,7 +4176,7 @@ func request_range_sauce(sauce: int) -> void:
 
 ## `part`를 병에 낀다.
 func request_range_part(part: int) -> void:
-	if not practice_range or _local == null:
+	if _local == null:
 		return
 	if _is_authority():
 		buy_or_equip_sauce_part(_local.peer_id, part)
@@ -4381,14 +4291,22 @@ func _build_range_props() -> void:
 	crate_tag.outline_size = 12
 	crate_tag.position = PracticeRange.TOMATO_SPOT + Vector3(0.0, 0.55, -0.2)
 	add_child(crate_tag)
+	_build_sauce_part_rack(PracticeRange.PART_FIRST + Vector3.RIGHT
+		* PracticeRange.PART_SPACING * (SauceParts.CATALOG.size() - 1) * 0.5, true)
+
+
+func _build_sauce_part_rack(at: Vector3, faces_back_wall: bool) -> void:
+	var rack := Node3D.new()
+	rack.name = "SaucePartRack%d" % _sauce_part_racks.size()
+	rack.position = at
+	_sauce_part_racks.append(rack)
+	add_child(rack)
 	for part in SauceParts.CATALOG.size():
-		var spot := PracticeRange.part_spot(part)
 		var stand := Node3D.new()
 		stand.name = "RangePart%d" % part
-		stand.position = spot
-		# 노즐 끝이 방 안쪽(-z)을 보게 눕혀 놓는다.
-		stand.rotation.y = PI
-		add_child(stand)
+		stand.position.x = (float(part) - float(SauceParts.CATALOG.size() - 1) * 0.5) * PracticeRange.PART_SPACING
+		stand.rotation.y = PI if faces_back_wall else 0.0
+		rack.add_child(stand)
 		var tip := SauceParts.build_tip(part, stand, Vector3.ZERO)
 		if tip != null:
 			tip.scale = Vector3.ONE * 2.2
@@ -4397,9 +4315,8 @@ func _build_range_props() -> void:
 		tag.font_size = 40
 		tag.pixel_size = 0.005
 		tag.outline_size = 12
-		tag.position = spot + Vector3(0.0, 0.55, 0.3)
-		tag.rotation.y = PI
-		add_child(tag)
+		tag.position = Vector3(0.0, 0.55, -0.3)
+		stand.add_child(tag)
 
 
 ## 피난처 상점이 팔 수 있는 파츠(비트마다 하나). 사무실 작업대에서 해금한 것으로, 세션이
@@ -4446,8 +4363,10 @@ func buy_or_equip_sauce_part(peer: int, part: int) -> bool:
 	var shooter: Shooter = _shooters.get(peer)
 	if shooter == null or shooter.player.state != MayoPlayer.State.NORMAL:
 		return false
-	if practice_range:
-		# 연습장에서는 값도 해금도 없이 전부 낄 수 있다.
+	if not _sauce_part_racks.is_empty():
+		if not practice_range and not sauce_part_picks(shooter).any(func(pick): return int(pick[1]) == part):
+			return false
+		# 선택대에서는 비용 없이 파츠를 장착한다.
 		shooter.owned_parts |= 1 << part
 		_equip_sauce_part(shooter, part)
 		return true
@@ -4472,14 +4391,18 @@ func buy_or_equip_sauce_part(peer: int, part: int) -> bool:
 ## `part`를 병에 낀다. 값을 치르는 일은 부른 쪽이 이미 끝냈다.
 func _equip_sauce_part(shooter: Shooter, part: int) -> void:
 	if shooter.sauce_part != part:
+		if shooter.was_firing:
+			_end_spray_feel(shooter)
 		shooter.sauce_part = part
 		shooter.part_shots_left = 0
+		shooter.part_press_left = 0.0
 		shooter.part_cooldown = 0.0
 		shooter.part_trigger_down = shooter.firing
 		shooter.fire_hold = 0.0
 		shooter.emit_distance = 0.0
 		shooter.was_firing = false
-	_sauce_parts.dirty = true
+	if _is_authority():
+		_sauce_parts.dirty = true
 	_refresh_refuge_shop()
 
 
@@ -4512,7 +4435,7 @@ func apply_sauce_shop_state(data: PackedInt32Array, coins: PackedFloat32Array) -
 			continue
 		shooter.coins = data[index + 1]
 		shooter.owned_parts = data[index + 2]
-		shooter.sauce_part = data[index + 3]
+		_equip_sauce_part(shooter, data[index + 3])
 	_sauce_parts.apply_coin_state(coins)
 	_refresh_refuge_shop()
 
@@ -5161,16 +5084,15 @@ func _build_weapon(shooter: Shooter) -> void:
 	# weapon axis; at this length the visible tip offset stays inside the strand.
 	tube.rotate_object_local(Vector3.UP, deg_to_rad(7.0))
 	sway.add_child(tube)
-	if map_kind == MapKind.TOMATINA:
-		var shell := tube.find_child("*SauceTube_Bottle*", true, false) as MeshInstance3D
-		if shell != null:
-			for surface in shell.mesh.get_surface_count():
-				var source := shell.get_active_material(surface) as StandardMaterial3D
-				if source != null:
-					var material := source.duplicate() as StandardMaterial3D
-					material.albedo_color = source.albedo_color.darkened(0.42)
-					material.emission_energy_multiplier *= 0.30
-					shell.set_surface_override_material(surface, material)
+	var shell := tube.find_child("*SauceTube_Bottle*", true, false) as MeshInstance3D
+	if shell != null:
+		for surface in shell.mesh.get_surface_count():
+			var source := shell.get_active_material(surface) as StandardMaterial3D
+			if source != null:
+				var material := source.duplicate() as StandardMaterial3D
+				material.albedo_color = source.albedo_color.darkened(0.42)
+				material.emission_energy_multiplier *= 0.30
+				shell.set_surface_override_material(surface, material)
 	var contents_node := tube.find_child("*SauceFill*", true, false)
 	if contents_node is MeshInstance3D:
 		shooter.bottle_contents = contents_node as MeshInstance3D
@@ -5229,7 +5151,7 @@ func _update_bottle_gauge(shooter: Shooter) -> void:
 	# HUD; what is in it is the one thing the colour is for.
 	var tint: Color = SAUCE_TINTS[shooter.sauce_kind]
 	if shooter.bottle_material != null:
-		shooter.bottle_material.albedo_color = tint.darkened(0.21) if map_kind == MapKind.TOMATINA else tint
+		shooter.bottle_material.albedo_color = tint.darkened(0.21)
 func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3, color: Color,
 		visible_surface := true, paint_only := false, corner_cut := 0.0) -> void:
 	var wall := WallScript.new()
@@ -5239,7 +5161,6 @@ func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3,
 	wall.body_color = color
 	wall.visible_surface = visible_surface
 	wall.paint_only = paint_only
-	wall.shared_splat_shape = map_kind == MapKind.TOMATINA
 	wall.collision_corner_cut = corner_cut
 	wall.cell_size = grid_cell_size
 	wall.brush_radius = contamination_brush_radius
@@ -5861,10 +5782,6 @@ func _build_tomatina_boundary_guard() -> void:
 
 
 func _build_tomatina() -> void:
-	_sauce_parts = SauceParts.new()
-	_sauce_parts.name = "SauceParts"
-	_sauce_parts.world = self
-	add_child(_sauce_parts)
 	_tomatina_art = TomatinaVillageArt.new()
 	# 연습장은 축제 마을이 아니다: 벽은 맨 상자로 두고 마을 그림은 세우지 않는다.
 	var has_art := not practice_range and _tomatina_art.load_kit()
@@ -6465,7 +6382,6 @@ func _make_contaminable(holder: Node3D, part_name: String, at: Vector3,
 	part.body_color = color
 	part.cell_size = grid_cell_size
 	part.brush_radius = contamination_brush_radius
-	part.shared_splat_shape = map_kind == MapKind.TOMATINA
 	part.visible_surface = visible_surface
 	part.collision_corner_cut = 0.10
 	holder.add_child(part)
@@ -6919,8 +6835,6 @@ func _deal_grunt_burst(index: int) -> Dictionary:
 ## wall a grunt walks into. Both ways, because an exception is one-sided: a
 ## ball that ignores the grunt is still a thing the grunt's own step hits.
 func _register_enemy(enemy: MayoEnemy) -> void:
-	if map_kind == MapKind.TOMATINA and enemy.collision_layer != 0:
-		enemy.set_collision_layer_value(SauceParts.MORTAR_PREVIEW_ACTOR_LAYER, true)
 	var is_ball := enemy.kind == MayoEnemy.EnemyKind.TOMATO_BALL
 	for other in _enemies if is_ball else _bowled_tomatoes:
 		if not is_instance_valid(other):
@@ -7247,7 +7161,7 @@ func _finish_tomato_kill(enemy: MayoEnemy, shooter: Shooter) -> void:
 	if enemy.has_meta("kill_finished"):
 		return
 	enemy.set_meta("kill_finished", true)
-	if _sauce_parts != null:
+	if map_kind == MapKind.TOMATINA:
 		_sauce_parts.drop_for(enemy)
 	if _is_overripe(enemy):
 		var at := enemy.global_position
@@ -7530,11 +7444,11 @@ func _spit_puddle(centre: Vector3, radius := 2.2, samples := 37) -> void:
 
 ## Running through deep juice, or landing in it, flicks it up: a mark low on
 ## the body and, about half the time, a drop on the glasses. Authority only,
-## through the splat batch. Only the tomato stage has juice, and only ketchup
+## through the splat batch. Only ketchup
 ## that has been laid down `JUICE_SPLASH_MIN_COATS` deep or more does it --
 ## walking, or running over a thin stain, is what the shallow floor is for.
 func _update_juice_splash(shooter: Shooter, delta: float) -> void:
-	if map_kind != MapKind.TOMATINA or _floor == null:
+	if _floor == null:
 		return
 	var player := shooter.player
 	if not is_instance_valid(player):
@@ -7585,7 +7499,7 @@ func _update_juice_splash(shooter: Shooter, delta: float) -> void:
 ## stains as they always did.) None of it is thrown at the player: the ring
 ## starts outside the capsule and travels away from it.
 func _update_juice_kickup(delta: float) -> void:
-	if map_kind != MapKind.TOMATINA or _floor == null or _speck_multimesh == null:
+	if _floor == null or _speck_multimesh == null:
 		return
 	for shooter in _shooters.values():
 		var player: MayoPlayer = shooter.player
@@ -8990,18 +8904,17 @@ func _update_camera() -> void:
 		var strength := smoothstep(0.0, 0.7, _player.confusion_left) * camera_motion_scale
 		aim_basis = aim_basis.rotated(aim_basis.z, deg_to_rad(9.0) * sin(time * 8.0) * strength)
 		aim_basis = aim_basis.rotated(aim_basis.x, deg_to_rad(3.5) * sin(time * 5.0) * strength)
-	# Legacy squirt, hit, and fire hose effects keep their own camera offsets.
+	# Hit and hose feedback offsets are independent of bottle recoil.
 	var shake := _shake_offset(_local) * camera_motion_scale
-	var kick := _local.recoil_pitch + _local.sway_pitch * camera_sway_fraction + shake.x \
+	var kick := shake.x \
 		+ (_local.hose_kick_pitch * 0.42 + _hose_rumble(_local)) * camera_motion_scale
 	if kick != 0.0:
 		aim_basis = aim_basis.rotated(aim_basis.x, kick)
 	if _first_person:
 		var shove := clampf(_local.hose_kick_pitch / deg_to_rad(HOSE_KICK_DEGREES), 0.0, 1.0)
 		eye += aim_basis.z * (0.07 * shove * camera_motion_scale)
-	var drift := _local.sway_yaw * camera_sway_fraction + shake.y
-	if drift != 0.0:
-		aim_basis = aim_basis.rotated(aim_basis.y, drift)
+	if shake.y != 0.0:
+		aim_basis = aim_basis.rotated(aim_basis.y, shake.y)
 	if _first_person:
 		if tilt > 0.0:
 			# Landing on your back means you end up looking up, so the view
@@ -9218,7 +9131,7 @@ func _emit_point(shooter: Shooter = null, first_step := -1.0) -> void:
 	point.collision_slot = shooter.next_collision_slot
 	point.burst_index = shooter.burst_index
 	point.sauce = shooter.sauce_kind
-	var slots := maxi(raycast_frame_stride, 2 if map_kind == MapKind.TOMATINA else 1)
+	var slots := maxi(raycast_frame_stride, 2)
 	shooter.next_collision_slot = (shooter.next_collision_slot + 1) % slots
 	shooter.points.push_back(point)
 
@@ -9283,7 +9196,7 @@ func _simulate_points(delta: float, shooter: Shooter = null) -> void:
 	var authority := _is_authority()
 	# Distant teammate ribbons are visual on guests. Sweep their accumulated
 	# path in staggered slots, while keeping floor contacts immediate.
-	var distant_remote := map_kind == MapKind.TOMATINA and not authority and _local != null \
+	var distant_remote := not authority and _local != null \
 		and shooter != _local \
 		and shooter.player.global_position.distance_squared_to(_local.player.global_position) > 40.0 ** 2
 	if distant_remote:
@@ -9465,7 +9378,7 @@ func _record_floor_splat(shooter: Shooter, burst_index: int,
 		hit_position: Vector3, stored_sauce := -1, impact_direction := Vector3.ZERO,
 		brush := ContaminationGrid.BRUSH_POOL) -> void:
 	var sauce := shooter.sauce_kind if stored_sauce < 0 else stored_sauce
-	if map_kind == MapKind.TOMATINA and brush == ContaminationGrid.BRUSH_POOL and not impact_direction.is_zero_approx():
+	if brush == ContaminationGrid.BRUSH_POOL and not impact_direction.is_zero_approx():
 		var travel := _floor.global_basis.inverse() * impact_direction.normalized()
 		brush = ContaminationGrid.stroke_brush(Vector2(travel.x, travel.z))
 	var frame := int(Engine.get_physics_frames())
@@ -9476,8 +9389,7 @@ func _record_floor_splat(shooter: Shooter, burst_index: int,
 		_next_coat += 1
 		shooter.coat_id = _next_coat
 	var local := _floor._to_grid(hit_position)
-	if map_kind == MapKind.TOMATINA:
-		brush = _floor.grid.position_brush(local, brush)
+	brush = _floor.grid.position_brush(local, brush)
 	var cell := _floor.grid.paint(local, _floor.brush_radius, _floor.thickness_per_pass,
 		shooter.coat_id, sauce, brush)
 	if cell.x >= 0:
@@ -9503,19 +9415,18 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		# They answer back the first time each player does it. The mark itself
 		# is painted below, where it landed, like on any other surface.
 		var id := (surface as RefugeSurvivors.SauceTarget).survivor_id
-		if damaging and _refuge_survivors.register_hit(id, shooter.peer_id, sauce):
+		if damaging and _refuge_survivors.register_hit(id, shooter.peer_id):
 			if shooter == _local:
 				_refuge_survivors.queue_reaction(id)
 			else:
 				_net.send_refuge_reaction(shooter.peer_id, id)
-	var directional := map_kind == MapKind.TOMATINA and brush == ContaminationGrid.BRUSH_POOL \
+	var directional := brush == ContaminationGrid.BRUSH_POOL \
 		and not impact_direction.is_zero_approx()
 	if surface is ContaminableObject:
 		var wall := surface as ContaminableObject
 		if directional:
 			brush = ContaminationGrid.stroke_brush(wall.paint_tangent(hit_normal, impact_direction.normalized()))
-		if map_kind == MapKind.TOMATINA:
-			brush = wall.position_brush(hit_position, hit_normal, brush)
+		brush = wall.position_brush(hit_position, hit_normal, brush)
 		var splat := wall.paint_mayo(hit_position, hit_normal, sauce, brush)
 		var index := _walls.find(wall)
 		if splat.x < 0 or index < 0:
@@ -9540,7 +9451,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 			return
 		var splat_start := _pending_splats.size()
 		var body_brush := brush
-		if map_kind == MapKind.TOMATINA and player.contamination != null:
+		if player.contamination != null:
 			var body := player.contamination
 			body_brush = body.grid.position_brush(body._to_grid(hit_position, hit_normal), brush)
 		var cell := player.paint_mayo(hit_position, hit_normal, sauce, body_brush)
@@ -9556,7 +9467,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		var roof_index := _roofs.find(roof)
 		if roof_index < 0:
 			return
-		if map_kind == MapKind.TOMATINA and roof.contamination != null:
+		if roof.contamination != null:
 			brush = roof.contamination.grid.position_brush(roof.contamination._to_grid(hit_position), brush)
 		var roof_cell := roof.paint_mayo(hit_position, hit_normal, sauce, brush)
 		if roof_cell.x < 0:
@@ -9634,7 +9545,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 			enemy.splash_mustard()
 		if enemy.vanished:
 			return
-		if map_kind == MapKind.TOMATINA and enemy.contamination != null:
+		if enemy.contamination != null:
 			var body := enemy.contamination
 			brush = body.grid.position_brush(body._to_grid(hit_position, hit_normal), brush)
 		var enemy_cell := enemy.paint_mayo(hit_position, hit_normal, sauce, brush)
@@ -9959,12 +9870,12 @@ func _record_visor_splat(player: MayoPlayer, hit_position: Vector3,
 	var cell: Vector2i
 	if not impact_direction.is_zero_approx() and shooter != null \
 			and is_instance_valid(shooter.face_anchor) and shooter.face_width > 0.0:
-		if map_kind == MapKind.TOMATINA and (brush == ContaminationGrid.BRUSH_POOL or brush >= ContaminationGrid.BRUSH_STROKE):
+		if brush == ContaminationGrid.BRUSH_POOL or (brush & ContaminationGrid.BRUSH_KIND_MASK) >= ContaminationGrid.BRUSH_STROKE:
 			var lens := shooter.face_anchor.global_transform * shooter.face_frame
 			var local := lens.basis.orthonormalized().transposed() * impact_direction.normalized()
 			brush = ContaminationGrid.stroke_brush(Vector2(local.x, local.y))
 		var at := _face_mask_position(shooter, hit_position, impact_direction)
-		if at.is_finite() and map_kind == MapKind.TOMATINA:
+		if at.is_finite():
 			brush = player.visor.grid.position_brush(at * VisorContamination.LENS_SIZE, brush)
 		cell = player.visor.paint_face_mask(at, sauce, brush)
 	else:
@@ -10071,7 +9982,7 @@ func refill_for(peer_id: int, sauce: int) -> bool:
 	if shooter == null:
 		return false
 	if practice_range:
-		# 충전소와 B 장비 화면이 같은 무료 소스 선택을 사용한다.
+		# 연습장에서는 모든 소스를 무료로 충전한다.
 		if not can_select_refill_sauce(sauce):
 			return false
 		apply_refill(peer_id, sauce)
@@ -10309,7 +10220,7 @@ func _update_visuals(shooter: Shooter = null) -> void:
 		return
 	var camera_position := _camera.global_position
 	var tick := Engine.get_physics_frames()
-	if map_kind == MapKind.TOMATINA and shooter != _local \
+	if shooter != _local \
 			and shooter.player.global_position.distance_squared_to(camera_position) > 40.0 ** 2 \
 			and shooter.last_ribbon_tick >= 0 and tick - shooter.last_ribbon_tick < 2:
 		return
@@ -10871,14 +10782,13 @@ func _land_speck(speck: MayoSpeck, space_state: PhysicsDirectSpaceState3D,
 	if shooter == null:
 		return true
 	var brush := ContaminationGrid.BRUSH_BEAD if speck.radius >= 0.105 else ContaminationGrid.BRUSH_FLECK
-	var travel := speck.velocity if map_kind == MapKind.TOMATINA else Vector3.ZERO
 	if collider.is_in_group("mayo_floor"):
 		# The same coat as the burst that threw it, so a spatter landing on
 		# ground the stream has already covered does not stack a second layer on
 		# a cell the same trigger pull already raised.
-		_record_floor_splat(shooter, shooter.burst_index, hit.position, speck.sauce, travel, brush)
+		_record_floor_splat(shooter, shooter.burst_index, hit.position, speck.sauce, speck.velocity, brush)
 	elif collider.is_in_group("mayo_contaminable"):
-		_record_splat(collider, hit.position, hit.normal, shooter, false, speck.sauce, -1.0, travel, brush)
+		_record_splat(collider, hit.position, hit.normal, shooter, false, speck.sauce, -1.0, speck.velocity, brush)
 	return true
 
 
@@ -12051,9 +11961,14 @@ func _wash_floor_impact(shooter: Shooter, at: Vector3, delta: float) -> void:
 	var cell := _floor.wash_cell_at(at)
 	# A moving stream sweeps a narrow stripe. Splash water spreads around a
 	# point only while the stream keeps landing in that spot.
+	var anchor_cell := cell
+	if practice_range:
+		# Preserve the office hose's impact tolerance on the finer paint grid.
+		var local := _floor._to_grid(at) + _floor.floor_size * 0.5
+		anchor_cell = Vector2i((local / OFFICE_HOSE_IMPACT_CELL_SIZE).floor())
 	if shooter.hose_impact_age == 0.0 or shooter.hose_flow_age <= delta \
-			or (cell - shooter.hose_impact_anchor).length_squared() > 4:
-		shooter.hose_impact_anchor = cell
+			or (anchor_cell - shooter.hose_impact_anchor).length_squared() > 4:
+		shooter.hose_impact_anchor = anchor_cell
 		shooter.hose_impact_age = 0.0
 	var size := mini(int(shooter.hose_impact_age / HOSE_IMPACT_WASH_STEP), HOSE_FLOOR_WASH_RADII.size() - 1)
 	_wash_floor_cell(cell, size)
@@ -13472,9 +13387,6 @@ func tomatina_status() -> PackedFloat64Array:
 		data.append_array(PackedFloat64Array([REFUGE_DOOR_TAG, open_doors]))
 	if is_instance_valid(_refuge_survivors):
 		data.append_array(PackedFloat64Array([REFUGE_GIFT_TAG, _refuge_survivors.claimed_rooms]))
-		for id in _refuge_survivors.sauce_marks:
-			var sauce := _refuge_survivors.sauce_marks[id]
-			data.append_array(PackedFloat64Array([REFUGE_STAIN_TAG, (id << 3) | sauce]))
 	if is_instance_valid(_press_king):
 		data.append_array(PackedFloat64Array([PRESS_KING_WASH_TAG, _press_king.wash_progress()]))
 	if _finale_elapsed >= FINALE_DURATION and not is_instance_valid(_press_king):
@@ -13538,11 +13450,6 @@ func apply_tomatina_status(data: PackedFloat64Array) -> void:
 		if data[at] == REFUGE_GIFT_TAG:
 			if is_instance_valid(_refuge_survivors):
 				_refuge_survivors.claimed_rooms |= int(data[at + 1])
-			continue
-		if data[at] == REFUGE_STAIN_TAG:
-			if is_instance_valid(_refuge_survivors):
-				var stain := int(data[at + 1])
-				_refuge_survivors.apply_sauce(stain >> 3, stain & 7)
 			continue
 		if data[at] == HOSE_PENDING_TAG:
 			_hose_wave_pending = int(data[at + 1])
@@ -14261,11 +14168,10 @@ func apply_player_motion_state(data: PackedFloat64Array) -> void:
 ## The character's authored socket supplies the simulated muzzle.
 func first_person_visual_transform(shooter: Shooter) -> Transform3D:
 	var visual := shooter.weapon.transform
-	if map_kind == MapKind.TOMATINA:
-		visual = _viewmodel_inertia.pose * visual
-		if is_instance_valid(_viewmodel_animation):
-			visual = _viewmodel_animation.pose * visual
-		visual.basis = visual.basis.scaled_local(Vector3.ONE * viewmodel_scale * 0.94)
+	visual = _viewmodel_inertia.pose * visual
+	if is_instance_valid(_viewmodel_animation):
+		visual = _viewmodel_animation.pose * visual
+	visual.basis = visual.basis.scaled_local(Vector3.ONE * viewmodel_scale * 0.94)
 	return visual
 
 

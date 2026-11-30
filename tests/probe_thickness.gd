@@ -103,18 +103,12 @@ func _run() -> void:
 	floor_node.paint_mayo(here)
 	var raised := 0
 	var drawn := 0
-	# In bytes, because `sample_bilinear` answers in bytes.
-	var cut := maxf(float(floor_node.thickness_per_pass) * 0.5, 0.5) \
-		* float(1 << ContaminationGrid.KIND_BITS)
 	var landing := grid.cell_of(Vector2(9.0, 9.0))
 	for row in range(landing.y - 8, landing.y + 9):
 		for column in range(landing.x - 8, landing.x + 9):
 			if grid.cells[row * grid.width + column] > 0:
 				raised += 1
-			var local := Vector2(
-				(float(column) + 0.5) * grid.cell_size - grid.extent.x * 0.5,
-				(float(row) + 0.5) * grid.cell_size - grid.extent.y * 0.5)
-			if grid.sample_bilinear(local) >= cut:
+			if grid.contour_cells[row * grid.width + column] >= 128:
 				drawn += 1
 	print("one splat: %d cells thickened, %d cells drawn as stained" % [raised, drawn])
 	_check(raised > 1,
@@ -151,52 +145,6 @@ func _run() -> void:
 		"three overlapping splats reached %d, not the %d of all three stacking"
 			% [deepest, floor_node.thickness_per_pass * offsets.size()])
 	_check(stacked > 0, "no cell took all three splats, so the overlap is not accumulating")
-
-	# --- the stain is drawn in four steps, and they follow the stored value ---
-	# The reported symptom: paint a patch three times and only the spot under
-	# the stream turns yellow. It was true, and it was not the thickness failing
-	# to accumulate -- a cell is drawn white on its first splat and yellow on its
-	# twenty-second, so everything between the two looked identical and the pile
-	# building up was invisible. The steps are what make it visible, so what has
-	# to hold is that the band drawn follows the byte stored, at every boundary.
-	var bounds := floor_node.step_bounds()
-	print("steps at 1 / %d / %d / %d (white, light cream, heavy cream, deep)" % [
-		bounds.x, bounds.y, floor_node.slip_thickness])
-	_check(bounds.x <= bounds.y and bounds.y < floor_node.slip_thickness,
-		"the steps are not in order: 1 / %d / %d / %d" % [
-			bounds.x, bounds.y, floor_node.slip_thickness])
-	# Which bands the configuration can actually reach. With three passes to
-	# slip there is only room for three of them -- 1, 2 and deep -- so the
-	# check is that the bands that exist land where they say, not that there
-	# are four of them.
-	var reachable := {}
-	var previous := 0
-	for value in range(1, floor_node.slip_thickness + 1):
-		var band := floor_node.step_for_thickness(value)
-		reachable[band] = true
-		_check(band >= previous,
-			"thickness %d draws as band %d after %d drew as %d: the bands go backwards"
-				% [value, band, value - 1, previous])
-		previous = band
-	_check(floor_node.step_for_thickness(floor_node.slip_thickness) == 4,
-		"the deep band does not begin at the thickness that trips")
-	_check(floor_node.step_for_thickness(floor_node.slip_thickness - 1) < 4,
-		"the deep band starts a pass early")
-	_check(reachable.size() >= 3,
-		"only %d bands can ever be drawn: the stain has no middle" % reachable.size())
-	# And a real cell piling up passes through every band there is, rather than
-	# jumping from white to yellow.
-	grid.clear()
-	var pile := floor_node.to_global(Vector3(14.0, 0.0, 14.0))
-	var seen := {}
-	for pass_number in floor_node.slip_thickness + 1:
-		floor_node.paint_mayo(pile, 9000 + pass_number)
-		seen[floor_node.stain_step_at(pile)] = true
-	print("a cell piling up passed through bands %s of the %s it can reach" % [
-		str(seen.keys()), str(reachable.keys())])
-	for band in reachable.keys():
-		_check(seen.has(band),
-			"a cell went from nothing to slippery without ever drawing band %d" % band)
 
 	# --- one pass is a stain; several are a hazard ---
 	grid.clear()
@@ -242,18 +190,6 @@ func _run() -> void:
 		deep_peak = peak
 	print("after four passes: thickest cell %d, %d slippery cells, %.0f%% of the stain" % [
 		deep_peak, floor_node.deep_cell_count(), floor_node.deep_fraction() * 100.0])
-	# What share of the stain each band covers. The steps are only worth having
-	# if the middle two are actually drawn on a real trail rather than being a
-	# hairline between white and yellow.
-	var census := PackedInt32Array([0, 0, 0, 0, 0])
-	for index in grid.cells.size():
-		census[floor_node.step_for_thickness(grid.thickness_of(index))] += 1
-	var stain: int = census[1] + census[2] + census[3] + census[4]
-	print("bands over the trail: white %.0f%%, light %.0f%%, heavy %.0f%%, deep %.0f%%" % [
-		100.0 * census[1] / stain, 100.0 * census[2] / stain,
-		100.0 * census[3] / stain, 100.0 * census[4] / stain])
-	_check(census[2] + census[3] > 0,
-		"the two middle bands cover nothing: the stain still jumps white to yellow")
 	_check(deep_peak >= floor_node.slip_thickness,
 		"four passes only reached %d, under the %d that trips: nothing would ever be slippery"
 			% [deep_peak, floor_node.slip_thickness])

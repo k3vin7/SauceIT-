@@ -280,7 +280,7 @@ func _draw() -> void:
 	_draw_slots()
 	_draw_prompt()
 	_draw_pickup_hint()
-	var action: String = world._tomatina_action_hint() if world.map_kind == world.MapKind.TOMATINA else ""
+	var action: String = world._tomatina_action_hint() if world.map_kind == world.MapKind.TOMATINA else world.local_sauce_part_hint()
 	if not action.is_empty():
 		_draw_action_chip(action)
 	var controls := "R 고글 닦기   ·   V 밀치기   ·   F4 조작표" if world.map_kind == world.MapKind.TOMATINA else "1–5 장비 선택 · F4 조작표"
@@ -363,14 +363,12 @@ func _draw_player() -> void:
 	var level: float = world.local_sauce()
 	var cannon := part == Parts.Part.CANNON
 	var stage_two: bool = world.map_kind == world.MapKind.TOMATINA
+	draw_string(font, at, Parts.CATALOG[part][0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UI.CREAM)
 	if stage_two:
-		draw_string(font, at, Parts.CATALOG[part][0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UI.CREAM)
 		# 코인을 하나 셀 때마다 숫자가 잠깐 커지고 밝아진다.
 		draw_string(font, at + Vector2(215.0, 0.0), "%d 코인" % shown_coins(),
 			HORIZONTAL_ALIGNMENT_RIGHT, HUD_WIDTH - 239.0, 14 + roundi(4.0 * _coin_pulse),
 			UI.GOLD.lerp(Color.WHITE, _coin_pulse * 0.7))
-	else:
-		draw_string(font, at, "장비 상태", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UI.CREAM)
 
 	var hp := Rect2(panel.position + Vector2(57.0, 27.0), Vector2(207.0, 15.0))
 	var tank := Rect2(hp.position + Vector2(0.0, 22.0), hp.size)

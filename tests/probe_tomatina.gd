@@ -1296,7 +1296,7 @@ func _probe_sauce_parts(scene, player: MayoPlayer) -> void:
 		var lob: Vector3 = shot.velocity
 		_check(lob.is_equal_approx(weak) and lob.normalized().is_equal_approx(aim) and lob.y < 0.0,
 			"the mortar did not launch towards the crosshair's point: %s" % lob)
-		scene.play_support._update_arc(Vector3.ZERO, aim)
+		scene._sauce_aim_feedback._update_arc(Vector3.ZERO, aim)
 		var segments: PackedVector2Array = scene._crosshair.trajectory_segments
 		var origin: Vector3 = shot.origin
 		var step: float = scene.get_physics_process_delta_time()

@@ -137,7 +137,6 @@ class Survivor extends Node3D:
 	var mouth_rest: Vector3
 	var phase := 0.0
 	var replying := 0.0
-	var stain_materials: Array[ShaderMaterial] = []
 	var sauce_target: TomatinaVictimCorpse
 
 	func talk_point() -> Vector3:
@@ -161,7 +160,6 @@ var _bench_shape := BoxShape3D.new()
 var _nearby: Array[Survivor] = []
 var _nearby_clock := 0.0
 var claimed_rooms := 0
-var sauce_marks: Dictionary[int, int] = {}
 var _first_hits: Dictionary[Vector2i, bool] = {}
 var _pending_reactions: Dictionary[int, bool] = {}
 var _panel: PanelContainer
@@ -307,7 +305,6 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 			stains.set_shader_parameter("pattern", float(people.size()) * 2.17)
 			stains.set_shader_parameter("existing_stain", not clean)
 			mesh.set_surface_override_material(surface, stains)
-			survivor.stain_materials.append(stains)
 			continue
 		var material := original.duplicate() as StandardMaterial3D
 		material.albedo_color = tint
@@ -444,7 +441,7 @@ func talk(index: int) -> bool:
 
 ## Whether this is the first time `peer` has put sauce on this person, which is
 ## what they answer back to. The mark itself is the stain box's.
-func register_hit(index: int, peer: int, _sauce: int) -> bool:
+func register_hit(index: int, peer: int) -> bool:
 	var hit := Vector2i(peer, index)
 	if _first_hits.has(hit):
 		return false
@@ -457,21 +454,7 @@ func queue_reaction(index: int) -> void:
 		_pending_reactions[index] = true
 
 
-func apply_sauce(index: int, sauce: int) -> void:
-	if index < 0 or index >= people.size() or sauce < 0 or sauce >= world.SAUCE_TINTS.size():
-		return
-	if sauce_marks.get(index, -1) == sauce:
-		return
-	sauce_marks[index] = sauce
-	for material in people[index].stain_materials:
-		material.set_shader_parameter("sprayed_sauce", world.SAUCE_TINTS[sauce])
-
-
-func reset_sauce() -> void:
-	for index in sauce_marks:
-		for material in people[index].stain_materials:
-			material.set_shader_parameter("sprayed_sauce", Color.TRANSPARENT)
-	sauce_marks.clear()
+func reset_reactions() -> void:
 	_first_hits.clear()
 	_pending_reactions.clear()
 

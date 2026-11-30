@@ -10,20 +10,6 @@ signal tile_paint_changed(index: int, has_paint: bool)
 
 const ShaderFile := preload("res://scripts/contamination.gdshader")
 
-## The splat's edge, in metres: how far it wanders, and how big the wandering's
-## features are. Both in metres rather than in cells, because a stain has to
-## look the same on a surface whatever that surface's cells happen to be, and
-## because the two have to scale together. `_cell_noise` is white noise, one
-## value per lattice square, so raising only the amplitude does not make the
-## roughness bigger -- it makes a wide band of random speckle. The feature size
-## is what turns that back into an edge.
-##
-## These are what the floor has always had: 0.42 of a 0.1 m cell, one cell to a
-## feature. Every other surface now gets the same thing in metres.
-const EDGE_WOBBLE_METRES := 0.042
-const EDGE_FEATURE_METRES := 0.1
-const KETCHUP_DROP_ANGLES := [-0.85, 0.12, 1.04, 2.68, -2.16]
-
 const BRUSH_POOL := 0
 const BRUSH_FLECK := 1
 const BRUSH_BEAD := 2
@@ -33,7 +19,7 @@ const BRUSH_KIND_MASK := 31
 const BRUSH_PHASE_SHIFT := 5
 const DETAIL_BRUSH_LIMIT := 1152
 # Reused across grids with the same resolution and brush radius.
-static var _detail_brushes: Dictionary[Vector4i, PackedInt32Array] = {}
+static var _detail_brushes: Dictionary[Vector3i, PackedInt32Array] = {}
 
 
 static func stroke_brush(tangent: Vector2) -> int:
@@ -47,8 +33,6 @@ var extent := Vector2(1.0, 1.0)
 ## unwrapped around its own axis needs: a splat near the seam has to carry on
 ## round the other side instead of being clipped off.
 var wrap_x := false
-var scatter_ketchup := false
-var shared_splat_shape := false
 var width := 1
 var height := 1
 ## One byte per cell, holding **which sauce is on it and how thick that sauce
@@ -94,7 +78,6 @@ const KIND_KETCHUP := 2
 ## anything reads -- and the alternative was a second array the size of this one.
 const MAX_THICKNESS := 63
 ## How big a cell is in metres. Every contamination surface uses metre units.
-var metres_per_cell := 0.1
 ## The grid is uploaded as tiles, and only the tiles that changed are sent.
 ##
 ## **Why tiles and not a dirty rectangle.** A dirty rectangle is the obvious
@@ -112,6 +95,7 @@ var _tiles_across := 1
 var _tiles_down := 1
 var _tile_textures: Array[ImageTexture] = []
 var _tile_materials: Array[ShaderMaterial] = []
+const CONTOUR_TILE_MARGIN := 2
 const UPLOAD_THICKNESS := 1
 const UPLOAD_CONTOUR := 2
 const UPLOAD_BOTH := UPLOAD_THICKNESS | UPLOAD_CONTOUR
@@ -173,15 +157,14 @@ var texture_uploads := 0
 ## wall face or a body wants -- they are small, and a second texture would cost
 ## more in draw calls than it ever saved in upload. The floor passes a real size.
 func configure(new_extent: Vector2, new_cell_size: float, clean_color: Color,
-		mayo_color: Color, new_tile_cells := 0, tile_margin := 0) -> void:
+		new_tile_cells := 0) -> void:
 	extent = new_extent
 	cell_size = maxf(new_cell_size, 0.01)
-	metres_per_cell = cell_size
 	width = maxi(1, roundi(extent.x / cell_size))
 	height = maxi(1, roundi(extent.y / cell_size))
 	cells.resize(width * height)
 	cells.fill(0)
-	contour_cells.resize(cells.size() if cell_size <= 0.05 else 0)
+	contour_cells.resize(cells.size())
 	contour_cells.fill(0)
 	painted_count = 0
 	deep_count = 0
@@ -200,7 +183,7 @@ func configure(new_extent: Vector2, new_cell_size: float, clean_color: Color,
 	_contour_textures.clear()
 	_tile_materials.clear()
 	_tile_samples.clear()
-	_tile_margin = clampi(tile_margin if contour_cells.is_empty() else maxi(tile_margin, 2), 0, tile_cells - 1)
+	_tile_margin = mini(CONTOUR_TILE_MARGIN, tile_cells - 1)
 	for index in _tiles_across * _tiles_down:
 		var interior := Rect2i(tile_origin(index), tile_size(index))
 		var sample_rect := interior.grow(_tile_margin).intersection(Rect2i(0, 0, width, height))
@@ -215,18 +198,13 @@ func configure(new_extent: Vector2, new_cell_size: float, clean_color: Color,
 		var tile_material := ShaderMaterial.new()
 		tile_material.shader = ShaderFile
 		tile_material.set_shader_parameter("mask_texture", tile_texture)
-		tile_material.set_shader_parameter("fine_contours", not contour_cells.is_empty())
-		if not contour_cells.is_empty():
-			var field := ImageTexture.create_from_image(tile_image)
-			_contour_textures.push_back(field)
-			tile_material.set_shader_parameter("contour_texture", field)
-		if _tile_margin > 0:
-			tile_material.set_shader_parameter("mask_cell_origin", Vector2(sample_rect.position))
+		var field := ImageTexture.create_from_image(tile_image)
+		_contour_textures.push_back(field)
+		tile_material.set_shader_parameter("contour_texture", field)
 		if sample_rect != interior:
 			tile_material.set_shader_parameter("mask_uv_offset", Vector2(interior.position - sample_rect.position) / Vector2(size))
 			tile_material.set_shader_parameter("mask_uv_scale", Vector2(interior.size) / Vector2(size))
 		tile_material.set_shader_parameter("clean_color", clean_color)
-		tile_material.set_shader_parameter("mayo_color", mayo_color)
 		_tile_materials.push_back(tile_material)
 	dirty = false
 	bytes_uploaded = 0
@@ -234,7 +212,7 @@ func configure(new_extent: Vector2, new_cell_size: float, clean_color: Color,
 	# The single-tile case keeps the old names, so every surface that only ever
 	# had one texture carries on addressing it the way it always did.
 	texture = _tile_textures[0]
-	contour_texture = null if _contour_textures.is_empty() else _contour_textures[0]
+	contour_texture = _contour_textures[0]
 	material = _tile_materials[0]
 	image = Image.create(tile_size(0).x, tile_size(0).y, false, Image.FORMAT_R8)
 
@@ -266,19 +244,6 @@ func tile_region(index: int) -> Rect2:
 		Vector2(float(origin.x) * cell_size - extent.x * 0.5,
 			float(origin.y) * cell_size - extent.y * 0.5),
 		Vector2(float(size.x) * cell_size, float(size.y) * cell_size))
-
-
-func _touch_tile(column: int, row: int) -> void:
-	var tile_x := column / tile_cells
-	var tile_y := row / tile_cells
-	_tile_dirty[tile_y * _tiles_across + tile_x] |= UPLOAD_BOTH
-	# The border texels belong to the neighbouring tile's filter too.
-	if _tile_margin > 0 and _tile_dirty.size() > 1:
-		var x := column % tile_cells
-		var y := row % tile_cells
-		if x < _tile_margin or x >= tile_cells - _tile_margin \
-				or y < _tile_margin or y >= tile_cells - _tile_margin:
-			_touch_tile_span(column, row, column, row)
 
 
 func _touch_tile_span(left: int, top: int, right: int, bottom: int, channels := UPLOAD_BOTH) -> void:
@@ -329,8 +294,6 @@ func is_painted(local: Vector2) -> bool:
 ## Four subcell positions preserve where the incoming point touched the cell.
 ## The same phase is included in the replicated brush without extra packet words.
 func position_brush(local: Vector2, brush: int) -> int:
-	if cell_size > 0.05:
-		return brush
 	var at := (local + extent * 0.5) / cell_size
 	var quadrant := int(at.x - floorf(at.x) >= 0.5) + 2 * int(at.y - floorf(at.y) >= 0.5)
 	return (brush & BRUSH_KIND_MASK) | ((quadrant + 1) << BRUSH_PHASE_SHIFT)
@@ -365,108 +328,11 @@ func paint_cell(centre: Vector2i, radius_meters: float, deposit := 1,
 	if coat >= 0 and not new_coat:
 		coated = _coats[coat]
 	centre.x = wrapped_x(centre.x)
-	if cell_size <= 0.05:
-		if not _paint_detail(centre, radius_meters, deposit, kind, brush, coat >= 0, coated):
-			return Vector2i(-1, -1)
-		# No-change stamps send no packet, so they must not evict a live coat.
-		if new_coat:
-			_remember_coat(coat, coated)
-		return centre
+	if not _paint_detail(centre, radius_meters, deposit, kind, brush, coat >= 0, coated):
+		return Vector2i(-1, -1)
+	# No-change stamps send no packet, so they must not evict a live coat.
 	if new_coat:
 		_remember_coat(coat, coated)
-	if shared_splat_shape or (scatter_ketchup and kind == KIND_KETCHUP):
-		var radius_in_cells := maxf(1.0, radius_meters * 1.20 / cell_size)
-		_paint_splatter(centre, radius_in_cells, deposit, kind, coat >= 0, coated)
-		return centre
-
-	var radius := maxf(1.0, radius_meters / cell_size)
-	var scale := maxf(metres_per_cell, 0.0001)
-	# The wobble and its features, converted from metres into this grid's cells.
-	var wobble := EDGE_WOBBLE_METRES / scale
-	var feature := maxi(1, roundi(EDGE_FEATURE_METRES / scale))
-	# Enough margin for the edge to wander outwards without being clipped.
-	var margin := maxi(1, ceili(wobble))
-	var high := ceili(radius) + margin
-	var low := -high
-	var safe_radius := maxf(radius - wobble, 0.0)
-	var inner_squared := safe_radius * safe_radius
-	var outer_radius := radius + wobble
-	var outer_squared := outer_radius * outer_radius
-
-	# The noise lattice for this splat, worked out once. Read per cell it was
-	# four calls and four sines for every cell tested, which on a big brush is
-	# tens of thousands of them; the lattice is `feature` cells apart, so there
-	# are a few dozen points in the whole splat. Same values either way.
-	var lattice_x0 := floori(float(centre.x + low) / float(feature))
-	var lattice_x1 := floori(float(centre.x + high) / float(feature))
-	if wrap_x:
-		# A splat that runs over the seam comes back on the far side, so its
-		# cells can be anywhere across the grid and so can the lattice points
-		# they read. A row of them is a few dozen values; the splat's own span
-		# is no use here.
-		lattice_x0 = 0
-		lattice_x1 = floori(float(width - 1) / float(feature))
-	var lattice_y0 := floori(float(centre.y + low) / float(feature))
-	var lattice_w := lattice_x1 - lattice_x0 + 2
-	var lattice_h := floori(float(centre.y + high) / float(feature)) - lattice_y0 + 2
-	var lattice := PackedFloat32Array()
-	lattice.resize(lattice_w * lattice_h)
-	for ly in lattice_h:
-		for lx in lattice_w:
-			lattice[ly * lattice_w + lx] = _cell_noise(lattice_x0 + lx, lattice_y0 + ly)
-
-	# has_cell, wrapped_x and a Vector2 length are all inlined below: this loop
-	# runs once per cell in the brush's bounding box, which on a big brush is
-	# tens of thousands of times per splat, and a GDScript call is dear.
-	for offset_y in range(low, high + 1):
-		var row := centre.y + offset_y
-		if row < 0 or row >= height:
-			continue
-		var row_base := row * width
-		var place_y := float(row) / float(feature)
-		var base_y := floori(place_y)
-		var down := smoothstep(0.0, 1.0, place_y - float(base_y))
-		var lattice_row := (base_y - lattice_y0) * lattice_w
-		var distance_y := offset_y * offset_y
-		for offset_x in range(low, high + 1):
-			var distance_squared := float(offset_x * offset_x + distance_y)
-			if distance_squared > outer_squared:
-				continue
-			var column := centre.x + offset_x
-			if wrap_x:
-				# The noise is read at the wrapped column, so a cell gets the
-				# same jitter whichever side of the seam the splat came from.
-				column = posmod(column, width)
-			elif column < 0 or column >= width:
-				continue
-			var index := row_base + column
-			# Saturated cells are done: nothing more can land on them, and
-			# skipping them keeps the noise work off the hottest cells. Only
-			# saturated against the *same* sauce, though -- a full pile of mayo
-			# is still a cell mustard can take over.
-			var here := int(cells[index])
-			if here >> KIND_BITS >= MAX_THICKNESS and (here & KIND_MASK) == kind:
-				continue
-			var cell := Vector2i(column, row)
-			if distance_squared <= inner_squared:
-				_deposit_cell(cell, index, here, deposit, kind, coat >= 0, coated)
-				continue
-			# Value noise off the lattice above, inlined: the four points around
-			# this cell, eased and blended, so the edge wanders continuously
-			# rather than stepping from one lattice square to the next.
-			var place_x := float(cell.x) / float(feature)
-			var base_x := floori(place_x)
-			var across := smoothstep(0.0, 1.0, place_x - float(base_x))
-			var corner := lattice_row + base_x - lattice_x0
-			var top: float = lerpf(lattice[corner], lattice[corner + 1], across)
-			var bottom: float = lerpf(lattice[corner + lattice_w],
-				lattice[corner + lattice_w + 1], across)
-			# Deterministic cell noise roughens only the hard boundary. No blur/alpha.
-			var edge_jitter: float = lerpf(top, bottom, down) * wobble
-			var reach := radius + edge_jitter
-			# Squared on both sides, to keep the square root out of the loop.
-			if reach > 0.0 and distance_squared <= reach * reach:
-				_deposit_cell(cell, index, here, deposit, kind, coat >= 0, coated)
 	return centre
 
 
@@ -487,14 +353,13 @@ func _paint_detail(centre: Vector2i, radius_meters: float, deposit: int, kind: i
 	var phase := mini(brush >> BRUSH_PHASE_SHIFT, 4)
 	var sector := (style - BRUSH_STROKE) if style >= BRUSH_STROKE else posmod(seed, STROKE_DIRECTIONS)
 	var stamp := (phase * STROKE_DIRECTIONS + sector) * 32 + style
-	var shape := KIND_KETCHUP if shared_splat_shape else kind
-	var key := Vector4i(roundi(cell_size * 100000.0), roundi(radius_meters * 10000.0), shape, stamp * 4 + variant)
+	var key := Vector3i(roundi(cell_size * 100000.0), roundi(radius_meters * 10000.0), stamp * 4 + variant)
 	var rows: PackedInt32Array
 	if _detail_brushes.has(key):
 		rows = _detail_brushes[key]
 	else:
 		if _detail_brushes.size() >= DETAIL_BRUSH_LIMIT:
-			var oldest := Vector4i.ZERO
+			var oldest := Vector3i.ZERO
 			for cached_key in _detail_brushes:
 				oldest = cached_key
 				break
@@ -550,11 +415,11 @@ func _paint_detail(centre: Vector2i, radius_meters: float, deposit: int, kind: i
 	return changed
 
 
-static func _build_detail_brush(key: Vector4i, brush: int, variant: int) -> PackedInt32Array:
+static func _build_detail_brush(key: Vector3i, brush: int, variant: int) -> PackedInt32Array:
 	var cell := float(key.x) / 100000.0
 	var radius := float(key.y) / 10000.0 / cell
 	var pixels: Dictionary[Vector2i, int] = {}
-	var oriented := key.w / (4 * 32)
+	var oriented := key.z / (4 * 32)
 	var sector := oriented % STROKE_DIRECTIONS
 	var phase := oriented / STROKE_DIRECTIONS
 	var origin := Vector2.ZERO
@@ -570,28 +435,16 @@ static func _build_detail_brush(key: Vector4i, brush: int, variant: int) -> Pack
 		_add_detail_ellipse(pixels, origin, axis, Vector2(dot_size, dot_size * 0.86))
 	else:
 		var dragged := brush >= BRUSH_STROKE
-		match key.z:
-			KIND_KETCHUP:
-				_add_detail_ellipse(pixels, origin - axis * 0.10 * radius, axis, Vector2(1.03, 0.87) * radius)
-				_add_detail_ellipse(pixels, origin + (axis * (0.69 if dragged else 0.48) + side * skew * 0.19) * radius,
-					axis.rotated(skew * 0.24), Vector2(0.74, 0.43) * radius)
-			KIND_MUSTARD:
-				var wide := 0.69 if dragged else 0.89
-				_add_detail_ellipse(pixels, origin, axis, Vector2(1.06, wide) * radius)
-				_add_detail_ellipse(pixels, origin + (axis * 0.73 + side * skew * 0.14) * radius,
-					axis, Vector2(0.60, 0.29) * radius)
-			_:
-				_add_detail_ellipse(pixels, origin, axis, Vector2(0.99, 0.93) * radius)
-				_add_detail_ellipse(pixels, origin + (axis * 0.61 + side * skew * 0.35) * radius,
-					axis, Vector2(0.57, 0.39) * radius)
+		_add_detail_ellipse(pixels, origin - axis * 0.10 * radius, axis, Vector2(1.03, 0.87) * radius)
+		_add_detail_ellipse(pixels, origin + (axis * (0.69 if dragged else 0.48) + side * skew * 0.19) * radius,
+			axis.rotated(skew * 0.24), Vector2(0.74, 0.43) * radius)
 		# Smaller detached dots keep the direction of the main splash and vary
 		# around its sides. They share the physical coat and wash with the pool.
-		var scatter := 0.15 if key.z == KIND_MAYO else 0.20
 		for dot in 2 + (variant & 1):
 			var spread_axis := axis.rotated(skew * (0.68 + 1.15 * float(dot)))
 			var reach := 1.37 + 0.13 * float((variant + dot) % 3)
 			var at := origin + spread_axis * radius * reach
-			var size := maxf(0.98, radius * scatter * (1.0 - 0.20 * float(dot)))
+			var size := maxf(0.98, radius * 0.20 * (1.0 - 0.20 * float(dot)))
 			_add_detail_ellipse(pixels, at, spread_axis, Vector2(size, size * 0.86))
 	var spans: Dictionary[int, Vector2i] = {}
 	for pixel in pixels:
@@ -629,63 +482,6 @@ static func _add_detail_ellipse(pixels: Dictionary[Vector2i, int], centre: Vecto
 				pixels[pixel] = field
 
 
-## A round, asymmetric blot with a short smear and scattered droplets.
-## Seed the silhouette from the impact cell so the host and every peer can
-## reconstruct it from the same splat packet.
-func _paint_splatter(centre: Vector2i, radius: float, deposit: int, kind: int,
-		track_coat: bool, coated: Dictionary) -> void:
-	var covered: Dictionary[Vector2i, bool] = {}
-	var origin := Vector2(centre)
-	var rotation := PI * _cell_noise(centre.x, centre.y)
-	var flow := Vector2.from_angle(rotation)
-	var bend := 0.48 * _cell_noise(centre.x + 13, centre.y - 5)
-	_stamp_ellipse(covered, origin - flow * radius * 0.14, flow, Vector2(1.10, 0.91) * radius)
-	var smear := flow.rotated(bend)
-	_stamp_ellipse(covered, origin + smear * radius * 0.84, smear, Vector2(0.86, 0.55) * radius)
-	for index in KETCHUP_DROP_ANGLES.size():
-		var skew := _cell_noise(centre.x + 17 * index, centre.y - 31)
-		var spread := _cell_noise(centre.x - 23, centre.y + 19 * index)
-		var axis := Vector2.from_angle(rotation + KETCHUP_DROP_ANGLES[index] + skew * 0.32)
-		var reach := maxf(3.0, radius * (2.70 + 0.49 * spread))
-		var drop := (origin + axis * reach).round()
-		var size := Vector2(0.37 + 0.18 * skew, 0.21 + 0.08 * skew) * radius
-		_stamp_ellipse(covered, drop, axis, size)
-
-	for cell: Vector2i in covered:
-		var index := cell.y * width + cell.x
-		var here := int(cells[index])
-		if here >> KIND_BITS < MAX_THICKNESS or (here & KIND_MASK) != kind:
-			_deposit_cell(cell, index, here, deposit, kind, track_coat, coated)
-
-
-func _stamp_ellipse(covered: Dictionary[Vector2i, bool], centre: Vector2,
-		axis: Vector2, radii: Vector2) -> void:
-	var side := axis.orthogonal()
-	var span := (axis * radii.x).abs() + (side * radii.y).abs()
-	var first := Vector2i((centre - span).ceil())
-	var last := Vector2i((centre + span).floor())
-	for row in range(maxi(first.y, 0), mini(last.y + 1, height)):
-		for column in range(first.x, last.x + 1):
-			if not wrap_x and (column < 0 or column >= width):
-				continue
-			var offset := Vector2(column, row) - centre
-			var local := Vector2(offset.dot(axis), offset.dot(side)) / radii
-			if local.length_squared() <= 1.0:
-				covered[Vector2i(wrapped_x(column), row)] = true
-
-
-func _deposit_cell(cell: Vector2i, index: int, packed: int, deposit: int, kind: int,
-		track_coat: bool, coated: Dictionary) -> void:
-	# Each pass adds one layer per cell. Switching sauces starts a fresh layer.
-	if track_coat:
-		if coated.has(index):
-			return
-		coated[index] = true
-	_write_deposit(index, packed, deposit, kind)
-	_touch_tile(cell.x, cell.y)
-	dirty = true
-
-
 func _write_deposit(index: int, packed: int, deposit: int, kind: int) -> void:
 	var was := packed >> KIND_BITS
 	var stacked := was if (packed & KIND_MASK) == kind else 0
@@ -699,8 +495,6 @@ func _write_deposit(index: int, packed: int, deposit: int, kind: int) -> void:
 		deep_count -= 1
 
 
-## Wipes the grid. Both halves of the mask go together -- clearing one and not
-## the other is how a wiped surface keeps showing its old stain.
 ## Sets every cell from `first` to `last` inclusive to `thickness` of `kind`,
 ## clipped to the grid. Returns whether any cell changed.
 func fill_rect(first: Vector2i, last: Vector2i, thickness: int, kind: int) -> bool:
@@ -718,11 +512,10 @@ func fill_rect(first: Vector2i, last: Vector2i, thickness: int, kind: int) -> bo
 		for column in range(left, right + 1):
 			var index := row_base + column
 			var previous := int(cells[index])
-			if not contour_cells.is_empty():
-				var field := 255 if level > 0 else 0
-				if contour_cells[index] != field:
-					contour_cells[index] = field
-					changed = true
+			var field := 255 if level > 0 else 0
+			if contour_cells[index] != field:
+				contour_cells[index] = field
+				changed = true
 			if previous == packed:
 				continue
 			var was := previous >> KIND_BITS
@@ -748,42 +541,6 @@ func fill_rect(first: Vector2i, last: Vector2i, thickness: int, kind: int) -> bo
 func erase_disc(centre: Vector2i, radius_meters: float) -> bool:
 	if painted_count == 0 or not has_cell(centre):
 		return false
-	if not contour_cells.is_empty():
-		return _erase_fine_disc(centre, radius_meters)
-	var spans: PackedInt32Array = _wash_spans.get(radius_meters, PackedInt32Array())
-	if spans.is_empty():
-		var radius := maxf(0.0, radius_meters / cell_size)
-		var radius_squared := radius * radius
-		spans.resize(floori(radius) + 1)
-		for row in spans.size():
-			spans[row] = floori(sqrt(maxf(0.0, radius_squared - float(row * row))))
-		if _wash_spans.size() >= 8:
-			_wash_spans.clear()
-		_wash_spans[radius_meters] = spans
-	var extent_y := spans.size() - 1
-	var first_row := maxi(0, centre.y - extent_y)
-	var last_row := mini(height - 1, centre.y + extent_y)
-	var changed := false
-	for row in range(first_row, last_row + 1):
-		var reach := spans[absi(row - centre.y)]
-		var left := centre.x - reach
-		var right := centre.x + reach
-		if wrap_x:
-			# A span can cross the body's seam, or cover a narrow chart entirely.
-			var start := posmod(left, width)
-			var length := mini(2 * reach + 1, width)
-			var end := start + length - 1
-			changed = _erase_row(row, start, mini(end, width - 1)) or changed
-			if end >= width:
-				changed = _erase_row(row, 0, end - width) or changed
-		else:
-			changed = _erase_row(row, maxi(0, left), mini(width - 1, right)) or changed
-	return changed
-
-
-# Cache the values along the curved edge. The centre uses zero and the
-# boundary uses signed distance, so washing away a patch leaves a smooth cut.
-func _erase_fine_disc(centre: Vector2i, radius_meters: float) -> bool:
 	var rows: PackedInt32Array = _wash_spans.get(radius_meters, PackedInt32Array())
 	if rows.is_empty():
 		var radius := maxf(0.0, radius_meters / cell_size)
@@ -840,31 +597,6 @@ func _erase_fine_disc(centre: Vector2i, radius_meters: float) -> bool:
 	return changed
 
 
-func _erase_row(row: int, left: int, right: int) -> bool:
-	var base := row * width
-	var first := -1
-	var last := -1
-	var removed := 0
-	var deep_removed := 0
-	for index in range(base + left, base + right + 1):
-		var thickness := cells[index] >> KIND_BITS
-		if thickness == 0:
-			continue
-		cells[index] = 0
-		if first < 0:
-			first = index
-		last = index
-		removed += int(thickness > 0)
-		deep_removed += int(thickness >= deep_threshold)
-	if first < 0:
-		return false
-	painted_count -= removed
-	deep_count -= deep_removed
-	_touch_tile_span(first - base, row, last - base, row)
-	dirty = true
-	return true
-
-
 func clear() -> void:
 	cells.fill(0)
 	contour_cells.fill(0)
@@ -890,14 +622,13 @@ func snapshot() -> PackedByteArray:
 ## A full snapshot includes the contour; an older mask can derive it from occupancy.
 func restore_cells(new_cells: PackedByteArray) -> bool:
 	var size := cells.size()
-	if new_cells.size() == size + contour_cells.size() and not contour_cells.is_empty():
+	if new_cells.size() == size + contour_cells.size():
 		cells = new_cells.slice(0, size)
 		contour_cells = new_cells.slice(size)
 	elif new_cells.size() == size:
 		cells = new_cells
-		if not contour_cells.is_empty():
-			for index in size:
-				contour_cells[index] = 255 if cells[index] >= 4 else 0
+		for index in size:
+			contour_cells[index] = 255 if cells[index] >= 4 else 0
 	else:
 		return false
 	# Recounted rather than tracked: a restore replaces everything at once and
@@ -948,7 +679,7 @@ func upload_if_dirty(tile_budget := 0, focus := Vector2.INF) -> void:
 		var size := sample.size
 		var painted := _tile_paint_channels[index] if track_tile_paint else 0
 		var was_painted := painted != 0
-		if channels & UPLOAD_CONTOUR and not contour_cells.is_empty():
+		if channels & UPLOAD_CONTOUR:
 			var field := _tile_bytes(contour_cells, sample)
 			_contour_textures[index].update(Image.create_from_data(size.x, size.y, false, Image.FORMAT_R8, field))
 			if track_tile_paint:
@@ -1068,59 +799,3 @@ func sauce_at(local: Vector2) -> Vector2i:
 		return Vector2i(0, KIND_MAYO)
 	var packed := int(cells[cell.y * width + wrapped_x(cell.x)])
 	return Vector2i(packed >> KIND_BITS, packed & KIND_MASK)
-
-
-## The value the shader samples, evaluated on the CPU. Used by the checks to
-## confirm the rendered boundary and the slip test agree.
-##
-## **In bytes, not in layers.** This exists to stand in for the sampler, and the
-## sampler reads the packed byte -- so a caller comparing against it scales its
-## own cut-off up past the sauce bits, exactly as the shader's uniforms are
-## scaled. Returning layers here would make this agree with the slip test and
-## disagree with the thing it is named after.
-func sample_bilinear(local: Vector2) -> float:
-	var texel := Vector2(
-		(local.x + extent.x * 0.5) / cell_size - 0.5,
-		(local.y + extent.y * 0.5) / cell_size - 0.5)
-	var base := Vector2i(floori(texel.x), floori(texel.y))
-	var frac := texel - Vector2(base)
-	var total := 0.0
-	var corners: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]
-	for corner in corners:
-		var cell: Vector2i = base + corner
-		# Sampling clamps at the texture edge, matching repeat_disable.
-		cell.x = clampi(cell.x, 0, width - 1)
-		cell.y = clampi(cell.y, 0, height - 1)
-		var value := float(cells[cell.y * width + cell.x])
-		var weight_x: float = frac.x if corner.x == 1 else 1.0 - frac.x
-		var weight_y: float = frac.y if corner.y == 1 else 1.0 - frac.y
-		total += value * weight_x * weight_y
-	return total
-
-
-## Value noise on a lattice `feature` cells wide: the four lattice points around
-## the cell, eased and blended. Picking one value per lattice square instead
-## would give every cell in the square the same threshold, and the square's own
-## edges would show through as steps -- which is what a coarse feature size did
-## before this. A pure function of the cell and the feature size, so it stays
-## deterministic.
-##
-## At a feature size of one cell this is exactly `_cell_noise`: the lattice
-## coordinate lands on an integer, the blend weights are zero, and the corner
-## value is returned unchanged. The floor is on that size, so it is untouched.
-func _edge_noise(x: int, y: int, feature: int) -> float:
-	var lattice_x := float(x) / float(feature)
-	var lattice_y := float(y) / float(feature)
-	var x0 := floori(lattice_x)
-	var y0 := floori(lattice_y)
-	var across := smoothstep(0.0, 1.0, lattice_x - float(x0))
-	var down := smoothstep(0.0, 1.0, lattice_y - float(y0))
-	return lerpf(
-		lerpf(_cell_noise(x0, y0), _cell_noise(x0 + 1, y0), across),
-		lerpf(_cell_noise(x0, y0 + 1), _cell_noise(x0 + 1, y0 + 1), across),
-		down)
-
-
-func _cell_noise(x: int, y: int) -> float:
-	var value := sin(float(x * 127 + y * 311 + 19) * 0.173) * 43758.5453
-	return (value - floor(value)) * 2.0 - 1.0

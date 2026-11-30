@@ -90,7 +90,6 @@ func _refresh_overlay() -> void:
 	if _overlay == null or grids.size() <= TOP_FACE:
 		return
 	_overlay.set_shader_parameter("mask_texture", grids[TOP_FACE].texture)
-	_overlay.set_shader_parameter("fine_contours", grids[TOP_FACE].contour_texture != null)
 	if grids[TOP_FACE].contour_texture != null:
 		_overlay.set_shader_parameter("contour_texture", grids[TOP_FACE].contour_texture)
 	if is_inside_tree():

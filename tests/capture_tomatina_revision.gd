@@ -32,7 +32,7 @@ func run() -> void:
 	scene._item_selected[scene._local.peer_id] = 1
 	scene._held_tomatoes[scene._local.peer_id] = scene._make_healing_tomato(scene._local.player.global_position)
 	scene._tomato_charge_started[scene._local.peer_id] = Time.get_ticks_msec() - 1200
-	scene.play_support._update_arc(scene._local.player.global_position + Vector3.UP * 0.65, Vector3(0, 0.25, -1).normalized())
+	scene._sauce_aim_feedback._update_arc(scene._local.player.global_position + Vector3.UP * 0.65, Vector3(0, 0.25, -1).normalized())
 	await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("res://reports/tomatina_revision_arc.png")

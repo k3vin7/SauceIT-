@@ -1,67 +1,12 @@
 shader_type spatial;
 render_mode cull_disabled;
 
-// Marching-squares boundary without blur, and stepped bands for thickness.
-//
-// The mask stores one texel per grid cell, holding **how thick the mayo is**
-// rather than whether there is any. Two things are read out of that, and they
-// are read out differently on purpose.
-//
-// THE OUTLINE, filtered. Sampling bilinearly and cutting at half a single
-// splat's worth gives the marching-squares contour: between a just-painted and
-// an unpainted cell centre the interpolated value falls one deposit -> 0, so
-// the crossing lands on the cell boundary and corners come out diagonal. step()
-// keeps it one pixel wide. That is the look the stains have always had, and the
-// outermost cells of a stain are exactly the one-deposit case, so the
-// silhouette keeps it.
-//
-// THE MAYO BANDS, unfiltered on coarse grids. `texelFetch` reads the cell's own thickness with no
-// interpolation, so a band is drawn on exactly the cells whose stored value is
-// over its threshold -- and for the deep band that is exactly the test the
-// floor runs when it asks whether someone slips. Filtering would put the drawn
-// edge somewhere between two cells and let what you see disagree with what
-// trips you.
-//
-// **Why four steps and not a gradient.** A splat draws a cell white on its
-// first hit and the deep band needs twenty-odd, so a stain used to look the
-// same at one deposit as at twenty-one: the mayo piling up was invisible right
-// up to the moment it flipped. The steps make the pile legible while it is
-// still building, so "that patch is nearly dangerous" can be read at a glance
-// while running -- which a smooth ramp cannot do, and which is also why each
-// step is a hard edge on a cell boundary rather than a blend.
 uniform sampler2D mask_texture : filter_linear, repeat_disable, hint_default_black;
 uniform vec2 mask_uv_offset = vec2(0.0);
 uniform vec2 mask_uv_scale = vec2(1.0);
-uniform vec2 mask_cell_origin = vec2(0.0);
 uniform vec4 clean_color : source_color;
-uniform vec4 mayo_color : source_color;
-uniform vec4 mayo_color_mid : source_color = vec4(0.96, 0.88, 0.58, 1.0);
-uniform vec4 mayo_color_thick : source_color = vec4(0.90, 0.80, 0.50, 1.0);
-uniform vec4 deep_color : source_color = vec4(0.91, 0.81, 0.29, 1.0);
 uniform float clean_roughness = 0.92;
-uniform float mayo_roughness = 0.34;
-// Deep mayo is wet: it is the shine that says "that patch, not this one" from
-// across a street, before the colour is even resolvable. The two steps below it
-// creep part of the way there, so a patch looks like it is getting wetter
-// before it gets dangerous.
-uniform float deep_roughness = 0.06;
-// Half a single splat's worth, normalised. Not 0.5 any more: a cell with one
-// deposit on it is nowhere near the top of the byte.
-// Scaled by the sauce bits: a thickness of `t` is stored as `t << 2`, so the
-// cut-off moves with it. Left at a thickness of 1's worth of byte, the linear
-// blend at a stain's edge would cross it an eighth of a cell in rather than
-// half of one, and every boundary on this surface would creep outwards.
-uniform float paint_threshold = 0.00784;
-// The two middle steps default to the deep threshold, which collapses them onto
-// it and leaves the band pattern exactly as it was. Surfaces that want the
-// steps -- the floor -- push their own values; a wall or a visor, which nothing
-// walks on, is left alone.
-uniform float mid_threshold = 0.04706;
-uniform float thick_threshold = 0.04706;
-uniform float slip_threshold = 0.04706;
 uniform bool paint_only = false;
-uniform bool fine_contours = false;
-uniform bool shared_splat_finish = false;
 uniform sampler2D contour_texture : filter_linear, repeat_disable, hint_default_black;
 uniform bool paved = false;
 uniform bool wall_face = false;
@@ -96,33 +41,15 @@ void fragment() {
 	vec2 grain_footprint = fwidth(grains);
 	vec2 mask_uv = UV * mask_uv_scale + mask_uv_offset;
 	float coverage = festival_before_attack ? 0.0 : texture(mask_texture, mask_uv).r;
-	float fill = fine_contours && !festival_before_attack ? stain_contour(contour_texture, mask_uv) : step(paint_threshold, coverage);
+	float fill = festival_before_attack ? 0.0 : stain_contour(contour_texture, mask_uv);
 	vec3 stain_position = paved ? vec3(pavement_position.x, 0.0, pavement_position.y) : surface_position;
-	vec2 stain_surface = vec2(fill, 0.0);
-	if (shared_splat_finish && !fine_contours && coverage > 0.0) {
-		stain_surface = sauce_outline(mask_texture, mask_uv, textureSize(mask_texture, 0), stain_position, false, -1);
-		fill = stain_surface.x;
-	}
 	bool painted = fill > 0.0;
 	if (paint_only && fill < 0.50) {
 		discard;
 	}
 
-	vec2 mask_position = vec2(0.0);
-	ivec2 mask_size = ivec2(1);
-	float own = 0.0;
-	int kind = 0;
-	if (painted && !shared_splat_finish) {
-		mask_size = textureSize(mask_texture, 0);
-		mask_position = mask_uv * vec2(mask_size);
-		ivec2 cell = sauce_mask_cell(ivec2(floor(mask_position)), mask_size, false);
-		own = sauce_mask_byte(mask_texture, cell);
-		kind = int(sauce_mask_kind(mask_texture, mask_position, mask_size, false, own));
-	}
-	bool ketchup = kind == 2;
-
 	vec3 clean = clean_color.rgb;
-	if (paved && (fill < 1.0 || ketchup || (shared_splat_finish && painted && !paint_only))) {
+	if (paved && (fill < 1.0 || !paint_only)) {
 		vec2 brick = pavement_position / brick_size;
 		float stagger = mod(floor(brick.y), 2.0) * 0.5;
 		brick.x += stagger;
@@ -157,10 +84,10 @@ void fragment() {
 	}
 	ALBEDO = clean;
 	ROUGHNESS = clean_roughness;
-	if (painted && shared_splat_finish) {
+	if (painted) {
 		ivec2 size = textureSize(mask_texture, 0);
 		vec3 sauces = sauce_mask_blend(mask_texture, mask_uv * vec2(size), size);
-		vec3 paste = sauce_splat_albedo(stain_position, stain_surface, coverage, sauces,
+		vec3 paste = sauce_splat_albedo(stain_position, fill, coverage, sauces,
 			paved ? 0.57 : KETCHUP_COATING_GAIN, paved ? 0.76 : 1.0);
 		if (sauces.y > 0.0 && dot(VERTEX, VERTEX) < 2304.0) {
 			float grain = sauce_mustard_grain(grains * 0.52, grain_footprint * 0.52);
@@ -173,71 +100,6 @@ void fragment() {
 		}
 		ROUGHNESS = mix(clean_roughness, ketchup_roughness(fill), fill);
 		SPECULAR = mix(0.5, paved ? 0.29 : KETCHUP_COATING_SPECULAR, fill);
-	}
-	if (painted && !shared_splat_finish && !ketchup) {
-		bool near_detail = dot(VERTEX, VERTEX) < 2304.0;
-		float base_roughness = sauce_coating_roughness(kind, mayo_roughness);
-		float rough;
-		if (kind == 1) {
-			// Filter over neighbouring mask texels, then shade at the grain scale.
-			// The packed thickness and the stain contour still drive gameplay and coverage.
-			float coats = max(0.0, coverage * 63.75 - 0.25);
-			float buildup = coats / (coats + 3.0);
-			ALBEDO = sauce_pigment(kind) * (1.0 - 0.065 * buildup);
-			if (near_detail) {
-				float grain = sauce_mustard_grain(grains * 1.35, grain_footprint * 1.35);
-				ALBEDO *= 1.0 - mix(0.34, 0.41, buildup) * grain;
-				if (!fine_contours) {
-					ALBEDO *= 1.0 - 0.32 * sauce_ink(coverage, paint_threshold);
-				}
-			}
-			rough = mix(base_roughness, 0.42, buildup);
-		} else {
-			float thickness = fine_contours ? coverage : own / 255.0;
-			float mid = fine_contours ? smoothstep(mid_threshold - 0.008, mid_threshold + 0.008, thickness) : step(mid_threshold, thickness);
-			float thick = fine_contours ? smoothstep(thick_threshold - 0.008, thick_threshold + 0.008, thickness) : step(thick_threshold, thickness);
-			float deep = fine_contours ? smoothstep(slip_threshold - 0.008, slip_threshold + 0.008, thickness) : step(slip_threshold, thickness);
-			vec3 pigment = sauce_coating_pigment(kind, mayo_color.rgb);
-			pigment = mix(pigment, mayo_color_mid.rgb, mid);
-			pigment = mix(pigment, mayo_color_thick.rgb, thick);
-			ALBEDO = mix(pigment, deep_color.rgb, deep);
-			rough = mix(base_roughness, deep_roughness, 0.3 * mid);
-			rough = mix(rough, mix(base_roughness, deep_roughness, 0.6), thick);
-			rough = mix(rough, deep_roughness, deep);
-			if (near_detail && !fine_contours) {
-				ALBEDO = sauce_toon_finish(ALBEDO, coverage, paint_threshold, mask_position + mask_cell_origin);
-			}
-		}
-		float visible_fill = paint_only ? 1.0 : fill;
-		ALBEDO = mix(clean, ALBEDO, visible_fill);
-		ROUGHNESS = mix(clean_roughness, rough, visible_fill);
-	}
-	if (ketchup) {
-		vec3 position = paved ? vec3(pavement_position.x, 0.0, pavement_position.y) : surface_position;
-		vec2 surface = fine_contours ? vec2(fill, 0.0) : ketchup_surface(mask_texture, mask_uv, mask_size, position, false);
-		float ketchup_fill = surface.x;
-		vec3 paste = ketchup_albedo(position, surface, coverage) * (paved ? 0.57 : KETCHUP_COATING_GAIN);
-		if (paint_only) {
-			if (ketchup_fill < 0.5) {
-				discard;
-			}
-			ALBEDO = paste;
-		} else {
-			ALBEDO = mix(clean, paste, ketchup_fill * 0.96);
-		}
-		if (wall_face) {
-			EMISSION = paste * (ketchup_fill * KETCHUP_COATING_EMISSION);
-		}
-		ROUGHNESS = mix(clean_roughness, ketchup_roughness(ketchup_fill), ketchup_fill);
-		SPECULAR = mix(0.5, paved ? 0.29 : KETCHUP_COATING_SPECULAR, ketchup_fill);
-	}
-	if (paved && painted && !shared_splat_finish && kind == 0) {
-		float wetness = fine_contours ? smoothstep(2.5, 3.5, coverage * 63.75) : step(3.0, floor(own / 4.0));
-		if (wetness > 0.0) {
-			float stripe = smoothstep(0.55, 0.72, sin((pavement_position.x + pavement_position.y) * 9.0));
-			ALBEDO = mix(ALBEDO, vec3(0.95, 0.72, 0.15), stripe * wetness * 0.16);
-			ROUGHNESS = mix(ROUGHNESS, min(ROUGHNESS, 0.12), wetness);
-		}
 	}
 	METALLIC = 0.0;
 }

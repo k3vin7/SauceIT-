@@ -314,19 +314,6 @@ func _run() -> void:
 		ContaminationGrid.KIND_MAYO, incoming)
 	_check(self_visor.painted_cell_count() > 0, "a returning hit through the lens did not fog it")
 
-	# --- one splat is enough to be drawn, on every kind of surface ---
-	# The mask holds a thickness now, 0 to 255, where it used to hold a painted
-	# flag that was either 0 or 255. Every shader that cut at 0.5 kept working
-	# the day that changed and quietly started needing about **128** hits on a
-	# cell before it drew any of them -- which does not look like a threshold,
-	# it looks like sauce going straight through. The floor was moved over and
-	# the body, the glasses, the roofs and the monster overlay were not.
-	#
-	# So: for every material that reads one of these masks, one deposit has to
-	# clear its threshold.
-	# One layer as the texture reads it: shifted up past the sauce bits, the
-	# same way every threshold it is compared against is.
-	var deposit := float(1 << ContaminationGrid.KIND_BITS) / 255.0
 	var surfaces := {
 		"a body": load("res://scripts/body_contamination.gdshader"),
 		"the glasses on screen": load("res://scripts/visor_overlay.gdshader"),
@@ -339,26 +326,13 @@ func _run() -> void:
 		"the monster overlay": load("res://scripts/enemy_contamination_overlay.gdshader"),
 		"the floor and walls": load("res://scripts/contamination.gdshader"),
 	}
-	var blind: Array[String] = []
-	for where in surfaces.keys():
-		# Read out of the shader source. Not off a material, which only reports
-		# parameters somebody has explicitly set, and not off the rendering
-		# server, which has no compiled shader to ask in a headless run. The
-		# value written in the file is the thing being checked anyway.
+	for where in surfaces:
 		var shader: Shader = surfaces[where]
-		var declaration := RegEx.new()
-		declaration.compile("uniform\\s+float\\s+paint_threshold\\s*=\\s*([0-9.]+)")
-		var found := declaration.search(shader.code)
-		if found == null:
-			blind.push_back("%s (declares no paint_threshold)" % where)
-			continue
-		var cut := float(found.get_string(1))
-		print("  %-20s draws a cell from %.5f, one splat leaves %.5f" % [
-			where, cut, deposit])
-		if cut > deposit:
-			blind.push_back("%s (needs %.0f hits)" % [where, cut / deposit])
-	_check(blind.is_empty(),
-		"a single splat is invisible on %s" % str(blind))
+		var shader_source := shader.code
+		if shader_source.contains("visor_surface.gdshaderinc"):
+			shader_source = FileAccess.get_file_as_string("res://scripts/visor_surface.gdshaderinc")
+		_check(shader_source.contains("stain_contour(contour_texture,"),
+			"%s does not draw the filtered stain contour" % where)
 
 	_finish("MAYO_BODY_OK")
 

@@ -77,30 +77,30 @@ func run() -> void:
 	Input.action_press("run")
 	player._input(released)
 	check(not Input.is_action_pressed("run"), "rebound run key release remained held")
-	scene.play_support._update_aim_feedback()
+	scene._sauce_aim_feedback._update_aim_feedback()
 	# Explicitly build the grenade trajectory; it must never draw a landing marker.
 	var slots: Array = scene.item_slots(player.peer_id)
 	slots[1] = 1
 	scene._item_selected[player.peer_id] = 1
 	# Only while the throw is being charged: a tomato merely held shows no line.
 	scene._tomato_charge_started.erase(player.peer_id)
-	scene.play_support._update_arc(player.global_position + Vector3.UP, Vector3.FORWARD)
+	scene._sauce_aim_feedback._update_arc(player.global_position + Vector3.UP, Vector3.FORWARD)
 	check(scene._crosshair.trajectory_segments.is_empty(), "throw trajectory shown before charging")
 	scene._tomato_charge_started[player.peer_id] = Time.get_ticks_msec() - 400
-	scene.play_support._update_arc(player.global_position + Vector3.UP, Vector3.FORWARD)
+	scene._sauce_aim_feedback._update_arc(player.global_position + Vector3.UP, Vector3.FORWARD)
 	check(not scene._crosshair.trajectory_segments.is_empty(), "throw trajectory missing")
 	scene._tomato_charge_started.erase(player.peer_id)
 	scene._crosshair.effective_range = true
-	scene.play_support._update_aim_feedback()
+	scene._sauce_aim_feedback._update_aim_feedback()
 	check(not scene._crosshair.effective_range, "tomato slot displayed bottle range feedback")
 	scene._item_selected[player.peer_id] = 2
 	scene._crosshair.effective_range = true
-	scene.play_support._update_aim_feedback()
+	scene._sauce_aim_feedback._update_aim_feedback()
 	check(not scene._crosshair.effective_range, "empty slot displayed bottle range feedback")
 	scene._item_selected[player.peer_id] = 0
 	scene._hose_users[0] = player.peer_id
 	scene._crosshair.effective_range = true
-	scene.play_support._update_aim_feedback()
+	scene._sauce_aim_feedback._update_aim_feedback()
 	check(not scene._crosshair.effective_range, "hose displayed bottle range feedback")
 	scene._hose_users.clear()
 	var legacy = load("res://scripts/key_legend.gd").new()
