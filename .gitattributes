@@ -1,0 +1,2 @@
+# 모든 텍스트 파일을 LF로 통일 (Godot 에디터가 LF로 저장함)
+* text=auto eol=lf
