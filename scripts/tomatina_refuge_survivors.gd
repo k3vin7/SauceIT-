@@ -1,6 +1,6 @@
 extends Node3D
 
-const GUEST := preload("res://assets/characters/Stage2_FestivalGuest/Stage2_FestivalGuest.glb")
+const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
 const REFUGE := preload("res://scripts/tomatina_refuge.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 const DOCTOR := preload("res://scripts/doctor_dialogue.gd")
@@ -11,8 +11,8 @@ const SAUCE_HIT_LAYER := 1 << 17
 ## deeper than the torso, so sauce coming in from the side lands near where it
 ## is seen to) and
 ## from the seat to the top of the head, centred on the torso.
-const SAUCE_BOX := Vector3(1.1, 0.6, 1.72)
-const SAUCE_BOX_CENTRE := Vector3(0.0, 1.13, 0.0)
+const SAUCE_BOX := Vector3(1.8, 1.5, 2.6)
+const SAUCE_BOX_CENTRE := Vector3(0.0, 1.17, 0.0)
 ## The shirt, trousers and skin wear the spatter shader, which is drawn after
 ## the sauce overlay: without this the sauce showed only on the hair, the eyes
 ## and the mouth, which do not.
@@ -22,11 +22,11 @@ const ANIMATION_DISTANCE_SQUARED := 24.0 ** 2
 const BENCH_SIZE := Vector3(1.83, 0.57, 0.76)
 const BENCH_CENTRE := Vector3(0, 0.285, -0.16)
 const WRAPS := {
-	"wrist": ["Fore.R", 0.21, 0.128, 0.14],
-	"arm": ["Upper.L", 0.24, 0.156, 0.21],
+	"wrist": ["Fore.R", 0.15, 0.095, 0.11],
+	"arm": ["Upper.L", 0.17, 0.121, 0.16],
 	"knee": ["Shin.R", 0.035, 0.201, 0.23],
-	"head": ["Head", 0.65, 0.47, 0.085],
-	"shoulder": ["Upper.R", 0.075, 0.205, 0.18],
+	"head": ["Head", 0.35, 0.25, 0.064],
+	"shoulder": ["Upper.R", 0.075, 0.143, 0.15],
 	"ankle": ["Shin.L", 0.28, 0.165, 0.15],
 }
 const CUES := DOCTOR.VoiceCue
@@ -140,6 +140,8 @@ class Survivor extends Node3D:
 	var sauce_target: TomatinaVictimCorpse
 
 	func talk_point() -> Vector3:
+		if is_instance_valid(skeleton) and head_bone >= 0:
+			return skeleton.to_global(skeleton.get_bone_global_pose(head_bone).origin) + Vector3.UP * .22
 		return global_position + Vector3.UP * 1.63
 
 	func in_reach(at: Vector3) -> bool:
@@ -205,6 +207,8 @@ func build_room(room: Rect2i, index: int) -> void:
 		var view := survivor.find_child("GuestBody", true, false) as MeshInstance3D
 		if view != null and survivor.sauce_target != null:
 			survivor.sauce_target.attach_view(view)
+			survivor.sauce_target.use_character_collision(survivor.skeleton)
+			survivor.sauce_target.show_both_sides(true)
 			survivor.sauce_target.lift_stain(STAIN_LIFT)
 	_room_people[index] = indices
 
@@ -222,6 +226,7 @@ func _build_sauce_target(survivor: Survivor, id: int) -> void:
 	# Across, front to back, and head to seat: the box's top face is the front.
 	target.size = SAUCE_BOX
 	target.paint_only = true
+	target.lazy_paint = true
 	target.visible_surface = false
 	target.cell_size = world.grid_cell_size
 	target.brush_radius = world.contamination_brush_radius
@@ -269,8 +274,10 @@ static func _bake_bench(kit_x: float) -> ArrayMesh:
 
 
 func _build_guest(survivor: Survivor, side: int) -> void:
-	var guest := GUEST.instantiate() as Node3D
-	guest.position = Vector3(0, -0.22, -0.13)
+	var identity: Array = HUMAN_CAST.REFUGE_CAST[survivor.person.name]
+	var guest := HUMAN_CAST.make(identity[0], identity[1])
+	guest.name = "Guest_" + String(survivor.person.name)
+	guest.position = Vector3(0, -0.55, -0.13)
 	for prop_name in ["BeerMug", "FireHelmet"]:
 		var prop := guest.find_child(prop_name, true, false) as Node3D
 		if prop != null:
@@ -284,13 +291,14 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 		var stain_zone := -1
 		match original.resource_name:
 			"Shirt":
-				tint = Color(survivor.person.shirt)
+				tint = original.albedo_color
 				stain_zone = 0
 			"Trousers":
 				tint = original.albedo_color
 				stain_zone = 1
 			"Skin":
-				tint = skin
+				tint = original.albedo_color
+				skin = tint
 				stain_zone = 2
 			"Cheeks":
 				tint = skin.lerp(Color("b47667"), 0.3)
@@ -311,9 +319,7 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 		mesh.set_surface_override_material(surface, material)
 	survivor.add_child(guest)
 	var animation := guest.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	animation.play(&"TomatoHit")
-	animation.seek(8.0 / 24.0, true)
-	animation.pause()
+	animation.stop()
 	var skeleton := guest.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	survivor.skeleton = skeleton
 	survivor.body_bone = skeleton.find_bone("Body")
@@ -327,10 +333,11 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 	var bone_name: String = dressing[0]
 	var injured := "L" if bone_name.ends_with(".L") else "R"
 	for leg in ["L", "R"]:
-		_pose(skeleton, skeleton.find_bone("Thigh." + leg), -82.0 if leg == injured else -74.0)
-		_pose(skeleton, skeleton.find_bone("Shin." + leg), 83.0 if leg == injured else 78.0)
-		_pose(skeleton, skeleton.find_bone("Upper." + leg), -20.0 if leg == injured else -12.0)
-		_pose(skeleton, skeleton.find_bone("Fore." + leg), -51.0 if leg == injured else -28.0)
+		var leg_relax := 3.0 * posmod(side + survivor.room_index, 3)
+		_pose(skeleton, skeleton.find_bone("Thigh." + leg), -82.0 if leg == injured else -74.0 - leg_relax)
+		_pose(skeleton, skeleton.find_bone("Shin." + leg), 83.0 if leg == injured else 78.0 + leg_relax)
+		_pose(skeleton, skeleton.find_bone("Upper." + leg), -23.0 if leg == injured else -10.0 - leg_relax)
+		_pose(skeleton, skeleton.find_bone("Fore." + leg), -51.0 if leg == injured else -26.0 - leg_relax)
 		var eye := skeleton.find_bone("Eye." + leg)
 		var eye_scale := skeleton.get_bone_pose_scale(eye)
 		eye_scale.y = 0.64
@@ -339,6 +346,8 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 	_pose(skeleton, survivor.head_bone, 6.0 if side == 0 else 11.0)
 	survivor.head_rest = skeleton.get_bone_pose_rotation(survivor.head_bone)
 	survivor.mouth_rest = skeleton.get_bone_pose_scale(survivor.mouth_bone)
+	survivor.mouth_rest.y = .38
+	skeleton.set_bone_pose_scale(survivor.mouth_bone, survivor.mouth_rest)
 	var attachment := BoneAttachment3D.new()
 	attachment.bone_name = bone_name
 	skeleton.add_child(attachment)
@@ -353,7 +362,8 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 	wrap.mesh = gauze
 	wrap.position.y = dressing[1]
 	if survivor.person.injury == "head":
-		wrap.scale.z = 0.88
+		wrap.scale.z = 0.91
+		wrap.position.z = -0.025
 	attachment.add_child(wrap)
 
 
@@ -434,6 +444,7 @@ func talk(index: int) -> bool:
 	_thanks.hide()
 	_seconds = clampf(3.4 + _line.text.length() * 0.082, 4.0, 8.0)
 	survivor.replying = minf(_seconds - 1.0, 1.2 + _line.text.length() * 0.055)
+	survivor.phase = 0.0
 	_panel.show()
 	_play_voice(survivor, cue, 1.0 if _page <= 0 else 0.98)
 	return reacts or _page == 0
@@ -541,7 +552,9 @@ func _process(delta: float) -> void:
 			else:
 				survivor.replying -= delta
 				var jaw := survivor.mouth_rest
-				jaw.y += 0.18 * (1.0 + sin(survivor.phase * 18.0))
+				var syllable := pow(maxf(0.0, sin(survivor.phase * 16.0)), .72)
+				jaw.y += .32 * syllable
 				survivor.skeleton.set_bone_pose_scale(survivor.mouth_bone, jaw)
 		survivor.skeleton.set_bone_pose_rotation(survivor.head_bone,
 			survivor.head_rest * Quaternion(Vector3.RIGHT, -0.085 if survivor.replying > 0.0 else breathing * 0.023))
+		survivor.sauce_target.update_character_collision()

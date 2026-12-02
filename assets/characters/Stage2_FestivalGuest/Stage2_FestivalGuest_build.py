@@ -1,8 +1,14 @@
-"""Build the rounded Tomatina guest, its actions, and three static fallen poses."""
+"""Rig the approved Texas Fair character surfaces for Tomatina.
+
+Existing Tomatina action timing, attachment sockets and bone names are the
+reference for this reskin. The same approved face, hair and clothing meshes
+are built upright and are paired with jointed limbs and a moving mouth.
+"""
+import importlib.util
 import math
+import sys
 from pathlib import Path
 
-import bmesh
 import bpy
 from mathutils import Euler, Quaternion, Vector
 
@@ -10,6 +16,97 @@ from mathutils import Euler, Quaternion, Vector
 OUT = Path(__file__).resolve().parent
 NAME = "Stage2_FestivalGuest"
 FPS = 24
+arguments = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
+PROFILE = arguments[0] if arguments else "Man"
+LOOK = int(arguments[1]) - 1 if len(arguments)>1 else 0
+sys.dont_write_bytecode = True
+source = OUT.parents[1] / "props" / "Stage3_TexasFair" / "Stage3_TexasFair_build.py"
+spec = importlib.util.spec_from_file_location("approved_fair_characters", source)
+fair = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fair)
+APPROVED_COLORS = dict(zip(("Shirt","Trousers","Skin","Hair","Scarf"),fair.guest_colors(PROFILE,LOOK)))
+FRINGED_BOB = PROFILE == "Woman" and LOOK == 2
+
+
+def round_guest_surface(at, radii, color, sides=10):
+    # The previous hips and skirt were closed ovals. The rigged trousers
+    # provide the lower silhouette, including the narrow fabric fork.
+    if at in ((0, -.15, .213), (0, .27, .175), (0, .41, .204), (0, .42, .211)):
+        return
+    x, z, y = at
+    width, depth, height = radii
+    if radii == (.052, .075, .069):
+        # The ear meets the side of the head below the hairline.
+        x *= .91 if FRINGED_BOB else .99
+        z += .049
+        y -= .017
+        width, depth, height = (.025, .057, .037) if FRINGED_BOB else (.036, .057, .042)
+    elif depth == .203 and height == .238:
+        hair_cap(z + .137, color)
+        return
+    elif depth == .187 and height == .122:
+        # Keep the side lock in front of the ear instead of across it.
+        y += .041
+        width *= .76
+    rings = []
+    for row in range(1, 16):
+        angle = math.pi * row / 16
+        radius = math.sin(angle)
+        rings.append((y - height * math.cos(angle), x, z, width * radius, depth * radius))
+    fair.mascot_loft(rings, color, max(20, sides * 2))
+
+
+def hair_cap(head_center, color):
+    """Follow the skull from its crown to the temple and nape."""
+    head_width, head_length = fair.GUEST_BUILDS[PROFILE][LOOK][-2:]
+    front_volume = .215 + LOOK * .009
+    segments, layers = 40, 12
+    vertices = [(0, head_center - head_length - .020, .235)]
+    faces = []
+    for layer in range(1, layers + 2):
+        for side in range(segments):
+            azimuth = math.tau * side / segments
+            front = math.sin(azimuth)
+            side_cut = (1.0 - front * front) ** 3
+            edge = 1.70 - .36 * front - .34 * side_cut
+            if FRINGED_BOB:
+                edge = 1.90 - .45 * front
+            elif PROFILE in ("Woman", "Girl", "Grandmother"):
+                edge += .10 * (1.0 - front * front)
+            latitude = edge * min(layer, layers) / layers
+            rim = .94 if layer > layers else 1.0
+            radial = math.sin(latitude) * rim
+            vertices.append(((head_width + .018) * radial * math.cos(azimuth),
+                             head_center - (head_length + .020) * math.cos(latitude) * rim,
+                             .235 + (front_volume + .017) * radial * front))
+    for side in range(segments):
+        nxt = (side + 1) % segments
+        faces.append((0, 1 + nxt, 1 + side))
+        for layer in range(layers):
+            a = 1 + layer * segments
+            b = a + segments
+            faces.append((a + side, a + nxt, b + nxt, b + side))
+    fair.mesh(vertices, faces, color)
+
+
+fair.guest_oval = round_guest_surface
+
+
+def face_space(point):
+    x,y,z=point
+    return (x*.49, (y+.397)*.46-.215, 1.92+(z-2.056)*.51)
+
+
+def sculpt(point):
+    """Lengthen the legs and torso in bind space, including their joints."""
+    x,y,z = point
+    if z <= .92:
+        return (x*.94,y,z*(1.26/.92))
+    if z <= 1.58:
+        return (x*.94,y,1.26+(z-.92)*(0.77/.66))
+    return (x*.94,y,2.03+(z-1.58)*.90)
+
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.filepaths.file_preview_type = "NONE"
 scene = bpy.context.scene
@@ -30,10 +127,10 @@ def material(name, hex_color):
 
 
 palette = {name: material(name, color) for name, color in {
-    "Skin": "dc9a70", "Cheeks": "e68c6d", "Hair": "482a24", "Shirt": "f7e4c3",
-    "Trousers": "384958", "Shoes": "62392b", "Scarf": "bd342d",
+    **{role:fair.PALETTE[tint] for role,tint in APPROVED_COLORS.items()},
+    "Shoes": fair.PALETTE["wood_dark"],
     "Eyes": "fff9ea", "Pupils": "201916", "Mouth": "3d1824", "Lip": "a65e48",
-    "Tongue": "d64c5f", "Trim": "aa683d",
+    "Tongue": "d64c5f", "Trim": "81654b",
     "Beer": "c57b24", "Foam": "fff1ce", "Cup": "854523",
     "Helmet": "cba032", "Visor": "58422c", "Badge": "f2dca1",
 }.items()}
@@ -48,7 +145,9 @@ bpy.ops.object.mode_set(mode="EDIT")
 
 def bone(name, head, tail, parent=None, connected=False):
     item = arm.edit_bones.new(name)
-    item.head, item.tail = head, tail
+    if name.startswith(("Mouth","Eye.","Pupil.","Brow.")):
+        head,tail=face_space(head),face_space(tail)
+    item.head, item.tail = sculpt(head), sculpt(tail)
     if parent:
         item.parent = arm.edit_bones[parent]
         item.use_connect = connected
@@ -83,11 +182,19 @@ parts = []
 
 
 def skin(obj, color, joint):
-    obj.data.materials.append(palette[color])
+    if color:
+        obj.data.materials.append(palette[color])
+    hard = {"Trim","Helmet","Visor","Badge","Beer","Cup","iron","steel","gold","cream_dark"}
     for polygon in obj.data.polygons:
-        polygon.use_smooth = True
+        name = obj.data.materials[polygon.material_index].name
+        polygon.use_smooth = name not in hard
     layer = obj.data.color_attributes.new(name="Color", type="FLOAT_COLOR", domain="POINT")
-    layer.data.foreach_set("color", list(palette[color].diffuse_color) * len(obj.data.vertices))
+    colors=[(1,1,1,1)]*len(obj.data.vertices)
+    for polygon in obj.data.polygons:
+        tint=obj.data.materials[polygon.material_index].diffuse_color
+        for vertex in polygon.vertices:
+            colors[vertex]=tuple(tint)
+    layer.data.foreach_set("color", [value for tint in colors for value in tint])
     obj.vertex_groups.new(name=joint).add(list(range(len(obj.data.vertices))), 1, "REPLACE")
     modifier = obj.modifiers.new("Festival rig", "ARMATURE")
     modifier.object = rig
@@ -118,14 +225,14 @@ def ellipse(z, width, depth, y, segments, x=0):
              y + math.sin(i * math.tau / segments) * depth, z) for i in range(segments)]
 
 
-def rings(name, profiles, color, joint, segments=32):
+def rings(name, profiles, color, joint, segments=14):
     """(height, half width, half depth, forward/back centre) from bottom to top."""
     return loft(name, [ellipse(*profile, segments) for profile in profiles], color, joint)
 
 
 def limb(name, sections, color, upper, lower):
     """Skin a continuous limb with a short transition around the bend."""
-    count = 24
+    count = 16
     obj = loft(name, [ellipse(z, width, depth, y, count, x)
                       for z, width, depth, x, y, _ in sections], color, upper)
     upper_weights = obj.vertex_groups[upper]
@@ -138,8 +245,8 @@ def limb(name, sections, color, upper, lower):
             lower_weights.add(indices, weight, "REPLACE")
 
 
-def oval(name, at, size, color, joint, angle=0, segments=24):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=16)
+def oval(name, at, size, color, joint, angle=0, segments=16):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=12)
     obj = bpy.context.object
     obj.name = name
     rotation = Euler((0, angle, 0)).to_matrix()
@@ -148,98 +255,165 @@ def oval(name, at, size, color, joint, angle=0, segments=24):
     return skin(obj, color, joint)
 
 
-rings("High waisted trousers", [(.68,.24,.25,.025), (.73,.37,.31,.022),
-    (.83,.47,.34,.02), (.99,.47,.35,.02), (1.075,.40,.32,.02)], "Trousers", "Body")
-rings("Round festival pullover", [(.8,.30,.24,.026), (.84,.428,.315,.019),
-    (.94,.52,.373,.009), (1.09,.55,.403,-.003), (1.26,.555,.407,0),
-    (1.42,.531,.392,.011), (1.55,.489,.367,.015), (1.64,.42,.322,.017),
-    (1.72,.31,.271,.026)], "Shirt", "Body", 40)
-head_profile = [(1.485,.258,.25,-.006), (1.55,.362,.331,-.014),
-    (1.65,.461,.389,-.022), (1.76,.522,.414,-.023), (1.9,.54,.425,-.017),
-    (2.05,.523,.428,-.004), (2.18,.482,.403,.014), (2.29,.398,.354,.024),
-    (2.38,.271,.266,.041), (2.425,.137,.151,.05), (2.445,.018,.022,.055)]
+def approved_part(name, joint, build, transform):
+    with fair.district(name):
+        build()
+    vertices, faces, colors = fair.BATCHES.pop(name)
+    data = bpy.data.meshes.new(name)
+    data.from_pydata([transform(point) for point in vertices], [], faces)
+    assert not data.validate(verbose=False)
+    slots = list(dict.fromkeys(colors))
+    for color in slots:
+        role = next((role for role, tint in APPROVED_COLORS.items() if tint==color), None)
+        if role is not None:
+            data.materials.append(palette[role])
+        else:
+            data.materials.append(bpy.data.materials.get(color) or material(color,fair.PALETTE[color]))
+    for polygon,color in zip(data.polygons,colors):
+        polygon.material_index=slots.index(color)
+    data.update()
+    obj=bpy.data.objects.new(name,data)
+    scene.collection.objects.link(obj)
+    skin(obj,None,joint)
 
 
-def head_widths(height):
-    for low, high in zip(head_profile, head_profile[1:]):
-        if height <= high[0]:
-            t = (height - low[0]) / (high[0] - low[0])
-            return tuple(a + t * (b - a) for a, b in zip(low[1:], high[1:]))
-    return head_profile[-1][1:]
+def outfit_proportions(point):
+    x, length, depth = point
+    hip_blend = min(1.0, max(0.0, (.18 - length) / .59))
+    return (x * (1.01 - hip_blend * .16), -(depth - .213) * (.97 - hip_blend * .12),
+            max(1.04, 1.23 + (length - .15) * .96))
 
 
-def rounded_head():
-    # The scalp and face share one surface. The material boundary follows a
-    # wavy hairline instead of two overlapping skull meshes.
-    sides = 52
-    divided = 12
-    high_rows = 7
-    loops = []
-    for row in range(divided + high_rows + 1):
-        section = []
-        for index in range(sides):
-            angle = index * math.tau / sides
-            front = max(0, -math.sin(angle))
-            hairline = 2.111 + .195 * front**1.2 + .033 * front * math.cos(angle * 3.0 + .4)
-            if row <= divided:
-                t = row / divided
-                z = 1.485 + (hairline - 1.485) * t
+shirt,trousers,skin_tint,hair,accent=fair.guest_colors(PROFILE,LOOK)
+approved_part("Approved fair outfit","Body",
+              lambda:fair.guest_torso(PROFILE,LOOK,shirt,trousers,skin_tint,accent),
+              outfit_proportions)
+head_center=.87 if PROFILE in fair.CHILD_GUEST_ROLES else .96
+approved_part("Approved fair head","Head",
+              lambda:fair.guest_head(PROFILE,LOOK,0,skin_tint,hair,accent,animated=True),
+              lambda p:(p[0]*.93, -(p[2]-.235)*1.13,1.96+(p[1]-head_center)*1.04))
+
+chest,hip,_,_,_=fair.GUEST_BUILDS[PROFILE][LOOK]
+child=PROFILE in fair.CHILD_GUEST_ROLES
+arm_width=.097 if child else .106+chest*.02
+leg_width=hip*.51
+shoe_width=(.085,.098,.108)[LOOK] if child else (.103,.090,.123)[LOOK]
+waist_width = .225 + hip * .39
+rings("Tailored shirt", [
+    (1.025, waist_width * .79, .113, .010),
+    (1.065, waist_width * .86, .129, .007),
+    (1.13, chest * .83, .150, .010),
+    (1.27, chest * .92, .176, .013),
+    (1.43, chest, .183, .009),
+    (1.53, chest * .86, .151, .013),
+    (1.605, chest * .53, .115, .009),
+    (1.635, .112, .098, .008),
+], "Shirt", "Body", segments=24)
+
+
+def trousers_mesh():
+    count = 16
+    vertices, faces, weights = [], [], []
+
+    def ring(z, width, depth, x, y, group_weights):
+        start = len(vertices)
+        vertices.extend(ellipse(z, width, depth, y, count, x))
+        weights.extend([group_weights] * count)
+        return list(range(start, start + count))
+
+    def connect(lower, upper):
+        for i in range(count):
+            nxt = (i + 1) % count
+            faces.append((lower[i], lower[nxt], upper[nxt], upper[i]))
+
+    waist = ring(.93, waist_width, .129, 0, .012, {"Body": 1})
+    top = ring(1.075, waist_width * .86, .117, 0, .010, {"Body": 1})
+    connect(waist, top)
+    faces.append(tuple(top))
+
+    # Each thigh shares half of the waist and both share the fabric seam
+    # from the front rise, under the crotch, to the back rise.
+    fork = {4: waist[4], 12: waist[12]}
+    for i in range(5, 12):
+        angle = i * math.tau / count
+        fork[i] = len(vertices)
+        vertices.append((0, .012 + .129 * math.sin(angle), .93 + .112 * math.cos(angle)))
+        weights.append({"Body": .42, "Thigh.L": .29, "Thigh.R": .29})
+
+    profiles = [
+        (.194, .66, .72, .244, .004, 1), (.242, .85, .85, .241, .006, 1),
+        (.34, .95, .96, .235, .009, 1), (.443, .94, .98, .226, .012, .94),
+        (.521, .97, 1.0, .22, .015, .52), (.589, .99, 1.04, .218, .02, .1),
+        (.68, 1.06, 1.08, .214, .022, 0), (.773, 1.04, 1.06, .212, .024, 0),
+    ]
+    for side, sign in (("L", 1), ("R", -1)):
+        thigh, shin = "Thigh." + side, "Shin." + side
+        last = None
+        for z, width, depth, x, y, bend in profiles:
+            current = ring(z, width * leg_width, depth * leg_width, sign * x, y,
+                           {thigh: 1 - bend, shin: bend})
+            if last is None:
+                faces.append(tuple(reversed(current)))
             else:
-                t = (row - divided) / high_rows
-                z = hairline + (2.445 - hairline) * t
-            w, d, y = head_widths(z)
-            section.append((w * math.cos(angle), y + d * math.sin(angle), z))
-        loops.append(section)
-    obj = loft("Seamless head and scalp", loops, "Skin", "Head")
-    obj.data.materials.append(palette["Hair"])
-    for polygon in obj.data.polygons[1 + divided * sides:]:
-        polygon.material_index = 1
-    colors = obj.data.color_attributes["Color"].data
-    for vertex in range((divided + 1) * sides, len(colors)):
-        colors[vertex].color = palette["Hair"].diffuse_color
+                connect(last, current)
+            last = current
+        if sign > 0:
+            rise = [fork.get(i, waist[i]) for i in range(count)]
+        else:
+            rise = [waist[i] if 4 <= i <= 12 else fork[(8 - i) % count] for i in range(count)]
+        connect(last, rise)
+
+    mesh = bpy.data.meshes.new("Cut and sewn trousers")
+    mesh.from_pydata(vertices, [], faces)
+    assert not mesh.validate(verbose=False)
+    mesh.update()
+    obj = bpy.data.objects.new("Cut and sewn trousers", mesh)
+    scene.collection.objects.link(obj)
+    skin(obj, "Trousers", "Body")
+    obj.vertex_groups["Body"].remove(list(range(len(vertices))))
+    groups = {"Body": obj.vertex_groups["Body"]}
+    for side in ("L", "R"):
+        for joint in ("Thigh.", "Shin."):
+            groups[joint + side] = obj.vertex_groups.new(name=joint + side)
+    for index, influences in enumerate(weights):
+        for joint, weight in influences.items():
+            if weight:
+                groups[joint].add([index], weight, "REPLACE")
 
 
-rounded_head()
-# A flat knit band sits where the broad face meets the pullover.
-rings("Festival neckerchief", [(1.523,.405,.331,-.011), (1.548,.468,.373,-.019),
-    (1.586,.475,.387,-.021), (1.624,.455,.374,-.018)], "Scarf", "Body")
-oval("Kerchief knot", (.139,-.373,1.553), (.102,.067,.069), "Scarf", "Body")
-oval("Kerchief tail", (.177,-.39,1.466), (.065,.044,.12), "Scarf", "Body", -.46)
+trousers_mesh()
+
 for side, sign in (("L", 1), ("R", -1)):
-    oval("Ear." + side, (sign*.495,.017,1.941), (.090,.102,.117), "Skin", "Head")
-    oval("Cheek." + side, (sign*.298,-.338,1.867), (.097,.052,.052), "Cheeks", "Head")
-    oval("Eye socket." + side, (sign*.181,-.362,2.056), (.148,.088,.145), "Skin", "Head")
-    oval("Eye." + side, (sign*.182,-.388,2.056), (.134,.087,.132), "Eyes", "Eye."+side)
-    oval("Pupil." + side, (sign*.174,-.47,2.069), (.047,.022,.057), "Pupils", "Pupil."+side)
-    oval("Eye glint." + side, (sign*.174-.014,-.49,2.088), (.015,.008,.016), "Eyes", "Pupil."+side)
+    oval("Eye." + side, (sign*.182,-.395,2.056), (.111,.058,.069), "Eyes", "Eye."+side)
+    oval("Pupil." + side, (sign*.174,-.448,2.064), (.036,.015,.036), "Pupils", "Pupil."+side)
+    oval("Eye glint." + side, (sign*.174-.011,-.460,2.076), (.009,.007,.009), "Eyes", "Pupil."+side)
     oval("Brow." + side, (sign*.176,-.362,2.226), (.106,.042,.024), "Hair", "Brow."+side, .13*sign)
-    oval("Rolled sleeve." + side, (sign*.448,.009,1.379), (.185,.172,.223),
+    oval("Sleeve." + side, (sign*.367,.009,1.373), (arm_width*1.13,arm_width*1.09,.164),
          "Shirt", "Upper."+side, -.30*sign)
-    limb("Continuous arm." + side, [
+    arm_sections = [
         (.842,.079,.079,sign*.595,-.015,1), (.911,.11,.112,sign*.586,-.012,1),
         (1.03,.128,.123,sign*.57,-.009,1), (1.11,.133,.125,sign*.558,-.003,.91),
         (1.16,.131,.125,sign*.548,0,.48), (1.216,.134,.13,sign*.526,0,.1),
         (1.3,.146,.142,sign*.491,0,0), (1.401,.139,.136,sign*.45,.002,0),
         (1.466,.089,.092,sign*.423,0,0),
-    ], "Skin", "Upper."+side, "Fore."+side)
-    oval("Mitten." + side, (sign*.59,-.015,.87), (.134,.118,.135), "Skin", "Hand."+side)
-    oval("Thumb." + side, (sign*.525,-.087,.898), (.061,.061,.084), "Skin", "Hand."+side)
-    limb("Trouser leg." + side, [
-        (.194,.123,.134,sign*.244,.004,1), (.242,.157,.158,sign*.241,.006,1),
-        (.34,.175,.177,sign*.235,.009,1), (.443,.174,.182,sign*.226,.012,.94),
-        (.521,.179,.185,sign*.22,.015,.52), (.589,.183,.192,sign*.218,.02,.1),
-        (.68,.195,.21,sign*.214,.022,0), (.796,.197,.221,sign*.212,.024,0),
-        (.897,.166,.184,sign*.211,.018,0),
-    ], "Trousers", "Thigh."+side, "Shin."+side)
-    oval("Boot sole." + side, (sign*.247,-.08,.073), (.176,.265,.073), "Trim", "Foot."+side)
-    oval("Boot." + side, (sign*.247,-.076,.161), (.171,.244,.144), "Shoes", "Foot."+side)
-oval("Button nose", (0,-.409,1.985), (.073,.084,.064), "Skin", "Head")
+    ]
+    limb("Continuous arm." + side,
+         [(z,w*arm_width/.145,d*arm_width/.145,x-sign*.085*max(0,(z-1.16)/.306),y,weight)
+          for z,w,d,x,y,weight in arm_sections],
+         "Shirt" if PROFILE in ("Cook","Grandmother","Grandfather") or LOOK==2 else "Skin",
+         "Upper."+side, "Fore."+side)
+    oval("Hand." + side, (sign*.59,-.025,.858), (.070,.059,.097), "Skin", "Hand."+side)
+    oval("Thumb." + side, (sign*.547,-.060,.898), (.035,.036,.056), "Skin", "Hand."+side)
+    oval("Shoe sole." + side, (sign*.247,-.08,.046),
+         (shoe_width*.94,.157,.045), "Trim", "Foot."+side)
+    oval("Shoe." + side, (sign*.247,-.076,.125),
+         (shoe_width*.94,.166,.095), "Shoes", "Foot."+side)
 
 
 def mouth():
     # The front edge follows the cheek curve. Rings turn inward to form a
     # dark concave cavity whose inner wall holds the teeth and tongue.
-    count = 36
+    count = 20
     profile = [(1.12,-.401), (1.04,-.482), (.92,-.515), (.77,-.505),
                (.58,-.489), (.21,-.473), (.045,-.466)]
     verts, faces = [], []
@@ -304,6 +478,14 @@ def join(objects, name):
     bpy.context.object.name = name
     return bpy.context.object
 
+
+for part in parts:
+    joint = part.vertex_groups[0].name
+    for vertex in part.data.vertices:
+        point = vertex.co
+        if joint.startswith(("Mouth", "Eye.", "Pupil.", "Brow.")):
+            point = face_space(point)
+        vertex.co = sculpt(point)
 
 body = join(parts[:cup_start], "GuestBody")
 mug = join(parts[cup_start:helmet_start], "BeerMug")
@@ -398,15 +580,17 @@ for frame, upper, fore, head in [(0,-21,-39,0), (13,-37,-87,4),
 # follows the hand, so the lift into this pose can be edited as regular keys.
 shoulder, rest_elbow, rest_wrist = [
     rig.data.bones[name].head_local for name in ("Upper.R", "Fore.R", "Hand.R")]
-wrist = Vector((-.190, -.475, 1.680))
-reach = wrist - shoulder
+wrist = Vector(sculpt((-.190, -.343, 1.655)))
 upper_length = (rest_elbow - shoulder).length
 fore_length = (rest_wrist - rest_elbow).length
+reach = wrist - shoulder
+reach = reach.normalized() * min(reach.length, upper_length + fore_length - .006)
+wrist = shoulder + reach
 along = (upper_length**2 - fore_length**2 + reach.length_squared) / (2 * reach.length)
 heading = reach.normalized()
 bend = Vector((-.65, 0, -.8))
 bend = (bend - heading * bend.dot(heading)).normalized()
-elbow = shoulder + heading * along + bend * math.sqrt(upper_length**2 - along**2)
+elbow = shoulder + heading * along + bend * math.sqrt(max(0.0, upper_length**2 - along**2))
 upper_aim = (rest_elbow - shoulder).rotation_difference(elbow - shoulder)
 lower_aim = (upper_aim @ (rest_wrist - rest_elbow)).rotation_difference(wrist - elbow) @ upper_aim
 cup_tilt = Euler((math.radians(16), 0, math.radians(75))).to_quaternion()
@@ -478,16 +662,6 @@ pose(11,.28, "squint", Body=(44,0,-19), Head=(-16,0,4),
 pose(25, expression="closed", Body=(12,0,-13), Head=(12,0,14),
      **{"Upper.L":(-105,-50,0), "Upper.R":(-66,35,0), "Thigh.L":(-27,0,0), "Shin.L":(48,0,0)})
 
-fallen = []
-for i in range(3):
-    fallen.append(action(("FallenBack", "FallenFront", "FallenSide")[i], 1))
-    for frame in (0, 1):
-        pose(frame, expression="fallen", Body=(12-13*i,0,-12+11*i), Head=(11-9*i,0,17-13*i),
-             **{"Upper.L":(-52+26*i,-48+12*i,13), "Upper.R":(-25-31*i,50-9*i,-8),
-                "Fore.L":(-44-11*i,12,0), "Fore.R":(-16-19*i,-8,0),
-                "Thigh.L":(-19+6*i,0,-8), "Thigh.R":(11-12*i,0,12),
-                "Shin.L":(25-6*i,0,0), "Shin.R":(6+11*i,0,0)})
-
 rig.animation_data.action = idle
 scene.frame_set(0)
 bpy.ops.object.select_all(action="DESELECT")
@@ -502,68 +676,11 @@ for screen in bpy.data.screens:
             area.spaces.active.region_3d.view_distance = 4.7
             area.spaces.active.region_3d.view_location = (0, 0, 1.2)
 bpy.context.preferences.filepaths.save_version = 0
-bpy.ops.wm.save_as_mainfile(filepath=str(OUT / (NAME + ".blend")))
+if PROFILE=="Man" and LOOK==0:
+    bpy.ops.wm.save_as_mainfile(filepath=str(OUT / (NAME + ".blend")))
 for equipment in (mug, helmet):
     equipment.hide_set(False)
-bpy.ops.export_scene.gltf(filepath=str(OUT / (NAME + ".glb")), export_animation_mode="ACTIONS",
+suffix = "" if PROFILE=="Man" and LOOK==0 else "_"+PROFILE+("_"+str(LOOK+1) if LOOK>0 else "")
+bpy.ops.export_scene.gltf(filepath=str(OUT / (NAME + suffix + ".glb")),
+                          export_animation_mode="ACTIONS",
                           export_vertex_color="NONE")
-
-def close_fallen_face(mesh):
-    # Keep the lip and lid shapes, without visible teeth, tongue or pupils in
-    # the static poses. The living guest still has all of its face geometry.
-    lid = bpy.data.materials.get("ClosedLid") or material("ClosedLid", "865441")
-    lid_index = len(mesh.materials)
-    mesh.materials.append(lid)
-    shapes = bmesh.new()
-    shapes.from_mesh(mesh)
-    weights = shapes.verts.layers.deform.active
-    hidden = {body.vertex_groups[name].index for name in ("FallenMouthInterior", "Pupil.L", "Pupil.R")}
-    eyelids = {body.vertex_groups[name].index for name in ("Eye.L", "Eye.R")}
-    jaw = rig.pose.bones["Mouth"]
-    jaw_pose = jaw.matrix @ jaw.bone.matrix_local.inverted()
-    jaw_rest = jaw_pose.inverted()
-    mouth_group = body.vertex_groups["Mouth"].index
-    bmesh.ops.delete(shapes, geom=[vert for vert in shapes.verts if hidden.intersection(vert[weights].keys())],
-                     context="VERTS")
-    # Lower the mouth corners in the posed head's up axis.
-    up = (jaw_pose.to_3x3() @ Vector((0, 0, 1))).normalized()
-    for vert in shapes.verts:
-        if mouth_group in vert[weights]:
-            across = abs((jaw_rest @ vert.co).x) / .285
-            vert.co -= up * (.024 * across ** 2)
-    cheeks = list(mesh.materials).index(palette["Cheeks"])
-    skin_index = list(mesh.materials).index(palette["Skin"])
-    for face in shapes.faces:
-        if all(eyelids.intersection(vert[weights].keys()) for vert in face.verts):
-            face.material_index = lid_index
-        elif face.material_index == cheeks:
-            face.material_index = skin_index
-    shapes.to_mesh(mesh)
-    shapes.free()
-
-
-def bake_fallen(index, pose_action):
-    rig.animation_data.action = pose_action
-    scene.frame_set(0)
-    graph = bpy.context.evaluated_depsgraph_get()
-    mesh = bpy.data.meshes.new_from_object(body.evaluated_get(graph), depsgraph=graph, preserve_all_data_layers=True)
-    close_fallen_face(mesh)
-    tilt = [Euler((-1.51,0,.04)), Euler((1.53,0,-.07)), Euler((1.43,-.17,.73))][index].to_matrix()
-    for vert in mesh.vertices:
-        vert.co = tilt @ vert.co
-    lo = Vector(tuple(min(v.co[i] for v in mesh.vertices) for i in range(3)))
-    hi = Vector(tuple(max(v.co[i] for v in mesh.vertices) for i in range(3)))
-    offset = Vector(((lo.x+hi.x)*.5, (lo.y+hi.y)*.5, lo.z))
-    for vert in mesh.vertices:
-        vert.co -= offset
-    obj = bpy.data.objects.new(pose_action.name, mesh)
-    scene.collection.objects.link(obj)
-    return obj
-
-
-bpy.ops.object.select_all(action="DESELECT")
-for index, pose_action in enumerate(fallen):
-    bake_fallen(index, pose_action).select_set(True)
-bpy.ops.export_scene.gltf(filepath=str(OUT / "Stage2_FestivalGuest_Fallen.glb"),
-                          use_selection=True, export_animations=False, export_vertex_color="ACTIVE",
-                          export_all_vertex_colors=False)

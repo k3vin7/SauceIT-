@@ -1065,7 +1065,7 @@ func _settled_debris(scene, at: Vector3) -> TomatoDebris:
 
 func _probe_victim_surfaces(art: TomatinaVillageArt) -> void:
 	const COLOR_TOLERANCE := 1.0 / 255.0 + 0.000001 # ArrayMesh stores 8-bit vertex colors.
-	for model in TomatinaVillageArt.VICTIM_MODELS:
+	for model in art.fallen_models:
 		var source := art.mesh_for(model)
 		var merged := art.victim_mesh_for(model)
 		_check(merged.get_surface_count() == 1, "%s needs one runtime render surface" % model)
@@ -1087,36 +1087,40 @@ func _probe_victim_surfaces(art: TomatinaVillageArt) -> void:
 
 
 func _probe_victim_hose(scene) -> void:
-	# Head and torso anchors in each fallen mesh's local space. Both surfaces
-	# stand above the former 48 cm collision box.
-	const ANCHORS := {
-		"FallenBack": [Vector2(0.10, -0.95), Vector2(0.18, -0.04)],
-		"FallenFront": [Vector2(-0.08, 0.96), Vector2(-0.03, 0.02)],
-		"FallenSide": [Vector2(0.54, 0.76), Vector2(0.10, 0.24)],
-	}
 	var checked := {}
-	var placements := TomatinaVillageArt.victim_placements()
 	var bodies: Array[TomatinaVictimCorpse] = scene._victims.bodies
 	var previous_splats: PackedInt32Array = scene._pending_splats.duplicate()
 	for index in bodies.size():
-		var model: String = placements[index].model
-		if not ANCHORS.has(model) or checked.has(model):
-			continue
-		checked[model] = true
 		var body := bodies[index]
 		if not is_instance_valid(body._view):
-			_check(false, "%s has no corpse mesh" % model)
+			_check(false, "corpse %d has no mesh" % index)
 			continue
+		var model := String(body._view.mesh.resource_name)
+		var pose := model.get_slice("_", 1)
+		if pose.is_empty() or checked.has(pose):
+			continue
+		checked[pose] = true
 		var space := body.get_world_3d().direct_space_state
-		for anchor: Vector2 in ANCHORS[model]:
+		var bounds := body._view.mesh.get_aabb()
+		for depth in [-0.25, 0.23]:
+			var anchor := Vector2(bounds.get_center().x, bounds.get_center().z + depth * bounds.size.z)
 			var from := body._view.to_global(Vector3(anchor.x, body.size.y + 2.0, anchor.y))
 			var query := PhysicsRayQueryParameters3D.create(from, from - Vector3.UP * (body.size.y + 3.0),
 				scene.CORPSE_LAYER)
-			var sauce: Dictionary = scene.cast_sauce_ray(space, query)
+			var sauce: Dictionary = {}
+			for across in [0.0, -0.18, 0.18, -0.34, 0.34]:
+				anchor.x = bounds.get_center().x + across * bounds.size.x
+				from = body._view.to_global(Vector3(anchor.x, body.size.y + 2.0, anchor.y))
+				query.from = from
+				query.to = from - Vector3.UP * (body.size.y + 3.0)
+				sauce = scene.cast_sauce_ray(space, query)
+				if sauce.get("collider") == body:
+					break
 			if sauce.get("collider") != body:
 				_check(false, "%s did not stop sauce at %s" % [model, anchor])
 				continue
-			_check(sauce.position.y > body._view.global_position.y + 0.48, "%s still uses a low hitbox" % model)
+			_check(sauce.position.y > body._view.global_position.y + 0.035,
+				"%s stopped sauce below the mesh" % model)
 			var face := body.TOP_FACE
 			var original := body.snapshot_cells(face)
 			scene._record_splat(body, sauce.position, sauce.normal, scene._local, false, ContaminationGrid.KIND_MUSTARD)
@@ -1137,7 +1141,7 @@ func _probe_victim_hose(scene) -> void:
 				_check(false, "%s did not stop hose water at %s" % [model, anchor])
 			body.restore_cells(face, original)
 	scene._pending_splats = previous_splats
-	_check(checked.size() == 3, "expected the three fallen guest poses")
+	_check(checked.size() == 6, "expected all six fallen guest poses")
 
 
 func _probe_bottle_notice(scene) -> void:

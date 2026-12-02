@@ -18,6 +18,58 @@ var _view: MeshInstance3D
 var _overlay: ShaderMaterial
 var body_shape: ConcavePolygonShape3D
 var body_shape_transform := Transform3D.IDENTITY
+var _bone_colliders: Array[CollisionShape3D] = []
+var _hit_skeleton: Skeleton3D
+var _hit_bones := PackedInt32Array()
+var _hit_offsets: Array[Transform3D] = []
+
+
+func use_character_collision(skeleton: Skeleton3D) -> void:
+	if _hit_skeleton == skeleton:
+		return
+	for shape in _bone_colliders:
+		remove_child(shape)
+		shape.queue_free()
+	_bone_colliders.clear()
+	_hit_bones.clear()
+	_hit_offsets.clear()
+	_hit_skeleton = skeleton
+	get_node("WallCollision").disabled = true
+	# Bone positions already include the authored proportions. Follow the
+	# animated pose with capsules instead of a box through the empty gaps.
+	_add_character_capsule("Head", .238, .30, .36)
+	_add_character_capsule("Body", .228, .35, .36)
+	for side in [".L", ".R"]:
+		_add_character_capsule("Upper" + side, .108, .49)
+		_add_character_capsule("Fore" + side, .098, .35)
+		_add_character_capsule("Hand" + side, .071, .19)
+		_add_character_capsule("Thigh" + side, .135, .59)
+		_add_character_capsule("Shin" + side, .119, .48)
+		_add_character_capsule("Foot" + side, .095, .25)
+	update_character_collision()
+
+
+func _add_character_capsule(bone_name: String, radius: float, length: float, offset := -1.0) -> void:
+	var bone := _hit_skeleton.find_bone(bone_name)
+	if bone < 0:
+		return
+	var hit := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = radius
+	capsule.height = maxf(radius * 2.0, length + radius)
+	hit.shape = capsule
+	add_child(hit)
+	_bone_colliders.append(hit)
+	_hit_bones.append(bone)
+	_hit_offsets.append(Transform3D(Basis.IDENTITY, Vector3.UP * (length * .5 if offset < 0.0 else offset)))
+
+
+func update_character_collision() -> void:
+	if not is_instance_valid(_hit_skeleton):
+		return
+	var into_box := global_transform.affine_inverse() * _hit_skeleton.global_transform
+	for i in _bone_colliders.size():
+		_bone_colliders[i].transform = into_box * _hit_skeleton.get_bone_global_pose(_hit_bones[i]) * _hit_offsets[i]
 
 
 ## Draws this box's sauce on `view`, the body lying in it. The overlay goes on
@@ -50,6 +102,7 @@ func move_to(place: Transform3D) -> void:
 	global_transform = place
 	if _overlay != null:
 		_overlay.set_shader_parameter("world_to_box", place.affine_inverse())
+	update_character_collision()
 
 
 func paint_mayo(world_position: Vector3, _world_normal: Vector3,
@@ -81,13 +134,14 @@ func _rebuild() -> void:
 func _queue_face_upload(face: int) -> void:
 	super._queue_face_upload(face)
 	if face == TOP_FACE and is_instance_valid(_view):
+		_refresh_overlay()
 		var overlay := _overlay if grids[TOP_FACE].painted_cell_count() > 0 else null
 		if _view.material_overlay != overlay:
 			_view.material_overlay = overlay
 
 
 func _refresh_overlay() -> void:
-	if _overlay == null or grids.size() <= TOP_FACE:
+	if _overlay == null or grids.size() <= TOP_FACE or grids[TOP_FACE] == null:
 		return
 	_overlay.set_shader_parameter("mask_texture", grids[TOP_FACE].texture)
 	if grids[TOP_FACE].contour_texture != null:

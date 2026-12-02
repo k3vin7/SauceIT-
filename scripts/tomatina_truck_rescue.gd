@@ -24,15 +24,15 @@ extends Node3D
 enum State { SIEGED, CLEARED, RESCUED }
 
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
-const GUEST := preload("res://assets/characters/Stage2_FestivalGuest/Stage2_FestivalGuest.glb")
+const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
 const SCREAM := preload("res://assets/audio/tomatina_intro/panic_breath.wav")
 ## The tomato spatter they come out wearing, as the refuges' people wear it.
 const STAIN := preload("res://scripts/tomatina_survivor_stains.gdshader")
 ## The stain box that goes with a person once they are out: across, front to
 ## back, and head to foot. Its top face is their front; the stain is drawn on
 ## the back as well, since the back is what is seen as they run.
-const SAUCE_BOX := Vector3(1.05, 0.6, 1.95)
-const SAUCE_BOX_CENTRE := Vector3(0.0, 0.98, 0.0)
+const SAUCE_BOX := Vector3(2.1, 1.65, 3.35)
+const SAUCE_BOX_CENTRE := Vector3(0.0, 1.36, 0.0)
 const PARKED := Vector3(0.0, -80.0, 0.0)
 ## Where each rescued person ends up in the refuge, in cells from its middle.
 const REFUGE_SPOTS := [Vector2(-1.15, 0.9), Vector2(1.15, 0.9), Vector2(-1.15, -0.9), Vector2(1.15, -0.9)]
@@ -177,6 +177,7 @@ func build() -> void:
 		stain.name = "RescuedSauce%d" % vans.size()
 		stain.size = SAUCE_BOX
 		stain.paint_only = true
+		stain.lazy_paint = true
 		stain.visible_surface = false
 		stain.cell_size = world.grid_cell_size
 		stain.brush_radius = world.contamination_brush_radius
@@ -229,8 +230,7 @@ func reset() -> void:
 		var stain := van["stain"] as TomatinaVictimCorpse
 		if is_instance_valid(stain):
 			stain.global_position = (van["at"] as Vector3) + PARKED
-			for grid in stain.grids:
-				grid.clear()
+			stain.restore_cells(stain.TOP_FACE, PackedByteArray())
 	_radio_left = 0.0
 	if is_instance_valid(_radio):
 		_radio.hide()
@@ -425,7 +425,9 @@ func _advance_distress(van: Dictionary, delta: float) -> void:
 ## Out of the door, a start, and then down the leg's route line to the refuge
 ## at its beginning.
 func _let_out(van: Dictionary) -> void:
-	var person := GUEST.instantiate() as Node3D
+	var number := maxi(0, vans.find(van))
+	var person := HUMAN_CAST.make(HUMAN_CAST.RESCUE_CAST[number % HUMAN_CAST.RESCUE_CAST.size()],
+		1 + number % 3)
 	person.name = "RescuedGuest"
 	add_child(person)
 	for hidden: String in ["FireHelmet", "BeerMug"]:
@@ -434,7 +436,6 @@ func _let_out(van: Dictionary) -> void:
 			prop.hide()
 	# Shut in a van with tomatoes bursting on it: they come out already
 	# spattered. What the party then puts on them is real sauce, where it hit.
-	var number := vans.find(van)
 	var body := person.find_child("GuestBody", true, false) as MeshInstance3D
 	if body != null:
 		for surface in body.mesh.get_surface_count():
@@ -457,6 +458,8 @@ func _let_out(van: Dictionary) -> void:
 	var stain := van["stain"] as TomatinaVictimCorpse
 	if body != null and is_instance_valid(stain):
 		stain.attach_view(body)
+		var skeleton := person.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+		stain.use_character_collision(skeleton)
 		stain.show_both_sides(true)
 		# Their clothes and skin wear the spatter shader too: see the survivors.
 		stain.lift_stain(0.006)
@@ -517,13 +520,12 @@ func _advance_person(van: Dictionary, delta: float) -> void:
 	if not is_instance_valid(person):
 		return
 	var stain := van["stain"] as TomatinaVictimCorpse
-	if is_instance_valid(stain):
-		stain.move_to(_stain_place(person))
 	var path: PackedVector3Array = van["path"]
 	var before := float(van["walked"])
 	van["walked"] = before + delta * (1.0 if before < 0.0 else RUN_SPEED)
 	var walked := float(van["walked"])
 	if walked < 0.0:
+		stain.move_to(_stain_place(person))
 		return
 	var animation := person.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if before < 0.0 and animation != null and animation.has_animation("Panic"):
@@ -537,6 +539,7 @@ func _advance_person(van: Dictionary, delta: float) -> void:
 			var heading := path[index] - path[index - 1]
 			person.global_position = at
 			person.rotation.y = lerp_angle(person.rotation.y, atan2(heading.x, heading.z), minf(1.0, delta * 9.0))
+			stain.move_to(_stain_place(person))
 			return
 		left -= span
 	# Arrived: safe, and glad of it.
@@ -547,3 +550,4 @@ func _advance_person(van: Dictionary, delta: float) -> void:
 		person.set_meta("safe", true)
 		if animation != null and animation.has_animation("Cheer"):
 			animation.play("Cheer", 0.2)
+	stain.move_to(_stain_place(person))

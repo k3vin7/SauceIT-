@@ -234,6 +234,11 @@ func _rebuild() -> void:
 
 	var collision := CollisionShape3D.new()
 	collision.name = "WallCollision"
+	collision.shape = _build_collision_shape()
+	add_child(collision)
+
+
+func _build_collision_shape() -> Shape3D:
 	if collision_corner_cut > 0.0:
 		var half := size * 0.5
 		var cut := minf(collision_corner_cut, minf(half.x, half.z) * 0.4)
@@ -248,12 +253,10 @@ func _rebuild() -> void:
 		var hull := ConvexPolygonShape3D.new()
 		hull.points = points
 		hull.margin = 0.01
-		collision.shape = hull
-	else:
-		var box_shape := BoxShape3D.new()
-		box_shape.size = size
-		collision.shape = box_shape
-	add_child(collision)
+		return hull
+	var box_shape := BoxShape3D.new()
+	box_shape.size = size
+	return box_shape
 
 
 func _ensure_face(index: int) -> ContaminationGrid:

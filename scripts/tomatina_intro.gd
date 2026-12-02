@@ -2,7 +2,7 @@ extends Node3D
 ## The cold open is staged over the playable street and plaza. Its performers
 ## and projectiles are presentation only, and never enter the enemy roster.
 
-const GUEST := preload("res://assets/characters/Stage2_FestivalGuest/Stage2_FestivalGuest.glb")
+const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
 const CROWD := preload("res://assets/audio/tomatina_intro/crowd.wav")
 const HOSE := preload("res://assets/audio/tomatina_intro/hose.wav")
 const ENGINE := preload("res://assets/audio/tomatina_intro/bongo_engine.wav")
@@ -26,9 +26,6 @@ const DURATION := 24.05
 const THROW_PERIOD := 34.0 / 24.0
 const THROW_RELEASE := 14.0 / 24.0
 const DROP_COUNT := 88
-const SHIRTS := [Color("f4e4cb"), Color("dcad53"), Color("669d98"),
-	Color("d87957"), Color("6887a7"), Color("8da475")]
-const SKIN := [Color("cf906a"), Color("a36648"), Color("d7a37c"), Color("84523b")]
 
 class Guest:
 	var actor: Node3D
@@ -72,6 +69,7 @@ var tosses: Array[Toss] = []
 var incoming_tosses: Dictionary = {}
 var outgoing_tosses: Dictionary = {}
 var victim: Guest
+var fallen_victim: MeshInstance3D
 var runner: Guest
 var street := TomatinaMap.at_cell(Vector2(29.25, 222.25))
 var square := TomatinaMap.at_cell(Vector2(30.3, 29.3))
@@ -227,7 +225,7 @@ func _render(previous: float) -> void:
 	if t < MARKET_ESTABLISH_END:
 		var curb := TomatinaMap.at_cell(Vector2(14.5, 167.0))
 		var crest := TomatinaMap.at_cell(TomatinaMap.STREET_PROFILE.MARKET_CREST)
-		_shot(curb, Vector3(-3.05, 1.85, -1.54), Vector3(-0.70, 2.13, -4.25),
+		_shot(curb, Vector3(-3.15, 1.61, -1.60), Vector3(-1.15, 1.93, -4.15),
 			crest - curb + Vector3(0.0, 2.1, 1.5), crest - curb + Vector3(0.0, 2.55, 1.4),
 			t / MARKET_ESTABLISH_END, 73.0, true)
 	elif t < STREET_CLOSE:
@@ -235,32 +233,35 @@ func _render(previous: float) -> void:
 			Vector3(-.5, 1.24, -3.8), Vector3(-.2, 1.12, -5),
 			inverse_lerp(MARKET_ESTABLISH_END, STREET_CLOSE, t), 67)
 	elif t < PLAZA_WIDE:
-		_shot(street, Vector3(-4.8, 2.27, 4.1), Vector3(-3.68, 1.92, 3.35),
-			Vector3(-1.15, 1.61, -.4), Vector3(-.14, 1.7, -.62),
-			inverse_lerp(STREET_CLOSE, PLAZA_WIDE, t), 52)
+		_shot(street, Vector3(-4.75, 1.91, 4.32), Vector3(-2.85, 1.68, 3.05),
+			Vector3(-1.25, 1.47, .0), Vector3(.8, 1.70, .34),
+			inverse_lerp(STREET_CLOSE, PLAZA_WIDE, t), 57)
 	elif t < SPLASH_CLOSE:
 		_shot(square, Vector3(7.3, 5, 11.7), Vector3(5.75, 3.85, 9.9),
 			Vector3(-2.15, 1.39, -1.8), Vector3(-2.25, 1.35, -1.65),
 			inverse_lerp(PLAZA_WIDE, SPLASH_CLOSE, t), 60)
 	elif t < CRATE_ATTACK:
-		_shot(square, Vector3(3.0, 2.08, 2.2), Vector3(2.3, 1.99, 1.38),
-			Vector3(1.52, 1.76, -1.5), Vector3(.98, 1.68, -1.96),
-			inverse_lerp(SPLASH_CLOSE, CRATE_ATTACK, t), 56)
+		_shot(square, Vector3(3.16, 1.96, 2.45), Vector3(2.16, 1.84, 1.40),
+			Vector3(1.74, 1.71, -1.41), Vector3(.48, 1.38, -2.37),
+			inverse_lerp(SPLASH_CLOSE, CRATE_ATTACK, t), 54)
 	elif t < TRUCK_ATTACK:
-		_shot(square, Vector3(-4.75, 1.9, .4), Vector3(-5.4, 2.35, 2.2),
-			Vector3(-.3, 1.3, -3.14), Vector3(2.0, 1.74, -.47),
-			inverse_lerp(CRATE_ATTACK, TRUCK_ATTACK, t), 62)
+		_shot(square, Vector3(-4.65, 1.56, .40), Vector3(-4.30, 1.77, 3.12),
+			Vector3(-.29, .95, -3.24), Vector3(2.30, .75, 1.71),
+			inverse_lerp(CRATE_ATTACK, TRUCK_ATTACK, t), 63)
 	elif t < PANIC_CHASE:
 		_shot(square, Vector3(8.7, 2.7, 7.15), Vector3(5.7, 3.87, 12.0),
 			Vector3(5.75, 1.8, -.7), Vector3(.8, 1.3, 1.25),
 			inverse_lerp(TRUCK_ATTACK, PANIC_CHASE, t), 65)
 	elif t < ARRIVAL:
 		var run_time := t - PANIC_CHASE
-		var shake := Vector3(.075 * sin(run_time * 19.0), .085 * sin(run_time * 27.0), 0)
-		_shot(runner.actor.position, Vector3(-1.87, 1.53, 4.4) + shake,
-			Vector3(-1.43, 1.42, 3.5) + shake, Vector3(.45, 1.54, -.8),
-			Vector3(.58, 1.45, -1.38), run_time / (ARRIVAL - PANIC_CHASE), 64)
-		camera.rotation.z += .055 * sin(run_time * 10.5)
+		var shake := Vector3(.055 * sin(run_time * 19.0), .065 * sin(run_time * 27.0), 0)
+		var forward := runner.escape
+		var side := forward.cross(Vector3.UP)
+		_shot(runner.actor.position, forward * 4.45 + side * 1.45 + Vector3.UP * 1.25 + shake,
+			forward * 3.70 + side * 1.15 + Vector3.UP * 1.42 + shake,
+			Vector3.UP * 1.47, Vector3.UP * 1.62 - forward * .35,
+			run_time / (ARRIVAL - PANIC_CHASE), 60)
+		camera.rotation.z += .038 * sin(run_time * 10.5)
 	elif t < FIRST_PERSON:
 		_prepare_arrival()
 		var travel := clampf(inverse_lerp(ARRIVAL, 21.38, t), 0.0, 1.0)
@@ -389,6 +390,19 @@ func _build_square() -> void:
 	var pitcher := _add_guest(square, Vector3(-3.9, 0, 3.05), 2.03, "Throw", .25, Vector2(-.9, .45))
 	runner = _add_guest(square, Vector3(-1.5, 0, 4.15), -2.1, "Cheer", .6, Vector2(-.16, 1))
 	victim = _add_guest(square, Vector3(1.75, 0, -1.35), .02, "Cheer", .7)
+	var landing := victim.start + Vector3(1.9, 0, 4.1)
+	landing.y = TomatinaMap.ground_height(landing) + .002
+	fallen_victim = MeshInstance3D.new()
+	fallen_victim.name = "PlazaFallenGuest"
+	fallen_victim.mesh = art.victim_mesh_for("FallenMan_Twisted_1")
+	var fallen_finish := ShaderMaterial.new()
+	fallen_finish.shader = TomatinaVillageArt.TOON_SHADER
+	fallen_victim.material_override = fallen_finish
+	fallen_victim.position = landing
+	fallen_victim.rotation.y = victim.yaw
+	fallen_victim.scale = victim.actor.scale
+	fallen_victim.hide()
+	performers.add_child(fallen_victim)
 	var onlooker := _add_guest(square, Vector3(3.55, 0, 2.35), -1.4, "Throw", .12, Vector2(.18, 1))
 	var close_pitcher := _add_guest(square, Vector3(5.05, 0, 3.5), -1.57, "Throw", .45, Vector2(.65, .8))
 	_add_guest(square, Vector3(3.25, 0, -5.55), -.2, "Throw", .35, Vector2(.15, -1))
@@ -429,7 +443,9 @@ func _add_guest(anchor: Vector3, offset: Vector3, yaw: float, action: String, ph
 		escape_direction := Vector2.ZERO) -> Guest:
 	var guest := Guest.new()
 	var index := guests.size()
-	guest.actor = GUEST.instantiate() as Node3D
+	var role := HUMAN_CAST.crowd_role(index)
+	var look := 1 if index == 14 else 1 + posmod(index * 7 + index / 3, 3)
+	guest.actor = HUMAN_CAST.make(role, look)
 	party.add_child(guest.actor)
 	guest.start = anchor + offset
 	guest.start.y = TomatinaMap.ground_height(guest.start) + offset.y
@@ -439,21 +455,18 @@ func _add_guest(anchor: Vector3, offset: Vector3, yaw: float, action: String, ph
 	guest.action = action
 	guest.at_square = anchor == square
 	var size := [1.0, .92, 1.11, .98, .86][index % 5] as float
+	if HUMAN_CAST.is_child(role):
+		size *= .71
+		if action == "Sip":
+			guest.action = "Cheer"
 	guest.actor.scale = Vector3(size * (1 + .05 * sin(index * 2.3)), size, size)
 	var body := guest.actor.find_child("GuestBody", true, false) as MeshInstance3D
 	for surface in body.mesh.get_surface_count():
 		var original := body.mesh.surface_get_material(surface) as StandardMaterial3D
-		var color := original.albedo_color
-		match original.resource_name:
-			"Shirt": color = Color("344e69") if action == "Hose" else SHIRTS[index % SHIRTS.size()].darkened(.12)
-			"Scarf": color = Color("f0bc51") if action == "Hose" else color
-			"Skin": color = SKIN[index % SKIN.size()].darkened(.06)
-			"Cheeks": color = SKIN[index % SKIN.size()].lerp(Color("d96554"), .23)
-			"Lip": color = SKIN[index % SKIN.size()].lerp(Color("7c3c31"), .45)
-			"Hair": color = [Color("3e2826"), Color("342827"), Color("8d552e"), Color("56453a")][index % 4]
-			_: continue
+		if action != "Hose" or original.resource_name not in ["Shirt", "Scarf"]:
+			continue
 		var material := original.duplicate() as StandardMaterial3D
-		material.albedo_color = color
+		material.albedo_color = Color("344e69") if original.resource_name=="Shirt" else Color("f0bc51")
 		body.set_surface_override_material(surface, material)
 	guest.animation = guest.actor.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	guest.animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -499,7 +512,8 @@ func _add_toss(thrower: Guest, receiver: Guest, releases: float, hits: float) ->
 	receiver.actor.rotation.y = receiver.yaw
 	_pose_guest(receiver, "TomatoHit", 0.0)
 	receiver.skeleton.force_update_all_bone_transforms()
-	toss.contact = _head_transform(receiver) * Vector3(-.075, 1.97, .437)
+	var cheek := Vector3(.105, 2.37, .225)
+	toss.contact = _head_transform(receiver) * cheek
 	for index in 18:
 		var piece := MeshInstance3D.new()
 		piece.mesh = pulp_mesh
@@ -510,14 +524,14 @@ func _add_toss(thrower: Guest, receiver: Guest, releases: float, hits: float) ->
 	toss.smear = Node3D.new()
 	toss.smear.name = "TomatoOnCheek"
 	receiver.actor.add_child(toss.smear)
-	var marks := [Vector3(.26,1.9,.385), Vector3(.307,1.935,.365), Vector3(.33,1.896,.35),
-		Vector3(.211,1.867,.406), Vector3(.222,1.943,.398), Vector3(.294,1.853,.366)]
+	var marks := [Vector3.ZERO, Vector3(.032,.035,-.013), Vector3(.05,-.006,-.024),
+		Vector3(-.04,-.025,.008), Vector3(-.03,.036,.005), Vector3(.026,-.036,-.015)]
 	for index in marks.size():
 		var stain := MeshInstance3D.new()
 		stain.mesh = pulp_mesh
-		stain.position = marks[index]
-		var radius := .051 if index == 0 else .028
-		stain.scale = Vector3(radius, radius * .57, .026)
+		stain.position = cheek + marks[index]
+		var radius := .034 if index == 0 else .019
+		stain.scale = Vector3(radius, radius * .57, .016)
 		stain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		toss.smear.add_child(stain)
 	toss.smear.hide()
@@ -599,9 +613,12 @@ func _animate_crowd(time: float) -> void:
 			var hit := time - CRATE_ATTACK - 1.25
 			var toss := clampf(hit / 1.34, 0, 1)
 			_pose_guest(guest, "Hit", hit)
-			actor.position += Vector3(1.9 * toss, sin(toss * PI) * 2.8 + .52 * toss, 4.1 * toss)
+			actor.position += Vector3(1.9 * toss, sin(toss * PI) * 2.8, 4.1 * toss)
 			actor.rotation.x = -1.52 * smoothstep(.13, 1.0, toss)
 			actor.rotation.z = .21 * sin(toss * PI * 1.25)
+			if toss >= 1.0 and fallen_victim.mesh != null:
+				actor.hide()
+				fallen_victim.show()
 		elif guest == victim and time >= CRATE_ATTACK - .08:
 			_pose_guest(guest, "Startle", time - CRATE_ATTACK + .08)
 		elif guest.at_square and time >= startled:

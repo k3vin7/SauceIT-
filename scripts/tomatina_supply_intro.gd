@@ -30,8 +30,8 @@ const RETURN_DURATION := 0.65
 const GATE_OPENING_HALF_WIDTH := 5.0
 const PROTECTED_GRUNT_COUNT := 3
 const ENEMY_FOV := 39.0
-const ENEMY_CAMERA_OFFSET := Vector3(0.9, 1.3, 7.1)
-const CRATE_FOV := 52.0
+const ENEMY_CAMERA_OFFSET := Vector3(1.65, 1.42, 6.9)
+const CRATE_FOV := 50.0
 enum Page { OPENING, REBUKE, SHOUT, SEARCH, FOUND, CRATE, GUIDE }
 const PAGE_END := [REBUKE_LINE, SHOUT_LINE, SEARCH_LINE, FOUND_LINE, PAN_START, GUIDE_START, RETURN_START]
 
@@ -49,6 +49,8 @@ var _enemy: MayoEnemy
 var _enemy_focus: Vector3
 var _enemy_view: Transform3D
 var _crate_view: Transform3D
+var _crate_reveal: Transform3D
+var _crate_insert: Transform3D
 var _hud_was_visible: bool
 var _radio: DoctorDialogue
 var _line := ""
@@ -165,19 +167,23 @@ func _process(delta: float) -> void:
 		var blend := smoothstep(RETURN_START, RETURN_START + RETURN_DURATION, _elapsed)
 		var player_camera: Camera3D = world._camera
 		_camera.global_transform = _crate_view.interpolate_with(player_camera.global_transform, blend)
-		_camera.fov = lerpf(CRATE_FOV, player_camera.fov, blend)
+		_camera.fov = lerpf(CRATE_FOV - 4.0, player_camera.fov, blend)
 		if _elapsed >= RETURN_START + RETURN_DURATION:
 			finish()
 			return
 	elif _elapsed >= PAN_START:
 		var blend := smoothstep(PAN_START, PAN_START + PAN_DURATION, _elapsed)
+		var rack := smoothstep(CRATE_LINE, GUIDE_START, _elapsed)
+		_crate_view = _crate_reveal.interpolate_with(_crate_insert, rack)
 		_camera.global_transform = _enemy_view.interpolate_with(_crate_view, blend)
-		_camera.fov = lerpf(ENEMY_FOV, CRATE_FOV, blend)
+		_camera.fov = lerpf(ENEMY_FOV, CRATE_FOV - rack * 4.0, blend)
 	else:
 		var target := _enemy_focus
 		if is_instance_valid(_enemy) and _enemy.is_alive():
 			target = _enemy.global_position
-		_enemy_view = Transform3D(Basis.IDENTITY, target + ENEMY_CAMERA_OFFSET).looking_at(target)
+		var drift := smoothstep(ZOOM_DURATION, FOUND_LINE, _elapsed)
+		var approach := target + ENEMY_CAMERA_OFFSET + Vector3(-.95,-.24,-.45) * drift
+		_enemy_view = Transform3D(Basis.IDENTITY, approach).looking_at(target + Vector3.UP * .14)
 		var blend := smoothstep(0.0, ZOOM_DURATION, _elapsed)
 		_camera.global_transform = _start_view.interpolate_with(_enemy_view, blend)
 		_camera.fov = lerpf(_start_fov, ENEMY_FOV, blend)
@@ -188,7 +194,7 @@ func _process(delta: float) -> void:
 
 func _advance_dialogue(previous: float) -> void:
 	if previous < REBUKE_LINE and _elapsed >= REBUKE_LINE:
-		_say_page(Page.REBUKE, "잠깐 자네... 소스통에 소스도 안 채워오고 말이야", DoctorVoice.GRUMBLE)
+		_say_page(Page.REBUKE, "잠깐, 자네. 소스통이 비어 있잖나.", DoctorVoice.GRUMBLE)
 	if previous < SHOUT_LINE and _elapsed >= SHOUT_LINE:
 		_say_page(Page.SHOUT, "아주 폐급이구만!!", DoctorVoice.SCOLD)
 	if previous < SEARCH_LINE and _elapsed >= SEARCH_LINE:
@@ -198,9 +204,9 @@ func _advance_dialogue(previous: float) -> void:
 			0, SEARCH_DOT_COUNT)
 		_line = SEARCH_TEXT + ".".repeat(dot_count)
 	if previous < FOUND_LINE and _elapsed >= FOUND_LINE:
-		_say_page(Page.FOUND, "저기로구만!!", DoctorVoice.URGENT)
+		_say_page(Page.FOUND, "길가 상자! 저기에 토마토가 남아 있군.", DoctorVoice.URGENT)
 	if previous < CRATE_LINE and _elapsed >= CRATE_LINE:
-		_say_page(Page.CRATE, "저기서 채워보도록 하는 건 어떤가?", DoctorVoice.AFFIRM)
+		_say_page(Page.CRATE, "상자에서 케찹을 채우고 광장으로 가세.", DoctorVoice.AFFIRM)
 
 
 func _apply_page_advance() -> void:
@@ -281,13 +287,16 @@ func begin(enemy_index: int, focus: Vector3) -> void:
 	_camera.global_transform = _start_view
 	_camera.make_current()
 	var crate := TomatinaMap.at_cell(TomatinaMap.ENTRANCE_REFILL_CRATE_CELL)
-	var shot := crate + Vector3(2.85, 2.2, 3.85)
-	_crate_view = Transform3D(Basis.IDENTITY, shot).looking_at(crate + Vector3.UP * 0.7)
+	var reveal := Transform3D(Basis.IDENTITY, crate + Vector3(2.85, 2.15, 4.0))
+	var insert := Transform3D(Basis.IDENTITY, crate + Vector3(2.19, 1.68, 3.23))
+	_crate_reveal = reveal.looking_at(crate + Vector3.UP * .66)
+	_crate_insert = insert.looking_at(crate + Vector3.UP * .59)
+	_crate_view = _crate_reveal
 	active = true
 	world.set_menu_input_enabled(world._menu_input_enabled)
 	world._hud_layer.hide()
 	world._sync_camera_viewmodel()
-	_say_page(Page.OPENING, "앗 저 앞에 저 토마토들이 문제의 원인이구만,", DoctorVoice.STARTLED)
+	_say_page(Page.OPENING, "광장 쪽에서 움직이는군. 저 토마토들을 보게!", DoctorVoice.STARTLED)
 
 
 func finish() -> void:
