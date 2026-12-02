@@ -1,10 +1,13 @@
 """Rebuild the Texas fair art and the collision proxy export in Blender 5.2."""
+import base64
 import json
 import math
 import random
 import struct
+import sys
+import zlib
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import bpy
@@ -33,6 +36,8 @@ PALETTE = {
     "teal": "418e9b", "water": "45aeb8", "foam": "a1dad6",
     "steel": "607079", "iron": "3f4c53", "black": "343137",
     "wood": "956947", "wood_dark": "634a3c", "box": "cb9257",
+    "shipping_oak": "a7774d", "shipping_oak_dark": "886047",
+    "shipping_oak_worn": "b68a5d", "shipping_tannin": "5b3f32",
     "gold": "dea944", "mustard": "ebad25", "ketchup": "a53f30",
     "leaf": "657a42", "leaf_dark": "475e3b", "leaf_light": "8b9857",
     "leaf_warm": "9b9659",
@@ -64,11 +69,28 @@ BATCHES = defaultdict(lambda: ([], [], []))
 GRASS_WEIGHTS = defaultdict(list)
 MARKERS = {}
 PAINT_BOXES = []
+PAINT_MESHES = []
 FLOOR_SPLATS = []
 SPLAT_POOL, SPLAT_FLECK, SPLAT_BEAD, SPLAT_STROKE = range(4)
 VENDORS = []
 FALLEN_GUESTS = []
 GUEST_SITES = []
+GUEST_ROLES = ("Man", "Woman", "Boy", "Girl", "Grandmother", "Grandfather", "Cook", "Vendor")
+CHILD_GUEST_ROLES = ("Boy","Girl")
+GUEST_POSES = ("Supine","Prone","Curled","Slumped","Twisted","Sprawled","SeatSide","SeatSlump")
+# Chest width, hip width, shoulder-to-waist length, head width and head length.
+# The three profiles for each role are separate shapes across all poses.
+GUEST_BUILDS = {
+    "Man": ((.389,.266,.487,.261,.300),(.302,.237,.535,.220,.313),(.431,.354,.505,.284,.276)),
+    "Woman": ((.294,.286,.478,.225,.290),(.264,.236,.526,.204,.320),(.357,.338,.488,.262,.275)),
+    "Boy": ((.248,.206,.407,.269,.276),(.266,.216,.448,.242,.292),(.303,.278,.425,.288,.268)),
+    "Girl": ((.237,.214,.399,.252,.269),(.255,.233,.436,.231,.302),(.289,.256,.413,.276,.280)),
+    "Grandmother": ((.284,.260,.441,.214,.315),(.358,.326,.469,.246,.274),(.300,.293,.408,.233,.293)),
+    "Grandfather": ((.282,.238,.506,.223,.328),(.382,.320,.475,.272,.277),(.323,.272,.421,.244,.302)),
+    "Cook": ((.412,.359,.474,.271,.281),(.322,.259,.517,.221,.313),(.374,.309,.499,.246,.299)),
+    "Vendor": ((.329,.260,.485,.242,.297),(.281,.236,.517,.215,.318),(.381,.313,.460,.267,.278)),
+}
+GROUND_PROPS = []
 # Menu name and bottled sauce index (mayo, mustard, ketchup).
 FOOD_MENU = (
     ("HOT DOGS",1),("GARDEN SALAD",0),("KETTLE POPCORN",1),
@@ -78,6 +100,7 @@ FOOD_MENU = (
 )
 FOOD_SCALE = 1.0
 FOOD_TILT = (1.0, 0.0)
+FOOD_VARIANT = 0
 DISTRICT = "Ground"
 FRAME = (0, 0, 0, 0)
 TREE_HEIGHT = 2.0
@@ -89,6 +112,37 @@ ENTRANCE_MARKET_POCKETS = ((27.5,382),(27.5,367),(27.5,352),(27.5,337),
 WEST_APPROACH = [(-57,126),(-131,145),(-203,146),(-262,116),(-321,113)]
 STOCK_APPROACH = [(-28,67),(-70,-38),(-138,-101),(-126,-167),(-204,-241),(-232,-289)]
 MIDWAY_APPROACH = [(60,125),(145,156),(208,155),(276,115),(362,147)]
+CROSS_DISTRICT_PATHS = (
+    ("ExhibitServiceWalk", ((-504,-52),(-488,-66),(-466,-77),(-410,-114),
+                            (-353,-161),(-304,-230),(-232,-289)), 13),
+    ("StockServiceWalk", ((-204,-241),(-150,-224),(-76,-219),(23,-227),
+                          (121,-213),(197,-219),(238,-220),(253,-180)), 13),
+    ("MidwayServiceWalk", ((253,-180),(312,-151),(362,-104),(400,-36),
+                           (429,47),(422,102),(430,147)), 14),
+    ("WestPicnicWalk", ((-20,236),(-83,249),(-136,236),(-184,204),(-203,146)), 11),
+    ("EastPicnicWalk", ((20,236),(91,251),(148,254),(179,215),(208,155)), 11),
+)
+MISSION_WALKS = (
+    ("WaterPumpLoop", ((-575,-108),(-599,-106),(-608,-125),(-588,-137),
+                       (-558,-134),(-549,-116),(-556,-106),(-575,-108)), 6),
+    ("WaterWestAccess", ((-635,-98),(-622,-102),(-599,-106)), 7),
+    ("WaterEastAccess", ((-526,-93),(-550,-95),(-556,-106)), 7),
+    ("StockPowerLoop", ((-139,-525),(-118,-525),(-110,-548),(-142,-551),
+                        (-168,-542),(-173,-518),(-160,-514),(-139,-525)), 6),
+    ("StockPenWalk", ((-173,-518),(-195,-509),(-195,-481),(-215,-469),
+                      (-238,-462),(-250,-432),(-250,-386),(-232,-360)), 7),
+    ("StockBarnThrough", ((-232,-360),(-213,-360),(-190,-360),(-190,-440),
+                          (-190,-459),(-187,-471),(-195,-481)), 6),
+    ("StockPenThrough", ((-195,-481),(-225,-486),(-263,-486),(-263,-521),
+                         (-263,-541),(-212,-541),(-168,-542)), 6),
+    ("StockEastWalk", ((-118,-525),(-122,-486),(-104,-464),(-100,-407),
+                       (-102,-363),(-124,-365)), 7),
+    ("MidwayRadioLoop", ((729,118),(741,117),(742,133),(731,137),
+                         (721,135),(718,122),(729,118)), 5),
+    ("MidwayRideAlley", ((718,122),(703,124),(688,143),(664,152),(638,157)), 6),
+    ("MidwayVendorAlley", ((731,137),(735,153),(737,178),(731,196),
+                           (714,197),(697,187)), 6),
+)
 
 
 def linear(value):
@@ -200,14 +254,41 @@ def polygon(points, heights, color, collision=None):
 
 
 def route(points, width, color="paving", height=0.035):
-    for (a,b) in zip(points, points[1:]):
+    normals=[]
+    for a,b in zip(points,points[1:]):
         dx, dz = b[0]-a[0], b[1]-a[1]
         length = math.hypot(dx,dz)
-        sx, sz = -dz/length*width/2, dx/length*width/2
-        polygon([(a[0]+sx,a[1]+sz), (b[0]+sx,b[1]+sz),
-                 (b[0]-sx,b[1]-sz),(a[0]-sx,a[1]-sz)], height, color)
-    for x,z in points:
-        disk(x,z,height,width/2,width/2,color,18)
+        normals.append(Vector((-dz/length,dx/length)))
+    edges=[]
+    closed=points[0]==points[-1]
+    for i,(x,z) in enumerate(points):
+        before=normals[i-1] if closed else normals[max(0,i-1)]
+        after=normals[i%len(normals)] if closed else normals[min(i,len(normals)-1)]
+        join=(before+after).normalized()
+        if not join.length_squared:
+            join=after
+        sx,sz=join*(width*.5/max(.64,join.dot(after)))
+        edges.append(((x+sx,z+sz),(x-sx,z-sz)))
+    for (a,b),(c,d) in zip(edges,edges[1:]):
+        polygon([a,c,d,b],height,color)
+
+
+@contextmanager
+def grounded_prop(x,z,y,reach=.18):
+    vertices=BATCHES[DISTRICT][0]
+    start=len(vertices)
+    yield
+    if len(vertices)>start:
+        GROUND_PROPS.append((vertices,start,len(vertices),world_point(x,z,y),reach))
+
+
+@contextmanager
+def paint_mesh(solid=True):
+    vertices,faces,_=BATCHES[DISTRICT]
+    start=len(faces)
+    yield
+    if len(faces)>start:
+        PAINT_MESHES.append((solid,vertices,faces,start,len(faces)))
 
 
 def disk(x,z,y,rx,rz,color,n=24):
@@ -230,7 +311,11 @@ def beam(start, end, radius, color, sides=6, collision=None, end_radius=None):
             verts.append(tuple(center+r*(math.cos(angle)*u+math.sin(angle)*v)))
     faces = [tuple(range(sides)), tuple(reversed(range(sides,2*sides)))]
     faces.extend((i,i+sides,(i+1)%sides+sides,(i+1)%sides) for i in range(sides))
-    mesh(verts, faces, color, collision)
+    if collision=="PaintSolid" or (collision=="Solid" and color is not None):
+        with paint_mesh():
+            mesh(verts,faces,color)
+    else:
+        mesh(verts, faces, color, collision)
 
 
 def column(x,z,y,r,h,color,sides=10,collision=None):
@@ -315,9 +400,9 @@ def tree_geometry(x,z,scale,trunk_collision):
     lean_x, lean_z = lean*math.cos(spin), lean*math.sin(spin)
     fork = (x+lean_x*.5,z+lean_z*.48,h*(.43,.55,.39)[shape])
     trunk_top = (x+lean_x,z+lean_z,h*(.82,.91,.75)[shape])
-    beam((x,z,-.06),fork,max(.14,h*.066),"wood_dark",7,
-         "Solid" if trunk_collision else None,end_radius=h*.038)
-    beam(fork,trunk_top,h*.043,"wood_dark",7,end_radius=h*.017)
+    with paint_mesh():
+        beam((x,z,-.06),fork,max(.14,h*.066),"wood_dark",7,end_radius=h*.038)
+        beam(fork,trunk_top,h*.043,"wood_dark",7,end_radius=h*.017)
     bright = "leaf_warm" if math.cos(spin)>.68 else "leaf_light"
     lobes = (
         ((.06,.95,.96),(.28,.75,.88),(.20,.87,.96),(.32,.78,.78),(.20,1.01,.65)),
@@ -364,22 +449,17 @@ def landscape_rock(x,z,y,span,height,spin,solid=False):
                              z+math.sin(angle)*radius*.74,
                              y+height*(level+.11*math.sin(angle*3))))
     vertices.append((x+span*.22,z-span*.16,y+height*.98))
-    shell=[]
-    for i in range(count):
-        j=(i+1)%count
-        base=(i+count,j+count,j,i)
-        shoulder=(j+2*count,j+count,i+count),(i+2*count,j+2*count,i+count)
-        crown=(count*3,j+2*count,i+2*count)
-        mesh([vertices[k] for k in base],[(0,1,2,3)],
-             "rock_dark" if i%2==0 else "rock_warm")
-        mesa=(i+count,j+count,j+2*count,i+2*count)
-        mesh([vertices[k] for k in mesa],[(2,1,0),(3,2,0)],
-             "rock_warm" if i%3 else "rock_moss")
-        mesh([vertices[k] for k in crown],[(0,1,2)],"rock_pale")
-        if solid:
-            shell.extend((base,*shoulder,crown))
-    if solid:
-        mesh(vertices,shell,None,"Solid")
+    with paint_mesh() if solid else nullcontext():
+        for i in range(count):
+            j=(i+1)%count
+            base=(i+count,j+count,j,i)
+            crown=(count*3,j+2*count,i+2*count)
+            mesh([vertices[k] for k in base],[(0,1,2,3)],
+                 "rock_dark" if i%2==0 else "rock_warm")
+            mesa=(i+count,j+count,j+2*count,i+2*count)
+            mesh([vertices[k] for k in mesa],[(2,1,0),(3,2,0)],
+                 "rock_warm" if i%3 else "rock_moss")
+            mesh([vertices[k] for k in crown],[(0,1,2)],"rock_pale")
 
 
 def wind_mesh(vertices,faces,color,weights):
@@ -461,11 +541,34 @@ def floor_splat(x,z,y,sauce,brush=SPLAT_POOL,dx=0.0,dz=0.0):
 
 
 def debris(x,z,y=0,amount=8):
-    for _ in range(amount):
+    for index in range(amount):
         cx,cz=x+RNG.uniform(-7,7),z+RNG.uniform(-5,5)
         color=RNG.choice(("box","wood","cream_dark","red","white"))
-        box(cx,cz,y+0.055,RNG.uniform(.25,1.05),RNG.uniform(.25,.8),
-            RNG.uniform(.13,.7),color)
+        width,depth,height=RNG.uniform(.25,1.05),RNG.uniform(.25,.8),RNG.uniform(.13,.7)
+        with grounded_prop(cx,cz,y), paint_mesh(False) if width>.48 else nullcontext():
+            with local_placement(cx,cz,y,index*53+cx*7.1):
+                if index%3==0:
+                    # Crushed takeout carton, with a folded corner and a loose lid.
+                    prism([(-.5*width,-.5*depth),(.5*width,-.5*depth),
+                           (.5*width,.28*depth),(.28*width,.5*depth),(-.5*width,.5*depth)],
+                          0,height*.52,color)
+                    box(0,-depth*.02,height*.52,width*1.07,depth*1.05,.044,"cream")
+                    box(-width*.12,depth*.503,height*.26,width*.48,.011,.042,"maroon")
+                elif index%3==1:
+                    # Torn paper tray, low enough to read as litter at eye level.
+                    prism([(-.5*width,-.5*depth),(.5*width,-.43*depth),
+                           (.39*width,.49*depth),(-.36*width,.54*depth)],0,.028,"box")
+                    polygon([(-.5*width,-.5*depth),(-.36*width,.54*depth),
+                             (-.26*width,.3*depth),(-.30*width,-.37*depth)],
+                            [.13,.085,.029,.029],"cream")
+                else:
+                    # Broken shipping slats with metal staples.
+                    box(0,0,0,width,depth*.32,.065,"wood")
+                    prism([(-.42*width,-.15*depth),(.47*width,-.16*depth),
+                           (.26*width,.30*depth),(-.31*width,.30*depth)],
+                          .034,.077,"wood_dark")
+                    for side in (-1,1):
+                        box(side*width*.31,0,.063,.026,depth*.19,.013,"iron")
     for sauce,dx in ((1,-1.5),(2,1.4)):
         phase=[RNG.uniform(.45,1.7) for _ in range(9)]
         centre_x,centre_z=x+dx,z+2
@@ -491,18 +594,19 @@ def panel_slab(top,thickness,color):
 
 def awning(x,z,y,w,d,color,damaged=False):
     # Alternating fabric sewn over the frame. Missing panels expose the beams.
-    for i in range(7):
-        left=x-w/2+w*i/7
-        right=left+w/7-.007
-        if damaged and i in (2,5):
-            continue
-        tip=z+d/2
-        if damaged and i in (1,3):
-            tip-=d*.29
-        fabric=color if i%2==0 else "white"
-        top=[(left,z-d/2,y+.65),(right,z-d/2,y+.65),(right,tip,y),(left,tip,y)]
-        panel_slab(top,.055,fabric)
-        box((left+right)/2,tip,y-.26,(right-left)*.97,.09,.28,fabric)
+    with paint_mesh():
+        for i in range(7):
+            left=x-w/2+w*i/7
+            right=left+w/7-.007
+            if damaged and i in (2,5):
+                continue
+            tip=z+d/2
+            if damaged and i in (1,3):
+                tip-=d*.29
+            fabric=color if i%2==0 else "white"
+            top=[(left,z-d/2,y+.65),(right,z-d/2,y+.65),(right,tip,y),(left,tip,y)]
+            panel_slab(top,.055,fabric)
+            box((left+right)/2,tip,y-.26,(right-left)*.97,.09,.28,fabric)
 
 
 
@@ -535,7 +639,10 @@ def food_hot_dog():
         food_oval(side*.43,0,.116,.23,.212,.214,"sausage_red")
     for i in range(8):
         x=-.40+i*.10
-        beam((x,(-1)**i*.034,.324),(x+.101,-(-1)**i*.034,.324),.023,"mustard",5)
+        beam((x,(-1)**i*.034,.324),(x+.101,-(-1)**i*.034,.324),.023,
+             ("mustard","ketchup","pickle")[FOOD_VARIANT],5)
+        if FOOD_VARIANT==2 and i%2==0:
+            gem(x,.084,.298,.102,.082,.075,"pickle_flesh")
 
 
 def broken_food_piece(profile,skin,cut,phase):
@@ -585,7 +692,7 @@ def food_hot_dog_crushed():
     for a,b,radius in (((-.43,.022,.159),(-.29,.039,.151),.016),
                        ((-.24,.066,.134),(-.12,.096,.126),.019),
                        ((.37,-.017,.129),(.46,-.083,.122),.014)):
-        beam(a,b,radius,"mustard",5)
+        beam(a,b,radius,("mustard","ketchup","pickle")[FOOD_VARIANT],5)
     for i,(x,z) in enumerate(((-.63,.20),(-.28,.386),(.14,.17),(.169,-.284),(.24,-.40),
                               (.47,.294),(.54,-.025),(.71,-.19),(-.05,-.38))):
         size=.041+(i%4)*.022
@@ -605,10 +712,13 @@ def food_salad():
                 (x-.08,z+.084,dy+.08),(x,z,dy+.116)]
         faces=[(j,6,(j+1)%6) for j in range(6)]
         mesh(points,faces+[face[::-1] for face in faces],"lettuce_tip" if i%3 else "lettuce")
-    for x,z,y in ((-.23,-.08,.30),(.24,.11,.31),(.05,-.32,.289),(-.09,.293,.31)):
-        food_oval(x,z,y,.166,.168,.119,"tomato",9)
+    for x,z,y in ((-.23,-.08,.29),(.24,.11,.30),(.05,-.32,.28),(-.09,.293,.30)):
+        if FOOD_VARIANT==1:
+            box(x,z,y,.125,.103,.09,"bun_toast")
+        else:
+            food_oval(x,z,y,.166,.168,.119,"tomato",9)
     for x,z in ((-.31,.11),(.18,-.19),(-.06,.1),(.32,-.04)):
-        column(x,z,.348,.048,.034,"pickle_flesh",8)
+        column(x,z,.30,.058,.045,"white" if FOOD_VARIANT==1 else "pickle_flesh",8)
 
 
 def popcorn_carton(crushed=False):
@@ -655,9 +765,10 @@ def food_popcorn(fill=1):
         dr=.065+(.21+.04*fill)*math.sqrt(i/(count-1))
         x,z=dr*math.cos(a),dr*math.sin(a)
         height=fill_base+.05+.17*fill*(1-dr/.36)+.018*(i%3)
-        gem(x,z,height,.144,.129,.123,"popcorn" if i%3 else "fried_crumb")
+        flavors=(("popcorn","fried_crumb"),("bun_toast","fried_shell"),("cheese","popcorn"))
+        gem(x,z,height,.144,.129,.123,flavors[FOOD_VARIANT][int(i%3==0)])
         if i%2==0:
-            gem(x+.046,z-.016,height+.037,.091,.088,.079,"sugar")
+            gem(x+.046,z-.016,height+.037,.091,.088,.079,("sugar","bun_top","cheese")[FOOD_VARIANT])
 
 
 def popped_kernel(x,z,y,scale,turn,color):
@@ -695,7 +806,7 @@ def food_churros():
         x=-.47+.013*i
         height=.139
         beam((x,z,height),(x+.94,z+.06*(i-1),height),.071,
-             "fried_shell" if i%2 else "fried_crumb",8)
+             ("fried_crumb","bun_toast","fried_shell")[FOOD_VARIANT],8)
         for ridge in range(7):
             a=ridge*math.tau/7
             dy=.071*math.sin(a)
@@ -703,7 +814,10 @@ def food_churros():
             beam((x,z+dz,height+dy),
                  (x+.94,z+dz+.06*(i-1),height+dy),.016,"fried_crumb",4)
         for salt in range(7):
-            gem(x+.09+salt*.112,z+.018*(salt%3-1),.219,.028,.024,.025,"sugar",)
+            gem(x+.09+salt*.112,z+.018*(salt%3-1),.219,.028,.024,.025,
+                ("sugar","bun_cut","cookie")[FOOD_VARIANT])
+        if FOOD_VARIANT==2:
+            beam((x+.73,z,.171),(x+.94,z+.06*(i-1),.171),.077,"cookie",8)
 
 
 def food_burger():
@@ -720,7 +834,7 @@ def food_burger():
     polygon([(-.37,-.38),(.41,-.31),(.36,.36),(-.37,.37)],
             [.338,.338,.277,.337],"cheese")
     for x,z in ((-.19,-.105),(.19,.073),(-.08,.20)):
-        column(x,z,.331,.183,.06,"tomato",10)
+        column(x,z,.331,.183,.06,("tomato","pickle_flesh","patty")[FOOD_VARIANT],10)
     food_rings(0,0,.374,[(0,.443,.408),(.09,.452,.413),(.19,.385,.352),
                          (.262,.268,.231),(.287,.110,.091)],"bun_top",16)
     for i in range(14):
@@ -742,21 +856,29 @@ def food_pizza():
     for a,b in zip(shape[1:-1],shape[2:]):
         beam((*a,.124),(*b,.124),.072,"bun_top",8)
     for index,(x,z) in enumerate(((-.24,.16),(.006,.074),(.29,-.13),(.309,.267),(.493,.087))):
-        column(x,z,.113,.077+index%2*.011,.023,"sausage_red",10)
+        if FOOD_VARIANT==0:
+            column(x,z,.108,.077+index%2*.011,.028,"sausage_red",10)
+        elif FOOD_VARIANT==1:
+            food_rings(x,z,.107,[(0,.077,.064),(.029,.082,.067),(.028,.038,.031),
+                                (.002,.036,.029)],"pickle",8)
+        else:
+            food_oval(x,z,.108,.15,.12,.063,"patty",8)
     for x,z in ((.182,.24),(.381,-.239),(.44,.242),(-.063,.13)):
-        box(x,z,.114,.072,.038,.028,"pickle")
+        box(x,z,.108,.072,.038,.028,("pickle","tomato","bun_cut")[FOOD_VARIANT])
 
 
 def food_fried_oreos():
-    for i,(x,z,h) in enumerate(((-.29,.15,0),(.29,-.13,.012),(.08,.24,.087))):
+    for i,(x,z,h) in enumerate(((-.29,.15,0),(.29,-.13,0),(.12,.49,0))):
         food_oval(x,z,h,.47,.432,.174,"fried_crumb" if i%2 else "fried_shell",13)
         for k in range(9):
             a=k*2.39996
             r=.028+.145*math.sqrt(k/8)
-            gem(x+math.cos(a)*r,z+math.sin(a)*r,h+.165-.03*r,.041,.045,.04,"sugar")
+            gem(x+math.cos(a)*r,z+math.sin(a)*r,h+.165-.03*r,.041,.045,.04,
+                ("sugar","bun_cut","cookie")[FOOD_VARIANT])
     # Cut sides reveal the cookie and cream inside the fried batter.
-    for yy,h,color in ((.01,.08,"fried_crumb"),(.08,.037,"cookie"),
-                       (.117,.033,"sugar"),(.150,.036,"cookie"),(.186,.038,"fried_crumb")):
+    filling=("sugar","bun_cut","sausage_cut")[FOOD_VARIANT]
+    for yy,h,color in ((0,.08,"fried_crumb"),(.08,.037,"cookie"),
+                       (.117,.033,filling),(.150,.036,"cookie"),(.186,.038,"fried_crumb")):
         box(.59,.155,yy,.23,.27,h,color)
 
 
@@ -774,9 +896,13 @@ def pickle_chip(x, z, y, size):
 
 
 def food_fried_pickles():
-    for x,z,y,size in ((-.36,.12,0,1),(.21,-.18,.012,1.18),(.36,.22,0,1.04),
-                       (-.075,.27,.093,.86),(-.18,-.22,.022,.92)):
+    for x,z,y,size in ((-.36,.12,0,1),(.21,-.18,0,1.18),(.36,.22,0,1.04),
+                       (-.064,.43,0,.86),(-.18,-.22,0,.92)):
         pickle_chip(x,z,y,size)
+        if FOOD_VARIANT>0:
+            for offset in (-.045,.038):
+                gem(x+offset,z+.01,.124,.052,.065,.035,
+                    "sausage_cut" if FOOD_VARIANT==1 else "sugar")
 
 
 def food_pickle_ice_cream():
@@ -791,15 +917,15 @@ def food_pickle_ice_cream():
             a,b=j*math.tau/12,(j+1)*math.tau/12
             beam((math.cos(a)*r,math.sin(a)*r,h),
                  (math.cos(b)*r,math.sin(b)*r,h),.012,"fried_shell",5)
-    food_oval(0,0,.44,.63,.59,.41,"ice_cream",14)
-    food_oval(.09,-.025,.72,.49,.46,.34,"pickle_cream",13)
+    food_oval(0,0,.44,.63,.59,.41,("ice_cream","pickle_cream","sugar")[FOOD_VARIANT],14)
+    food_oval(.09,-.025,.72,.49,.46,.34,("pickle_cream","ice_cream","bun_cut")[FOOD_VARIANT],13)
     beam((-.04,-.10,.84),(-.24,-.18,1.18),.064,"pickle",8)
     beam((-.023,-.063,.868),(-.211,-.156,1.2),.038,"pickle_flesh",7)
 
 
 def food_beer():
     food_rings(0,0,0,[(0,.26,.25),(.05,.284,.27),(.64,.335,.319),
-                       (.69,.351,.333)],"gold",14)
+                       (.69,.351,.333)],("gold","fried_shell","wood_dark")[FOOD_VARIANT],14)
     food_oval(0,0,.65,.716,.68,.17,"sugar")
     for i in range(6):
         a=i*.39-.98
@@ -814,7 +940,8 @@ def food_corny_dog():
     for index in range(7):
         x=-.23+index*.107
         beam((x,.061*(-1)**index,.298-abs(x-.14)*.11),
-             (x+.103,.061*(-1)**(index+1),.298-abs(x+.103-.14)*.11),.018,"mustard",5)
+             (x+.103,.061*(-1)**(index+1),.298-abs(x+.103-.14)*.11),.018,
+             ("mustard","ketchup","sugar")[FOOD_VARIANT],5)
     for x,z in ((-.16,-.07),(-.04,.09),(.22,-.08),(.39,.055)):
         gem(x,z,.292-abs(x-.14)*.12,.095,.074,.034,"fried_crumb")
 
@@ -829,7 +956,8 @@ def food_funnel_cake():
         beam((math.cos(a)*rai,math.sin(a)*rai,.147),
              (math.cos(b)*rbi,math.sin(b)*rbi,.147),.061,"fried_crumb",5)
         if i%2==0:
-            gem(math.cos(a)*rai,math.sin(a)*rai,.181,.058,.036,.024,"sugar")
+            gem(math.cos(a)*rai,math.sin(a)*rai,.181,.058,.036,.024,
+                ("sugar","tomato","cookie")[FOOD_VARIANT])
         if i%4==1:
             beam((math.cos(a)*rai,math.sin(a)*rai,.128),
                  (-math.cos(a+.38)*rai,-math.sin(a+.38)*rai,.137),.045,"fried_shell",5)
@@ -841,12 +969,13 @@ FOOD_MODELS = (food_hot_dog,food_salad,food_popcorn,food_churros,food_burger,
 
 
 def place_food(menu,x,z,y,scale=1.0,turn=0.0,fallen=False,fill=1):
-    global FOOD_SCALE, FOOD_TILT
+    global FOOD_SCALE, FOOD_TILT, FOOD_VARIANT
     wx,wz,wy=world_point(x,z,y)
     vertices=BATCHES[DISTRICT][0]
     first=len(vertices)
-    original_pose=FOOD_SCALE,FOOD_TILT
+    original_pose=FOOD_SCALE,FOOD_TILT,FOOD_VARIANT
     angle=math.degrees(FRAME[3])+turn
+    FOOD_VARIANT=(round(wx*4171)^round(wz*1877)^round(angle*29))%3
     recipe=FOOD_MODELS[menu]
     if fallen and menu==0:
         recipe=food_hot_dog_crushed
@@ -862,13 +991,15 @@ def place_food(menu,x,z,y,scale=1.0,turn=0.0,fallen=False,fill=1):
         try:
             recipe()
         finally:
-            FOOD_SCALE,FOOD_TILT=original_pose
+            FOOD_SCALE,FOOD_TILT,FOOD_VARIANT=original_pose
     # The lowest point touches the shelf or ground even for tilted cones,
     # mugs and items whose outer recipe contains shallow protrusions.
     lowest=min(point[2] for point in vertices[first:])
     lift=wy-lowest
     if abs(lift)>.0001:
         vertices[first:]=[(xx,zz,high+lift) for xx,zz,high in vertices[first:]]
+    if fallen:
+        GROUND_PROPS.append((vertices,first,len(vertices),(wx,wz,wy),.14))
 
 
 def present_food(menu,x,z,y,scale,turn,fill=1):
@@ -929,7 +1060,7 @@ def spilled_popcorn(x,z,scale,turn,spread,seed,carton_required=False):
     has_carton=scatter.random()<.86 or carton_required
     if has_carton:
         place_food(2,x,z,-.020,scale,turn,fallen=True)
-    with local_placement(x,z,-.019,turn):
+    with local_placement(x,z,-.019,turn), grounded_prop(0,.24,0):
         mouth=.65*scale if has_carton else 0
         drift=scatter.uniform(-.75,.75)
         clumps=[(scatter.uniform(-.11,.11),mouth+.14,scatter.randint(8,28),.20,.15)]
@@ -990,7 +1121,7 @@ def food_spill(menu,x,z,y,spread,seed,carton_required=False):
                     pz=cz+scatter.uniform(-radius,radius)
                     size=scatter.uniform(.056,.27)
                     hue=scatter.choice(materials)
-                    with placement(*world_point(px,pz,0),scatter.uniform(0,360)):
+                    with placement(*world_point(px,pz,0),scatter.uniform(0,360)), grounded_prop(0,0,0):
                         if menu in (0,3,10,11) and hue!=materials[2]:
                             beam((-size*.72,0,size*.16),(size*.76,size*.16,size*.23),
                                  size*.23,hue,5)
@@ -1002,7 +1133,7 @@ def food_spill(menu,x,z,y,spread,seed,carton_required=False):
         for _ in range(scatter.choice((0,1,1,2,3,4))):
             px=center[0]+scatter.uniform(-1.7,1.7)*spread
             pz=center[1]+scatter.uniform(-.62,2.2)*spread
-            with placement(*world_point(px,pz,.003),scatter.uniform(0,360)):
+            with placement(*world_point(px,pz,.003),scatter.uniform(0,360)), grounded_prop(0,0,0):
                 paper=scatter.choice(("white","box","cream"))
                 polygon([(-.34,-.18),(-.03,-.27),(.31,-.17),(.30,.13),(-.27,.24)],
                         [.028,.014,.065,.034,.018],paper)
@@ -1035,7 +1166,7 @@ def kiosk(x,z,angle=0,color="red",style=0,damaged=False,y=0,menu=None):
         width = (6.3,8.5,5.8)[style]
         box(0,0,0,width,4.8,1.1,"wood", "Solid")
         box(0,-2,.95,width,.35,2.8,"wood_dark","Solid")
-        box(0,2.42,1.02,width*1.06,.84,.22,"cream",paint=True)
+        box(0,2.42,1.02,width*1.06,.84,.22,"cream","Solid")
         box(0,2.47,.19,width*.81,.12,.59,color,paint=True)
         box(0,2.54,.19,width*.84,.11,.11,"wood_dark")
         box(0,2.54,.78,width*.84,.11,.085,"cream_dark")
@@ -1045,14 +1176,15 @@ def kiosk(x,z,angle=0,color="red",style=0,damaged=False,y=0,menu=None):
             box(xx,2.539,.30,.038,.045,.43,"wood_dark")
         for side in (-1,1):
             for zz in (-2.1,2.1):
-                box(side*(width/2-.2),zz,0,.25,.25,4.12,"iron",paint=True)
+                box(side*(width/2-.2),zz,0,.25,.25,4.12,"iron","Solid")
             beam((side*(width/2-.16),2.13,3.42),
                  (side*(width/2-.16),2.87,4.08),.055,"iron",5)
             beam((side*(width/2-.16),-2.87,4.72),
                  (side*(width/2-.16),2.87,4.08),.072,"iron",6)
-        beam((-width/2,-2.88,4.72),(width/2,-2.88,4.72),.096,"iron")
-        beam((-width/2,-.86,4.41),(width/2,-.86,4.41),.090,"iron")
-        beam((-width/2,2.88,4.08),(width/2,2.88,4.08),.067,"iron",6)
+        with paint_mesh():
+            beam((-width/2,-2.88,4.72),(width/2,-2.88,4.72),.096,"iron")
+            beam((-width/2,-.86,4.41),(width/2,-.86,4.41),.090,"iron")
+            beam((-width/2,2.88,4.08),(width/2,2.88,4.08),.067,"iron",6)
         awning(0,0,4.06,width+.45,5.8,color,damaged)
         counter_food(menu,-width*.45,width*.45,2.42,1.24,.84,.70,-.69,len(VENDORS)*47+61)
         column(-.69,2.32,1.24,.086,.41,("cream","mustard","red")[FOOD_MENU[menu][1]],8)
@@ -1080,14 +1212,14 @@ def truck(x,z,angle=0,color="teal",sign="crate",y=0,menu=None):
         for xx in (-5.40,2.90):
             box(xx,0,1.88,.22,4.6,3.24,color,"Solid")
         box(-1.25,0,4.90,8.5,4.60,.27,color,"Solid")
-        box(-1.25,0,5.12,8.61,4.70,.105,"cream_dark",paint=True)
+        box(-1.25,0,5.12,8.61,4.70,.105,"cream_dark","Solid")
         box(-1.25,2.20,1.88,8.5,.21,.40,color,"Solid")
         box(-1.25,2.20,4.04,8.5,.21,.91,color,"Solid")
         for xx in (-5.04,2.49):
             box(xx,2.20,2.25,.93,.21,1.79,color,"Solid")
         box(-1.3,1.18,2.27,6.3,.17,1.79,"wood_dark","Solid")
         for xx in (-4.43,1.86):
-            box(xx,2.31,2.24,.14,.18,1.82,"steel",paint=True)
+            box(xx,2.31,2.24,.14,.18,1.82,"steel","Solid")
         box(3.78,0,1.78,3.95,4.28,2.91,color,"Solid")
         box(5.68,0,2.58,.11,3.89,1.45,"glass",paint=True)
         for side in (-1,1):
@@ -1098,8 +1230,9 @@ def truck(x,z,angle=0,color="teal",sign="crate",y=0,menu=None):
         box(5.79,0,.91,.27,4.15,.43,"steel")
         for xx in (-3.55,3.65):
             for side in (-1,1):
-                beam((xx,side*1.72,1.02),(xx,side*2.52,1.02),1.02,"black",12)
-                beam((xx,side*2.52,1.02),(xx,side*2.58,1.02),.45,"steel",10)
+                with paint_mesh():
+                    beam((xx,side*1.72,1.02),(xx,side*2.52,1.02),1.02,"black",12)
+                    beam((xx,side*2.52,1.02),(xx,side*2.58,1.02),.45,"steel",10)
         box(-1.3,2.61,2.12,6.40,.91,.16,"white","Solid")
         y_bracket,z_back,z_front=4.97,2.21,4.21
         for xx in (-4.61,2.01):
@@ -1130,12 +1263,12 @@ def cart(x,z,angle=0,color="red",y=0,menu=None):
     menu = len(VENDORS)%9 if menu is None else menu
     with local_placement(x,z,y,angle):
         box(0,0,.35,2.9,1.55,1.18,color,"Solid")
-        box(0,0,1.55,3.13,1.75,.16,"cream")
+        box(0,0,1.55,3.13,1.75,.16,"cream","Solid")
         for side in (-1,1):
-            beam((.74,side*.65,.53),(.74,side*.92,.53),.52,"black",12)
+            beam((.74,side*.65,.53),(.74,side*.92,.53),.52,"black",12,"PaintSolid")
             box(-1.05,side*.51,.015,.14,.13,.35,"iron")
             for zz in (-.69,.69):
-                box(side*1.31,zz,1.48,.075,.075,1.65,"iron")
+                box(side*1.31,zz,1.48,.075,.075,1.65,"iron","Solid")
         awning(0,0,3.12,3.34,1.92,color,True)
         counter_food(menu,-1.16,1.17,.12,1.71,1.12,.50,2,len(VENDORS)*47+4093)
         vendor_sign(menu,0,.89,1.65,1.16,.845,1.12,2.65,color,.27)
@@ -1152,8 +1285,9 @@ def gable(x,z,y,w,d,h,rise,color,top,damaged=False):
                 continue
             near=z-d/2+d*row/8
             far=z-d/2+d*(row+1)/8
-            panel_slab([(left,near,yl),(right,near,yr),(right,far,yr),(left,far,yl)],
-                       .14,top if row%4 else "iron")
+            with paint_mesh():
+                panel_slab([(left,near,yl),(right,near,yr),(right,far,yr),(left,far,yl)],
+                           .14,top if row%4 else "iron")
             beam((left,near,yl-.09),(right,near,yr-.09),.12,"wood_dark",5)
     for zz in (z-d/2+.08,z+d/2-.08):
         mesh([(x-w/2,zz,y-.05),(x+w/2,zz,y-.05),(x,zz,y+rise)],
@@ -1237,6 +1371,12 @@ def ramp(x,z,start,end,width,length,heading=0):
         marker("RampLanding_%d_%d" % (x,z),0,z1,end)
 
 
+def ramp_between(a,b,width):
+    dx,dz=b[0]-a[0],b[1]-a[1]
+    ramp((a[0]+b[0])*.5,(a[1]+b[1])*.5,a[2],b[2],width,
+         math.hypot(dx,dz),math.degrees(math.atan2(-dx,dz)))
+
+
 def terrace_climb(x,z,heading,name):
     """Walk up a tipped loading deck, jump onto the crate, then onto the terrace."""
     with placement(x,z,0,heading):
@@ -1301,9 +1441,16 @@ def pump(x,z,y=0):
 
 
 def food_box(x,z,y=0,color="box"):
-    box(x,z,y,.89,.65,.43,color,paint=True)
-    box(x,z,y+.43,.92,.67,.055,"white",paint=True)
-    box(x,z+.331,y+.12,.65,.02,.086,"maroon")
+    # Stock cartons also serve as spray targets. Keep the complete mesh and the
+    # authored paint boxes together when seating loose cartons on the floor.
+    start=len(PAINT_BOXES)
+    with grounded_prop(x,z,y) if abs(y)<.12 else nullcontext():
+        box(x,z,y,.89,.65,.43,color,paint=True)
+        box(x,z,y+.43,.92,.67,.055,"white",paint=True)
+        box(x,z+.331,y+.12,.65,.02,.086,"maroon")
+        box(x,z-.331,y+.27,.38,.017,.049,"cream_dark")
+    if abs(y)<.12:
+        GROUND_PROPS[-1]+= (start,len(PAINT_BOXES))
 
 
 def dropped_meal(menu,x,z,y,heading,seed,spread=.68):
@@ -1311,28 +1458,45 @@ def dropped_meal(menu,x,z,y,heading,seed,spread=.68):
         food_spill(menu,0,0,.026,spread,seed)
 
 
-def fallen_guest(x,z,y,heading,menu,seed,seat=False):
-    GUEST_SITES.append((DISTRICT,*world_point(x,z,y),math.degrees(FRAME[3])+heading,menu,seed,seat))
+def fallen_guest(x,z,y,heading,menu,seed,seat=False,role=None):
+    GUEST_SITES.append((DISTRICT,*world_point(x,z,y),math.degrees(FRAME[3])+heading,
+                        menu,seed,seat,role))
 
 
-def dress_fallen_guest(x,z,y,heading,menu,seed,seat):
+def dress_fallen_guest(x,z,y,heading,menu,seed,seat,role):
     scatter=random.Random(seed)
-    pose=scatter.randrange(2 if seat else 3)
-    look=scatter.randrange(6)
-    scale=scatter.uniform(.87,.99) if seat else scatter.uniform(.94,1.17)
-    FALLEN_GUESTS.append((x,z,y,heading,pose,look,scale))
+    variation=random.Random(seed*29+713)
+    # Prefer poses and face/body profiles that haven't just appeared nearby.
+    nearby=sorted(((x-px)**2+(z-pz)**2,pose,look,other) for
+                  px,pz,py,_,pose,look,_,other in FALLEN_GUESTS
+                  if abs(py-y)<5 and (x-px)**2+(z-pz)**2<26**2)
+    poses=list(range(6,8) if seat else range(6))
+    looks=list(range(3))
+    variation.shuffle(poses)
+    variation.shuffle(looks)
+    pose=min(poses,key=lambda key: sum((1-distance/676)/(i+1)
+                                     for i,(distance,p,_,_) in enumerate(nearby) if p==key))
+    used_looks={l for _,_,_,_,_,l,_,r in FALLEN_GUESTS if r==role}
+    look=min(looks,key=lambda key: (key in used_looks,sum((1-distance/676)/(i+1)
+                    for i,(distance,_,l,r) in enumerate(nearby) if l==key and r==role)))
+    scale=variation.uniform(.87,.99) if seat else variation.uniform(.94,1.17)
+    if role in CHILD_GUEST_ROLES:
+        scale*=.66+(.075 if look==1 else 0)
+    FALLEN_GUESTS.append((x,z,y,heading,pose,look,scale,role))
     # Place the food within reach but away from limbs. The seat row only has
     # room for compact items alongside the guest, so align them with the bench.
     with placement(x,z,y,heading):
+        if role in ("Cook","Vendor"):
+            food_box(1.57,.78,.008,"box" if role=="Cook" else "cream")
         if seat:
-            place_food(menu,.14,1.81,.004,.55,8,fallen=True)
+            place_food(menu,.14,1.55,.004,.55,8,fallen=True)
             place_food(9,-.25,2.47,.004,.46,-76,fallen=True)
             return
         side=scatter.choice((-1,1))
         dropped_meal(menu,side*scatter.uniform(1.38,1.75),scatter.uniform(-1.05,-.48),0,
                      -side*scatter.uniform(50,100),seed,scatter.uniform(.54,.85))
         if seed%3!=0:
-            place_food(scatter.choice((5,6,7,9,10,11)),-side*1.62,.003,.43,
+            place_food(scatter.choice((5,6,7,9,10,11)),-side*1.62,.43,.003,
                        scatter.uniform(.39,.62),scatter.uniform(0,360),fallen=True)
 
 
@@ -1358,21 +1522,44 @@ def ground_fallen_guests():
 
     def support(x,z,y,heading):
         c,s=math.cos(math.radians(heading)),math.sin(math.radians(heading))
+        def point_at(dx,dz,height):
+            return Vector((x+dx*c-dz*s,-(z+dx*s+dz*c),height))
+
         heights=[]
         for dx,dz in ((0,0),(0,-1.15),(0,1.15),(.70,0),(-.70,0),
                       (1.55,-.62),(-1.55,-.62),(2.50,-.62),(-2.50,-.62),
                       (1.62,.43),(-1.62,.43)):
-            cast=(x+dx*c-dz*s,-(z+dx*s+dz*c),y+1.34)
+            cast=point_at(dx,dz,y+1.34)
             point,normal,_,_=surface.ray_cast(cast,(0,0,-1),1.52)
             if point is None or abs(normal.z)<.78 or abs(point.z-y)>.15:
                 return None
             heights.append(point.z)
-        return heights[0] if max(heights)-min(heights)<.09 else None
+        if max(heights)-min(heights)>=.09:
+            return None
+        ground=heights[0]
+        # Level ground alone is insufficient beside a thin post. Trace the
+        # head, arms and legs above the paving before accepting a placement.
+        for depth,half_width,level in ((-1.09,.33,.23),(-.86,.36,.26),(-.64,.46,.22),
+                                      (-.46,.69,.16),(-.22,.82,.15),(.02,.84,.14),
+                                      (.27,.65,.13),(.57,.45,.15),(.86,.44,.11),
+                                      (1.16,.42,.09),(1.35,.35,.09)):
+            a=point_at(-half_width,depth,ground+level)
+            b=point_at(half_width,depth,ground+level)
+            if surface.ray_cast(a,(b-a).normalized(),(b-a).length)[0] is not None:
+                return None
+        return ground
 
-    for name,x,z,y,heading,menu,seed,seat in GUEST_SITES:
+    for name,x,z,y,heading,menu,seed,seat,role in GUEST_SITES:
+        if role is None:
+            roster=("Man","Woman","Child","Grandmother","Grandfather")
+            if any(word in name for word in ("Food","Concession","Market","Truck")):
+                roster+=("Cook","Vendor")
+            role=random.Random(seed*17+90).choice(roster)
+        if role=="Child":
+            role=random.Random(seed*11+71).choice(CHILD_GUEST_ROLES)
         with district(name):
             if seat:
-                dress_fallen_guest(x,z,y+.004,heading,menu,seed,True)
+                dress_fallen_guest(x,z,y+.004,heading,menu,seed,True,role)
                 continue
             heading_rad=math.radians(heading)
             offsets=((0,0),)+tuple((distance*math.cos(heading_rad+n*math.tau/8),
@@ -1385,11 +1572,37 @@ def ground_fallen_guests():
                     continue
                 height=support(px,pz,y,heading)
                 if height is not None:
-                    dress_fallen_guest(px,pz,height+.002,heading,menu,seed,False)
+                    dress_fallen_guest(px,pz,height+.002,heading,menu,seed,False,role)
                     break
             else:
                 # Tight booths can still show abandoned food in the aisle.
                 dropped_meal(menu,x,z,y,heading,seed,.56)
+
+
+def settle_loose_props():
+    # Match the same visible ground and raised decks that receive sauce. The
+    # short ray prevents ground props under the bridge from snapping upstairs.
+    vertices,faces=[],[]
+    for name,(points,polys,_) in BATCHES.items():
+        if name!="PaintGroundSurface" and not name.startswith("PaintWalk_"):
+            continue
+        offset=len(vertices)
+        vertices.extend(points)
+        faces.extend(tuple(i+offset for i in face) for face in polys)
+    surface=BVHTree.FromPolygons(vertices,faces)
+    for verts,start,end,(x,z,y),reach,*paint in GROUND_PROPS:
+        hit,_,_,_=surface.ray_cast(Vector((x,-z,y+reach)),Vector((0,0,-1)),reach+.32)
+        if hit is None:
+            continue
+        bottom=min(p[2] for p in verts[start:end])
+        delta=hit.z+.0015-bottom
+        for i in range(start,end):
+            vx,vz,vy=verts[i]
+            verts[i]=(vx,vz,vy+delta)
+        if paint:
+            for i in range(*paint):
+                px,py,*rest=PAINT_BOXES[i]
+                PAINT_BOXES[i]=(px,py+delta,*rest)
 
 
 def entrance_bunting(z, half_width, left_height, right_height, phase):
@@ -1607,14 +1820,15 @@ def canopy(x,z,y,heading,width,depth,color,damaged=False):
         for side in (-1,1):
             for end in (-1,1):
                 xx,zz=side*(width*.5-.37),end*(depth*.5-.37)
-                box(xx,zz,0,.47,.49,.23,"stone")
+                box(xx,zz,0,.47,.49,.23,"stone","Solid")
                 box(xx,zz,.23,.13,.13,4.21,"iron","Solid")
                 beam((xx,zz,3.66),(xx-side*.73,zz,4.31),.036,"steel")
             beam((side*(width*.5-.37),-depth*.5,4.65),
                  (side*(width*.5-.37),depth*.5,4.10),.069,"iron")
-        for depth_fraction,high in ((-.492,4.69),(-.14,4.42),(.492,4.06)):
-            zz=depth*depth_fraction
-            beam((-width*.5,zz,high),(width*.5,zz,high),.061,"iron")
+        with paint_mesh():
+            for depth_fraction,high in ((-.492,4.69),(-.14,4.42),(.492,4.06)):
+                zz=depth*depth_fraction
+                beam((-width*.5,zz,high),(width*.5,zz,high),.061,"iron")
         awning(0,0,4.07,width,depth,color,damaged)
         for i in range(5):
             xx=(i-2)*width/5
@@ -1651,11 +1865,11 @@ def park_bench(x,z,y,length,depth,seat_top,heading=0,back=False):
     with local_placement(x,z,y,heading):
         frame_positions=(-length*.39,0,length*.39) if length>5 else (-length*.38,length*.38)
         seat_base=seat_top-.092
-        box(0,0,seat_base,length,depth,.092,None,"Solid",paint=True)
         for index in range(3):
             slat=depth/3
             zz=(index-1)*slat
-            bench_plank(0,zz,seat_base,length,slat-.018,.092,index)
+            with paint_mesh():
+                bench_plank(0,zz,seat_base,length,slat-.018,.092,index)
         for xx in frame_positions:
             box(xx,0,seat_base-.079,.14,depth+.025,.079,"iron")
             for side in (-1,1):
@@ -1670,10 +1884,10 @@ def park_bench(x,z,y,length,depth,seat_top,heading=0,back=False):
             setback=-depth*.57
             for xx in frame_positions:
                 beam((xx,-depth*.29,seat_base-.06),(xx,setback,seat_top+.55),.061,"iron",6)
-            for index in range(3):
-                high=seat_top+.12+index*.15
-                bench_plank(0,setback,high,length-.12,.089,.105,index+1)
-            box(0,setback,seat_top+.12,length-.12,.11,.405,None,"Solid",paint=True)
+            with paint_mesh():
+                for index in range(3):
+                    high=seat_top+.12+index*.15
+                    bench_plank(0,setback,high,length-.12,.089,.105,index+1)
 
 
 def picnic(x,z,y,heading):
@@ -1691,16 +1905,18 @@ def picnic(x,z,y,heading):
 
 def bin_and_board(x,z,y,heading,color):
     with local_placement(x,z,y,heading):
-        column(-.66,-.32,0,.39,.91,"green_dark",8,"Solid")
-        column(-.66,-.32,.87,.43,.10,"steel",8)
-        column(-.66,-.32,.976,.24,.022,"black",8)
-        for xx in (-.14,.69):
-            beam((xx,.38,.07),(xx,.10,1.30),.042,"wood_dark",5)
-            beam((xx,-.19,.04),(xx,.10,1.18),.035,"wood_dark",5)
-        box(.27,.10,.24,.94,.086,.94,"wood","Solid")
-        box(.27,.159,.31,.78,.032,.79,color)
-        for index,span in enumerate((.55,.47,.54,.36)):
-            box(.26,.179,.96-index*.134,span,.013,.026,"white")
+        with paint_mesh():
+            column(-.66,-.32,0,.39,.91,"green_dark",8)
+            column(-.66,-.32,.87,.43,.10,"steel",8)
+            column(-.66,-.32,.976,.24,.022,"black",8)
+        with paint_mesh():
+            for xx in (-.14,.69):
+                beam((xx,.38,.07),(xx,.10,1.30),.042,"wood_dark",5)
+                beam((xx,-.19,.04),(xx,.10,1.18),.035,"wood_dark",5)
+            box(.27,.10,.24,.94,.086,.94,"wood")
+            box(.27,.159,.31,.78,.032,.79,color)
+            for index,span in enumerate((.55,.47,.54,.36)):
+                box(.26,.179,.96-index*.134,span,.013,.026,"white")
 
 
 def pennant_span(a,b,color,seed):
@@ -1835,6 +2051,8 @@ def fair_walk_stations(path,width,first_seed,color):
             side=(-1 if (index+segment)%2 else 1)
             offset=side*(width/2+10+seed%5)
             x,z=a[0]+dx*t+edge_x*offset,a[1]+dz*t+edge_z*offset
+            if clear_crosswalk(x,z,7):
+                continue
             with placement(x,z,0,heading+(180 if side>0 else 0)):
                 bin_and_board(0,1.2,0,0,color)
                 if seed%3!=0:
@@ -1975,7 +2193,7 @@ def fair_dressing():
         # Recurring vendor patios and exhibition displays leave cross aisles
         # along the pool, the terrace foot, and the lower pedestrian passage.
         for index,(x,z,heading) in enumerate((
-                (-630,137,0),(-605,141,0),(-523,129,0),(-495,136,12),
+                (-620,144,0),(-605,141,0),(-530,153,0),(-495,136,12),
                 (-467,135,-12),(-441,138,0),(-307,150,0),
                 (-638,164,90),(-638,202,90),(-638,238,90),(-636,272,81),
                 (-596,283,0),(-566,294,0),(-535,296,0),(-499,305,160),
@@ -1986,7 +2204,7 @@ def fair_dressing():
             if index%3==0:
                 festival_span(x,z+11,.06,heading,20,"flag_red",190+index,index%2==0)
         # Open exhibition stands interrupt the long blank retaining wall.
-        for index,x in enumerate((-630,-604,-554,-530,-511)):
+        for index,x in enumerate((-604,-562,-535,-496)):
             with placement(x,116,0,0):
                 canopy(0,1,0,0,14,7.5,"teal" if index%2 else "maroon",index%2==0)
                 for side in (-1,1):
@@ -2022,7 +2240,7 @@ def fair_dressing():
             roadside_stop(x,142+(index%3)*.49,1-index%3*3,
                           "kiosk",("maroon","teal","gold","red")[index%4],index%3,
                           (10,11,5,6,7,2,0,8)[index])
-        for index,x in enumerate((-620,-611,-600,-591,-569,-560,-548,-536,-524,-514)):
+        for index,x in enumerate((-620,-611,-600,-591,-569,-560,-542,-536,-528,-514)):
             with placement(x,128+(index%3)*.61,0,12-index%3*9):
                 bin_and_board(-.54,.67,.06,0,"teal")
                 box(1.13,-.28,.065,2.47,1.18,.91,"wood","Solid")
@@ -2175,7 +2393,7 @@ def fill_fair_side_spaces():
                 (414,315,150),(468,317,168),(506,320,-64),(534,343,-32),
                 (570,388,180),(622,398,172),(686,381,212),(713,352,-146),
                 (721,288,-112),(740,253,-98),(745,223,-102),(753,181,-93),
-                (740,147,-87),(723,119,-73),(674,75,-55),(614,73,-24))):
+                (740,147,-87),(734,103,-73),(674,75,-55),(614,73,-24))):
             market_side_pocket(x,z,.032,heading,index+173)
     with district("BarnSideSpaces"):
         for index,(x,z,heading) in enumerate((
@@ -2207,8 +2425,11 @@ def fill_fair_side_spaces():
                     offset=side*(width/2+13.4)
                     x=a[0]+dx*t-dz/span*offset
                     z=a[1]+dz*t+dx/span*offset
-                    market_side_pocket(x,z,.016,heading+(180 if side>0 else 0),
-                                       seed+segment*27+index+31)
+                    # The older district-edge stalls must leave room for
+                    # the newer service walks where the two promenades meet.
+                    if not clear_crosswalk(x,z,6):
+                        market_side_pocket(x,z,.016,heading+(180 if side>0 else 0),
+                                           seed+segment*27+index+31)
 
 
 def fair_aftermath():
@@ -2258,6 +2479,15 @@ def fair_aftermath():
                 if index%3==1:
                     dx,dz=3.8*math.cos(math.radians(heading)),3.8*math.sin(math.radians(heading))
                     dropped_meal(menus[(index+1)%len(menus)],x+dx,z+dz,height,heading+113,seed+43,.50)
+    # Food workers land at service hatches and the ends of vendor rows.
+    with district("FairFoodWorkersAftermath"):
+        for index,(x,z,height,heading,menu,role) in enumerate((
+                (-22,370,.02,76,10,"Vendor"),(22,329,.02,-47,0,"Cook"),
+                (-563,155,.056,18,11,"Cook"),(-419,217,.056,-94,5,"Vendor"),
+                (570,106,.035,89,10,"Cook"),(658,167,.035,-61,3,"Vendor"),
+                (585,343,.049,22,4,"Cook"),(405,-350,.037,84,0,"Cook"),
+                (446,-368,.037,-175,9,"Vendor"))):
+            fallen_guest(x,z,height,heading,menu,47101+index*31,role=role)
 
 
 def mascot_loft(rings, material, sides=16, accent=None):
@@ -2584,6 +2814,7 @@ def entrance_and_hub():
         marker("BigTexCrown",0,200,41.6)
     with district("Refuge"):
         route([(-62,128),(0,125),(61,128)],32)
+        route([(-28,67),(-29,43),(-14,36),(18,36),(42,75)],13,"paving_light",.046)
         box(0,94,-.02,97,64,.075,"paving_light")
         deco_hall(0,91,80,48,hub=True)
         box(-42,116,0,10,4,.84,"cream_dark","Solid")
@@ -2640,16 +2871,17 @@ def esplanade():
         for zz in (120.1,135.9):
             box(-389.25,zz,4.53,4.5,.47,1.3,"cream","Solid")
         box(-367,119,0,40,37,4.56,"stone","Walk",paint_top=True)
-        ramp(-335,118,4.56,0,15,24,-90)
-        steps(-367,147,4.56,0,28)
-        ramp(-411,175,4.56,0,12,79)
+        ramp_between((-347.12,118,4.56),(-321,118,.037),15)
+        steps(-367,145.78,4.56,.05,28)
+        ramp_between((-411,135.4,4.56),(-411,160,.052),12)
+        ramp_between((-496.45,128,4.56),(-522,128,.055),10)
         for i in range(12):
             zz=104-i*12
             kiosk(-652,zz,angle=-90,color="maroon" if i%3 else "red",
                   damaged=i%4!=1,style=1,y=4.62 if zz>=-25 else 0)
         for x,z in ((-467,75),(-450,20),(-603,85),(-389,122)):
             lamp(x,z,4.63)
-        ramp(-637,-44,0,4.62,16,37)
+        ramp_between((-638,-56,.052),(-638,-24.9,4.62),12)
         # Spread the shortcuts along the lower food aisle. Keep the bridge
         # passage at the east end clear and give each route its own landing.
         for x,name in ((-647,"SouthClimbWestCorner"),(-615,"SouthClimbWestExhibits"),
@@ -2658,6 +2890,18 @@ def esplanade():
                        (-451,"SouthClimbEastBridge")):
             terrace_climb(x,109.5,180,name)
         terrace_climb(-439,69,90,"EastClimb")
+    with district("EsplanadeConnections"):
+        # Independent walkable links spread access along the long retaining
+        # wall. They supplement the optional loading-crate shortcuts.
+        ramp_between((-633,109.37,4.62),(-633,135,.052),9)
+        ramp_between((-549,109.37,4.62),(-549,126,.052),7)
+        ramp_between((-507,109.37,4.62),(-507,122,.052),5.4)
+        ramp_between((-438.9,43,4.62),(-414,43,.037),9)
+        ramp_between((-504,-24.9,4.62),(-504,-52,.037),9)
+        route([(-414,43),(-408,73),(-407,107),(-392,115)],9,"paving",.039)
+        route([(-633,135),(-632,153),(-629,180),(-628,251),(-611,290)],9,"paving_light",.059)
+        route([(-321,118),(-311,133),(-326,150),(-347,158),(-366,157)],
+              13,"paving",.051)
     with district("WaterService"):
         box(-581,-110,-.03,158,103,.077,"dust")
         route([(-443,1),(-440,-36),(-465,-77),(-526,-93)],17,"paving_dark")
@@ -2691,8 +2935,17 @@ def livestock():
         fence([(-266,-288),(-523,-288),(-523,-588),(-86,-588),(-86,-288),(-198,-288)],3.4)
         for i in range(3):
             xx=-361+i*45
-            fence([(xx-20,-524),(xx-20,-492),(xx+20,-492),(xx+20,-524),
-                   (xx-20,-524)],1.95,"wood",6)
+            if i==2:
+                # Both ends of the eastern sorting pen open to the service
+                # aisles. The gap is offset from the trough and the hay.
+                fence([(xx+3,-524),(xx-20,-524),(xx-20,-492),(xx+3,-492)],1.95,"wood",6)
+                fence([(xx+13,-492),(xx+20,-492),(xx+20,-524),(xx+13,-524)],1.95,"wood",6)
+                for zz in (-524,-492):
+                    for dx in (3,13):
+                        box(xx+dx,zz,.04,.28,.28,2.22,"wood","Solid")
+            else:
+                fence([(xx-20,-524),(xx-20,-492),(xx+20,-492),(xx+20,-524),
+                       (xx-20,-524)],1.95,"wood",6)
             box(xx,-516,.04,4.9,1.65,.86,"wood_dark","Solid")
             for j in range(3):
                 box(xx-11+j*2.6,-505,.05,2.1,1.6,1.35,"gold","Solid")
@@ -2920,6 +3173,11 @@ def stadium():
             polygon(slope,[.31,.31,11.86,11.86],None,"Walk")
             # Keep the proxy surface slightly below the tenth-step average.
             # Collision-only geometry is stripped from the rendered project.
+            if i%8==0:
+                entry=[ellipse(cx,cz,rx-49,rz-45,a),ellipse(cx,cz,rx-49,rz-45,b),
+                       slope[1],slope[0]]
+                polygon(entry,[.047,.047,.31,.31],"paving_dark","Walk")
+                polygon(entry,[.047,.047,.31,.31],None,"PaintWalk")
     with district("CottonBowlFieldAftermath"):
         backup=random.Random(30167)
         positions=[]
@@ -2996,6 +3254,170 @@ def prism(points,low,high,color,collision=None):
     mesh(vertices,faces,color,collision)
 
 
+def crate_cladding(width, depth, height, variant):
+    oak = ("shipping_oak", "shipping_oak_dark", "shipping_oak_worn")
+    for side in (-1, 1):
+        for row in range(6):
+            level = .18 + row * (height-.21)/6
+            plank = (height-.21)/6-.018
+            box(0,side*(depth/2-.06),level,width-.16,.12,plank,oak[(row+side+variant)%3])
+            box(side*(width/2-.058),0,level,.12,depth-.12,plank,oak[(row*2+side+variant)%3])
+        for end in (-1, 1):
+            xx, zz = side*(width/2-.13), end*(depth/2-.12)
+            box(xx,zz,.12,.225,.22,height-.09,"shipping_oak_dark")
+            for level in (.37, height-.31):
+                box(xx,zz+end*.12,level,.23,.032,.24,"iron")
+                box(xx,zz+end*.145,level+.083,.051,.025,.051,"steel")
+        beam((-width*.39,side*depth*.502,.28),(width*.39,side*depth*.502,height-.20),
+             .105,"shipping_oak_worn",4)
+        box(side*width*.5,0,1.27,.026,.43,.18,"shipping_tannin")
+        box(side*width*.505,0,1.405,.03,.47,.068,"shipping_oak_worn")
+    for runner in (-1, 0, 1):
+        box(runner*width*.36,0,-.013,.244,depth,.20,"shipping_tannin")
+
+
+def shipping_crate(tag, variant):
+    width,depth,height = 3.85+.17*variant,2.98,2.41+.13*variant
+    with district("AmbushCrateBody_"+tag):
+        with paint_mesh():
+            crate_cladding(width,depth,height,variant)
+    with district("AmbushCrateLid_"+tag):
+        with paint_mesh():
+            box(0,0,height-.02,width+.10,depth+.12,.18,"shipping_tannin")
+            for i in range(7):
+                box((i-3)*width/7,0,height+.15,width/7-.021,depth+.08,.091,
+                    ("shipping_oak","shipping_oak_worn","shipping_oak_dark")[(i+variant)%3])
+            for side in (-1,1):
+                box(0,side*depth*.33,height+.239,width+.089,.17,.098,"shipping_oak_dark")
+            for side in (-1,1):
+                box(side*width*.25,depth*.50,height+.018,.24,.084,.19,"iron")
+    marker("AmbushLidPivot_"+tag,0,-depth*.5,height+.15)
+    marker("AmbushInterior_"+tag,0,0,.20)
+    marker("AmbushExit_"+tag,0,depth*.5+2.25,0)
+
+
+def beer_barrel(tag, variant):
+    height, radius = 2.88, 1.38+variant*.05
+    rings = ((.04,.83),(.21,.89),(.72,.98),(1.44,1.0),(2.16,.97),(2.67,.89),(2.88,.82))
+    staves = 16
+    with district("AmbushBarrelBody_"+tag):
+        with paint_mesh():
+            for index in range(staves):
+                angles = [(index+d)*math.tau/staves for d in (.025,.975)]
+                pts = [(radius*r*math.cos(a),radius*r*math.sin(a),y*height/2.88)
+                       for y,r in rings for a in angles]
+                mesh(pts,[(i,i+2,i+3,i+1) for i in range(0,len(pts)-2,2)],
+                     ("shipping_oak","shipping_oak_dark","shipping_oak_worn")[(index*7+variant)%3])
+            # A dark backing closes the staves and leaves their shallow seams visible.
+            food_rings(0,0,0,[(y,radius*r-.029,radius*r-.029) for y,r in rings],
+                       "shipping_tannin",staves,cap=False)
+            for y,r in ((.19,.892),(.66,.973),(2.10,.986),(2.65,.90)):
+                rr=radius*r
+                food_rings(0,0,y,[(level,ring,ring) for level,ring in
+                           ((0,rr),(.025,rr+.046),(.125,rr+.046),(.149,rr-.013))],
+                           "iron",staves,cap=False,bottom=False)
+                for side in (-1,1):
+                    beam((side*.34,rr*.95,y+.077),(side*.34,rr*.985+.057,y+.077),
+                         .037,"steel",6)
+            beam((0,1.02,.43),(0,1.36,.43),.107,"gold",9)
+            beam((0,1.36,.43),(0,1.43,.29),.091,"iron",8)
+            beam((0,1.30,.46),(0,1.30,.66),.043,"steel",6)
+            beam((-.16,1.30,.66),(.16,1.30,.66),.044,"shipping_oak_dark",7)
+    with district("AmbushBarrelLid_"+tag):
+        with paint_mesh():
+            lid_radius = radius*.83
+            column(0,0,height-.095,lid_radius,.15,"shipping_oak_dark",staves)
+            for i in range(-3,4):
+                xx=i*lid_radius*.245
+                length=2*math.sqrt((lid_radius-.06)**2-(abs(xx)+lid_radius*.115)**2)
+                box(xx,0,height+.052,lid_radius*.229,length,.062,
+                    ("shipping_oak","shipping_oak_worn","shipping_oak_dark")[(i+variant)%3])
+            food_rings(0,0,height-.017,[(level,ring,ring) for level,ring in
+                       ((.0,lid_radius+.033),(.079,lid_radius+.033),
+                        (.102,lid_radius-.041),(.005,lid_radius-.041),(.0,lid_radius+.033))],
+                       "iron",staves,cap=False,bottom=False)
+    marker("AmbushLidPivot_"+tag,0,-radius*.82,height)
+    marker("AmbushInterior_"+tag,0,0,.08)
+    marker("AmbushExit_"+tag,0,radius+2.25,0)
+
+
+def clear_crosswalk(x,z,margin):
+    for _,path,width in CROSS_DISTRICT_PATHS:
+        for (ax,az),(bx,bz) in zip(path,path[1:]):
+            dx,dz = bx-ax,bz-az
+            progress = max(0,min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz)))
+            if math.hypot(x-ax-progress*dx,z-az-progress*dz) < width/2+margin:
+                return True
+    return False
+
+
+def mission_area_walks():
+    for index,(name,path,width) in enumerate(MISSION_WALKS):
+        color = "paving_light" if name.startswith("Midway") else "paving_dark"
+        if name.startswith("Stock"):
+            color = "dirt"
+        with district(name):
+            route(path,width,color,.103+index*.001)
+            for i,(x,z) in enumerate(path):
+                marker(f"{name}Waypoint{i:02}",x,z)
+
+
+def cross_district_walks():
+    for route_index,(name,path,width) in enumerate(CROSS_DISTRICT_PATHS):
+        with district(name):
+            route(path,width,"paving_light",.067+route_index*.007)
+            for i,(x,z) in enumerate(path):
+                marker(f"{name}Waypoint{i:02}",x,z)
+            for i,((ax,az),(bx,bz)) in enumerate(zip(path,path[1:])):
+                dx,dz=bx-ax,bz-az
+                length=math.hypot(dx,dz)
+                if length<45:
+                    continue
+                heading=math.degrees(math.atan2(dz,dx))
+                count=max(1,round(length/37))
+                for j in range(count):
+                    phase=(j+.5)/count
+                    side=(-1 if (j+i+route_index)%2 else 1)
+                    offset=side*(width/2+8.8)
+                    x,z=ax+dx*phase-dz/length*offset,az+dz*phase+dx/length*offset
+                    if clear_crosswalk(x,z,4.0):
+                        continue
+                    seed=310+route_index*24+i*3+j
+                    angle=heading+(180 if side>0 else 0)
+                    if route_index>=3:
+                        patio_cluster(x,z,.014,angle,"teal" if route_index==3 else "maroon",
+                                      seed,True,11 if (i+j)%2 else None)
+                        planting_bed(x-dz/length*side*10,z+dx/length*side*10,
+                                     .015,5.7,4.4,seed+9600,1.08)
+                    elif (i+j)%3:
+                        market_side_pocket(x,z,.014,angle,seed)
+                    else:
+                        patio_cluster(x,z,.014,angle,"maroon" if route_index==1 else "teal",
+                                      seed,True,(5,9,10)[route_index])
+                    lamp(x+dz/length*side*2.9,z-dx/length*side*2.9,h=6.1)
+
+
+def place_ambush_props():
+    # These are closed scenery props. The interior and clear exit are authoring anchors.
+    for tag,kind,x,z,y,heading in (
+            ("EntryLoading","crate",-19,402,.035,-32),
+            ("ExhibitLower","crate",-482,299,.050,19),
+            ("ExhibitUpper","crate",-635,17,4.62,91),
+            ("WaterService","barrel",-543,-103,.045,6),
+            ("StockTransfer","crate",-357,-454,.044,30),
+            ("StockTack","crate",-205,-466,.044,105),
+            ("StockService","barrel",-119,-229,.0,-13),
+            ("MidwayDrinks","barrel",610,360,.041,-8),
+            ("MidwayReceiving","crate",728,323,.0,-153),
+            ("CottonBowlQueue","crate",441,-291,.0,-28),
+            ("CottonBowlBeer","barrel",449,-382,.036,-119)):
+        with placement(x,z,y,heading):
+            if kind=="crate":
+                shipping_crate(tag,0 if len(tag)%2 else 1)
+            else:
+                beer_barrel(tag,0 if len(tag)%2 else 1)
+
+
 def landscape():
     with district("ParkHorizon"):
         polygon([(-2800,-2800),(2800,-2800),(2800,2800),(-2800,2800)],-.28,"grass")
@@ -3024,7 +3446,12 @@ def landscape():
                     continue
                 if abs(z-538)<16 or abs(z+628)<17 or abs(x)>850:
                     continue
-                tree(x+RNG.uniform(-4,4),z+RNG.uniform(-4,4),RNG.uniform(1.0,1.62))
+                xx,zz,scale=x+RNG.uniform(-4,4),z+RNG.uniform(-4,4),RNG.uniform(1.0,1.62)
+                if clear_crosswalk(xx,zz,3.4):
+                    # Keep the rest of the park's seeded placements stable.
+                    RNG.uniform(6,10)
+                    continue
+                tree(xx,zz,scale)
         for x,z in ((-128,233),(-183,199),(-263,230),(102,247),(173,264),
                     (136,-205),(244,-164),(357,-227),(80,306),(-140,409)):
             tree(x,z,1.52)
@@ -3185,7 +3612,7 @@ def fair_planting():
     with district("StockPromenadePlanting"):
         promenade_planting(STOCK_APPROACH,23,2070)
         for index,(x,z) in enumerate(((-538,-287),(-494,-278),(-420,-269),(-360,-274),
-                                       (-263,-265),(-176,-264),(-125,-272),(-76,-311))):
+                                       (-278,-272),(-176,-264),(-125,-272),(-76,-311))):
             planting_bed(x,z,.014,6.8,5.1,8720+index,1.28)
     with district("MidwayPlanting"):
         promenade_planting(MIDWAY_APPROACH,24,3050)
@@ -3210,7 +3637,7 @@ def fair_planting():
 def material_library():
     materials={}
     for name,code in PALETTE.items():
-        mat=bpy.data.materials.new(name)
+        mat=bpy.data.materials.get(name) or bpy.data.materials.new(name)
         mat.diffuse_color=rgba(code)
         mat.use_nodes=True
         shader=mat.node_tree.nodes.get("Principled BSDF")
@@ -3296,60 +3723,377 @@ def split_render_batches(base_batches):
         del BATCHES[name]
 
 
+def guest_oval(at, radii, color, sides=10):
+    x,z,y = at
+    width,depth,height = radii
+    rings = []
+    for row in range(1, 10):
+        angle = math.pi * row / 10
+        radius = math.sin(angle)
+        rings.append((y-height*math.cos(angle), x, z, width*radius, depth*radius))
+    mascot_loft(rings, color, max(16, sides*2))
+
+
+def guest_uniform(role, look, chest, shirt, accent, trousers, fitted=False):
+    if role=="Cook":
+        guest_oval((0,-.07,.410),(chest*.81,.391,.058),"cream")
+        guest_oval((0,.43,.309),(chest*.92,.275,.074),"cream")
+        box(0,.31,.369,chest*1.70,.066,.039,"white")
+        for side in (-1,1):
+            for zz in (-.42,-.30,-.18):
+                column(side*.094,zz,.444,.020,.022,"iron",7)
+        box(.068,.42,.374,chest*.56,.12,.019,"cream_dark")
+    elif role=="Vendor":
+        guest_oval((0,.05,.379),(chest*.83,.41,.073),accent)
+        box(-.072,.106,.446,.14,.13,.018,"cream_dark")
+        box(.125,-.30,.423,.13,.082,.025,"flag_ivory")
+    elif role in ("Grandmother","Grandfather"):
+        for side in (-1,1):
+            guest_oval((side*chest*.54,-.16,.302),(chest*.44,.47,.092),accent)
+            beam((side*.027,-.53,.350),(side*.027,.24,.361),.024,shirt,5)
+        for zz in (-.40,-.25,-.10,.05):
+            column(.048,zz,.363,.020,.014,"wood_dark",7)
+    elif role in CHILD_GUEST_ROLES:
+        for side in (-1,1):
+            guest_oval((side*chest*.82,-.12,.22),(.057,.40,.112),accent)
+        guest_oval((0,-.08,.409),(.091,.101,.021),"gold" if look==1 else "flag_ivory")
+        if role=="Girl" and look!=1 and not fitted:
+            guest_oval((0,.41,.204),(chest*1.19,.288,.142),trousers)
+    elif role=="Woman" and look!=1:
+        if not fitted:
+            guest_oval((0,.42,.211),(chest*1.19,.33,.165),trousers)
+            box(0,.21,.328,chest*1.62,.061,.024,accent)
+    else:
+        box(.11,-.26,.381,.152,.144,.025,accent)
+
+
+def guest_head(role, look, pose, skin, hair, accent, animated=False):
+    child=role in CHILD_GUEST_ROLES
+    width,length=GUEST_BUILDS[role][look][-2:]
+    shift=(0,.055,.082,-.094,.071,-.043,.078,-.066)[pose]
+    z=-.87 if child else -.96
+    guest_oval((shift,z,.235),(width,length,.215+look*.009),skin,12)
+    guest_oval((shift,z+.144,.207),(width*(.66,.58,.84)[look],.120,.161),skin,12)
+    for side in (-1,1):
+        if animated:
+            guest_oval((shift+side*width*.92,z+.019,.229),(.052,.075,.069),skin,8)
+        else:
+            bob = role == "Woman" and look == 2
+            guest_oval((shift+side*width*(.84 if bob else .91),z+.068,.212),
+                       (.025,.057,.037) if bob else (.036,.057,.042),skin,8)
+    if role=="Grandfather" and look==1:
+        for side in (-1,1):
+            guest_oval((shift+side*.170,z-.088,.259),(.068,.184,.183),hair,10)
+    elif animated:
+        guest_oval((shift,z-.137,.269),(width*1.01,.203,.238),hair,12)
+    else:
+        fallen_hair_cap(role, look, shift, z, width, length, hair)
+    # Side locks hug the cheek. A bun, ponytail, hat or cap changes the outline.
+    if role in ("Woman","Grandmother"):
+        for side in (-1,1):
+            guest_oval((shift+side*width*.82,z+.005,.288 if animated else .329),
+                       (.060 if animated else .046,.187,.122),hair)
+        if role=="Grandmother" and look==0:
+            guest_oval((shift-.106,z-.298,.169),(.150,.157,.156),hair)
+        elif role=="Grandmother" and look==1:
+            for i in range(5):
+                guest_oval((shift+(i-2)*.077,z-.245,.283),(.065,.112,.172),hair,8)
+        elif look==0:
+            guest_oval((shift-.22,z-.225,.107),(.102,.26,.095),hair)
+            guest_oval((shift-.210,z-.142,.17),(.066,.045,.05),accent,8)
+        elif look==1:
+            for side in (-1,1):
+                guest_oval((shift+side*.179,z+.109,.111),(.112,.243,.104),hair)
+        else:
+            guest_oval((shift-.143,z-.044,.235),(.116,.258,.192),hair)
+    elif role=="Girl" and look!=1:
+        for side in (-1,1):
+            guest_oval((shift+side*.205,z-.05,.203),(.090,.153,.100),hair,9)
+            guest_oval((shift+side*.237,z+.081,.120),(.065,.155,.068),hair,9)
+            guest_oval((shift+side*.237,z+.024,.145),(.069,.040,.052),accent,8)
+    elif child and look!=2:
+        guest_oval((shift,z-.174,.349),(width*1.03,.213,.189),accent)
+        guest_oval((shift,z-.005,.387),(width*.96,.108,.041),accent)
+    elif role=="Cook":
+        guest_oval((shift,z-.276,.221),(width*.94,.285,.204),"white",12)
+        for side in (-1,0,1):
+            guest_oval((shift+side*.127,z-.415,.174),(.108,.157,.162),"white")
+        guest_oval((shift,z-.146,.308),(width,.086,.176),"cream")
+    elif role=="Vendor":
+        if look!=1:
+            guest_oval((shift,z-.169,.343),(width*.97,.189,.171),accent)
+        guest_oval((shift,z-.026,.434),(width*.94,.118,.043),"cream_dark" if look==1 else accent)
+    elif role=="Man" and look==2:
+        guest_oval((shift,z+.153,.292),(width*.78,.111,.154),hair)
+    # Narrow, closed eyelids sit on the upper face.
+    for side in (-1,1):
+        xx=shift+side*.091+(.021 if pose==2 else 0)
+        if not animated:
+            beam((xx-.039,z+.029,.429),(xx+.039,z+.037,.429),.008,"wood_dark",5)
+        if role in ("Grandmother","Grandfather") and look!=2:
+            for i in range(8):
+                a,b=i*math.tau/8,(i+1)*math.tau/8
+                beam((xx+.064*math.cos(a),z+.027+.047*math.sin(a),.446),
+                     (xx+.064*math.cos(b),z+.027+.047*math.sin(b),.446),.008,"iron",5)
+    if role in ("Grandmother","Grandfather") and look!=2:
+        beam((shift-.027,z+.027,.452),(shift+.027,z+.027,.452),.009,"iron",6)
+    guest_oval((shift+.022,z+.088,.433),((.049,.035,.066)[look],(.048,.061,.047)[look],.047),skin,9)
+    if role=="Grandfather" and look!=1:
+        guest_oval((shift,z+.162,.393),(.123,.083,.055),hair)
+    elif not animated:
+        beam((shift-.039,z+.167,.419),(shift+.042,z+.167,.419),.006,"sausage_cut",6)
+
+
+def fallen_hair_cap(role, look, x, z, width, length, hair):
+    segments, rows = 28, 9
+    vertices = [(x,z-length-.020,.235)]
+    for row in range(1, rows+2):
+        for side in range(segments):
+            azimuth = math.tau * side / segments
+            front = math.sin(azimuth)
+            side_cut = (1-front*front)**3
+            edge = 1.70 - .36*front - .34*side_cut
+            if role == "Woman" and look == 2:
+                edge = 1.90 - .45*front
+            elif role in ("Woman","Girl","Grandmother"):
+                edge += .10 * (1-front*front)
+            latitude = edge * min(row,rows) / rows
+            rim = .94 if row > rows else 1
+            radial = math.sin(latitude) * rim
+            vertices.append((x+(width+.018)*radial*math.cos(azimuth),
+                             z-(length+.020)*math.cos(latitude)*rim,
+                             .235+(.232+look*.009)*radial*front))
+    faces = []
+    for side in range(segments):
+        nxt = (side+1) % segments
+        faces.append((0,1+nxt,1+side))
+        for row in range(rows):
+            start = 1+row*segments
+            next_row = start+segments
+            faces.append((start+side,start+nxt,next_row+nxt,next_row+side))
+    mesh(vertices,faces,hair)
+
+
+# Each pair is a bent elbow and wrist, or a bent knee and ankle, in
+# body-local coordinates. For the curled poses both legs fold to one side.
+GUEST_ARMS = (
+    (((-.40,-.10,.102),(-.49,.30,.061)),((.58,-.34,.10),(.80,-.62,.062))),
+    (((-.47,-.70,.090),(-.18,-.98,.064)),((.43,-.11,.090),(.24,.18,.064))),
+    (((-.22,-.49,.093),(.02,-.81,.065)),((.43,-.48,.27),(.20,-.17,.235))),
+    (((-.51,-.11,.093),(-.39,.24,.061)),((.54,-.13,.103),(.69,-.05,.061))),
+    (((-.61,-.42,.092),(-.79,-.17,.061)),((.25,-.12,.132),(-.04,-.03,.306))),
+    (((-.66,-.61,.104),(-.81,-.90,.062)),((.63,-.40,.095),(.88,-.24,.062))),
+    (((-.32,-.49,.104),(-.14,-.78,.067)),((.41,-.18,.128),(.54,.03,.069))),
+    (((-.46,-.24,.139),(-.29,.08,.104)),((.53,-.18,.108),(.67,.04,.068))),
+)
+GUEST_LEGS = (
+    (((-.19,.73,.122),(-.25,1.17,.087)),((.24,.80,.114),(.28,1.27,.087))),
+    (((-.24,.76,.101),(-.38,1.17,.076)),((.22,.64,.105),(.39,1.02,.087))),
+    (((.20,.63,.116),(-.10,.92,.081)),((.46,.48,.238),(.23,.82,.151))),
+    (((-.21,.59,.247),(-.26,1.02,.089)),((.26,.75,.237),(.27,1.12,.119))),
+    (((.05,.75,.302),(.27,1.09,.111)),((.36,.76,.102),(.46,1.18,.088))),
+    (((-.47,.75,.106),(-.68,1.14,.077)),((.48,.72,.102),(.69,1.06,.084))),
+    (((.17,.58,.107),(.03,.96,.085)),((.34,.53,.204),(.29,.92,.123))),
+    (((-.17,.60,.247),(-.24,.99,.088)),((.24,.63,.207),(.40,1.01,.088))),
+)
+
+
+def guest_colors(role,look):
+    palette=(("blue","denim","guest_skin_warm","guest_hair_black","gold"),
+             ("maroon","cream_dark","guest_skin_light","guest_hair_blond","teal"),
+             ("green","roof","guest_skin_deep","hair","flag_ivory"))
+    shirt,trousers,skin,hair,accent=palette[(look+GUEST_ROLES.index(role))%len(palette)]
+    if role in ("Grandmother","Grandfather"):
+        hair="guest_hair_gray" if look!=0 else "tex_ivory_shadow"
+    if role=="Cook":
+        shirt="white"
+        trousers="wood_dark"
+    return shirt,trousers,skin,hair,accent
+
+
+def guest_torso(role,look,shirt,trousers,skin,accent,fitted=False):
+    chest,hip_width,body_length,_,_=GUEST_BUILDS[role][look]
+    if fitted:
+        # Build the shirt from its neck to its hem. The trousers carry the hips.
+        rings = [
+            (-.62,.114,.102),(-.55,chest*.54,.123),(-.44,chest*.91,.161),
+            (-.30,chest*.96,.175),(-.16,chest*.89,.169),(-.01,chest*.83,.151),
+            (.105,hip_width*.87,.126),(.18,hip_width*.81,.113),
+        ]
+        vertices = [(math.cos(i*math.tau/24)*width,z,.211+math.sin(i*math.tau/24)*height)
+                    for z,width,height in rings for i in range(24)]
+        faces = [tuple(reversed(range(24)))]
+        for row in range(len(rings)-1):
+            for i in range(24):
+                a,b = row*24+i,row*24+(i+1)%24
+                faces.append((a,b,b+24,a+24))
+        faces.append(tuple(range(len(vertices)-24,len(vertices))))
+        mesh(vertices,faces,shirt)
+    else:
+        guest_oval((0,-.15,.213),(chest,body_length,.197+chest*.049),shirt,12)
+        guest_oval((0,.27,.175),(hip_width,.29,.170),trousers,12)
+    if role in ("Grandmother","Grandfather") and look==2:
+        guest_oval((0,-.40,.125),(chest*.91,.24,.143),shirt,12)
+    guest_oval((0,-.628,.196),(.139,.19,.135),skin,12)
+    guest_uniform(role,look,chest,shirt,accent,trousers,fitted)
+
+
+def fallen_trousers(role, pose, look, hip_width, body_point, reverse, trousers):
+    count = 16
+    vertices, faces = [], []
+
+    def ring(centre, lateral, front, width, depth):
+        start = len(vertices)
+        for i in range(count):
+            angle = math.tau*i/count
+            vertices.append(Vector(centre)+lateral*(width*math.cos(angle))+front*(depth*math.sin(angle)))
+        return list(range(start,start+count))
+
+    def connect(a,b):
+        for i in range(count):
+            nxt=(i+1)%count
+            faces.append((a[i],a[nxt],b[nxt],b[i]))
+
+    waist_at = Vector(body_point((0,.19,.189)))
+    lateral = Vector(body_point((1,.19,.189)))-waist_at
+    front = Vector(body_point((0,.19,1.189)))-waist_at
+    hip_at = Vector(body_point((0,.33,.176)))
+    top = ring(waist_at,lateral,front,hip_width*.87,.119)
+    hips = ring(hip_at,lateral,front,hip_width,.135)
+    faces.append(tuple(reversed(top)))
+    connect(top,hips)
+    fork = {4:hips[4],12:hips[12]}
+    for i in range(5,12):
+        angle = i*math.tau/count
+        fork[i]=len(vertices)
+        vertices.append(Vector(body_point((0,.33-.119*math.cos(angle),
+                                           .176+.135*math.sin(angle)))))
+
+    child = role in CHILD_GUEST_ROLES
+    stride = (1.04,1.12,1.08)[look] if child else (1.12,1.22,1.04)[look]
+    feet = []
+    for side in (-1,1):
+        leg=GUEST_LEGS[pose][int(side*reverse>0)]
+        knee,foot=(Vector((reverse*x,.28+(z-.28)*stride,y)) for x,z,y in leg)
+        hip=Vector(body_point((side*hip_width*.63,.36,.166)))
+        if side>0:
+            rise=[fork.get(i,hips[i]) for i in range(count)]
+        else:
+            rise=[hips[i] if 4<=i<=12 else fork[(8-i)%count] for i in range(count)]
+        upper = (knee-hip).normalized()
+        lower = (foot-knee).normalized()
+        last=rise
+        for centre,direction,width,depth in (
+            (hip.lerp(knee,.30),upper,hip_width*.46,.108),
+            (hip.lerp(knee,.73),upper,hip_width*.39,.093),
+            (knee,(upper+lower).normalized(),.081,.084),
+            (knee.lerp(foot,.29),lower,.084,.082),
+            (knee.lerp(foot,.73),lower,.070,.071),
+            (foot,lower,.052,.060),
+        ):
+            across = Vector((1,0,0))-direction*direction.x
+            if across.length_squared < .05:
+                across = Vector((0,1,0))-direction*direction.y
+            across.normalize()
+            ring_front = across.cross(direction).normalized()
+            current = ring(centre,across,ring_front,width,depth)
+            connect(last,current)
+            last=current
+        faces.append(tuple(last))
+        feet.append(foot)
+
+    # The drawing coordinates reflect depth when they enter Blender.
+    volume = sum(vertices[face[0]].dot(vertices[face[i]].cross(vertices[face[i+1]]))
+                 for face in faces for i in range(1,len(face)-1))
+    if volume > 0:
+        faces = [tuple(reversed(face)) for face in faces]
+    mesh(vertices,faces,trousers)
+    return feet
+
+
+def build_guest_variant(role, pose, look, materials):
+    shirt,trousers,skin,hair,accent=guest_colors(role,look)
+    child=role in CHILD_GUEST_ROLES
+    chest,hip_width,_,_,_=GUEST_BUILDS[role][look]
+    roll=(.04,math.pi,-1.33,.16,.55,-.15,-1.08,.46)[pose]
+    pitch=(0,0,.04,-.30,-.065,0,-.08,-.195)[pose]
+    pivot=Vector((0,.18,-.12))
+    trunk_turn=Euler((pitch,0,roll),"XYZ").to_matrix()
+    reverse=-1 if look==1 and pose not in (0,1) else 1
+
+    def body_point(point):
+        x,z,y=point
+        rotated=trunk_turn @ (Vector((x,y,z))-pivot)+pivot
+        return (rotated.x,rotated.z,rotated.y)
+
+    section="_FallenGuestTemplate"
+    with district(section):
+        guest_torso(role,look,shirt,trousers,skin,accent,fitted=True)
+        head_start=len(BATCHES[section][0])
+        guest_head(role,look,pose,skin,hair,accent)
+        vertices=BATCHES[section][0]
+        yaw=math.radians((11,-33,-27,16,34,-23,-27,12)[pose])
+        head_x=.04 if pose in (2,4,6) else 0
+        for i in range(len(vertices)):
+            x,world_z,y=vertices[i]
+            z=-world_z
+            if i>=head_start:
+                dx,dz=x-head_x,z+.69
+                x=head_x+dx*math.cos(yaw)-dz*math.sin(yaw)
+                z=-.69+dx*math.sin(yaw)+dz*math.cos(yaw)
+            px,pz,py=body_point((x,z,y))
+            vertices[i]=(px,-pz,py)
+        for side in (-1,1):
+            arm=GUEST_ARMS[pose][int(side*reverse>0)]
+            elbow,hand=((reverse*x,z,y) for x,z,y in arm)
+            shoulder=body_point((side*chest*.78,-.43,.176))
+            arm_width=.097 if child else .106+chest*.02
+            beam(shoulder,elbow,arm_width*.94,shirt,14,end_radius=.076)
+            guest_oval(elbow,(.082,.081,.078),shirt,9)
+            beam(elbow,hand,.082,shirt if role in ("Cook","Grandmother","Grandfather") or look==2
+                 else skin,14,end_radius=.053)
+            guest_oval(hand,(.066,.090,.057),skin,9)
+            guest_oval((hand[0]-side*.046,hand[1]+.039,.050),(.038,.058,.039),skin,8)
+        for foot in fallen_trousers(role,pose,look,hip_width,body_point,reverse,trousers):
+            shoe_width=(.085,.098,.108)[look] if child else (.103,.090,.123)[look]
+            guest_oval((foot[0],foot[1]+.086,foot[2]),(shoe_width,.165,.080),"wood_dark")
+            guest_oval((foot[0],foot[1]+.090,foot[2]-.062),(shoe_width*.96,.155,.019),"iron",9)
+    vertices,faces,tints=BATCHES.pop(section)
+    # A tucked elbow or a rolled shoulder can become the lowest point.
+    contact=min(vertex[2] for vertex in vertices)
+    vertices=[(x,y,z-contact+.002) for x,y,z in vertices]
+    data=bpy.data.meshes.new(f"{role}_{GUEST_POSES[pose]}_{look+1}")
+    data.from_pydata(vertices,[],faces)
+    assert not data.validate(verbose=False)
+    slots=list(dict.fromkeys(tints))
+    for tint in slots:
+        data.materials.append(materials[tint])
+    colors=data.color_attributes.new(name="Color",type="BYTE_COLOR",domain="CORNER")
+    for face,tint in zip(data.polygons,tints):
+        face.material_index=slots.index(tint)
+        face.use_smooth=tint not in {"iron","steel","wood_dark","gold","cream_dark"}
+        for loop in face.loop_indices:
+            colors.data[loop].color=materials[tint].diffuse_color
+    data.update()
+    return data
+
+
 def build_fallen_guests(art,materials):
-    poses=("FallenBack","FallenFront","FallenSide")
-    palette=(
-        ("blue","denim","guest_skin_light","guest_hair_black","cream"),
-        ("maroon","cream_dark","guest_skin_warm","hair","denim_light"),
-        ("green","roof","guest_skin_deep","guest_hair_black","gold"),
-        ("gold","denim","guest_skin_light","guest_hair_blond","brick"),
-        ("cream","maroon","guest_skin_warm","guest_hair_gray","teal"),
-        ("teal","wood_dark","guest_skin_deep","hair","cream_dark"),
-    )
-    source=ROOT.parents[1]/"characters"/"Stage2_FestivalGuest"/"Stage2_FestivalGuest_Fallen.glb"
-    bpy.ops.import_scene.gltf(filepath=str(source))
-    bpy.ops.object.select_all(action="DESELECT")
     variants={}
-    for index,pose in enumerate(poses):
-        template=bpy.data.objects[pose]
-        bpy.context.view_layer.objects.active=template
-        simplify=template.modifiers.new("Static guest silhouette",'DECIMATE')
-        simplify.ratio=.44
-        bpy.ops.object.modifier_apply(modifier=simplify.name)
-        # Level the baked poses against the new ground plane. The source
-        # poses have high shoulders or raised feet on their resting side.
-        def support_height(side):
-            heights=sorted(v.co.z for v in template.data.vertices if side*v.co.y>.55)
-            return heights[len(heights)//12]
-        tilt=-math.atan2(support_height(1)-support_height(-1),1.65)
-        level=Euler((tilt,0,0)).to_matrix()
-        for vertex in template.data.vertices:
-            vertex.co=level @ vertex.co
-        bottom=min(v.co.z for v in template.data.vertices)
-        for vertex in template.data.vertices:
-            vertex.co.z=(vertex.co.z-bottom)*.73
-        roles=[slot.name for slot in template.data.materials]
-        for look,(shirt,trousers,skin,hair,scarf) in enumerate(palette):
-            mesh=template.data.copy()
-            mesh.name=f"Texas Fair {pose} {look+1}"
-            colors={"Trousers":trousers,"Shirt":shirt,"Skin":skin,"Hair":hair,
-                    "Scarf":scarf,"Trim":shirt,"Shoes":"wood_dark","Lip":"sausage_cut",
-                    "Mouth":"hair","ClosedLid":skin}
-            for slot,role in enumerate(roles):
-                mesh.materials[slot]=materials[colors[role]]
-            variants[index,look]=mesh
-        bpy.data.objects.remove(template,do_unlink=True)
     guests=set()
-    for index,(x,z,y,heading,pose,look,scale) in enumerate(FALLEN_GUESTS,1):
-        obj=bpy.data.objects.new(f"FairGuest_{index:03d}",variants[pose,look])
+    for index,(x,z,y,heading,pose,look,scale,role) in enumerate(FALLEN_GUESTS,1):
+        key=(role,pose,look)
+        if key not in variants:
+            variants[key]=build_guest_variant(*key,materials)
+        obj=bpy.data.objects.new(f"FairGuest_{index:03d}_{role}",variants[key])
         obj.location=(x,-z,y)
         obj.rotation_euler.z=-math.radians(heading)
         obj.scale=(scale,scale,scale)
         art.objects.link(obj)
         guests.add(obj.name)
-    for material in list(bpy.data.materials):
-        if material.users==0 and material not in materials.values():
-            bpy.data.materials.remove(material)
+    for role in GUEST_ROLES:
+        assert {look for r,_,look in variants if r==role}=={0,1,2}, role
+    assert {pose for _,pose,_ in variants}==set(range(len(GUEST_POSES)))
     return guests
 
 
@@ -3550,6 +4294,20 @@ def save(base_batches):
                                   export_all_vertex_colors=False)
         pack_runtime_colors(path)
     rows = [", ".join(f"{value:.6g}" for value in item) for item in PAINT_BOXES]
+    mesh_values=[]
+    for solid,vertices,faces,start,end in PAINT_MESHES:
+        points=[]
+        for face in faces[start:end]:
+            # Use Blender's tessellation before converting to Godot's clockwise winding.
+            corners=[vertices[i] for i in face]
+            triangles=tessellate_polygon([[Vector(p) for p in corners]]) if len(face)>3 else [(0,1,2)]
+            for a,b,c in triangles:
+                for index in (a,c,b):
+                    x,z,y=corners[index]
+                    points.append((x,y,-z))
+        mesh_values.extend((int(solid),len(points)))
+        mesh_values.extend(value for point in points for value in point)
+    mesh_payload=base64.b64encode(zlib.compress(np.asarray(mesh_values,dtype="<f4").tobytes())).decode("ascii")
     data = ('[gd_resource type="Resource" load_steps=2 format=3]\n\n'
             '[ext_resource type="Script" path="res://scripts/texas_fair_paint_data.gd" id="1"]\n\n'
             '[resource]\nscript = ExtResource("1")\nboxes = PackedFloat32Array(\n')
@@ -3557,7 +4315,7 @@ def save(base_batches):
     floor_splats = [", ".join(f"{value:.7g}" for value in item) for item in FLOOR_SPLATS]
     menus = ", ".join(f'"{name}"' for name,_ in FOOD_MENU)
     (ROOT/"Stage3_TexasFair_paint.tres").write_text(
-        data+",\n".join(rows)+"\n)\nvendors = PackedFloat32Array(\n"+
+        data+",\n".join(rows)+f'\n)\nmesh_payload = "{mesh_payload}"\nvendors = PackedFloat32Array(\n'+
         ",\n".join(vendors)+f"\n)\nmenu_names = PackedStringArray({menus})\n"+
         "floor_splats = PackedFloat32Array(\n"+",\n".join(floor_splats)+"\n)\n",
         encoding="utf-8")
@@ -3565,24 +4323,69 @@ def save(base_batches):
     print("Texas Fair: ",len(BATCHES),"meshes plus",len(MARKERS),"markers and",len(guests),"fallen guests")
 
 
-landscape()
-entrance_and_hub()
-esplanade()
-livestock()
-midway()
-stadium()
-roadside_food()
-base_batches=set(BATCHES)
-fair_dressing()
-fill_fair_side_spaces()
-fair_planting()
-fair_aftermath()
-ground_fallen_guests()
-ground_paint_surface()
-base_batches.add("PaintGroundSurface")
-base_batches.update(name for name in BATCHES if name == "EntranceWoodlandFloor"
-                    or name.startswith("GrassBlades_EntranceUnderstory"))
-split_render_batches(base_batches)
-save(base_batches)
+def refresh_guest_export():
+    """Update the existing fair scene and aftermath export in place."""
+    blend = ROOT/"Stage3_TexasFair.blend"
+    bpy.ops.wm.open_mainfile(filepath=str(blend))
+    guests = [obj for obj in bpy.context.scene.objects if obj.name.startswith("FairGuest_")]
+    assignments = [(obj, tuple(obj.data.name.split("_"))) for obj in guests]
+    assert assignments and all(role in GUEST_ROLES and pose in GUEST_POSES
+                               for _,(role,pose,_) in assignments)
+    old_meshes = {obj.data for obj in guests}
+    for old in old_meshes:
+        old.name += "_Previous"
+    materials = material_library()
+    variants = {}
+    for obj,key in assignments:
+        if key not in variants:
+            role,pose,look = key
+            variants[key] = build_guest_variant(role,GUEST_POSES.index(pose),int(look)-1,materials)
+        obj.data = variants[key]
+    for old in old_meshes:
+        if old.users == 0:
+            bpy.data.meshes.remove(old)
+    bpy.context.preferences.filepaths.file_preview_type = "NONE"
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend))
+    aftermath = [obj for obj in bpy.context.scene.objects if obj in guests
+                 or obj.name.partition("__")[0].endswith("Aftermath")]
+    bake_runtime_palette(aftermath)
+    selected = {obj.name for obj in aftermath}
+    for obj in bpy.context.view_layer.objects:
+        obj.select_set(obj.name in selected)
+    path = ROOT/"Stage3_TexasFair_Aftermath.glb"
+    bpy.ops.export_scene.gltf(filepath=str(path),export_format="GLB",use_selection=True,
+                              export_vertex_color="NAME",export_vertex_color_name="FairTint",
+                              export_all_vertex_colors=False)
+    pack_runtime_colors(path)
+    print(f"Updated {len(guests)} fair guests with {len(variants)} distinct meshes.")
+
+
+if __name__=="__main__" and "--refresh-guests" in sys.argv:
+    refresh_guest_export()
+elif __name__=="__main__":
+    landscape()
+    entrance_and_hub()
+    esplanade()
+    livestock()
+    midway()
+    stadium()
+    roadside_food()
+    base_batches=set(BATCHES)
+    fair_dressing()
+    fill_fair_side_spaces()
+    fair_planting()
+    fair_aftermath()
+    cross_district_walks()
+    mission_area_walks()
+    place_ambush_props()
+    ground_fallen_guests()
+    ground_paint_surface()
+    settle_loose_props()
+    base_batches.add("PaintGroundSurface")
+    base_batches.update(name for name in BATCHES if name == "EntranceWoodlandFloor"
+                        or name.startswith("GrassBlades_EntranceUnderstory"))
+    split_render_batches(base_batches)
+    save(base_batches)
 
 

@@ -3412,8 +3412,9 @@ func _build_world() -> void:
 		var guests := _texas_fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false)
 		# Exported names have zero-padded IDs. Use them for the same ordering on every peer.
 		guests.sort_custom(func(a: Node, b: Node) -> bool: return String(a.name) < String(b.name))
+		var shapes: Dictionary[Mesh, ConcavePolygonShape3D] = {}
 		for guest: MeshInstance3D in guests:
-			_victims.positions.append(guest.global_position)
+			_victims.add_fair_guest(guest, shapes)
 	else:
 		_build_street()
 		if stage_mode:
@@ -13619,7 +13620,7 @@ func receive_refuge_gift(survivor_id: int, count: int) -> void:
 func texas_fair_state() -> Vector2i:
 	if not is_instance_valid(_texas_fair):
 		return Vector2i.ZERO
-	return Vector2i(_texas_fair.missions, _texas_fair.searched)
+	return _texas_fair.progress_state()
 
 
 func apply_texas_fair_state(state: Vector2i) -> void:
@@ -13650,8 +13651,14 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 		stage_cleared.emit()
 		return
 	var state := texas_fair_state()
-	if target < 3:
-		state.x |= 1 << target
+	if target < TexasFair.MISSION_COUNT:
+		state.x = _texas_fair.missions | ((target + 1) << TexasFair.MISSION_COUNT)
+	elif target == TexasFair.HUB_SUPPLY and _texas_fair.pending_mission >= 0:
+		for teammate: Shooter in _shooters.values():
+			if teammate.player.state != MayoPlayer.State.DEAD \
+					and not _texas_fair.contains_refuge_player(teammate.player.global_position):
+				return
+		state.x = _texas_fair.missions | (1 << _texas_fair.pending_mission)
 	else:
 		# The refuge supply can be used again. Concessions are shared loot.
 		var sauce := int([2, 0, 1, 0][target - 3])
@@ -13660,7 +13667,7 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 		apply_refill(peer, sauce)
 		if _net.is_online():
 			_net.broadcast_refill(peer, sauce)
-		if target < 6:
+		if target < TexasFair.HUB_SUPPLY:
 			state.y |= 1 << (target - 3)
 	apply_texas_fair_state(state)
 	if _net.is_online():

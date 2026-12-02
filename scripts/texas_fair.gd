@@ -5,16 +5,21 @@ const DRESSING_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Dre
 const SIDE_SPACES_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_SideSpaces.glb"
 const AFTERMATH_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Aftermath.glb"
 const PAINT_DATA_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_paint.tres"
+const FAIR_PAINT_MESH := preload("res://scripts/texas_fair_paint_mesh.gd")
 const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
 const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
 const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
+const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
 const WOODLAND_TINT := Color("#667950")
 const WORLD_SIZE := Vector2(1880.0, 1340.0)
 const WORLD_CENTER := Vector3(20.0, 0.12, 0.0)
 const PAINT_BUCKET_SIZE := 64.0
 const REACH := 4.5
 const ALL_MISSIONS := 0b111
+const HUB_SUPPLY := 6
 const EXTRACTION := 7
+const MISSION_COUNT := 3
+const REFUGE_INTERIOR := AABB(Vector3(-39.5, -0.5, 67.5), Vector3(79.0, 7.0, 47.0))
 const TARGETS := [
 	["WaterObjective", "급수 설비 복구"],
 	["PowerObjective", "발전기 가동"],
@@ -39,6 +44,7 @@ var _ground_buckets: Dictionary[Vector2i, PackedInt32Array] = {}
 var points: Array[Vector3] = []
 var _entrance_spawn: Vector3
 var missions := 0
+var pending_mission := -1
 var searched := 0
 var _gate: AnimatableBody3D
 var _gate_y := 0.0
@@ -67,8 +73,15 @@ func _ready() -> void:
 				_raised_faces.push_back(piece.to_global(vertex))
 			piece.hide()
 			continue
+		if piece.name == &"Solid_BigTex":
+			# The figure now uses its own solid paint mesh. The plinth still
+			# uses the separate authored cylinders.
+			piece.hide()
+			continue
 		if not (piece.name.begins_with("Walk_") or piece.name.begins_with("Solid_")):
 			_style_surfaces(piece)
+			if piece.name == &"BigTex":
+				_add_mascot_paint(piece)
 			continue
 		piece.create_trimesh_collision()
 		var collider := piece.get_child(0) as StaticBody3D
@@ -81,6 +94,9 @@ func _ready() -> void:
 	var butterflies := FAIR_BUTTERFLIES.new()
 	butterflies.name = "EntranceButterflies"
 	add_child(butterflies)
+	var livestock := FAIR_LIVESTOCK.new()
+	livestock.name = "LivestockAnimals"
+	add_child(livestock)
 
 	for entry in TARGETS:
 		points.push_back(_marker(entry[0]).global_position)
@@ -95,12 +111,28 @@ func _ready() -> void:
 	_add_sign("ESPLANADE", Vector3(-311, 3.35, 112), 0.76, 90.0)
 	_add_sign("LIVESTOCK", Vector3(-232, 4.0, -286), 0.78)
 	_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0)
+	_add_sign("LIVESTOCK  /  SERVICE WALK", Vector3(-490, 2.75, -79), 0.54, 90.0)
+	_add_sign("COTTON BOWL  /  SERVICE WALK", Vector3(-169, 2.75, -217), 0.54, 70.0)
+	_add_sign("MIDWAY  /  SERVICE WALK", Vector3(315, 2.75, -162), 0.54, 143.0)
+	_add_sign("EXHIBITS  /  PICNIC WALK", Vector3(-60, 2.75, 224), 0.54, 80.0)
+	_add_sign("MIDWAY  /  PICNIC WALK", Vector3(61, 2.75, 221), 0.54, -80.0)
 	_build_gate()
 	_build_boundary()
 	_prompt = _add_sign("", Vector3.ZERO, 0.34)
 	_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_prompt.no_depth_test = true
 	_prompt.hide()
+
+
+func _add_mascot_paint(view: MeshInstance3D) -> void:
+	var target := FAIR_PAINT_MESH.new()
+	var bounds := view.mesh.get_aabb()
+	target.position = bounds.get_center()
+	target.size = bounds.size + Vector3.ONE * .005
+	target.triangles = view.mesh.get_faces()
+	for i in target.triangles.size():
+		target.triangles[i] -= target.position
+	_register_paint_target(view, target, true)
 
 
 func _build_authored_surfaces() -> void:
@@ -112,6 +144,31 @@ func _build_authored_surfaces() -> void:
 		var at := Vector3(boxes[offset], boxes[offset + 1], boxes[offset + 2])
 		var dimensions := Vector3(boxes[offset + 3], boxes[offset + 4], boxes[offset + 5])
 		_add_paint_target(self, at, dimensions, boxes[offset + 6], boxes[offset + 7] > 0.5)
+	var payload := Marshalls.base64_to_raw(data.mesh_payload)
+	var meshes := payload.decompress_dynamic(32 * 1024 * 1024, FileAccess.COMPRESSION_DEFLATE).to_float32_array()
+	assert(not meshes.is_empty(), "Missing the authored Texas Fair prop collision meshes")
+	var cursor := 0
+	while cursor < meshes.size():
+		var solid := meshes[cursor] > 0.5
+		var count := int(meshes[cursor + 1])
+		cursor += 2
+		var points := PackedVector3Array()
+		points.resize(count)
+		var low := Vector3.INF
+		var high := -Vector3.INF
+		for i in count:
+			var point := Vector3(meshes[cursor], meshes[cursor + 1], meshes[cursor + 2])
+			points[i] = point
+			low = low.min(point)
+			high = high.max(point)
+			cursor += 3
+		var target := FAIR_PAINT_MESH.new()
+		target.position = (low + high) * 0.5
+		target.size = (high - low).max(Vector3.ONE * 0.05) + Vector3.ONE * 0.002
+		for i in points.size():
+			points[i] -= target.position
+		target.triangles = points
+		_register_paint_target(self, target, solid)
 	var vendors: PackedFloat32Array = data.vendors
 	var menu_names: PackedStringArray = data.menu_names
 	for offset in range(0, vendors.size(), 11):
@@ -146,10 +203,14 @@ func seed_floor_stains(floor: FloorContamination) -> void:
 func _add_paint_target(parent: Node3D, at: Vector3, dimensions: Vector3, yaw: float,
 		solid: bool) -> void:
 	var target := ContaminableObject.new()
-	target.name = "FairPaint%d" % paint_targets.size()
 	target.size = dimensions
 	target.position = at
 	target.rotation.y = yaw
+	_register_paint_target(parent, target, solid)
+
+
+func _register_paint_target(parent: Node3D, target: ContaminableObject, solid: bool) -> void:
+	target.name = "FairPaint%d" % paint_targets.size()
 	target.paint_only = true
 	target.lazy_paint = true
 	target.cell_size = paint_cell_size
@@ -307,10 +368,13 @@ func _add_sign(text: String, at: Vector3, height: float, heading := 0.0) -> Labe
 func _build_gate() -> void:
 	_gate = AnimatableBody3D.new()
 	_gate.name = "CottonBowlServiceGate"
-	add_child(_gate)
+	# Mission state moves this gate directly. Physics synchronization would
+	# reset the authored transform to the body's previous physics position.
+	_gate.sync_to_physics = false
 	_gate.position = to_local(_marker("StadiumGate").global_position)
 	_gate_y = _gate.position.y
 	_gate.rotation_degrees.y = -27.6
+	add_child(_gate)
 	_box(_gate, Vector3(0, 5.8, 0), Vector3(44, 11.6, 1.08), Color("414b4d"), true)
 	_add_paint_target(_gate, Vector3(0, 5.8, 0), Vector3(44, 11.6, 1.51), 0.0, false)
 	for section in 4:
@@ -371,9 +435,9 @@ func near_target(at: Vector3) -> int:
 func target_available(index: int) -> bool:
 	if index < 0 or index >= points.size():
 		return false
-	if index < 3:
-		return (missions & (1 << index)) == 0
-	if index < 6:
+	if index < MISSION_COUNT:
+		return pending_mission < 0 and (missions & (1 << index)) == 0
+	if index < HUB_SUPPLY:
 		return (searched & (1 << (index - 3))) == 0
 	return index != EXTRACTION or missions == ALL_MISSIONS
 
@@ -383,11 +447,26 @@ func update_prompt(at: Vector3, enabled: bool) -> void:
 	_prompt.visible = index >= 0
 	if index >= 0:
 		_prompt.text = "[E]  %s" % TARGETS[index][1]
+		if index == HUB_SUPPLY and pending_mission >= 0:
+			_prompt.text = "[E]  미션 완료 보고"
 		_prompt.global_position = points[index] + Vector3.UP * 0.85
 
 
-func apply_state(new_missions: int, new_searched: int) -> void:
-	missions = new_missions & ALL_MISSIONS
+func contains_refuge_player(at: Vector3) -> bool:
+	return REFUGE_INTERIOR.has_point(to_local(at))
+
+
+func progress_state() -> Vector2i:
+	# The lower bits are reported missions. The next bits hold an unreported
+	# mission index plus one, so zero still represents the initial state.
+	return Vector2i(missions | ((pending_mission + 1) << MISSION_COUNT), searched)
+
+
+func apply_state(new_progress: int, new_searched: int) -> void:
+	missions = new_progress & ALL_MISSIONS
+	var awaiting := (new_progress >> MISSION_COUNT) - 1
+	pending_mission = awaiting if awaiting >= 0 and awaiting < MISSION_COUNT \
+			and (missions & (1 << awaiting)) == 0 else -1
 	searched = new_searched & ALL_MISSIONS
 	# Move the complete gate and its collider above the tunnel in one step. Peers
 	# joining in progress use the same idempotent state application.
@@ -397,6 +476,8 @@ func apply_state(new_missions: int, new_searched: int) -> void:
 func objective_text() -> String:
 	if missions == ALL_MISSIONS:
 		return "코튼 볼 서비스 게이트 개방\n경기장 안쪽으로 이동해 구조 요청"
+	if pending_mission >= 0:
+		return "%s 완료\n생존 팀원 전원 중앙 대피소 복귀\n보급대에서 [E] 보고" % TARGETS[pending_mission][1]
 	var open := PackedStringArray()
 	if (missions & 1) == 0:
 		open.append("서쪽 · 급수 설비")
