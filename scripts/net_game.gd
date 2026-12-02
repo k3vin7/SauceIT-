@@ -1179,6 +1179,8 @@ func _finish_late_join(id: int) -> void:
 	var snapshot: Array = world.grid_snapshot()
 	for index in snapshot.size():
 		var cells: PackedByteArray = snapshot[index]
+		if cells.is_empty():
+			continue
 		var packed := cells.compress(FileAccess.COMPRESSION_ZSTD)
 		_load_grid.rpc_id(id, index, packed, cells.size())
 	for peer_id in world.shooter_ids():
@@ -1190,6 +1192,8 @@ func _finish_late_join(id: int) -> void:
 	_apply_tomatina_status.rpc_id(id, world.tomatina_status(), world.cheese_thread_state())
 	for prop: Array in world.tomatina_prop_break_state():
 		_apply_tomatina_prop_break.rpc_id(id, _transition_id, prop[0], prop[1], prop[2], prop[3], false)
+	if selected_stage == "stage_3":
+		_apply_texas_fair_state.rpc_id(id, _transition_id, world.texas_fair_state())
 	_complete_late_snapshot.rpc_id(id, _transition_id)
 	_broadcast_lobby()
 
@@ -1645,6 +1649,8 @@ func _on_peer_connected(id: int) -> void:
 	var snapshot: Array = world.grid_snapshot()
 	for index in snapshot.size():
 		var cells: PackedByteArray = snapshot[index]
+		if cells.is_empty():
+			continue
 		var packed := cells.compress(FileAccess.COMPRESSION_ZSTD)
 		if not packed.is_empty() and packed.size() < cells.size():
 			_load_grid.rpc_id(id, index, packed, cells.size())
@@ -3156,6 +3162,17 @@ func _confirm_contact() -> void:
 func request_context_action(kind: String, target: int) -> void:
 	if _online and _joined:
 		_context_action.rpc_id(1, kind, target)
+
+
+func broadcast_texas_fair_state(state: Vector2i) -> void:
+	if _online and is_server() and _world_ready():
+		_apply_texas_fair_state.rpc(_transition_id, state)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _apply_texas_fair_state(transition: int, state: Vector2i) -> void:
+	if _world_ready() and _transition_id == transition:
+		world.apply_texas_fair_state(state)
 
 
 func send_refuge_gift(peer: int, survivor_id: int, count: int) -> void:

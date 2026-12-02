@@ -1,0 +1,319 @@
+extends Node3D
+
+const ART_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair.glb"
+const PAINT_DATA_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_paint.tres"
+const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
+const WORLD_SIZE := Vector2(1880.0, 1340.0)
+const WORLD_CENTER := Vector3(20.0, 0.12, 0.0)
+const REACH := 4.5
+const ALL_MISSIONS := 0b111
+const EXTRACTION := 7
+const TARGETS := [
+	["WaterObjective", "급수 설비 복구"],
+	["PowerObjective", "발전기 가동"],
+	["RadioObjective", "휴대 무전기 회수"],
+	["StadiumHotDogs", "핫도그 매대 상자 수색"],
+	["StadiumDrinks", "맥주 매대 아이스박스 수색"],
+	["StadiumCart", "판매 카트 아이스박스 수색"],
+	["HubSupply", "대피소 보급품 확인"],
+	["StadiumExit", "코튼 볼에서 구조 요청"],
+]
+
+var art: Node3D
+var paint_targets: Array[ContaminableObject] = []
+var refill_stations: Array[Dictionary] = []
+var paint_cell_size := 0.05
+var paint_brush_radius := 0.4
+var _raised_faces: PackedVector3Array
+var points: Array[Vector3] = []
+var _entrance_spawn: Vector3
+var missions := 0
+var searched := 0
+var _gate: AnimatableBody3D
+var _gate_y := 0.0
+var _prompt: Label3D
+var _paint: Dictionary[String, ShaderMaterial] = {}
+
+
+func _ready() -> void:
+	var packed := load(ART_PATH) as PackedScene
+	assert(packed != null, "Texas Fair Blender export could not be loaded.")
+	art = packed.instantiate()
+	add_child(art)
+	for part in art.find_children("*", "MeshInstance3D", true, false):
+		var piece := part as MeshInstance3D
+		if piece.name.begins_with("PaintWalk_"):
+			for vertex in piece.mesh.get_faces():
+				_raised_faces.push_back(piece.to_global(vertex))
+			piece.hide()
+			continue
+		if not (piece.name.begins_with("Walk_") or piece.name.begins_with("Solid_")):
+			_style_surfaces(piece)
+			continue
+		piece.create_trimesh_collision()
+		var collider := piece.get_child(0) as StaticBody3D
+		if piece.name.begins_with("Walk_"):
+			collider.add_to_group("mayo_floor")
+		piece.visible = false
+	_build_authored_surfaces()
+
+	for entry in TARGETS:
+		points.push_back(_marker(entry[0]).global_position)
+	_entrance_spawn = _marker("EntranceSpawn").global_position
+	_add_sign("STATE FAIR OF TEXAS", _marker("GateSign").global_position, 1.85)
+	_add_sign("FAIR FOOD", _marker("FoodRowSign").global_position, 0.69)
+	_add_sign("FOOD TRUCK COURT", _marker("TruckCourtSign").global_position, 0.54)
+	_add_sign("SHELTER", _marker("HubSign").global_position, 1.55)
+	_add_sign("COTTON BOWL", _marker("StadiumSign").global_position, 2.05, -27.6)
+	_add_sign("HOT DOGS", _marker("HotDogSign").global_position, 0.64)
+	_add_sign("COLD BEER", _marker("BeerSign").global_position, 0.48)
+	_add_sign("ESPLANADE", Vector3(-311, 3.35, 112), 0.76, 90.0)
+	_add_sign("LIVESTOCK", Vector3(-232, 4.0, -286), 0.78)
+	_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0)
+	_build_gate()
+	_build_boundary()
+	_prompt = _add_sign("", Vector3.ZERO, 0.34)
+	_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_prompt.no_depth_test = true
+	_prompt.hide()
+
+
+func _build_authored_surfaces() -> void:
+	var data = load(PAINT_DATA_PATH)
+	assert(data != null, "Missing the authored Texas Fair paint surfaces")
+	var boxes: PackedFloat32Array = data.boxes
+	for offset in range(0, boxes.size(), 8):
+		var at := Vector3(boxes[offset], boxes[offset + 1], boxes[offset + 2])
+		var dimensions := Vector3(boxes[offset + 3], boxes[offset + 4], boxes[offset + 5])
+		_add_paint_target(self, at, dimensions, boxes[offset + 6], boxes[offset + 7] > 0.5)
+	var vendors: PackedFloat32Array = data.vendors
+	var menu_names: PackedStringArray = data.menu_names
+	for offset in range(0, vendors.size(), 11):
+		var at := Vector3(vendors[offset], vendors[offset + 1], vendors[offset + 2])
+		var yaw := vendors[offset + 3]
+		var sign_at := Vector3(vendors[offset + 7], vendors[offset + 8], vendors[offset + 9])
+		refill_stations.append({
+			"position": to_global(at),
+			"facing": global_basis * Vector3.BACK.rotated(Vector3.UP, yaw),
+			"service_half_width": vendors[offset + 4],
+			"sauce": int(vendors[offset + 5]),
+		})
+		var sign := _add_sign(menu_names[int(vendors[offset + 6])], to_global(sign_at),
+			vendors[offset + 10], rad_to_deg(yaw))
+		sign.visibility_range_end = 74.0
+
+
+func _add_paint_target(parent: Node3D, at: Vector3, dimensions: Vector3, yaw: float,
+		solid: bool) -> void:
+	var target := ContaminableObject.new()
+	target.name = "FairPaint%d" % paint_targets.size()
+	target.size = dimensions
+	target.position = at
+	target.rotation.y = yaw
+	target.paint_only = true
+	target.lazy_paint = true
+	target.cell_size = paint_cell_size
+	target.brush_radius = paint_brush_radius
+	if not solid:
+		# Spray can hit a carton or a narrow trim without blocking walking.
+		target.collision_layer = 2
+		target.collision_mask = 0
+	parent.add_child(target)
+	paint_targets.append(target)
+
+
+func raised_paint_tile(region: Rect2, origin: Vector3) -> ArrayMesh:
+	var world_bounds := Rect2(region.position + Vector2(origin.x, origin.z), region.size)
+	var border := PackedVector2Array([world_bounds.position,
+		Vector2(world_bounds.end.x, world_bounds.position.y), world_bounds.end,
+		Vector2(world_bounds.position.x, world_bounds.end.y)])
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var has_faces := false
+	for i in range(0, _raised_faces.size(), 3):
+		var a := _raised_faces[i]
+		var b := _raised_faces[i + 1]
+		var c := _raised_faces[i + 2]
+		var projected := PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)])
+		var low := projected[0].min(projected[1]).min(projected[2])
+		var high := projected[0].max(projected[1]).max(projected[2])
+		if not world_bounds.intersects(Rect2(low, high - low)):
+			continue
+		var surf_normal := (b - a).cross(c - a).normalized()
+		if absf(surf_normal.y) < 0.1:
+			continue
+		if surf_normal.y < 0.0:
+			surf_normal = -surf_normal
+		for patch: PackedVector2Array in Geometry2D.intersect_polygons(projected, border):
+			for index in Geometry2D.triangulate_polygon(patch):
+				var point := patch[index]
+				var height := a.y - (surf_normal.x * (point.x - a.x) +
+					surf_normal.z * (point.y - a.z)) / surf_normal.y
+				surface.set_normal(surf_normal)
+				surface.set_uv((point - world_bounds.position) / world_bounds.size)
+				surface.add_vertex(Vector3(point.x, height + 0.014, point.y) - origin)
+				has_faces = true
+	return surface.commit() if has_faces else null
+
+
+func _style_surfaces(piece: MeshInstance3D) -> void:
+	var balloon_breeze := piece.name == &"EntranceBalloons"
+	if balloon_breeze:
+		piece.extra_cull_margin = 1.0
+	for surface in piece.mesh.get_surface_count():
+		var base := piece.mesh.surface_get_material(surface) as StandardMaterial3D
+		if base == null:
+			continue
+		var key := ("balloon:" if balloon_breeze else "") + base.resource_name
+		if not _paint.has(key):
+			var material := ShaderMaterial.new()
+			material.shader = FAIR_SURFACE
+			material.set_shader_parameter("tint", base.albedo_color)
+			material.set_shader_parameter("balloon_breeze", balloon_breeze)
+			var floor_type := 0
+			if key.begins_with("grass") or key.begins_with("lawn") or key == "dust":
+				floor_type = 1
+			elif key.begins_with("paving"):
+				floor_type = 2
+			elif key == "water":
+				floor_type = 3
+			elif key == "cream" or key == "stone" or key.begins_with("brick"):
+				floor_type = 4
+			elif key.begins_with("tex_enamel") or key == "tex_lip":
+				floor_type = 5
+			elif key.begins_with("leaf"):
+				floor_type = 6
+			elif key == "festival_bulb":
+				floor_type = 7
+			material.set_shader_parameter("surface_type", floor_type)
+			_paint[key] = material
+		piece.set_surface_override_material(surface, _paint[key])
+
+
+func spawn_position(slot: int) -> Vector3:
+	return _entrance_spawn + Vector3((float(slot % 4) - 1.5) * 3.0,
+		MayoPlayer.CAPSULE_HEIGHT * 0.5, 0.0)
+
+
+func _marker(marker_name: String) -> Node3D:
+	var node := art.find_child(marker_name, true, false) as Node3D
+	assert(node != null, "Missing Texas Fair marker %s" % marker_name)
+	return node
+
+
+func _add_sign(text: String, at: Vector3, height: float, heading := 0.0) -> Label3D:
+	var sign := Label3D.new()
+	sign.text = text
+	sign.font_size = 64
+	sign.outline_size = 7
+	sign.pixel_size = height / 54.0
+	sign.modulate = Color("fff2cf")
+	sign.rotation_degrees.y = heading
+	sign.double_sided = true
+	sign.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	add_child(sign)
+	sign.global_position = at
+	return sign
+
+
+func _build_gate() -> void:
+	_gate = AnimatableBody3D.new()
+	_gate.name = "CottonBowlServiceGate"
+	add_child(_gate)
+	_gate.position = to_local(_marker("StadiumGate").global_position)
+	_gate_y = _gate.position.y
+	_gate.rotation_degrees.y = -27.6
+	_box(_gate, Vector3(0, 5.8, 0), Vector3(44, 11.6, 1.08), Color("414b4d"), true)
+	_add_paint_target(_gate, Vector3(0, 5.8, 0), Vector3(44, 11.6, 1.51), 0.0, false)
+	for section in 4:
+		var x := -16.5 + 11.0 * section
+		_box(_gate, Vector3(x, 5.8, 0.62), Vector3(10.4, 10.8, 0.18), Color("667071"))
+		for wing in [-1, 1]:
+			var brace := _box(_gate, Vector3(x, 5.8, 0.75), Vector3(13.25, 0.31, 0.28),
+				Color("454d4c"))
+			brace.rotation_degrees.z = 38.0 * wing
+
+
+func _build_boundary() -> void:
+	for side in [-1, 1]:
+		var wall := StaticBody3D.new()
+		add_child(wall)
+		_box(wall, Vector3(20.0 + side * 933.0, 10, 0), Vector3(2, 24, 1330),
+			Color.TRANSPARENT, true)
+		_box(wall, Vector3(20.0, 10, side * 663.0), Vector3(1870, 24, 2),
+			Color.TRANSPARENT, true)
+
+
+func _box(parent: Node3D, at: Vector3, dimensions: Vector3, color: Color,
+		collides := false) -> MeshInstance3D:
+	var visual := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = dimensions
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 1.0
+	visual.mesh = shape
+	visual.material_override = material
+	visual.visible = color.a > 0.0
+	parent.add_child(visual)
+	visual.position = at
+	if collides:
+		var hit := CollisionShape3D.new()
+		var solid := BoxShape3D.new()
+		solid.size = dimensions
+		hit.shape = solid
+		parent.add_child(hit)
+		hit.position = at
+	return visual
+
+
+func near_target(at: Vector3) -> int:
+	var near := -1
+	var limit := REACH * REACH
+	for index in points.size():
+		if not target_available(index):
+			continue
+		var distance := at.distance_squared_to(points[index])
+		if distance < limit:
+			limit = distance
+			near = index
+	return near
+
+
+func target_available(index: int) -> bool:
+	if index < 0 or index >= points.size():
+		return false
+	if index < 3:
+		return (missions & (1 << index)) == 0
+	if index < 6:
+		return (searched & (1 << (index - 3))) == 0
+	return index != EXTRACTION or missions == ALL_MISSIONS
+
+
+func update_prompt(at: Vector3, enabled: bool) -> void:
+	var index := near_target(at) if enabled else -1
+	_prompt.visible = index >= 0
+	if index >= 0:
+		_prompt.text = "[E]  %s" % TARGETS[index][1]
+		_prompt.global_position = points[index] + Vector3.UP * 0.85
+
+
+func apply_state(new_missions: int, new_searched: int) -> void:
+	missions = new_missions & ALL_MISSIONS
+	searched = new_searched & ALL_MISSIONS
+	# Move the complete gate and its collider above the tunnel in one step. Peers
+	# joining in progress use the same idempotent state application.
+	_gate.position.y = _gate_y + (12.2 if missions == ALL_MISSIONS else 0.0)
+
+
+func objective_text() -> String:
+	if missions == ALL_MISSIONS:
+		return "코튼 볼 서비스 게이트 개방\n경기장 안쪽으로 이동해 구조 요청"
+	var open := PackedStringArray()
+	if (missions & 1) == 0:
+		open.append("서쪽 · 급수 설비")
+	if (missions & 2) == 0:
+		open.append("북쪽 · 발전기")
+	if (missions & 4) == 0:
+		open.append("동쪽 · 휴대 무전기")
+	return "빅 텍스 광장 · 중앙 대피소\n" + "\n".join(open)

@@ -21,6 +21,7 @@ const FACE_BASIS := [
 ## the visible surface.  Ordinary walls keep rendering their generated quads.
 @export var visible_surface := true
 var paint_only := false
+var lazy_paint := false
 ## Prop-only footprint bevel; ordinary walls retain exact box collision.
 var collision_corner_cut := 0.0
 
@@ -30,6 +31,7 @@ var collision_corner_cut := 0.0
 @export var mayo_color := Color("fff0a8")
 
 var grids: Array[ContaminationGrid] = []
+var _paint_faces: Array[MeshInstance3D] = []
 
 
 func _ready() -> void:
@@ -41,7 +43,8 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	for grid in grids:
-		grid.upload_if_dirty()
+		if grid != null:
+			grid.upload_if_dirty()
 	set_process(false)
 
 
@@ -72,7 +75,7 @@ func paint_mayo(world_position: Vector3, world_normal: Vector3,
 	var v_axis: Vector3 = FACE_BASIS[face][2]
 	# The brush clips at the face border instead of wrapping around the box
 	# edge; a strand hitting a corner marks only the face it hit.
-	var cell := grids[face].paint(Vector2(local.dot(u_axis), local.dot(v_axis)),
+	var cell := _ensure_face(face).paint(Vector2(local.dot(u_axis), local.dot(v_axis)),
 		brush_radius, 1, -1, kind, brush)
 	if cell.x < 0:
 		return Vector3i(-1, -1, -1)
@@ -84,7 +87,7 @@ func paint_mayo_cell(face: int, cell: Vector2i, kind := ContaminationGrid.KIND_M
 		brush := ContaminationGrid.BRUSH_POOL) -> void:
 	if face < 0 or face >= grids.size():
 		return
-	grids[face].paint_cell(cell, brush_radius, 1, -1, kind, brush)
+	_ensure_face(face).paint_cell(cell, brush_radius, 1, -1, kind, brush)
 	_queue_face_upload(face)
 
 
@@ -94,7 +97,7 @@ func position_brush(world_position: Vector3, world_normal: Vector3, brush: int) 
 		return brush
 	var at := to_local(world_position)
 	var local := Vector2(at.dot(FACE_BASIS[face][1]), at.dot(FACE_BASIS[face][2]))
-	return grids[face].position_brush(local, brush)
+	return _ensure_face(face).position_brush(local, brush)
 
 
 func paint_tangent(world_normal: Vector3, travel: Vector3) -> Vector2:
@@ -114,7 +117,7 @@ func wash_at(world_position: Vector3, world_normal: Vector3, radius_meters: floa
 	if grids.is_empty():
 		return Vector3i(-1, -1, -1)
 	var face := _face_for_normal((global_transform.basis.inverse() * world_normal).normalized())
-	if face < 0:
+	if face < 0 or grids[face] == null:
 		return Vector3i(-1, -1, -1)
 	var local := to_local(world_position)
 	var cell := grids[face].cell_of(Vector2(local.dot(FACE_BASIS[face][1]), local.dot(FACE_BASIS[face][2])))
@@ -124,7 +127,7 @@ func wash_at(world_position: Vector3, world_normal: Vector3, radius_meters: floa
 
 
 func wash_cell(face: int, cell: Vector2i, radius_meters: float) -> bool:
-	if face < 0 or face >= grids.size() or not grids[face].erase_disc(cell, radius_meters):
+	if face < 0 or face >= grids.size() or grids[face] == null or not grids[face].erase_disc(cell, radius_meters):
 		return false
 	_queue_face_upload(face)
 	return true
@@ -132,25 +135,31 @@ func wash_cell(face: int, cell: Vector2i, radius_meters: float) -> bool:
 
 func _queue_face_upload(face: int) -> void:
 	if paint_only and visible_surface:
-		(get_child(face) as MeshInstance3D).visible = grids[face].painted_cell_count() > 0
+		_paint_faces[face].visible = grids[face].painted_cell_count() > 0
 	set_process(true)
 
 
 func cells_md5() -> String:
 	var parts := PackedStringArray()
 	for grid in grids:
-		parts.push_back(grid.cells_md5())
+		var has_mask := grid != null and (not lazy_paint or grid.painted_cell_count() > 0)
+		parts.push_back(grid.cells_md5() if has_mask else "")
 	return "|".join(parts)
 
 
 func snapshot_cells(face: int) -> PackedByteArray:
-	return grids[face].snapshot()
+	return grids[face].snapshot() if grids[face] != null else PackedByteArray()
 
 
 func restore_cells(face: int, cells: PackedByteArray) -> bool:
 	if face < 0 or face >= grids.size():
 		return false
-	if not grids[face].restore_cells(cells):
+	if lazy_paint and cells.is_empty():
+		if grids[face] != null:
+			grids[face].clear()
+			_queue_face_upload(face)
+		return true
+	if not _ensure_face(face).restore_cells(cells):
 		return false
 	_queue_face_upload(face)
 	return true
@@ -160,29 +169,37 @@ func face_count() -> int:
 	return grids.size()
 
 
+func painted_face_cell_count(face: int) -> int:
+	return grids[face].painted_cell_count() if grids[face] != null else 0
+
+
 func painted_cell_count() -> int:
 	var total := 0
 	for grid in grids:
-		total += grid.painted_cell_count()
+		if grid != null:
+			total += grid.painted_cell_count()
 	return total
 
 
 func reset_debug_counters() -> void:
 	for grid in grids:
-		grid.reset_debug_counters()
+		if grid != null:
+			grid.reset_debug_counters()
 
 
 func debug_paint_calls() -> int:
 	var total := 0
 	for grid in grids:
-		total += grid.paint_calls
+		if grid != null:
+			total += grid.paint_calls
 	return total
 
 
 func debug_texture_uploads() -> int:
 	var total := 0
 	for grid in grids:
-		total += grid.texture_uploads
+		if grid != null:
+			total += grid.texture_uploads
 	return total
 
 
@@ -206,27 +223,14 @@ func _rebuild() -> void:
 		remove_child(child)
 		child.queue_free()
 	grids.clear()
+	grids.resize(FACE_BASIS.size())
+	_paint_faces.clear()
+	_paint_faces.resize(FACE_BASIS.size())
 	set_process(false)
 
-	for i in FACE_BASIS.size():
-		var normal: Vector3 = FACE_BASIS[i][0]
-		var u_axis: Vector3 = FACE_BASIS[i][1]
-		var v_axis: Vector3 = FACE_BASIS[i][2]
-		var face_extent := Vector2(_extent_along(u_axis), _extent_along(v_axis))
-		var grid := ContaminationGrid.new()
-		grid.configure(face_extent, cell_size, body_color)
-		grid.material.set_shader_parameter("paint_only", paint_only)
-		grid.material.set_shader_parameter("wall_face", true)
-		grids.push_back(grid)
-
-		var face := MeshInstance3D.new()
-		face.name = "Face%d" % i
-		face.mesh = _build_face_quad(normal, u_axis, v_axis, face_extent)
-		face.material_override = grid.material
-		face.visible = visible_surface and not paint_only
-		if paint_only:
-			face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(face)
+	if not lazy_paint:
+		for i in FACE_BASIS.size():
+			_ensure_face(i)
 
 	var collision := CollisionShape3D.new()
 	collision.name = "WallCollision"
@@ -250,6 +254,30 @@ func _rebuild() -> void:
 		box_shape.size = size
 		collision.shape = box_shape
 	add_child(collision)
+
+
+func _ensure_face(index: int) -> ContaminationGrid:
+	if grids[index] != null:
+		return grids[index]
+	var normal: Vector3 = FACE_BASIS[index][0]
+	var u_axis: Vector3 = FACE_BASIS[index][1]
+	var v_axis: Vector3 = FACE_BASIS[index][2]
+	var face_extent := Vector2(_extent_along(u_axis), _extent_along(v_axis))
+	var grid := ContaminationGrid.new()
+	grid.configure(face_extent, cell_size, body_color)
+	grid.material.set_shader_parameter("paint_only", paint_only)
+	grid.material.set_shader_parameter("wall_face", true)
+	grids[index] = grid
+	var face := MeshInstance3D.new()
+	face.name = "Face%d" % index
+	face.mesh = _build_face_quad(normal, u_axis, v_axis, face_extent)
+	face.material_override = grid.material
+	face.visible = visible_surface and not paint_only
+	if paint_only:
+		face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(face)
+	_paint_faces[index] = face
+	return grid
 
 
 func _build_face_quad(normal: Vector3, u_axis: Vector3, v_axis: Vector3, face_extent: Vector2) -> ArrayMesh:

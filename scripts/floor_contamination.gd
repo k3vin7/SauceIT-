@@ -13,10 +13,16 @@ extends StaticBody3D
 ## Draw the sauce and nothing else: the clean floor is left to whatever is
 ## underneath (the office firing range lays its marks over the office's floors).
 var paint_only := false
+## Authored maps can provide their own layered world collision.
+var build_collision := true
 var pavement_mask: Texture2D
 var pavement_bounds := Rect2()
 var terrain_height: Callable
 var terrain_regions: Array[Rect2] = []
+## Two disjoint sheets share the network address space. The first is ground,
+## the second is the elevated deck/ramp/stands wherever it overlaps.
+var raised_layer_width := 0.0
+var raised_layer_mesh: Callable
 ## How much thicker a cell gets per **pass** -- one trigger pull -- rather than
 ## per splat that lands on it. A burst lays one layer down over everything it
 ## reaches; see `ContaminationGrid._coats` for why. The threshold below is set
@@ -68,6 +74,7 @@ var _batches_by_tile: Array[FloorBatch] = []
 var _batch_slots_by_tile := PackedByteArray()
 var _clean_batch_materials: Dictionary[int, ShaderMaterial] = {}
 var _festival_before_attack := false
+var _painted_tiles: Dictionary[int, MeshInstance3D] = {}
 
 
 func _ready() -> void:
@@ -82,8 +89,7 @@ func _process(_delta: float) -> void:
 	var focus := Vector2.INF
 	var camera := get_viewport().get_camera_3d()
 	if upload_tiles_per_frame > 0 and camera != null:
-		var at := to_local(camera.global_position)
-		focus = Vector2(at.x, at.z)
+		focus = _to_grid(camera.global_position)
 	grid.upload_if_dirty(upload_tiles_per_frame, focus)
 
 
@@ -219,6 +225,8 @@ func debug_texture_uploads() -> int:
 
 func _to_grid(world_position: Vector3) -> Vector2:
 	var local := to_local(world_position)
+	if raised_layer_width > 0.0:
+		local.x += raised_layer_width * (0.5 if world_position.y > 0.20 else -0.5)
 	return Vector2(local.x, local.z)
 
 
@@ -228,7 +236,13 @@ func _rebuild_floor() -> void:
 		child.queue_free()
 
 	_rebuild_grid()
+	_painted_tiles.clear()
+	if grid.sparse:
+		assert(not build_collision and paint_only)
+		return
 	var terrain_faces := _rebuild_tiles()
+	if not build_collision:
+		return
 	var collision := CollisionShape3D.new()
 	collision.name = "FloorCollision"
 	if terrain_height.is_valid():
@@ -319,6 +333,9 @@ func _build_clean_batches(tiles: Array[MeshInstance3D]) -> void:
 
 
 func _on_tile_paint_changed(index: int, has_paint: bool) -> void:
+	if grid.sparse:
+		_update_sparse_tile(index, has_paint)
+		return
 	var batch := _batches_by_tile[index]
 	var slot := int(_batch_slots_by_tile[index])
 	var bit := 1 << slot
@@ -337,8 +354,35 @@ func _on_tile_paint_changed(index: int, has_paint: bool) -> void:
 	batch.clean.material_override = material
 
 
+func _update_sparse_tile(index: int, has_paint: bool) -> void:
+	if not has_paint:
+		if _painted_tiles.has(index):
+			_painted_tiles[index].queue_free()
+			_painted_tiles.erase(index)
+		return
+	var region := grid.tile_region(index)
+	var raised := raised_layer_width > 0.0 and region.position.x >= -0.001
+	if raised_layer_width > 0.0:
+		region.position.x += raised_layer_width * (-0.5 if raised else 0.5)
+	var quad := MeshInstance3D.new()
+	if raised and raised_layer_mesh.is_valid():
+		quad.mesh = raised_layer_mesh.call(region, global_position)
+	else:
+		var patch := PlaneMesh.new()
+		patch.size = region.size
+		quad.mesh = patch
+		quad.position = Vector3(region.get_center().x, 0.0, region.get_center().y)
+	quad.material_override = grid.tile_material(index)
+	quad.material_override.set_shader_parameter("paint_only", true)
+	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(quad)
+	_painted_tiles[index] = quad
+
+
 func set_festival_before_attack(enabled: bool) -> void:
 	_festival_before_attack = enabled
+	if grid.sparse:
+		return
 	for index in grid.tile_count():
 		grid.tile_material(index).set_shader_parameter("festival_before_attack", enabled)
 	for material in _clean_batch_materials.values():
@@ -400,6 +444,8 @@ func _terrain_tile(region: Rect2, has_relief: bool) -> ArrayMesh:
 
 
 func _push_shader_values() -> void:
+	if grid.sparse:
+		return
 	for index in grid.tile_count():
 		var tile := grid.tile_material(index)
 		if pavement_mask != null:

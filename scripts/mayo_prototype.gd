@@ -527,7 +527,10 @@ class MayoSpeck:
 @export_range(0.2, 4.0, 0.05) var burst_pressure_curve := 1.7
 
 @export_group("Tutorial")
-enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA }
+enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA, TEXAS_FAIR }
+
+const TexasFair := preload("res://scripts/texas_fair.gd")
+var _texas_fair: TexasFair
 ## The combat/player implementation is shared. Only this small map profile changes
 ## the floor, boundaries, spawn markers and tutorial obstacles.
 @export var map_kind: MapKind = MapKind.FESTIVAL_STREET
@@ -1682,6 +1685,8 @@ func _physics_process(delta: float) -> void:
 	if _local == null:
 		return
 	var frame_started := Time.get_ticks_usec() if debug_profile_enabled else 0
+	if is_instance_valid(_texas_fair):
+		_texas_fair.update_prompt(_local.player.global_position, _input_enabled)
 	var step_started := frame_started
 	_read_local_input()
 	_advance_local_loot_hold(delta)
@@ -3068,6 +3073,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not _input_enabled:
 		return
+	if interact and is_instance_valid(_texas_fair):
+		if _wants_station_refill():
+			_request_refill(STATION_SAUCE_HERE)
+			get_viewport().set_input_as_handled()
+			return
+		var fair_target := _texas_fair.near_target(_local.player.global_position)
+		if fair_target >= 0:
+			if _is_authority():
+				perform_context_action(_local.peer_id, "texas_fair", fair_target)
+			else:
+				_net.request_context_action("texas_fair", fair_target)
+			get_viewport().set_input_as_handled()
+			return
 	if interact and map_kind == MapKind.TOMATINA and _local.player.state == MayoPlayer.State.DEAD:
 		_request_tomato_action(7)
 		return
@@ -3327,10 +3345,17 @@ func _build_world() -> void:
 		if map_kind == MapKind.TUTORIAL_RECTANGLE else StreetMap.floor_plane()
 	if practice_range:
 		plane = PracticeRange.floor_plane()
+	elif map_kind == MapKind.TEXAS_FAIR:
+		plane = {"size": TexasFair.WORLD_SIZE, "centre": TexasFair.WORLD_CENTER}
+		_texas_fair = TexasFair.new()
+		_texas_fair.name = "TexasFair"
+		_texas_fair.paint_cell_size = grid_cell_size
+		_texas_fair.paint_brush_radius = contamination_brush_radius
 	_floor = FloorScript.new()
 	_floor.name = "FloorContamination"
 	# 연습장의 바닥은 사무실 바닥 위에 소스 자국만 얹는다.
-	_floor.paint_only = practice_range
+	_floor.paint_only = practice_range or map_kind == MapKind.TEXAS_FAIR
+	_floor.build_collision = map_kind != MapKind.TEXAS_FAIR
 	_floor.floor_size = plane["size"]
 	_floor.position = plane["centre"]
 	_floor.cell_size = grid_cell_size
@@ -3339,6 +3364,12 @@ func _build_world() -> void:
 	_floor.tile_cells = 224
 	_floor.batch_clean_tiles = true
 	_floor.upload_tiles_per_frame = 1
+	if map_kind == MapKind.TEXAS_FAIR:
+		_floor.grid.sparse = true
+		_floor.tile_cells = 200
+		_floor.raised_layer_width = TexasFair.WORLD_SIZE.x
+		_floor.floor_size.x *= 2.0
+		_floor.raised_layer_mesh = _texas_fair.raised_paint_tile
 	if map_kind == MapKind.TOMATINA:
 		_floor.clean_color = Color("5c5c5c")
 		if TomatinaMap.street_profile_enabled():
@@ -3360,6 +3391,10 @@ func _build_world() -> void:
 			_build_sauce_part_rack(Vector3(at.x, 1.12, at.z), false)
 	elif map_kind == MapKind.TOMATINA:
 		await _build_tomatina()
+	elif map_kind == MapKind.TEXAS_FAIR:
+		add_child(_texas_fair)
+		_walls.append_array(_texas_fair.paint_targets)
+		_refill_stations.append_array(_texas_fair.refill_stations)
 	else:
 		_build_street()
 		if stage_mode:
@@ -3384,6 +3419,9 @@ func _build_world() -> void:
 	_camera.fov = camera_fov
 	_rendered_fov = camera_fov
 	_camera.near = 0.05
+	if map_kind == MapKind.TEXAS_FAIR:
+		_camera.near = 0.12
+		_camera.far = 2400.0
 	add_child(_camera)
 
 	# The landing droplet pool gets its color per instance.
@@ -3441,6 +3479,8 @@ func spawn_position_for(slot: int) -> Vector3:
 		return TutorialCourseScript.spawn_position(slot)
 	if map_kind == MapKind.TOMATINA:
 		return TomatinaMap.spawn_position(slot)
+	if map_kind == MapKind.TEXAS_FAIR:
+		return _texas_fair.spawn_position(slot)
 	const SPAWNS := [
 		Vector3(0.0, 1.28, 1.55),
 		Vector3(-2.2, 1.28, 4.2),
@@ -4518,7 +4558,7 @@ func _build_environment() -> void:
 		environment.ambient_light_color = Color("b5c5d4")
 		environment.ambient_light_energy = 0.72
 		environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	if map_kind == MapKind.TOMATINA:
+	if map_kind == MapKind.TOMATINA or map_kind == MapKind.TEXAS_FAIR:
 		environment = TOMATINA_ENVIRONMENT
 	world_environment.environment = environment
 	add_child(world_environment)
@@ -4533,7 +4573,7 @@ func _build_environment() -> void:
 		sun.rotation_degrees = Vector3(-42.0, -38.0, 0.0)
 		sun.light_color = Color("fff5e0")
 		sun.light_energy = 0.95
-	elif map_kind == MapKind.TOMATINA:
+	elif map_kind == MapKind.TOMATINA or map_kind == MapKind.TEXAS_FAIR:
 		sun.light_color = Color("fff5e6")
 		sun.light_energy = 0.98
 		sun.directional_shadow_max_distance = 75.0
@@ -6515,6 +6555,8 @@ const TOAST_RUSHER_PAIR_OFFSETS := [-3.0, 3.0]
 ## can be set from that player's walk speed rather than from a number here that
 ## would quietly stop being half of it.
 func _build_enemies() -> void:
+	if map_kind == MapKind.TEXAS_FAIR:
+		return
 	# Built here rather than with the street, because it has to read the props
 	# standing on the street as well as the street itself.
 	if map_kind == MapKind.FESTIVAL_STREET or map_kind == MapKind.TOMATINA:
@@ -7942,6 +7984,9 @@ func _update_stage_objective(alive := -1) -> void:
 		_objective_card.hide()
 		_refuge_status_label.hide()
 		return
+	if is_instance_valid(_texas_fair):
+		_stage_objective.text = _texas_fair.objective_text()
+		return
 	if map_kind == MapKind.TOMATINA:
 		var objective := ""
 		if not _horde_spawned:
@@ -8825,7 +8870,10 @@ func _update_slip(shooter: Shooter) -> void:
 	# trips you and what you can see cannot come apart. Nothing about this is
 	# player-shaped: when the enemies are meant to slip too, they call the same
 	# function and get the same answer.
-	if _floor.is_slippery_at(player.global_position):
+	var contact := player.global_position
+	if map_kind == MapKind.TEXAS_FAIR:
+		contact.y -= MayoPlayer.CAPSULE_HEIGHT * 0.5
+	if _floor.is_slippery_at(contact):
 		player.begin_slip()
 		# The sequence is told *that this player just went over*, rather than
 		# being left to notice a body that is not upright. A state poll cannot
@@ -8849,7 +8897,10 @@ func _update_mustard_field() -> void:
 	for shooter in _shooters.values():
 		var player: MayoPlayer = shooter.player
 		if is_instance_valid(player):
-			player.in_mustard = _floor.is_slowing_at(player.global_position)
+			var contact := player.global_position
+			if map_kind == MapKind.TEXAS_FAIR:
+				contact.y -= MayoPlayer.CAPSULE_HEIGHT * 0.5
+			player.in_mustard = _floor.is_slowing_at(contact)
 	if map_kind == MapKind.TOMATINA:
 		# Query enemy footing when it is about to move. Resting grunts have
 		# no movement to slow, and recheck the surface on their first tick back.
@@ -9908,9 +9959,17 @@ func station_in_reach(player: MayoPlayer) -> int:
 			best_distance = gap
 			best = index
 			continue
+		var elevation := absf(to_player.y)
 		to_player.y = 0.0
 		var distance: float
-		if station.has("half_footprint"):
+		if station.has("service_half_width"):
+			var facing: Vector3 = station["facing"]
+			var front := to_player.dot(facing)
+			if front <= 0.15 or elevation > 1.70 or player.state != MayoPlayer.State.NORMAL:
+				continue
+			var across := absf(to_player.dot(facing.cross(Vector3.UP)))
+			distance = Vector2(front, maxf(0.0, across - float(station["service_half_width"]))).length()
+		elif station.has("half_footprint"):
 			var half: Vector2 = station["half_footprint"]
 			var offset := Vector2(absf(to_player.x), absf(to_player.z)) - half
 			distance = offset.max(Vector2.ZERO).length()
@@ -9996,6 +10055,8 @@ func refill_for(peer_id: int, sauce: int) -> bool:
 	var loose_tomato := source.has("drop")
 	if sauce == STATION_SAUCE_HERE:
 		sauce = int(source.get("sauce", 0))
+	if source.has("service_half_width") and sauce != int(source["sauce"]):
+		return false
 	if not can_select_refill_sauce(sauce):
 		return false
 	if loose_tomato:
@@ -10112,7 +10173,7 @@ func painted_grid_snapshot() -> Array:
 	var index := 1
 	for wall in _walls:
 		for face in wall.face_count():
-			if wall.grids[face].painted_cell_count() > 0:
+			if wall.painted_face_cell_count(face) > 0:
 				snapshot.push_back([index, wall.snapshot_cells(face)])
 			index += 1
 	return snapshot
@@ -12210,7 +12271,7 @@ func _wash_office_surfaces_near(at: Vector3, normal: Vector3, struck: Node) -> v
 					index * FACES_PER_WALL + washed.x, washed.y, washed.z]))
 			continue
 		for face in wall.face_count():
-			if wall.grids[face].painted_cell_count() == 0:
+			if wall.painted_face_cell_count(face) == 0:
 				continue
 			var out: Vector3 = ContaminableObject.FACE_BASIS[face][0]
 			var across: Vector3 = ContaminableObject.FACE_BASIS[face][1]
@@ -13488,7 +13549,61 @@ func receive_refuge_gift(survivor_id: int, count: int) -> void:
 	_refuge_survivors.show_gift(survivor_id, count)
 
 
+func texas_fair_state() -> Vector2i:
+	if not is_instance_valid(_texas_fair):
+		return Vector2i.ZERO
+	return Vector2i(_texas_fair.missions, _texas_fair.searched)
+
+
+func apply_texas_fair_state(state: Vector2i) -> void:
+	if is_instance_valid(_texas_fair):
+		_texas_fair.apply_state(state.x, state.y)
+		_update_stage_objective()
+
+
+func _perform_texas_fair_action(peer: int, target: int) -> void:
+	if not _is_authority() or not _stage_input_enabled or _stage_clear_emitted \
+			or not is_instance_valid(_texas_fair) or not _texas_fair.target_available(target):
+		return
+	var shooter: Shooter = _shooters.get(peer)
+	var at := _texas_fair.points[target]
+	if shooter == null or shooter.player.state != MayoPlayer.State.NORMAL \
+			or shooter.player.global_position.distance_to(at) >= TexasFair.REACH:
+		return
+	var ray := PhysicsRayQueryParameters3D.create(player_eye_position(shooter), at, 1,
+		[shooter.player.get_rid()])
+	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+		return
+	if target == TexasFair.EXTRACTION:
+		for teammate: Shooter in _shooters.values():
+			if teammate.player.global_position.distance_to(at) > 32.0:
+				return
+		_stage_clear_emitted = true
+		set_gameplay_input_enabled(false)
+		stage_cleared.emit()
+		return
+	var state := texas_fair_state()
+	if target < 3:
+		state.x |= 1 << target
+	else:
+		# The refuge supply can be used again. Concessions are shared loot.
+		var sauce := int([2, 0, 1, 0][target - 3])
+		if shooter.sauce >= 0.999 and shooter.sauce_kind == STATION_SAUCES[sauce]:
+			return
+		apply_refill(peer, sauce)
+		if _net.is_online():
+			_net.broadcast_refill(peer, sauce)
+		if target < 6:
+			state.y |= 1 << (target - 3)
+	apply_texas_fair_state(state)
+	if _net.is_online():
+		_net.broadcast_texas_fair_state(state)
+
+
 func perform_context_action(peer: int, kind: String, target_id: int) -> void:
+	if kind == "texas_fair":
+		_perform_texas_fair_action(peer, target_id)
+		return
 	if not _is_authority() or not is_instance_valid(play_support) or not _shooters.has(peer):
 		return
 	if kind == "loot_cancel" or kind == "loot_finish":

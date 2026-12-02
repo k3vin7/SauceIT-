@@ -19,6 +19,14 @@ const STAGES := {
 		"blurb": "토마토 축제 한복판. 광장의 소방차까지 길을 뚫으세요.",
 		"map_pin": Vector2(0.68, 0.36),
 	},
+	"stage_3": {
+		"display_name": "스테이지 3 · 텍사스 주 박람회",
+		"scene": "res://stage_3_texas_fair.tscn",
+		"clear_condition": "restore_fair_services_and_reach_cotton_bowl",
+		"place": "미국 · 텍사스",
+		"blurb": "빅 텍스 광장의 대피소에서 출발해 박람회 설비를 복구하고 코튼 볼에 들어가세요.",
+		"map_pin": Vector2(0.27, 0.40),
+	},
 }
 
 
@@ -35,7 +43,7 @@ static func display_name(stage_id: String) -> String:
 
 
 static func available_ids() -> Array[String]:
-	return ["stage_1", "stage_2"]
+	return ["stage_1", "stage_2", "stage_3"]
 
 
 ## Where the festival is and what is waiting there, for the office map.

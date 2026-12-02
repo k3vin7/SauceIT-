@@ -509,6 +509,7 @@ func _on_transition_requested(stage_id: String, transition: int) -> void:
 		return
 	if stage_id == "stage_2":
 		world.tomatina_shortcut_open = false
+	if stage_id == "stage_2" or stage_id == "stage_3":
 		world.staged_loading = true
 	world.external_net = session
 	world.mouse_sensitivity = save_store.mouse_sensitivity
