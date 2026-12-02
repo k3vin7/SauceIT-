@@ -6925,6 +6925,15 @@ func _add_tomatina_enemy(kind: int, at: Vector3) -> int:
 			_press_king._set_act(PressKing.Act.IDLE)
 			enemy.facing_yaw = -PI * 0.5
 			enemy.rotation.y = enemy.facing_yaw
+	else:
+		# 가만히 선 몸은 알아채기 전까지 돌지 않는다. 방향을 주지 않으면 전부
+		# 북쪽(플레이어가 걸어가는 쪽)을 봐서 다가오는 일행에게 등만 보인다.
+		# 번호와 맵 시드로 정하므로 모든 피어가 같은 방향을 낸다. 증원과 트럭
+		# 무리는 이 뒤에 자기 방향을 다시 넣는다.
+		var facing_rng := RandomNumberGenerator.new()
+		facing_rng.seed = TomatinaMap.SEED ^ (index * 0x85EBCA6B) ^ 0x5FAC1E
+		enemy.facing_yaw = facing_rng.randf_range(-PI, PI)
+		enemy.rotation.y = enemy.facing_yaw
 	_register_enemy(enemy)
 	if kind == MayoTutorial.KIND_BOWLING_TOMATO:
 		for ball_index in MayoEnemy.BALLS_PER_BOWLER:
