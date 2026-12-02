@@ -2,14 +2,11 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bd04hch24vo61"
+uid="uid://jycnpwkneblw"
 path.s3tc="res://.godot/imported/Character_1_cartoon_chef_3d_model_basecolor.jpg-8031d798f1871bf8bc499bf0965235bc.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
-}
-generator_parameters={
-"md5": "715c3ddd5225a0d3f25e6d31d040a94b"
 }
 
 [deps]

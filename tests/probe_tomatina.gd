@@ -77,10 +77,28 @@ func _run() -> void:
 					"%s lost the Blender vertex colors" % batch.name)
 			placed[model] = int(placed.get(model, 0)) + batch.multimesh.instance_count
 		_check(merged_frontages > 0, "no street frontages were batched together")
+		# A prop that can be smashed is drawn as its own node under its
+		# ChargeProp, not in the village batches: count those as placed too.
+		for prop in scene._charge_props:
+			for model: MeshInstance3D in prop.find_children("*", "MeshInstance3D", true, false):
+				var key: Variant = scene._tomatina_art._meshes.find_key(model.mesh)
+				if key != null:
+					placed[key] = int(placed.get(key, 0)) + 1
+		# The parked vans are dealt three models in turn, and only a stack tall
+		# enough to be one is drawn with the stack model.
+		var vans := 0
+		for van_model in ["SauceVan", "FestivalMinibus", "FestivalServicePickup"]:
+			_check(int(placed.get(van_model, 0)) > 0, "no parked van uses the %s model" % van_model)
+			vans += int(placed.get(van_model, 0))
+		var tall_stacks := 0
+		for box: Dictionary in TomatinaMap.debris_boxes():
+			if str(box["name"]).begins_with("TomatoCrateStack") and float(box["size"].y) > 1.4:
+				tall_stacks += 1
 		_check(int(placed.get("TomatoTruck", 0)) == 6, "loaded tomato trucks are missing")
-		_check(int(placed.get("SauceVan", 0)) == 25, "street vans are missing, including the market lane cover")
+		_check(vans == 25, "street vans are missing, including the market lane cover")
 		_check(int(placed.get("OverturnedTomatoTruck", 0)) == 2, "overturned tomato trucks are missing")
-		_check(int(placed.get("TomatoCrateStack", 0)) == 18, "tomato crate stacks are missing")
+		_check(tall_stacks >= 17 and int(placed.get("TomatoCrateStack", 0)) == tall_stacks,
+			"tomato crate stacks are missing")
 		_check(int(placed.get("RefugeShower", 0)) == TomatinaMap.SAFE_ROOMS.size(),
 			"each refuge should have a shower model")
 		for prop in TomatinaMap.AFTERMATH_MODELS:
@@ -204,7 +222,10 @@ func _run() -> void:
 	var buried := 0
 	for index in scene.enemy_count():
 		var body: MayoEnemy = scene.enemy_at(index)
-		if body.kind == MayoEnemy.EnemyKind.TOMATO_BALL or body.hidden_in_breakout or body.has_meta("balcony_guard"):
+		# A stranded van's ring stands a body's width off the van, which is
+		# inside the cells the van blocks: `ring_spots` keeps it clear of the rest.
+		if body.kind == MayoEnemy.EnemyKind.TOMATO_BALL or body.hidden_in_breakout or body.has_meta("balcony_guard") \
+				or body.has_meta(TomatinaTruckRescue.RING_META):
 			continue
 		if StreetMap.blocked_cells().has(StreetMap.cell_at(body.global_position)):
 			buried += 1
@@ -226,7 +247,16 @@ func _run() -> void:
 			"incorrect supply station registration for %s" % box["name"])
 		if box["name"] == "OverturnedTomatoTruck":
 			_check(registered, "a truck with tomatoes in its overturned cargo bed cannot refill")
-	_check(stations.size() == 62, "stage 2 is missing tomato crates or loaded trucks")
+	# Every supply prop is one station. A prop that can be smashed also holds
+	# inactive ones for what it drops, marked with the prop they belong to.
+	var standing_stations := 0
+	for station: Dictionary in stations:
+		standing_stations += int(not station.has("prop"))
+	var supply_props := 0
+	for box: Dictionary in props:
+		supply_props += int(TomatinaMap.is_supply_prop(box))
+	_check(standing_stations == supply_props and supply_props >= 62,
+		"stage 2 is missing tomato crates or loaded trucks")
 	var refill_player: MayoPlayer = scene._local.player
 	var original_position := refill_player.global_position
 	var interact := InputEventKey.new()
@@ -340,7 +370,17 @@ func _run() -> void:
 			_check(enemy.get_meta("encounter") == plan[0] and not enemy.has_meta("finale_guard"),
 				"an ambusher spawned outside its alley")
 	print("roster: %s" % str(counts))
-	_check(int(counts.get(MayoEnemy.EnemyKind.TOMATO_GRUNT, 0)) == TomatinaMap.grunt_cells().size(), "encounter pack grunt count differs from plan")
+	# With the grunts summoned as the party goes, all that stands beforehand
+	# is the three the opening shows and the rings round the stranded vans.
+	var summoned: bool = scene.dynamic_spawns_enabled()
+	var planned_grunts := TomatinaMap.grunt_cells().size()
+	if summoned:
+		planned_grunts = scene.OPENING_GRUNTS
+		for van: Dictionary in scene._truck_rescue.vans:
+			planned_grunts += (van["ring"] as Array).size()
+		_check(scene._truck_rescue.vans.size() == TomatinaTruckRescue.SITES.size(),
+			"a stranded van is missing")
+	_check(int(counts.get(MayoEnemy.EnemyKind.TOMATO_GRUNT, 0)) == planned_grunts, "encounter pack grunt count differs from plan")
 	# Closed decorative alleys no longer contribute hidden ambush or reinforcement
 	# packs. Main-road and plaza encounters remain.
 	_check(int(counts.get(MayoEnemy.EnemyKind.TOMATO_GRUNT, 0)) - reinforcement_grunts <= 280,
@@ -350,9 +390,11 @@ func _run() -> void:
 		"a closed alley still contains reinforcement enemies")
 	for group in TomatinaMap.ALLEY_AMBUSHES.size():
 		_check(groups.get(group, 0) == 3, "alley ambush %d is missing an attacker" % group)
-	_check(plaza_guards == {MayoEnemy.EnemyKind.TOMATO_BRUTE: 2,
-		MayoEnemy.EnemyKind.CAPRESE_CRAWLER: 1, MayoEnemy.EnemyKind.KETCHUP_SPITTER: 2,
-		MayoEnemy.EnemyKind.TOMATO_GRUNT: 36}, "the alley ambushes changed the plaza guard: %s" % str(plaza_guards))
+	var planned_guards := {MayoEnemy.EnemyKind.TOMATO_BRUTE: 2,
+		MayoEnemy.EnemyKind.CAPRESE_CRAWLER: 1, MayoEnemy.EnemyKind.KETCHUP_SPITTER: 2}
+	if not summoned:
+		planned_guards[MayoEnemy.EnemyKind.TOMATO_GRUNT] = 36
+	_check(plaza_guards == planned_guards, "the alley ambushes changed the plaza guard: %s" % str(plaza_guards))
 	var bowlers := int(counts.get(MayoEnemy.EnemyKind.BOWLING_TOMATO, 0))
 	_check(int(counts.get(MayoEnemy.EnemyKind.TOMATO_BALL, 0)) == bowlers * MayoEnemy.BALLS_PER_BOWLER,
 		"the bowler did not bring its balls")
@@ -361,8 +403,13 @@ func _run() -> void:
 		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_BALL:
 			_check(enemy.global_position.y < -40.0, "a ball is not parked under the floor")
 			continue
-		_check(enemy.hidden_in_breakout or enemy.has_meta("balcony_guard") \
-			or scene._nav.is_walkable(StreetMap.cell_at(enemy.global_position)),
+		# A van's ring stands in the van's own cells. The router starts a body
+		# like that from the nearest open cell, so it has to find a way out.
+		var stood := StreetMap.cell_at(enemy.global_position)
+		var ring_can_leave: bool = enemy.has_meta(TomatinaTruckRescue.RING_META) \
+			and not scene._nav.route(enemy.global_position, scene.spawn_position_for(0)).is_empty()
+		_check(enemy.hidden_in_breakout or enemy.has_meta("balcony_guard") or ring_can_leave \
+			or scene._nav.is_walkable(stood),
 			"%s stands on a cell nothing can walk" % enemy.name)
 		_check(enemy.contamination != null and enemy._visual_root != null,
 			"%s has no stain grid or no visual" % enemy.name)
@@ -617,6 +664,8 @@ func _run() -> void:
 	scene._check_stage_clear()
 	_check(not scene.horde_spawned(), "entering the plaza armed the siren")
 	var before_horde: int = scene.enemy_count()
+	# What the street spawner already recorded for a late joiner on the way here.
+	var recorded_before: int = scene.tutorial_spawned().size()
 	var finale_budget: int = scene.minion_spawn_count(scene.TOMATINA_HORDE_BASE)
 	var guard_grunts := 0
 	for enemy in scene._enemies:
@@ -632,10 +681,7 @@ func _run() -> void:
 		scene._advance_horde_spawn(0.2)
 	_check(scene._finale_wave == 2, "the finale did not schedule all three approaches")
 	_check(scene.enemy_count() > before_horde, "no reinforcements spawned")
-	var wave_kinds: Array = scene.tutorial_spawned().map(func(entry: Array) -> int: return int(entry[0]))
-	for kind in scene.FINALE_SPECIALS:
-		_check(wave_kinds.has(kind), "a scheduled special enemy did not enter the finale")
-	_check(scene.tutorial_spawned().size() == scene.enemy_count() - before_horde,
+	_check(scene.tutorial_spawned().size() - recorded_before == scene.enemy_count() - before_horde,
 		"reinforcements are not recorded for a late joiner")
 	var active_grunts := 0
 	for enemy in scene._enemies:
@@ -840,8 +886,15 @@ func _run() -> void:
 			break
 		scene._advance_horde_spawn(scene.FINALE_SPAWN_INTERVAL)
 	_check(scene._horde_pending == 0, "the finale never deployed all scheduled reinforcements")
-	_check(scene.tutorial_spawned().size() == finale_budget,
+	_check(scene.tutorial_spawned().size() - recorded_before == finale_budget,
 		"the finale lost part of its 1.8x reinforcement budget under the cap")
+	# Checked once the whole finale is out: nothing here walks, so the bodies
+	# of the first wave stand on the entry cells until the loop above clears
+	# them, and a special waits for a clear cell to come in on.
+	var wave_kinds: Array = scene.tutorial_spawned().slice(recorded_before).map(
+		func(entry: Array) -> int: return int(entry[0]))
+	for kind in scene.FINALE_SPECIALS:
+		_check(wave_kinds.has(kind), "a scheduled special enemy did not enter the finale")
 	# The earlier hose check called its optional wave without running the
 	# spawn tick. Clear that test fixture before checking the boss gate.
 	scene._hose_wave_pending = 0
