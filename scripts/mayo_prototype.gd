@@ -1651,6 +1651,8 @@ func _ready() -> void:
 	if not embedded:
 		_capture_mouse()
 	_floor.configure(grid_cell_size, contamination_brush_radius)
+	if is_instance_valid(_texas_fair):
+		_texas_fair.seed_floor_stains(_floor)
 	for wall in _walls:
 		wall.configure(grid_cell_size, contamination_brush_radius)
 	_update_camera()
@@ -1732,9 +1734,10 @@ func _physics_process(delta: float) -> void:
 				_burst_floor_frame_left = TOMATO_BURST_PAINT_PER_FRAME
 			_burst_floor_frame_left -= _flush_burst_floor(_burst_floor_frame_left)
 			_advance_tomatina_rescues(delta)
-			_advance_tomatina_loot(delta)
 			_advance_overripe_bursts(delta)
 			_advance_cheese_threads(delta)
+		if not _loot_attempts.is_empty():
+			_advance_body_loot(delta)
 		_advance_splash_ripples(delta)
 		_advance_player_respawns()
 		_advance_healing_tomatoes(delta)
@@ -3086,6 +3089,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_net.request_context_action("texas_fair", fair_target)
 			get_viewport().set_input_as_handled()
 			return
+		var body := _texas_fair_search_target()
+		if body >= 0:
+			_start_local_loot_hold(body)
+			get_viewport().set_input_as_handled()
+			return
 	if interact and map_kind == MapKind.TOMATINA and _local.player.state == MayoPlayer.State.DEAD:
 		_request_tomato_action(7)
 		return
@@ -3370,6 +3378,7 @@ func _build_world() -> void:
 		_floor.raised_layer_width = TexasFair.WORLD_SIZE.x
 		_floor.floor_size.x *= 2.0
 		_floor.raised_layer_mesh = _texas_fair.raised_paint_tile
+		_floor.ground_layer_mesh = _texas_fair.ground_paint_tile
 	if map_kind == MapKind.TOMATINA:
 		_floor.clean_color = Color("5c5c5c")
 		if TomatinaMap.street_profile_enabled():
@@ -3395,6 +3404,16 @@ func _build_world() -> void:
 		add_child(_texas_fair)
 		_walls.append_array(_texas_fair.paint_targets)
 		_refill_stations.append_array(_texas_fair.refill_stations)
+		_victims = TomatinaVictims.new()
+		_victims.name = "FairVictimSearches"
+		_victims.world = self
+		_victims.empty_chance = TomatinaVictims.TEXAS_FAIR_EMPTY_CHANCE
+		add_child(_victims)
+		var guests := _texas_fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false)
+		# Exported names have zero-padded IDs. Use them for the same ordering on every peer.
+		guests.sort_custom(func(a: Node, b: Node) -> bool: return String(a.name) < String(b.name))
+		for guest: MeshInstance3D in guests:
+			_victims.positions.append(guest.global_position)
 	else:
 		_build_street()
 		if stage_mode:
@@ -9448,14 +9467,11 @@ func _record_floor_splat(shooter: Shooter, burst_index: int,
 		shooter.coat_frame = frame
 		_next_coat += 1
 		shooter.coat_id = _next_coat
-	var local := _floor._to_grid(hit_position)
-	brush = _floor.grid.position_brush(local, brush)
-	var cell := _floor.grid.paint(local, _floor.brush_radius, _floor.thickness_per_pass,
-		shooter.coat_id, sauce, brush)
-	if cell.x >= 0:
+	var impact := _floor.paint_impact(hit_position, shooter.coat_id, sauce, brush)
+	if impact.x >= 0:
 		_pending_splats.append_array(PackedInt32Array([
-			_splat_code(SPLAT_FLOOR, sauce, brush), shooter.coat_id,
-			cell.x, cell.y]))
+			_splat_code(SPLAT_FLOOR, sauce, impact.z), shooter.coat_id,
+			impact.x, impact.y]))
 
 
 ## The server paints whatever was hit and queues the same splat for the peers.
@@ -11640,13 +11656,18 @@ func _start_tomatina_rescue(shooter: Shooter) -> bool:
 	return false
 
 
-## What `RescueHud` draws for the local player, on every peer. Empty off the
-## Tomatina stage. Downed: the clock, whether anyone is still standing to
+## What `RescueHud` draws for the local player. Downed: the clock, whether anyone is still standing to
 ## come, whether someone is on them and how far along, and whether the
 ## body can crawl yet. Standing: every downed teammate with their clock and
 ## whether they are in reach, plus the local hold's progress if one is on.
 func rescue_hud_state() -> Dictionary:
-	if map_kind != MapKind.TOMATINA or not stage_mode or _local == null:
+	if not stage_mode or _local == null:
+		return {}
+	var loot_progress := -1.0 if _local_loot_hold.is_empty() else \
+		1.0 - clampf(float(_local_loot_hold.left) / TomatinaVictims.LOOT_TIME, 0.0, 1.0)
+	if map_kind == MapKind.TEXAS_FAIR:
+		return {"loot_progress": loot_progress} if loot_progress >= 0.0 else {}
+	if map_kind != MapKind.TOMATINA:
 		return {}
 	var me := _local.player
 	var state := {}
@@ -11685,8 +11706,7 @@ func rescue_hud_state() -> Dictionary:
 	state["downed_teammates"] = downed
 	state["in_reach"] = any_in_reach
 	state["rescue_progress"] = -1.0
-	state["loot_progress"] = -1.0 if _local_loot_hold.is_empty() else \
-		1.0 - clampf(float(_local_loot_hold.left) / TomatinaVictims.LOOT_TIME, 0.0, 1.0)
+	state["loot_progress"] = loot_progress
 	if _rescue_attempts.has(_local.peer_id):
 		var attempt: Dictionary = _rescue_attempts[_local.peer_id]
 		state["rescue_progress"] = 1.0 - clampf(float(attempt.left) / TOMATINA_RESCUE_TIME, 0.0, 1.0)
@@ -11758,7 +11778,36 @@ func _loot_hold_valid(shooter: Shooter, attempt: Dictionary) -> bool:
 	return shooter != null and shooter.player.state == MayoPlayer.State.NORMAL and not shooter.firing \
 		and shooter.player.health >= float(attempt.health) \
 		and shooter.player.global_position.distance_to(attempt.position) <= 0.45 \
-		and is_instance_valid(play_support) and play_support.can_search_body(shooter, int(attempt.body))
+		and _can_search_body(shooter, int(attempt.body))
+
+
+func _can_search_body(shooter: Shooter, body: int) -> bool:
+	if is_instance_valid(_texas_fair):
+		return _victims.can_loot(body, shooter.player.global_position) and _fair_body_visible(body, shooter)
+	return is_instance_valid(play_support) and play_support.can_search_body(shooter, body)
+
+
+func _fair_body_visible(body: int, shooter: Shooter) -> bool:
+	var eye := player_eye_position(shooter)
+	var at := _victims.positions[body] + Vector3.UP * 0.35
+	if (-_aim_basis(shooter).z).dot(eye.direction_to(at)) < -0.1:
+		return false
+	var query := PhysicsRayQueryParameters3D.create(eye, at, 1, [shooter.player.get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+
+func _texas_fair_search_target() -> int:
+	if _local.player.state != MayoPlayer.State.NORMAL:
+		return -1
+	return _victims.in_reach(_local.player.global_position, _fair_body_visible.bind(_local))
+
+
+func texas_fair_loot_hint() -> String:
+	if not _input_enabled or not _local_loot_hold.is_empty() or _wants_station_refill() \
+			or _texas_fair.near_target(_local.player.global_position) >= 0 or _texas_fair_search_target() < 0:
+		return ""
+	var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
+	return "[%s] 시체 수색 · %d초간 누르기" % [key, TomatinaVictims.LOOT_TIME]
 
 
 func _advance_local_loot_hold(delta: float) -> void:
@@ -11773,7 +11822,7 @@ func _advance_local_loot_hold(delta: float) -> void:
 		_end_local_loot_hold("loot_finish")
 
 
-func _advance_tomatina_loot(delta: float) -> void:
+func _advance_body_loot(delta: float) -> void:
 	for peer in _loot_attempts.keys():
 		var attempt: Dictionary = _loot_attempts[peer]
 		if not _loot_hold_valid(_shooters.get(peer), attempt):
@@ -11783,7 +11832,16 @@ func _advance_tomatina_loot(delta: float) -> void:
 		# A late or lost release must not turn a tap into a completed search.
 		if attempt.left == 0.0 and attempt.finished:
 			_loot_attempts.erase(peer)
-			_victims.loot(int(attempt.body))
+			if _victims.loot(int(attempt.body)) == 0:
+				if int(peer) == _local.peer_id:
+					receive_empty_body_search()
+				else:
+					_net.send_empty_body_search(int(peer))
+
+
+func receive_empty_body_search() -> void:
+	if is_instance_valid(_texas_fair) and is_instance_valid(_health_hud):
+		_health_hud.notify_action("꽝 · 획득한 코인 없음", UI.MUTED)
 
 
 ## How many hose reels this map has, and where each one stands. Tomatina's ring
@@ -13613,7 +13671,7 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 	if kind == "texas_fair":
 		_perform_texas_fair_action(peer, target_id)
 		return
-	if not _is_authority() or not is_instance_valid(play_support) or not _shooters.has(peer):
+	if not _is_authority() or not _shooters.has(peer):
 		return
 	if kind == "loot_cancel" or kind == "loot_finish":
 		var attempt: Dictionary = _loot_attempts.get(peer, {})
@@ -13626,6 +13684,14 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 	if not _stage_input_enabled or is_cinematic_active():
 		return
 	var shooter: Shooter = _shooters[peer]
+	if kind == "loot":
+		if not _loot_attempts.has(peer) and not _rescue_attempts.has(peer):
+			var hold := _new_loot_hold(shooter, target_id)
+			if _loot_hold_valid(shooter, hold):
+				_loot_attempts[peer] = hold
+		return
+	if not is_instance_valid(play_support):
+		return
 	if kind == "survivor":
 		if not is_instance_valid(_refuge_survivors) or not _refuge_survivors.offers_gift(target_id) \
 				or shooter.player.state != MayoPlayer.State.NORMAL:
@@ -13693,9 +13759,6 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 			_item_selected[peer] = free_slot
 			shooter.firing = false
 			shooter.fire_hold = 0.0
-		"loot":
-			if not _loot_attempts.has(peer) and not _rescue_attempts.has(peer) and not shooter.firing:
-				_loot_attempts[peer] = _new_loot_hold(shooter, target_id)
 		"pickup":
 			if not _healing_tomatoes.has(target_id):
 				return

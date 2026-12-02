@@ -750,7 +750,7 @@ func _restore_sparse(data: PackedByteArray) -> bool:
 ## rebuilt from the mask rather than kept in step cell by cell: `cells` is
 ## already exactly an R8 buffer, and one allocation a frame beats a set_pixel
 ## for every cell a splat touches.
-func upload_if_dirty(tile_budget := 0, focus := Vector2.INF) -> void:
+func upload_if_dirty(tile_budget := 0, focus := Vector2.INF, raised_focus := Vector2.INF) -> void:
 	# Reset *after* the early out, not before it: this is "what the last real
 	# upload cost", and zeroing it on every idle call meant anything reading it
 	# a frame later almost always saw 0. `bytes_uploaded_total` is what to take
@@ -770,6 +770,8 @@ func upload_if_dirty(tile_budget := 0, focus := Vector2.INF) -> void:
 			var sample := _tile_samples[index]
 			var center := Vector2(sample.get_center()) * cell_size - extent * 0.5
 			var distance := center.distance_squared_to(focus)
+			if raised_focus.is_finite():
+				distance = minf(distance, center.distance_squared_to(raised_focus))
 			if distance < best:
 				best = distance
 				preferred = index

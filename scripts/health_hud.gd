@@ -281,6 +281,10 @@ func _draw() -> void:
 	_draw_prompt()
 	_draw_pickup_hint()
 	var action: String = world._tomatina_action_hint() if world.map_kind == world.MapKind.TOMATINA else world.local_sauce_part_hint()
+	if world.map_kind == world.MapKind.TEXAS_FAIR:
+		var search_hint: String = world.texas_fair_loot_hint()
+		if not search_hint.is_empty():
+			action = search_hint
 	if not action.is_empty():
 		_draw_action_chip(action)
 	var controls := "R 고글 닦기   ·   V 밀치기   ·   F4 조작표" if world.map_kind == world.MapKind.TOMATINA else "1–5 장비 선택 · F4 조작표"
@@ -293,7 +297,7 @@ func _draw() -> void:
 			var charge: float = world.tomato_charge_fraction(world._local.peer_id)
 			var meter := Rect2(frame.get_center() + Vector2(-60.0, 36.0), Vector2(120.0, 7.0))
 			_draw_bar(meter, charge, UI.GOLD, UI.ACCENT, 1.0)
-	if world.map_kind == world.MapKind.TOMATINA:
+	if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
 		_draw_coin_effects()
 	var footer := Rect2(frame.get_center().x - 210.0, frame.end.y - 30.0, 420.0, 22.0)
 	draw_style_box(_slot_idle, footer)
@@ -362,9 +366,8 @@ func _draw_player() -> void:
 	var part: int = world._local.sauce_part
 	var level: float = world.local_sauce()
 	var cannon := part == Parts.Part.CANNON
-	var stage_two: bool = world.map_kind == world.MapKind.TOMATINA
 	draw_string(font, at, Parts.CATALOG[part][0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UI.CREAM)
-	if stage_two:
+	if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
 		# 코인을 하나 셀 때마다 숫자가 잠깐 커지고 밝아진다.
 		draw_string(font, at + Vector2(215.0, 0.0), "%d 코인" % shown_coins(),
 			HORIZONTAL_ALIGNMENT_RIGHT, HUD_WIDTH - 239.0, 14 + roundi(4.0 * _coin_pulse),

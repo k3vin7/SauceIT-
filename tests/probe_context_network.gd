@@ -75,10 +75,10 @@ func _probe_loot() -> void:
 	_loot_key(server_world, true)
 	server_world._advance_local_loot_hold(0.4)
 	_check(float(server_world.rescue_hud_state().loot_progress) > 0.0, "holding E did not show progress")
-	server_world._advance_tomatina_loot(1.1)
+	server_world._advance_body_loot(1.1)
 	_check(server_world._local.coins == initial_coins, "the timer paid before the held input finished")
 	_loot_key(server_world, false)
-	server_world._advance_tomatina_loot(1.1)
+	server_world._advance_body_loot(1.1)
 	_check(server_world._loot_attempts.is_empty() and not server_world._victims.is_looted(body),
 		"releasing E did not cancel the search")
 	_loot_key(server_world, true)
@@ -123,9 +123,9 @@ func _probe_loot() -> void:
 	_loot_key(client_world, false)
 	_check(await _until(func(): return server_world._loot_attempts.get(peer, {}).get("finished", false), 120),
 		"the host did not receive the completed hold")
-	server_world._advance_tomatina_loot(0.75)
+	server_world._advance_body_loot(0.75)
 	_check(not server_world._victims.is_looted(body), "a finished request skipped the host's hold timer")
-	server_world._advance_tomatina_loot(0.25)
+	server_world._advance_body_loot(0.25)
 	var payout: int = server_world._local.coins - initial_coins
 	_check(server_world._victims.is_looted(body) and payout > 0 and guest_on_host.coins == payout,
 		"a full hold did not pay the team")
@@ -136,7 +136,7 @@ func _probe_loot() -> void:
 		client_world._local.coins, client_world._victims.is_looted(body), payout])
 	server_world.perform_context_action(peer, "loot", body)
 	server_world.perform_context_action(peer, "loot_finish", body)
-	server_world._advance_tomatina_loot(TomatinaVictims.LOOT_TIME)
+	server_world._advance_body_loot(TomatinaVictims.LOOT_TIME)
 	_check(server_world._local.coins == initial_coins + payout, "the same corpse paid twice")
 
 	var plaza := TomatinaMap.at_cell(Vector2(30.0, 33.0)) + Vector3.UP * 1.28

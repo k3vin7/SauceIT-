@@ -23,6 +23,7 @@ var terrain_regions: Array[Rect2] = []
 ## the second is the elevated deck/ramp/stands wherever it overlaps.
 var raised_layer_width := 0.0
 var raised_layer_mesh: Callable
+var ground_layer_mesh: Callable
 ## How much thicker a cell gets per **pass** -- one trigger pull -- rather than
 ## per splat that lands on it. A burst lays one layer down over everything it
 ## reaches; see `ContaminationGrid._coats` for why. The threshold below is set
@@ -87,10 +88,14 @@ func _process(_delta: float) -> void:
 	if not grid.dirty:
 		return
 	var focus := Vector2.INF
+	var raised_focus := Vector2.INF
 	var camera := get_viewport().get_camera_3d()
 	if upload_tiles_per_frame > 0 and camera != null:
-		focus = _to_grid(camera.global_position)
-	grid.upload_if_dirty(upload_tiles_per_frame, focus)
+		var at := to_local(camera.global_position)
+		focus = Vector2(at.x - raised_layer_width * 0.5, at.z)
+		if raised_layer_width > 0.0:
+			raised_focus = focus + Vector2(raised_layer_width, 0.0)
+	grid.upload_if_dirty(upload_tiles_per_frame, focus, raised_focus)
 
 
 func configure(new_cell_size: float, new_brush_radius: float) -> void:
@@ -111,6 +116,15 @@ func paint_mayo(world_position: Vector3, coat := -1,
 		kind := ContaminationGrid.KIND_MAYO, brush := ContaminationGrid.BRUSH_POOL) -> Vector2i:
 	return grid.paint(_to_grid(world_position), brush_radius, thickness_per_pass,
 		coat, kind, brush)
+
+
+## Resolve the subcell brush phase before painting. Live and authored impacts
+## share this path, and peers receive the resolved brush alongside the cell.
+func paint_impact(world_position: Vector3, coat: int, kind: int, brush: int) -> Vector3i:
+	var local := _to_grid(world_position)
+	var resolved := grid.position_brush(local, brush)
+	var cell := grid.paint(local, brush_radius, thickness_per_pass, coat, kind, resolved)
+	return Vector3i(cell.x, cell.y, resolved)
 
 
 func paint_mayo_cell(cell: Vector2i, coat := -1,
@@ -365,8 +379,9 @@ func _update_sparse_tile(index: int, has_paint: bool) -> void:
 	if raised_layer_width > 0.0:
 		region.position.x += raised_layer_width * (-0.5 if raised else 0.5)
 	var quad := MeshInstance3D.new()
-	if raised and raised_layer_mesh.is_valid():
-		quad.mesh = raised_layer_mesh.call(region, global_position)
+	var layer_mesh := raised_layer_mesh if raised else ground_layer_mesh
+	if layer_mesh.is_valid():
+		quad.mesh = layer_mesh.call(region, global_position)
 	else:
 		var patch := PlaneMesh.new()
 		patch.size = region.size

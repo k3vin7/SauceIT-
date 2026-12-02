@@ -3169,6 +3169,17 @@ func broadcast_texas_fair_state(state: Vector2i) -> void:
 		_apply_texas_fair_state.rpc(_transition_id, state)
 
 
+func send_empty_body_search(peer: int) -> void:
+	if _online and is_server() and _peer_can_receive(peer):
+		_receive_empty_body_search.rpc_id(peer, _transition_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_empty_body_search(transition: int) -> void:
+	if _world_ready() and transition == _transition_id:
+		world.receive_empty_body_search()
+
+
 @rpc("authority", "call_remote", "reliable")
 func _apply_texas_fair_state(transition: int, state: Vector2i) -> void:
 	if _world_ready() and _transition_id == transition:

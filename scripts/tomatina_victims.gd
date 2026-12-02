@@ -17,10 +17,12 @@ const LOOT_COINS_MIN := 1
 const LOOT_COINS_MAX := 5
 const LOOT_JACKPOT := 10
 const LOOT_JACKPOT_CHANCE := 0.05
+const TEXAS_FAIR_EMPTY_CHANCE := 0.40
 
 var world: Node3D
 var bodies: Array[TomatinaVictimCorpse] = []
 var positions: Array[Vector3] = []
+var empty_chance := 0.0
 var _looted := {}
 var _rng := RandomNumberGenerator.new()
 
@@ -85,7 +87,7 @@ static func look_of(index: int) -> int:
 
 
 ## The nearest body within reach of `at` that has not been searched, or -1.
-func in_reach(at: Vector3) -> int:
+func in_reach(at: Vector3, visible_body := Callable()) -> int:
 	var best := -1
 	var best_distance := LOOT_REACH * LOOT_REACH
 	for index in positions.size():
@@ -94,6 +96,8 @@ func in_reach(at: Vector3) -> int:
 		var offset := positions[index] - at
 		var distance := Vector2(offset.x, offset.z).length_squared()
 		if distance <= best_distance and absf(offset.y) < 2.5:
+			if visible_body.is_valid() and not visible_body.call(index):
+				continue
 			best = index
 			best_distance = distance
 	return best
@@ -111,7 +115,10 @@ func can_loot(index: int, at: Vector3) -> bool:
 
 
 ## How many coins a body holds, given a roll in [0, 1).
-static func coins_for(roll: float) -> int:
+static func coins_for(roll: float, empty := 0.0) -> int:
+	if roll < empty:
+		return 0
+	roll = (roll - empty) / (1.0 - empty)
 	if roll < LOOT_JACKPOT_CHANCE:
 		return LOOT_JACKPOT
 	var span := LOOT_COINS_MAX - LOOT_COINS_MIN + 1
@@ -120,26 +127,35 @@ static func coins_for(roll: float) -> int:
 
 
 ## Authority only: searches body `index` and pays its coins into every purse.
-func loot(index: int) -> void:
+func loot(index: int) -> int:
 	if index < 0 or index >= positions.size() or _looted.has(index):
-		return
-	_looted[index] = true
-	world._sauce_parts.grant_coins(coins_for(_rng.randf()), positions[index] + Vector3.UP * 0.4)
+		return -1
+	var count := coins_for(_rng.randf(), empty_chance)
+	_looted[index] = count > 0
+	world._sauce_parts.dirty = true
+	if count > 0:
+		world._sauce_parts.grant_coins(count, positions[index] + Vector3.UP * 0.4)
+	return count
 
 
 ## What a peer has been told was searched.
-func set_looted(indices: Array) -> void:
+func set_looted(indices: Array, empty_searches: Dictionary = {}) -> void:
 	var before := _looted
 	_looted = {}
 	for index in indices:
-		_looted[int(index)] = true
-		if not before.has(int(index)) and int(index) >= 0 and int(index) < positions.size() \
+		var found_coins := not empty_searches.has(int(index))
+		_looted[int(index)] = found_coins
+		if found_coins and not before.has(int(index)) and int(index) >= 0 and int(index) < positions.size() \
 				and world != null and world.get("_sauce_parts") != null:
 			world._sauce_parts.note_burst(positions[int(index)] + Vector3.UP * 0.4)
 
 
 func looted_indices() -> Array:
 	return _looted.keys()
+
+
+func search_was_empty(index: int) -> bool:
+	return not _looted.get(index, true)
 
 
 func reset() -> void:

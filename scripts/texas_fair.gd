@@ -1,10 +1,17 @@
 extends Node3D
 
 const ART_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair.glb"
+const DRESSING_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Dressing.glb"
+const SIDE_SPACES_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_SideSpaces.glb"
+const AFTERMATH_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Aftermath.glb"
 const PAINT_DATA_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_paint.tres"
 const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
+const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
+const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
+const WOODLAND_TINT := Color("#667950")
 const WORLD_SIZE := Vector2(1880.0, 1340.0)
 const WORLD_CENTER := Vector3(20.0, 0.12, 0.0)
+const PAINT_BUCKET_SIZE := 64.0
 const REACH := 4.5
 const ALL_MISSIONS := 0b111
 const EXTRACTION := 7
@@ -22,9 +29,13 @@ const TARGETS := [
 var art: Node3D
 var paint_targets: Array[ContaminableObject] = []
 var refill_stations: Array[Dictionary] = []
+var _floor_splats: PackedFloat32Array
 var paint_cell_size := 0.05
 var paint_brush_radius := 0.4
 var _raised_faces: PackedVector3Array
+var _ground_faces: PackedVector3Array
+var _raised_buckets: Dictionary[Vector2i, PackedInt32Array] = {}
+var _ground_buckets: Dictionary[Vector2i, PackedInt32Array] = {}
 var points: Array[Vector3] = []
 var _entrance_spawn: Vector3
 var missions := 0
@@ -40,8 +51,17 @@ func _ready() -> void:
 	assert(packed != null, "Texas Fair Blender export could not be loaded.")
 	art = packed.instantiate()
 	add_child(art)
+	for path in [DRESSING_PATH, SIDE_SPACES_PATH, AFTERMATH_PATH]:
+		var section := load(path) as PackedScene
+		assert(section != null, "Texas Fair festival asset could not be loaded: %s" % path)
+		art.add_child(section.instantiate())
 	for part in art.find_children("*", "MeshInstance3D", true, false):
 		var piece := part as MeshInstance3D
+		if piece.name == &"PaintGroundSurface":
+			for vertex in piece.mesh.get_faces():
+				_ground_faces.push_back(piece.to_global(vertex))
+			piece.hide()
+			continue
 		if piece.name.begins_with("PaintWalk_"):
 			for vertex in piece.mesh.get_faces():
 				_raised_faces.push_back(piece.to_global(vertex))
@@ -55,7 +75,12 @@ func _ready() -> void:
 		if piece.name.begins_with("Walk_"):
 			collider.add_to_group("mayo_floor")
 		piece.visible = false
+	_ground_buckets = _index_paint_faces(_ground_faces)
+	_raised_buckets = _index_paint_faces(_raised_faces)
 	_build_authored_surfaces()
+	var butterflies := FAIR_BUTTERFLIES.new()
+	butterflies.name = "EntranceButterflies"
+	add_child(butterflies)
 
 	for entry in TARGETS:
 		points.push_back(_marker(entry[0]).global_position)
@@ -81,6 +106,7 @@ func _ready() -> void:
 func _build_authored_surfaces() -> void:
 	var data = load(PAINT_DATA_PATH)
 	assert(data != null, "Missing the authored Texas Fair paint surfaces")
+	_floor_splats = data.floor_splats
 	var boxes: PackedFloat32Array = data.boxes
 	for offset in range(0, boxes.size(), 8):
 		var at := Vector3(boxes[offset], boxes[offset + 1], boxes[offset + 2])
@@ -103,6 +129,20 @@ func _build_authored_surfaces() -> void:
 		sign.visibility_range_end = 74.0
 
 
+func seed_floor_stains(floor: FloorContamination) -> void:
+	# Bootstrap the same state on every peer. Later snapshots replace it,
+	# including any cells washed by a player.
+	const STRIDE := 7
+	for offset in range(0, _floor_splats.size(), STRIDE):
+		var at := Vector3(_floor_splats[offset], _floor_splats[offset + 1], _floor_splats[offset + 2])
+		var sauce := int(_floor_splats[offset + 3])
+		var brush := int(_floor_splats[offset + 4])
+		if brush == ContaminationGrid.BRUSH_STROKE:
+			var travel := Vector2(_floor_splats[offset + 5], _floor_splats[offset + 6])
+			brush = ContaminationGrid.stroke_brush(travel)
+		floor.paint_impact(to_global(at), -1, sauce, brush)
+
+
 func _add_paint_target(parent: Node3D, at: Vector3, dimensions: Vector3, yaw: float,
 		solid: bool) -> void:
 	var target := ContaminableObject.new()
@@ -123,6 +163,36 @@ func _add_paint_target(parent: Node3D, at: Vector3, dimensions: Vector3, yaw: fl
 
 
 func raised_paint_tile(region: Rect2, origin: Vector3) -> ArrayMesh:
+	return _paint_tile(region, origin, _raised_faces, _raised_buckets, 0.014)
+
+
+func ground_paint_tile(region: Rect2, origin: Vector3) -> ArrayMesh:
+	return _paint_tile(region, origin, _ground_faces, _ground_buckets, 0.003)
+
+
+func _paint_bucket(at: Vector2) -> Vector2i:
+	return Vector2i(floorf(at.x / PAINT_BUCKET_SIZE), floorf(at.y / PAINT_BUCKET_SIZE))
+
+
+func _index_paint_faces(faces: PackedVector3Array) -> Dictionary[Vector2i, PackedInt32Array]:
+	var bins: Dictionary[Vector2i, PackedInt32Array] = {}
+	for i in range(0, faces.size(), 3):
+		var a := Vector2(faces[i].x, faces[i].z)
+		var b := Vector2(faces[i + 1].x, faces[i + 1].z)
+		var c := Vector2(faces[i + 2].x, faces[i + 2].z)
+		var low := _paint_bucket(a.min(b).min(c))
+		var high := _paint_bucket(a.max(b).max(c))
+		for x in range(low.x, high.x + 1):
+			for z in range(low.y, high.y + 1):
+				var cell := Vector2i(x, z)
+				if not bins.has(cell):
+					bins[cell] = PackedInt32Array()
+				bins[cell].push_back(i)
+	return bins
+
+
+func _paint_tile(region: Rect2, origin: Vector3, faces: PackedVector3Array,
+		bins: Dictionary[Vector2i, PackedInt32Array], lift: float) -> ArrayMesh:
 	var world_bounds := Rect2(region.position + Vector2(origin.x, origin.z), region.size)
 	var border := PackedVector2Array([world_bounds.position,
 		Vector2(world_bounds.end.x, world_bounds.position.y), world_bounds.end,
@@ -130,15 +200,32 @@ func raised_paint_tile(region: Rect2, origin: Vector3) -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var has_faces := false
-	for i in range(0, _raised_faces.size(), 3):
-		var a := _raised_faces[i]
-		var b := _raised_faces[i + 1]
-		var c := _raised_faces[i + 2]
-		var projected := PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)])
-		var low := projected[0].min(projected[1]).min(projected[2])
-		var high := projected[0].max(projected[1]).max(projected[2])
+	var low_cell := _paint_bucket(world_bounds.position)
+	var high_cell := _paint_bucket(world_bounds.end)
+	var candidates: PackedInt32Array
+	if low_cell == high_cell:
+		candidates = bins.get(low_cell, PackedInt32Array())
+	else:
+		var seen := {}
+		for x in range(low_cell.x, high_cell.x + 1):
+			for z in range(low_cell.y, high_cell.y + 1):
+				for i: int in bins.get(Vector2i(x, z), PackedInt32Array()):
+					if not seen.has(i):
+						seen[i] = true
+						candidates.push_back(i)
+		candidates.sort()
+	for i in candidates:
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		var pa := Vector2(a.x, a.z)
+		var pb := Vector2(b.x, b.z)
+		var pc := Vector2(c.x, c.z)
+		var low := pa.min(pb).min(pc)
+		var high := pa.max(pb).max(pc)
 		if not world_bounds.intersects(Rect2(low, high - low)):
 			continue
+		var projected := PackedVector2Array([pa, pb, pc])
 		var surf_normal := (b - a).cross(c - a).normalized()
 		if absf(surf_normal.y) < 0.1:
 			continue
@@ -151,41 +238,42 @@ func raised_paint_tile(region: Rect2, origin: Vector3) -> ArrayMesh:
 					surf_normal.z * (point.y - a.z)) / surf_normal.y
 				surface.set_normal(surf_normal)
 				surface.set_uv((point - world_bounds.position) / world_bounds.size)
-				surface.add_vertex(Vector3(point.x, height + 0.014, point.y) - origin)
+				surface.add_vertex(Vector3(point.x, height + lift, point.y) - origin)
 				has_faces = true
 	return surface.commit() if has_faces else null
 
 
 func _style_surfaces(piece: MeshInstance3D) -> void:
-	var balloon_breeze := piece.name == &"EntranceBalloons"
+	var balloon_breeze := piece.name.begins_with("EntranceBalloons")
+	var grass_blades := piece.name.begins_with("GrassBlades_")
+	var compact_grass := piece.name.begins_with("GrassBlades_EntranceUnderstory")
 	if balloon_breeze:
 		piece.extra_cull_margin = 1.0
+	elif grass_blades:
+		piece.extra_cull_margin = 0.6
 	for surface in piece.mesh.get_surface_count():
 		var base := piece.mesh.surface_get_material(surface) as StandardMaterial3D
 		if base == null:
 			continue
-		var key := ("balloon:" if balloon_breeze else "") + base.resource_name
+		if grass_blades:
+			var grass_key := ("wind_understory:" if compact_grass else "wind_grass:") + base.resource_name
+			if not _paint.has(grass_key):
+				var grass_material := ShaderMaterial.new()
+				grass_material.shader = GRASS_WIND
+				grass_material.set_shader_parameter("tint", base.albedo_color)
+				grass_material.set_shader_parameter("wind_strength", 0.67 if compact_grass else 1.0)
+				if not base.resource_name.begins_with("wildflower"):
+					grass_material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
+					grass_material.set_shader_parameter("woodland_blend", 0.74 if compact_grass else 0.54)
+				_paint[grass_key] = grass_material
+			piece.set_surface_override_material(surface, _paint[grass_key])
+			continue
+		var key := "balloon" if balloon_breeze else "fair_palette"
 		if not _paint.has(key):
 			var material := ShaderMaterial.new()
 			material.shader = FAIR_SURFACE
-			material.set_shader_parameter("tint", base.albedo_color)
 			material.set_shader_parameter("balloon_breeze", balloon_breeze)
-			var floor_type := 0
-			if key.begins_with("grass") or key.begins_with("lawn") or key == "dust":
-				floor_type = 1
-			elif key.begins_with("paving"):
-				floor_type = 2
-			elif key == "water":
-				floor_type = 3
-			elif key == "cream" or key == "stone" or key.begins_with("brick"):
-				floor_type = 4
-			elif key.begins_with("tex_enamel") or key == "tex_lip":
-				floor_type = 5
-			elif key.begins_with("leaf"):
-				floor_type = 6
-			elif key == "festival_bulb":
-				floor_type = 7
-			material.set_shader_parameter("surface_type", floor_type)
+			material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
 			_paint[key] = material
 		piece.set_surface_override_material(surface, _paint[key])
 
