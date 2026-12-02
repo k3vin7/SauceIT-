@@ -4,6 +4,9 @@ const AVATAR_LAYER := 18
 const SURFACE_LAYER := 19
 const MAX_DISTANCE := 13.0
 const CAMERA_CLIP := 0.015
+const MIN_RENDER_WIDTH := 576
+const MAX_RENDER_WIDTH := 2304
+const RENDER_WIDTH_STEP := 288
 
 var _reflection: SubViewport
 var _camera: Camera3D
@@ -18,8 +21,9 @@ func _ready() -> void:
 	_half_size = quad.size * 0.5
 	layers = 1 << (SURFACE_LAYER - 1)
 	_reflection = SubViewport.new()
-	# Match the 1.8 × 1.1 m glass. Only draw while the glass can be seen.
-	_reflection.size = Vector2i(576, 352)
+	# Keep the render target at the glass's aspect ratio.
+	_reflection.size = _render_size(MIN_RENDER_WIDTH)
+	_reflection.msaa_3d = Viewport.MSAA_2X
 	_reflection.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_reflection)
 	_camera = Camera3D.new()
@@ -32,6 +36,7 @@ func _ready() -> void:
 	glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	glass.albedo_color = Color(0.95, 0.97, 1.0)
 	glass.albedo_texture = _reflection.get_texture()
+	glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	# The virtual camera looks out of the glass, reversing its horizontal axis.
 	glass.uv1_scale = Vector3(-1.0, 1.0, 1.0)
 	glass.uv1_offset = Vector3.RIGHT
@@ -55,6 +60,7 @@ func _process(_delta: float) -> void:
 			_reflection.render_target_update_mode = SubViewport.UPDATE_DISABLED
 			return
 
+	_update_render_size(viewer, centre, frame)
 	# Match the virtual eye's rays to the four edges of the glass. Placing the
 	# near plane just past its face clips the wall behind the virtual camera.
 	var reflected := eye - normal * (depth * 2.0)
@@ -65,3 +71,34 @@ func _process(_delta: float) -> void:
 	var offset := Vector2(relative.dot(frame.x), -relative.dot(frame.y)) * projected
 	_camera.set_frustum(_half_size.y * 2.0 * projected, offset, near, near + 25.0)
 	_reflection.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+
+func _render_size(width: int) -> Vector2i:
+	return Vector2i(width, roundi(width * _half_size.y / _half_size.x))
+
+
+func _update_render_size(viewer: Camera3D, centre: Vector3, frame: Basis) -> void:
+	var right := frame.x * _half_size.x
+	var up := frame.y * _half_size.y
+	var corners := [centre - right + up, centre + right + up,
+		centre - right - up, centre + right - up]
+	var projected := PackedVector2Array()
+	for corner: Vector3 in corners:
+		if viewer.is_position_behind(corner):
+			# At close grazing angles the projected edge can cross the near plane.
+			_reflection.size = _render_size(MAX_RENDER_WIDTH)
+			return
+		projected.append(viewer.unproject_position(corner))
+	var viewport := viewer.get_viewport()
+	var pixel_scale := viewport.get_texture().get_size() / viewport.get_visible_rect().size
+	var top := ((projected[1] - projected[0]) * pixel_scale).length()
+	var bottom := ((projected[3] - projected[2]) * pixel_scale).length()
+	var left := ((projected[2] - projected[0]) * pixel_scale).length()
+	var right_edge := ((projected[3] - projected[1]) * pixel_scale).length()
+	var width := maxf(maxf(top, bottom), maxf(left, right_edge) * _half_size.x / _half_size.y)
+	var target := clampi(ceili(width / RENDER_WIDTH_STEP) * RENDER_WIDTH_STEP,
+		MIN_RENDER_WIDTH, MAX_RENDER_WIDTH)
+	var current := _reflection.size.x
+	# Separate resize thresholds prevent reallocating the target as the camera bobs.
+	if target > current or (target < current and width < current * 0.70):
+		_reflection.size = _render_size(target)
