@@ -3436,6 +3436,10 @@ func _build_world() -> void:
 		add_child(_net)
 		_net.bind(self)
 
+	if is_instance_valid(_texas_fair):
+		_net.debug_mode_changed.connect(_sync_texas_fair_debug_access)
+		_sync_texas_fair_debug_access()
+
 	_local = _create_shooter(1, true)
 	if staged_loading:
 		_local.player.frozen = true
@@ -13656,6 +13660,10 @@ func texas_fair_state() -> Vector2i:
 	if not is_instance_valid(_texas_fair):
 		return Vector2i.ZERO
 	return _texas_fair.progress_state()
+
+
+func _sync_texas_fair_debug_access() -> void:
+	_texas_fair.set_debug_access(_net.debug_active())
 
 
 func apply_texas_fair_state(state: Vector2i) -> void:

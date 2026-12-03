@@ -49,6 +49,7 @@ var pending_mission := -1
 var searched := 0
 var _gate: AnimatableBody3D
 var _gate_y := 0.0
+var _debug_access := false
 var _prompt: Label3D
 var _paint: Dictionary[String, ShaderMaterial] = {}
 var _art_resources: Dictionary[String, PackedScene] = {}
@@ -366,22 +367,19 @@ func _style_surfaces(piece: MeshInstance3D) -> void:
 		piece.extra_cull_margin = 1.0
 	elif grass_blades:
 		piece.extra_cull_margin = 0.6
+		var grass_key := "wind_understory" if compact_grass else "wind_grass"
+		if not _paint.has(grass_key):
+			var grass_material := ShaderMaterial.new()
+			grass_material.shader = GRASS_WIND
+			grass_material.set_shader_parameter("wind_strength", 0.67 if compact_grass else 1.0)
+			grass_material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
+			grass_material.set_shader_parameter("woodland_blend", 0.74 if compact_grass else 0.54)
+			_paint[grass_key] = grass_material
+		piece.material_override = _paint[grass_key]
+		return
 	for surface in piece.mesh.get_surface_count():
 		var base := piece.mesh.surface_get_material(surface) as StandardMaterial3D
 		if base == null:
-			continue
-		if grass_blades:
-			var grass_key := ("wind_understory:" if compact_grass else "wind_grass:") + base.resource_name
-			if not _paint.has(grass_key):
-				var grass_material := ShaderMaterial.new()
-				grass_material.shader = GRASS_WIND
-				grass_material.set_shader_parameter("tint", base.albedo_color)
-				grass_material.set_shader_parameter("wind_strength", 0.67 if compact_grass else 1.0)
-				if not base.resource_name.begins_with("wildflower"):
-					grass_material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
-					grass_material.set_shader_parameter("woodland_blend", 0.74 if compact_grass else 0.54)
-				_paint[grass_key] = grass_material
-			piece.set_surface_override_material(surface, _paint[grass_key])
 			continue
 		var key := "balloon" if balloon_breeze else "fair_palette"
 		if not _paint.has(key):
@@ -438,6 +436,7 @@ func _build_gate() -> void:
 			var brace := _box(_gate, Vector3(x, 5.8, 0.75), Vector3(13.25, 0.31, 0.28),
 				Color("454d4c"))
 			brace.rotation_degrees.z = 38.0 * wing
+	_update_gate()
 
 
 func _build_boundary() -> void:
@@ -522,9 +521,20 @@ func apply_state(new_progress: int, new_searched: int) -> void:
 	pending_mission = awaiting if awaiting >= 0 and awaiting < MISSION_COUNT \
 			and (missions & (1 << awaiting)) == 0 else -1
 	searched = new_searched & ALL_MISSIONS
-	# Move the complete gate and its collider above the tunnel in one step. Peers
-	# joining in progress use the same idempotent state application.
-	_gate.position.y = _gate_y + (12.2 if missions == ALL_MISSIONS else 0.0)
+	_update_gate()
+
+
+func set_debug_access(enabled: bool) -> void:
+	_debug_access = enabled
+	_update_gate()
+
+
+func _update_gate() -> void:
+	# Lift the whole body, including its collider. Debug inspection leaves
+	# mission reports and extraction eligibility untouched.
+	if not is_instance_valid(_gate):
+		return
+	_gate.position.y = _gate_y + (12.2 if _debug_access or missions == ALL_MISSIONS else 0.0)
 
 
 func objective_text() -> String:

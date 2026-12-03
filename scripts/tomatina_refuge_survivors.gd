@@ -70,7 +70,7 @@ const PEOPLE := [
 				"그거 아세요?\n저도 쓰러져 있는 사람들 지갑에서 재미 좀 봤어요."]},
 	],
 	[
-		{"name": "이네스", "shirt": "8b6543", "skin": "a8755a", "injury": "arm",
+		{"name": "이네스", "shirt": "8b6543", "skin": "a8755a", "injury": "arm", "stern_face": true,
 			"pitch": 1.29, "voice": [CUES.GRUMBLE, CUES.SCOLD, CUES.AFFIRM, CUES.GRUMBLE], "clean": true,
 			"lines": ["토마토가 옷 위에 묻었잖아요.",
 				"관리자 좀 불러 봐요. 토마토한테도 이름표 있으면 떼 오시고요.",
@@ -275,6 +275,7 @@ static func _bake_bench(kit_x: float) -> ArrayMesh:
 
 func _build_guest(survivor: Survivor, side: int) -> void:
 	var identity: Array = HUMAN_CAST.REFUGE_CAST[survivor.person.name]
+	var stern: bool = survivor.person.get("stern_face", false)
 	var guest := HUMAN_CAST.make(identity[0], identity[1])
 	guest.name = "Guest_" + String(survivor.person.name)
 	guest.position = Vector3(0, -0.55, -0.13)
@@ -290,7 +291,7 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 		var tint: Color
 		var stain_zone := -1
 		match original.resource_name:
-			"Shirt":
+			"Shirt", "Lapel", "Fur", "FurShade", "FurHighlight", "FurGuard":
 				tint = original.albedo_color
 				stain_zone = 0
 			"Trousers":
@@ -340,13 +341,23 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 		_pose(skeleton, skeleton.find_bone("Fore." + leg), -51.0 if leg == injured else -26.0 - leg_relax)
 		var eye := skeleton.find_bone("Eye." + leg)
 		var eye_scale := skeleton.get_bone_pose_scale(eye)
-		eye_scale.y = 0.64
+		eye_scale.y = 0.57 if stern else 0.74
 		skeleton.set_bone_pose_scale(eye, eye_scale)
+		if stern:
+			var brow := skeleton.find_bone("Brow." + leg)
+			var brow_frame := skeleton.get_bone_global_rest(brow)
+			var axes := brow_frame.basis.get_rotation_quaternion()
+			var slope := Quaternion(Vector3.BACK, signf(brow_frame.origin.x) * deg_to_rad(16.0))
+			var rest := skeleton.get_bone_pose_rotation(brow)
+			skeleton.set_bone_pose_rotation(brow, rest * axes.inverse() * slope * axes)
+			var parent_axes := skeleton.get_bone_global_rest(survivor.head_bone).basis.inverse()
+			skeleton.set_bone_pose_position(brow, skeleton.get_bone_pose_position(brow)
+				+ parent_axes * Vector3(0.0, -.036, .015))
 	_pose(skeleton, survivor.body_bone, 9.0 if side == 0 else 13.0)
 	_pose(skeleton, survivor.head_bone, 6.0 if side == 0 else 11.0)
 	survivor.head_rest = skeleton.get_bone_pose_rotation(survivor.head_bone)
 	survivor.mouth_rest = skeleton.get_bone_pose_scale(survivor.mouth_bone)
-	survivor.mouth_rest.y = .38
+	survivor.mouth_rest.y = .19 if stern else .38
 	skeleton.set_bone_pose_scale(survivor.mouth_bone, survivor.mouth_rest)
 	var attachment := BoneAttachment3D.new()
 	attachment.bone_name = bone_name

@@ -4,6 +4,7 @@ const HOUSE_WALL_SHADER := preload(
 	"res://assets/props/Stage2_TomatinaVillage/press_king_house_wall.gdshader")
 const DURATION := 6.2
 const BREAK_TIME := 2.1
+const EMERGE_DURATION := 1.95
 const BLACKOUT_IN_END := 0.18
 const BLACKOUT_HOLD_END := 0.48
 const BLACKOUT_OUT_END := 0.82
@@ -202,6 +203,8 @@ func start(at: Vector3) -> void:
 	add_child(actor)
 	actor.hide()
 	rig = world.PressKing.rig_player(actor)
+	for action in [&"Walk", &"Idle"]:
+		rig.get_animation(action).loop_mode = Animation.LOOP_LINEAR
 	layer.show()
 	set_process(true)
 
@@ -253,10 +256,12 @@ func present(t: float) -> void:
 			dust.restart()
 			world._play_combat_warning(wall_at,85.0,0.65)
 		var burst := t - BREAK_TIME
-		var emerge := smoothstep(0.0,1.2,burst)
-		actor.global_position = (wall_at - Vector3(3.2,0,0)).lerp(spawn_at,emerge)
+		var emerge := smoothstep(0.0,EMERGE_DURATION,burst)
+		# Combat can spawn on the far side of the plaza when the entrance is
+		# occupied. The cinematic double stops on the authored breach axis.
+		actor.global_position = (wall_at - Vector3(3.2,0,0)).lerp(spawn_point(),emerge)
 		actor.rotation.y = PI * 0.5
-		if burst > 1.2 and rig.current_animation != "Idle":
+		if burst >= EMERGE_DURATION and rig.current_animation != "Idle":
 			rig.play(&"Idle",0.15)
 		for i in chunks.size():
 			var origin := chunk_rests[i]
@@ -269,7 +274,8 @@ func present(t: float) -> void:
 			pose.origin += (pose.basis.x*sin(burst*90)+pose.basis.y*cos(burst*74)) \
 				* 0.12 * (1.0-burst/0.4)
 		var look_at := actor.global_position + Vector3.UP * 3.0
-		pose.basis = pose.basis.slerp(Basis.looking_at((look_at-pose.origin).normalized()), smoothstep(2.1,3.4,t)*0.7)
+		pose.basis = pose.basis.slerp(Basis.looking_at((look_at-pose.origin).normalized()),
+			smoothstep(0.0,EMERGE_DURATION,burst)*0.7)
 	if t >= RETURN_CUT:
 		# The world has already placed the player's normal camera this frame.
 		pose = camera.global_transform

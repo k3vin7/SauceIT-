@@ -17,8 +17,9 @@ OUT = Path(__file__).resolve().parent
 NAME = "Stage2_FestivalGuest"
 FPS = 24
 arguments = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
-PROFILE = arguments[0] if arguments else "Man"
-LOOK = int(arguments[1]) - 1 if len(arguments)>1 else 0
+IS_INES = arguments == ["Ines"]
+PROFILE = "Woman" if IS_INES else arguments[0] if arguments else "Man"
+LOOK = 1 if IS_INES else int(arguments[1]) - 1 if len(arguments) > 1 else 0
 sys.dont_write_bytecode = True
 source = OUT.parents[1] / "props" / "Stage3_TexasFair" / "Stage3_TexasFair_build.py"
 spec = importlib.util.spec_from_file_location("approved_fair_characters", source)
@@ -35,6 +36,8 @@ def round_guest_surface(at, radii, color, sides=10):
         return
     x, z, y = at
     width, depth, height = radii
+    if IS_INES and depth in (.187, .243):
+        return
     if radii == (.052, .075, .069):
         # The ear meets the side of the head below the hairline.
         x *= .91 if FRINGED_BOB else .99
@@ -69,7 +72,10 @@ def hair_cap(head_center, color):
             front = math.sin(azimuth)
             side_cut = (1.0 - front * front) ** 3
             edge = 1.70 - .36 * front - .34 * side_cut
-            if FRINGED_BOB:
+            if IS_INES:
+                sweep = math.cos(azimuth)
+                edge = 1.78 - .46 * front - .27 * side_cut + .21 * max(0, front) * sweep
+            elif FRINGED_BOB:
                 edge = 1.90 - .45 * front
             elif PROFILE in ("Woman", "Girl", "Grandmother"):
                 edge += .10 * (1.0 - front * front)
@@ -92,8 +98,17 @@ def hair_cap(head_center, color):
 fair.guest_oval = round_guest_surface
 
 
-def face_space(point):
+def face_space(point, joint):
     x,y,z=point
+    if joint.startswith(("Eye.", "Pupil.", "Brow.")):
+        width, length = fair.GUEST_BUILDS[PROFILE][LOOK][-2:]
+        xx = x*.49
+        zz = 1.92+(z-2.056)*.51
+        # Wrap the eyelid and iris to the same surface used by the head mesh.
+        radial = math.sqrt(max(.13, 1-(xx/(width*.93))**2-((zz-1.96)/(length*1.04))**2))
+        return (xx, -(.215+LOOK*.009)*1.13*radial + (y+.401)*.43+.007, zz)
+    if IS_INES:
+        return (x*.45, (y+.397)*.44-.200, 1.92+(z-2.056)*.51)
     return (x*.49, (y+.397)*.46-.215, 1.92+(z-2.056)*.51)
 
 
@@ -133,6 +148,12 @@ palette = {name: material(name, color) for name, color in {
     "Tongue": "d64c5f", "Trim": "81654b",
     "Beer": "c57b24", "Foam": "fff1ce", "Cup": "854523",
     "Helmet": "cba032", "Visor": "58422c", "Badge": "f2dca1",
+    **({
+        "Shirt": "48263d", "Trousers": "302237", "Shoes": "2b1b26",
+        "Hair": "382820", "Lapel": "734153", "Fur": "875834",
+        "FurShade": "593724", "FurHighlight": "98683f", "FurGuard": "774b2d", "Brass": "b79756",
+        "Pearl": "f2dbb9", "Garnet": "842c4f",
+    } if IS_INES else {}),
 }.items()}
 arm = bpy.data.armatures.new(NAME)
 rig = bpy.data.objects.new(NAME, arm)
@@ -146,7 +167,9 @@ bpy.ops.object.mode_set(mode="EDIT")
 def bone(name, head, tail, parent=None, connected=False):
     item = arm.edit_bones.new(name)
     if name.startswith(("Mouth","Eye.","Pupil.","Brow.")):
-        head,tail=face_space(head),face_space(tail)
+        mapped = face_space(head, name)
+        # Keep the facial controls' vertical axis independent of the skin's curvature.
+        head,tail=mapped,(mapped[0],mapped[1],mapped[2]+(tail[2]-head[2])*.51)
     item.head, item.tail = sculpt(head), sculpt(tail)
     if parent:
         item.parent = arm.edit_bones[parent]
@@ -285,13 +308,26 @@ def outfit_proportions(point):
 
 
 shirt,trousers,skin_tint,hair,accent=fair.guest_colors(PROFILE,LOOK)
-approved_part("Approved fair outfit","Body",
-              lambda:fair.guest_torso(PROFILE,LOOK,shirt,trousers,skin_tint,accent),
-              outfit_proportions)
+if IS_INES:
+    oval("Neck", (0, .02, 1.695), (.116, .105, .146), "Skin", "Body")
+else:
+    approved_part("Approved fair outfit","Body",
+                  lambda:fair.guest_torso(PROFILE,LOOK,shirt,trousers,skin_tint,accent,uniform=False),
+                  outfit_proportions)
 head_center=.87 if PROFILE in fair.CHILD_GUEST_ROLES else .96
+
+
+def head_proportions(point):
+    x, length, depth = point
+    z = 1.96 + (length - head_center) * 1.04
+    if IS_INES:
+        z -= .36 * max(0, z - 2.045)
+    return (x * .93, -(depth - .235) * 1.13, z)
+
+
 approved_part("Approved fair head","Head",
               lambda:fair.guest_head(PROFILE,LOOK,0,skin_tint,hair,accent,animated=True),
-              lambda p:(p[0]*.93, -(p[2]-.235)*1.13,1.96+(p[1]-head_center)*1.04))
+              head_proportions)
 
 chest,hip,_,_,_=fair.GUEST_BUILDS[PROFILE][LOOK]
 child=PROFILE in fair.CHILD_GUEST_ROLES
@@ -299,7 +335,7 @@ arm_width=.097 if child else .106+chest*.02
 leg_width=hip*.51
 shoe_width=(.085,.098,.108)[LOOK] if child else (.103,.090,.123)[LOOK]
 waist_width = .225 + hip * .39
-rings("Tailored shirt", [
+shirt_profile = [
     (1.025, waist_width * .79, .113, .010),
     (1.065, waist_width * .86, .129, .007),
     (1.13, chest * .83, .150, .010),
@@ -308,7 +344,32 @@ rings("Tailored shirt", [
     (1.53, chest * .86, .151, .013),
     (1.605, chest * .53, .115, .009),
     (1.635, .112, .098, .008),
-], "Shirt", "Body", segments=24)
+]
+if IS_INES:
+    shirt_profile[0:4] = [
+        (1.025, waist_width * .96, .139, .010),
+        (1.08, waist_width, .143, .010),
+        (1.18, chest * .74, .145, .010),
+        (1.29, chest * .86, .171, .010),
+    ]
+rings("Tailored coat" if IS_INES else "Tailored shirt", shirt_profile, "Shirt", "Body", segments=24)
+
+if not IS_INES:
+    cloth_rings = [(height,width,depth,-center) for height,width,depth,center in shirt_profile]
+
+    def cloth_front(x, z):
+        # The fair's authored length becomes negative Blender Y in fair.mesh().
+        xx, _, height = outfit_proportions((x, -z, .213))
+        _, depth_scale, _ = outfit_proportions((x, -z, 1.213))
+        front = fair.guest_shirt_front(xx, height, cloth_rings)
+        if PROFILE in ("Cook","Vendor"):
+            # The hem sits over the trousers even when the hips fold into a seat.
+            front += .034 * min(1.0,max(0.0,(z-.077)/.10))
+        return .213 - front / depth_scale
+
+    approved_part("Fitted festival uniform", "Body",
+                  lambda:fair.guest_uniform(PROFILE,LOOK,chest,shirt,accent,trousers,True,cloth_front),
+                  outfit_proportions)
 
 
 def trousers_mesh():
@@ -384,12 +445,17 @@ def trousers_mesh():
 trousers_mesh()
 
 for side, sign in (("L", 1), ("R", -1)):
-    oval("Eye." + side, (sign*.182,-.395,2.056), (.111,.058,.069), "Eyes", "Eye."+side)
-    oval("Pupil." + side, (sign*.174,-.448,2.064), (.036,.015,.036), "Pupils", "Pupil."+side)
-    oval("Eye glint." + side, (sign*.174-.011,-.460,2.076), (.009,.007,.009), "Eyes", "Pupil."+side)
+    oval("Inset eyelid rim." + side, (sign*.182,-.400,2.056), (.106,.059,.068), "Skin", "Eye."+side, .10*sign)
+    oval("Recessed eye." + side, (sign*.182,-.423,2.056), (.090,.047,.055), "Eyes", "Eye."+side, .10*sign)
+    oval("Pupil." + side, (sign*.177,-.470,2.055), (.029,.011,.029), "Pupils", "Pupil."+side)
+    oval("Eye glint." + side, (sign*.177-.009,-.479,2.066), (.007,.005,.007), "Eyes", "Pupil."+side)
     oval("Brow." + side, (sign*.176,-.362,2.226), (.106,.042,.024), "Hair", "Brow."+side, .13*sign)
-    oval("Sleeve." + side, (sign*.367,.009,1.373), (arm_width*1.13,arm_width*1.09,.164),
-         "Shirt", "Upper."+side, -.30*sign)
+    if IS_INES:
+        oval("Set-in coat shoulder." + side, (sign*.307,.009,1.407), (.124,.104,.102),
+             "Shirt", "Upper."+side, -.42*sign)
+    else:
+        oval("Sleeve." + side, (sign*.367,.009,1.373), (arm_width*1.13,arm_width*1.09,.164),
+             "Shirt", "Upper."+side, -.30*sign)
     arm_sections = [
         (.842,.079,.079,sign*.595,-.015,1), (.911,.11,.112,sign*.586,-.012,1),
         (1.03,.128,.123,sign*.57,-.009,1), (1.11,.133,.125,sign*.558,-.003,.91),
@@ -400,8 +466,14 @@ for side, sign in (("L", 1), ("R", -1)):
     limb("Continuous arm." + side,
          [(z,w*arm_width/.145,d*arm_width/.145,x-sign*.085*max(0,(z-1.16)/.306),y,weight)
           for z,w,d,x,y,weight in arm_sections],
-         "Shirt" if PROFILE in ("Cook","Grandmother","Grandfather") or LOOK==2 else "Skin",
+         "Shirt" if IS_INES or PROFILE in ("Cook","Grandmother","Grandfather") or LOOK==2 else "Skin",
          "Upper."+side, "Fore."+side)
+    if IS_INES:
+        loft("Satin coat cuff." + side, [
+            ellipse(.877, .071, .074, -.014, 20, sign * .592),
+            ellipse(.894, .081, .082, -.014, 20, sign * .589),
+            ellipse(.936, .093, .095, -.013, 20, sign * .583),
+        ], "Lapel", "Fore." + side)
     oval("Hand." + side, (sign*.59,-.025,.858), (.070,.059,.097), "Skin", "Hand."+side)
     oval("Thumb." + side, (sign*.547,-.060,.898), (.035,.036,.056), "Skin", "Hand."+side)
     oval("Shoe sole." + side, (sign*.247,-.08,.046),
@@ -451,6 +523,82 @@ for interior in (teeth, tongue):
     group = interior.vertex_groups.new(name="FallenMouthInterior")
     group.add(list(range(len(interior.data.vertices))), 1.0, "REPLACE")
 
+
+def make_ines_wardrobe():
+    oval("Low chignon", (-.072, .217, 1.918), (.123, .114, .110), "Hair", "Head", -.26)
+    oval("Chignon clasp", (-.127, .308, 1.929), (.067, .018, .018), "Brass", "Head", -.3)
+    head_width = fair.GUEST_BUILDS[PROFILE][LOOK][-2]
+    for sign in (-1, 1):
+        ear_x = sign * (head_width * .92 * .99 + .017) * .93
+        oval("Pearl stud", (ear_x, -.014, 1.866), (.018, .016, .018), "Pearl", "Head")
+        loft("Satin lapel", [
+            ellipse(1.293, .011, .017, -.156, 16, sign * .031),
+            ellipse(1.425, .039, .026, -.160, 16, sign * .095),
+            ellipse(1.501, .058, .026, -.134, 16, sign * .149),
+            ellipse(1.547, .031, .019, -.116, 16, sign * .108),
+        ], "Lapel", "Body")
+        for z, y in ((1.097, -.136), (1.158, -.139), (1.219, -.150), (1.273, -.154)):
+            oval("Antique brass coat button", (sign * .075, y, z),
+                 (.017, .010, .017), "Brass", "Body", segments=12)
+
+    # The undercoat follows the neck. Three continuous color bands define
+    # the lighter guard hairs along the visible rim.
+    sections, sides = 48, 16
+    vertices, faces = [], []
+    for section in range(sections):
+        around = math.tau * section / sections
+        x, y = math.cos(around), math.sin(around)
+        bulk = 1.0 + .049 * math.sin(5 * around) + .042 * math.cos(9 * around)
+        for side in range(sides):
+            angle = math.tau * side / sides
+            rib = bulk * (1.0 + .078 * math.sin(4 * angle + 5 * around)
+                         + .055 * math.sin(11 * around - 2 * angle))
+            radius = .061 * rib * math.cos(angle)
+            vertices.append((x * (.164 + radius), .015 + y * (.127 + radius),
+                             1.622 + .052 * y + .079 * rib * math.sin(angle)))
+        previous = section * sides
+        following = ((section + 1) % sections) * sides
+        for side in range(sides):
+            adjacent = (side + 1) % sides
+            faces.append((previous + side, following + side, following + adjacent, previous + adjacent))
+    mesh = bpy.data.meshes.new("Wrapped marten fur")
+    mesh.from_pydata(vertices, [], faces)
+    for tint in ("Fur", "FurShade", "FurHighlight"):
+        mesh.materials.append(palette[tint])
+    for polygon in mesh.polygons:
+        cross_section = polygon.index % sides
+        polygon.material_index = 1 if cross_section in (10, 11, 12, 13) else 2 if cross_section in (1, 2) else 0
+    mesh.update()
+    wrap = bpy.data.objects.new("Wrapped marten fur", mesh)
+    scene.collection.objects.link(wrap)
+    skin(wrap, None, "Body")
+
+    # The pelt's overlapping locks trail from the shoulders to the clasp.
+    for index in range(23):
+        around = .20 - math.pi * 1.13 * index / 22
+        x, y = math.cos(around), math.sin(around)
+        length = .031 + .016 * (1.0 + math.sin(index * 2.4))
+        z = 1.614 + .052 * y + .010 * math.cos(index * 1.7)
+        tint = "FurGuard" if index % 4 == 0 else "FurHighlight" if index % 3 == 0 else "Fur"
+        loft("Overlapping pelt lock", [
+            ellipse(z-length, .004, .004, .015 + .174 * y, 8, .201*x*.91),
+            ellipse(z-length*.48, .019, .015, .015 + .178 * y, 8, .215*x),
+            ellipse(z+.011, .024, .018, .015 + .166 * y, 8, .202*x),
+            ellipse(z+.039, .014, .013, .015 + .150 * y, 8, .194*x),
+        ], tint, "Body")
+    rings("Tapered marten tail", [
+        (1.285,.016,.019,-.205), (1.318,.045,.037,-.215),
+        (1.37,.061,.034,-.211), (1.45,.075,.035,-.195),
+        (1.522,.077,.040,-.177), (1.58,.065,.039,-.159),
+    ], "Fur", "Body", 24)
+    oval("Dark tail tip", (0, -.207, 1.312), (.034, .028, .033), "FurShade", "Body")
+    oval("Brooch setting", (.044, -.218, 1.527), (.034, .014, .036), "Brass", "Body")
+    oval("Brooch cabochon", (.044, -.229, 1.527), (.021, .010, .023), "Garnet", "Body")
+
+
+if IS_INES:
+    make_ines_wardrobe()
+
 # Equipment stays separate so the same guest rig can work in both shots.
 cup_start = len(parts)
 for obj in [
@@ -484,7 +632,7 @@ for part in parts:
     for vertex in part.data.vertices:
         point = vertex.co
         if joint.startswith(("Mouth", "Eye.", "Pupil.", "Brow.")):
-            point = face_space(point)
+            point = face_space(point,joint)
         vertex.co = sculpt(point)
 
 body = join(parts[:cup_start], "GuestBody")
@@ -524,7 +672,7 @@ def pose(frame, lift=0, expression="smile", gaze=(0, 0), **angles):
         elif joint.name.startswith("Eye."):
             scale = (1, eyelids, 1)
         elif joint.name.startswith("Pupil."):
-            offset = Vector((gaze[0] * .031, 0, gaze[1] * .031))
+            offset = Vector((gaze[0] * .009, 0, gaze[1] * .005))
             scale = (pupil_size, pupil_size, 1)
         elif joint.name.startswith("Brow."):
             side = 1 if joint.name.endswith(".L") else -1
@@ -676,11 +824,15 @@ for screen in bpy.data.screens:
             area.spaces.active.region_3d.view_distance = 4.7
             area.spaces.active.region_3d.view_location = (0, 0, 1.2)
 bpy.context.preferences.filepaths.save_version = 0
-if PROFILE=="Man" and LOOK==0:
-    bpy.ops.wm.save_as_mainfile(filepath=str(OUT / (NAME + ".blend")))
+suffix = "" if PROFILE=="Man" and LOOK==0 else "_"+PROFILE+("_"+str(LOOK+1) if LOOK>0 else "")
+export_path = OUT / (NAME + suffix)
+if IS_INES:
+    export_path = OUT.parent / "Stage2_Ines" / "Stage2_Ines"
+    export_path.parent.mkdir(exist_ok=True)
+if IS_INES or not suffix:
+    bpy.ops.wm.save_as_mainfile(filepath=str(export_path.with_suffix(".blend")))
 for equipment in (mug, helmet):
     equipment.hide_set(False)
-suffix = "" if PROFILE=="Man" and LOOK==0 else "_"+PROFILE+("_"+str(LOOK+1) if LOOK>0 else "")
-bpy.ops.export_scene.gltf(filepath=str(OUT / (NAME + suffix + ".glb")),
+bpy.ops.export_scene.gltf(filepath=str(export_path.with_suffix(".glb")),
                           export_animation_mode="ACTIONS",
                           export_vertex_color="NONE")

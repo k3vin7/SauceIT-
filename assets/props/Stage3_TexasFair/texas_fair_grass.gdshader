@@ -1,7 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 
-uniform vec4 tint : source_color = vec4(1.0);
 uniform vec4 woodland_tint : source_color = vec4(0.40, 0.47, 0.31, 1.0);
 uniform float woodland_blend = 0.0;
 uniform float wind_strength = 1.0;
@@ -21,7 +20,12 @@ void vertex() {
 
 void fragment() {
 	float tip = smoothstep(0.0, 1.0, blade_height);
-	vec3 color = mix(tint.rgb, woodland_tint.rgb, woodland_blend);
+	vec3 tint = COLOR.rgb;
+	if (!OUTPUT_IS_SRGB) {
+		tint = mix(tint / 12.92, pow((tint + 0.055) / 1.055, vec3(2.4)),
+			step(vec3(0.04045), tint));
+	}
+	vec3 color = mix(tint, woodland_tint.rgb, woodland_blend * step(0.002, COLOR.a));
 	color *= mix(0.75, 1.11, tip) * (1.0 + 0.07 * blade_gust * blade_height);
 	ALBEDO = color;
 	ROUGHNESS = 1.0;

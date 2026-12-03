@@ -2,6 +2,7 @@
 import base64
 import json
 import math
+from bisect import bisect_right
 import random
 import struct
 import sys
@@ -110,6 +111,7 @@ ENTRANCE_MARKET_POCKETS = ((27.5,382),(27.5,367),(27.5,352),(27.5,337),
                            (38.6,324),(38.6,310),(27.5,293),(27.5,279),
                            (27.5,264),(27.5,249))
 WEST_APPROACH = [(-57,126),(-131,145),(-203,146),(-262,116),(-321,113)]
+ESPLANADE_GRADE = .05
 STOCK_APPROACH = [(-28,67),(-70,-38),(-138,-101),(-126,-167),(-204,-241),(-232,-289)]
 MIDWAY_APPROACH = [(60,125),(145,156),(208,155),(276,115),(362,147)]
 CROSS_DISTRICT_PATHS = (
@@ -1353,70 +1355,6 @@ def deco_hall(x,z,w,d,y=0,hub=False):
             marker("HubSupply",8.6,8,2.15)
 
 
-def ramp(x,z,start,end,width,length,heading=0):
-    with placement(x,z,0,heading):
-        z0,z1=-length/2,length/2
-        left,right=-width/2,width/2
-        footprint=[(left,z0),(right,z0),(right,z1),(left,z1)]
-        rise=[start,start,end,end]
-        polygon(footprint,rise,"paving_light","Walk")
-        polygon(footprint,rise,None,"PaintWalk")
-        # A retaining wall wraps both sides and both ends beneath the deck.
-        # Keep the walk surface separate so the controller and paint share it.
-        vertices=[(xx,zz,-.14) for xx,zz in footprint]
-        vertices.extend((xx,zz,h) for (xx,zz),h in zip(footprint,rise))
-        mesh(vertices,[(0,1,2,3),(4,5,1,0),(5,6,2,1),(6,7,3,2),(7,4,0,3)],
-             "cream_dark","Solid")
-        marker("RampToe_%d_%d" % (x,z),0,z0,start)
-        marker("RampLanding_%d_%d" % (x,z),0,z1,end)
-
-
-def ramp_between(a,b,width):
-    dx,dz=b[0]-a[0],b[1]-a[1]
-    ramp((a[0]+b[0])*.5,(a[1]+b[1])*.5,a[2],b[2],width,
-         math.hypot(dx,dz),math.degrees(math.atan2(-dx,dz)))
-
-
-def terrace_climb(x,z,heading,name):
-    """Walk up a tipped loading deck, jump onto the crate, then onto the terrace."""
-    with placement(x,z,0,heading):
-        box(0,-5.55,0,5.8,4.4,1.70,"wood","Solid",paint_top=True)
-        box(0,-1.675,0,5.16,3.35,3.16,"wood_dark","Solid",paint_top=True)
-        for local_z,depth,top,span in ((-5.55,4.4,1.70,5.8),(-1.675,3.35,3.16,5.16)):
-            for side in (-1,1):
-                box(side*(span/2+.016),local_z,.19,.08,depth,.31,"steel")
-                box(side*(span/2+.016),local_z,top-.16,.08,depth,.13,"iron")
-                for offset in (-.32,.31):
-                    box(side*(span/2+.013),local_z+depth*offset,.3,.09,.16,top-.43,"cream_dark")
-            for index in range(8):
-                xx=(index-3.5)*span/8.8
-                box(xx,local_z-depth/2-.02,top-.27,span*.095,.075,.14,
-                    "gold" if index%2==0 else "iron")
-            for index in range(5):
-                box(0,local_z+(index-2)*depth*.18,top,.88*span,.021,.011,"cream_dark")
-        marker(f"{name}Launch",0,-3.88,1.70)
-        marker(f"{name}Crate",0,-.61,3.16)
-        marker(f"{name}Terrace",0,.94,4.62)
-    angle=math.radians(heading)
-    ramp(x+10.75*math.sin(angle),z-10.75*math.cos(angle),0,1.70,5.8,6,heading)
-
-
-def steps(x,z,start,end,w,direction=0):
-    height = end-start
-    count = max(1,math.ceil(abs(height)/.154))
-    run = count*.57
-    with placement(x,z,0,direction):
-        # Low bevel-free steps render sharply. A single sloped collision hull
-        # keeps the shared Godot controller on the stairs in both directions.
-        for j in range(count):
-            top=start+(j+1)*height/count
-            box(0,-run/2+(j+.5)*.57,-.055,w,.574,top+.055,
-                "paving_light" if j%3 else "stone",paint_top=True)
-        polygon([(-w/2,-run/2),(w/2,-run/2),(w/2,run/2),(-w/2,run/2)],
-                [start,start,end,end],None,"Walk")
-    return run
-
-
 def pool(x,z,y,w,d):
     # The water clears the terrain mesh, and still sits below the coping.
     box(x,z,y-.04,w,d,.12,"teal","Solid")
@@ -1581,7 +1519,7 @@ def ground_fallen_guests():
 
 def settle_loose_props():
     # Match the same visible ground and raised decks that receive sauce. The
-    # short ray prevents ground props under the bridge from snapping upstairs.
+    # short ray keeps ground props separate from any overhead surfaces.
     vertices,faces=[],[]
     for name,(points,polys,_) in BATCHES.items():
         if name!="PaintGroundSurface" and not name.startswith("PaintWalk_"):
@@ -2191,7 +2129,7 @@ def esplanade_service_yard():
 def fair_dressing():
     with district("EsplanadeLowerFestival"):
         # Recurring vendor patios and exhibition displays leave cross aisles
-        # along the pool, the terrace foot, and the lower pedestrian passage.
+        # along the pool and both pedestrian aisles.
         for index,(x,z,heading) in enumerate((
                 (-620,144,0),(-605,141,0),(-530,153,0),(-495,136,12),
                 (-467,135,-12),(-441,138,0),(-307,150,0),
@@ -2203,7 +2141,7 @@ def fair_dressing():
                           index,index%4!=3,(10,5,11,1,0,2,7)[index%7] if index%2==0 else None)
             if index%3==0:
                 festival_span(x,z+11,.06,heading,20,"flag_red",190+index,index%2==0)
-        # Open exhibition stands interrupt the long blank retaining wall.
+        # Open exhibition stands frame the plaza's cross aisles.
         for index,x in enumerate((-604,-562,-535,-496)):
             with placement(x,116,0,0):
                 canopy(0,1,0,0,14,7.5,"teal" if index%2 else "maroon",index%2==0)
@@ -2229,13 +2167,7 @@ def fair_dressing():
                                          (-421,260,0),(-565,151,0),(-505,146,0),
                                          (-487,292,0),(-384,276,18))):
             festival_span(x,z,0,h,28,"flag_red",302+index,True)
-        for index,x in enumerate((-635,-624,-606,-554,-537,-509)):
-            box(x,109.56,1.05,7.86,.13,2.16,"wood_dark")
-            box(x,109.65,1.20,7.52,.08,1.88,("red","blue","teal")[index%3])
-            for stripe in range(3):
-                box(x,109.71,2.54-stripe*.34,6.2-stripe*.94,.082,.074,"white")
-        # One continuous food aisle at the foot of the exhibition terrace.
-        # Its service fronts and the wall-side displays face separate aisles.
+        # The food row has a service aisle and a separate exhibition aisle.
         for index,x in enumerate((-595,-586,-576,-567,-558,-548,-539,-530)):
             roadside_stop(x,142+(index%3)*.49,1-index%3*3,
                           "kiosk",("maroon","teal","gold","red")[index%4],index%3,
@@ -2251,15 +2183,15 @@ def fair_dressing():
         for index,x in enumerate((-605,-584,-562,-541,-521)):
             festival_span(x,137,0,90,20,"flag_blue",660+index,index%2==0)
     esplanade_service_yard()
-    with district("EsplanadeUpperFestival"):
+    with district("EsplanadeNorthFestival"):
         for index,(x,z,heading) in enumerate((
                 (-623,91,174),(-591,89,0),(-553,89,0),(-527,87,145),
                 (-510,14,90),(-495,-12,0),(-462,-9,0),(-459,31,90),
                 (-460,54,90),(-461,91,145),(-613,19,90),(-620,-12,90))):
-            patio_cluster(x,z,4.62,heading,("red","blue","teal")[index%3],index+51,index%3!=2,
+            patio_cluster(x,z,ESPLANADE_GRADE,heading,("red","blue","teal")[index%3],index+51,index%3!=2,
                           (10,2,11,5)[index%4] if index in (0,3,5,9) else None)
         for x,z in ((-610,82),(-512,96),(-459,45),(-616,12)):
-            festival_span(x,z,4.62,5,14,"flag_red",int(abs(x)),True)
+            festival_span(x,z,ESPLANADE_GRADE,5,14,"flag_red",int(abs(x)),True)
     with district("RefugeFairStreets"):
         for index,(x,z,heading) in enumerate((
                 (-51,155,158),(-35,166,163),(-42,195,100),(-44,218,118),
@@ -2386,7 +2318,7 @@ def fill_fair_side_spaces():
         for index,(x,z,heading) in enumerate((
                 (-643,75,101),(-628,55,88),(-620,35,90),(-535,87,155),
                 (-515,68,90),(-516,48,90),(-517,29,90),(-459,2,-92))):
-            market_side_pocket(x,z,4.62,heading,index+135)
+            market_side_pocket(x,z,ESPLANADE_GRADE,heading,index+135)
     with district("MidwaySideSpaces"):
         for index,(x,z,heading) in enumerate((
                 (343,152,158),(344,200,91),(352,250,83),(378,280,126),
@@ -2449,7 +2381,7 @@ def fair_aftermath():
             (-515,198,99),(-515,255,-84),(-457,180,11),(-451,219,20),
             (-457,263,163),(-404,171,-75),(-397,193,46),(-398,251,-55),
             (-373,285,143),(-353,210,160),(-349,268,-177))),
-        ("EsplanadeTerrace",4.62,(1,2,7,11),(
+        ("EsplanadeNorth",ESPLANADE_GRADE,(1,2,7,11),(
             (-637,92,43),(-612,72,16),(-600,89,-41),(-519,16,-102),
             (-525,42,-38),(-527,73,135),(-471,80,28),(-457,51,74))),
         ("WaterService",.047,(1,10,7),((-611,-96,80),(-583,-104,17),(-530,-114,145))),
@@ -2842,63 +2774,23 @@ def esplanade():
             lamp(x,z)
         for x,z in ((-440,168),(-460,281),(-551,280),(-388,237)):
             debris(x,z,0,14)
-    with district("EsplanadeTerrace"):
-        box(-552,42,0,226,135,4.5,"cream_dark")
-        box(-552,42,0,226,135,4.62,None,"Walk")
-        box(-552,42,4.5,226,135,.12,"paving_light",paint_top=True)
-        deco_hall(-567,32,72,74,4.61)
-        pool(-489,52,4.62,19,63)
-        # The bridge crosses a north-south lower service passage.
-        box(-444,128,3.98,105,16,.58,"stone","Walk",paint_top=True)
-        for left,right in ((-496.5,-490),(-464,-391.5)):
-            box((left+right)/2,120.1,4.53,right-left,.47,1.3,"cream","Solid")
-        # Leave an opening above the ramp as it joins the bridge deck.
-        for left,right in ((-496.5,-418),(-404,-391.5)):
-            box((left+right)/2,135.9,4.53,right-left,.47,1.3,"cream","Solid")
-        for xx in (-489,-464,-415,-393):
-            box(xx,128,0,1.84,6.67,4.05,"stone","Solid")
-        # The deck has a link to the terrace on the north and to the ramp
-        # landing on the east. The open passage remains below the bridge.
-        connection=[(-490,109.5),(-464,109.5),(-464,120),(-490,120)]
-        heights=[4.62,4.62,4.56,4.56]
-        polygon(connection,heights,"paving_light","Walk")
-        polygon(connection,heights,None,"PaintWalk")
-        box(-477,114.75,4.038,26,10.5,.50,"stone","Walk")
-        for xx in (-489.77,-464.23):
-            box(xx,114.74,4.55,.46,10.5,1.26,"cream","Solid")
-            box(xx,116.22,0,1.19,2.2,4.06,"stone","Solid")
-        box(-389.25,128,3.98,4.5,16,.58,"stone","Walk",paint_top=True)
-        for zz in (120.1,135.9):
-            box(-389.25,zz,4.53,4.5,.47,1.3,"cream","Solid")
-        box(-367,119,0,40,37,4.56,"stone","Walk",paint_top=True)
-        ramp_between((-347.12,118,4.56),(-321,118,.037),15)
-        steps(-367,145.78,4.56,.05,28)
-        ramp_between((-411,135.4,4.56),(-411,160,.052),12)
-        ramp_between((-496.45,128,4.56),(-522,128,.055),10)
+    with district("EsplanadeNorth"):
+        # Join the south plaza at its exact pavement edge (z = 95.5).
+        polygon([(-666,-33),(-439,-33),(-439,95.5),(-666,95.5)],
+                ESPLANADE_GRADE,"paving")
+        deco_hall(-567,32,72,74,ESPLANADE_GRADE)
+        pool(-489,52,ESPLANADE_GRADE,19,63)
         for i in range(12):
             zz=104-i*12
             kiosk(-652,zz,angle=-90,color="maroon" if i%3 else "red",
-                  damaged=i%4!=1,style=1,y=4.62 if zz>=-25 else 0)
-        for x,z in ((-467,75),(-450,20),(-603,85),(-389,122)):
-            lamp(x,z,4.63)
-        ramp_between((-638,-56,.052),(-638,-24.9,4.62),12)
-        # Spread the shortcuts along the lower food aisle. Keep the bridge
-        # passage at the east end clear and give each route its own landing.
-        for x,name in ((-647,"SouthClimbWestCorner"),(-615,"SouthClimbWestExhibits"),
-                       (-582,"SouthClimb"),(-566,"SouthClimbMarket"),
-                       (-520,"SouthClimbEastExhibits"),(-500,"SouthClimbWestBridge"),
-                       (-451,"SouthClimbEastBridge")):
-            terrace_climb(x,109.5,180,name)
-        terrace_climb(-439,69,90,"EastClimb")
+                  damaged=i%4!=1,style=1,y=ESPLANADE_GRADE)
+        for x,z in ((-467,75),(-450,20),(-603,85),(-389,113)):
+            lamp(x,z,ESPLANADE_GRADE)
     with district("EsplanadeConnections"):
-        # Independent walkable links spread access along the long retaining
-        # wall. They supplement the optional loading-crate shortcuts.
-        ramp_between((-633,109.37,4.62),(-633,135,.052),9)
-        ramp_between((-549,109.37,4.62),(-549,126,.052),7)
-        ramp_between((-507,109.37,4.62),(-507,122,.052),5.4)
-        ramp_between((-438.9,43,4.62),(-414,43,.037),9)
-        ramp_between((-504,-24.9,4.62),(-504,-52,.037),9)
-        route([(-414,43),(-408,73),(-407,107),(-392,115)],9,"paving",.039)
+        route([(-321,113),(-345,116),(-369,119),(-395,123)],18,"paving_light",.057)
+        route([(-440,43),(-414,43),(-408,73),(-407,107),(-392,115)],9,"paving",.052)
+        route([(-638,-33),(-638,-56)],12,"paving",ESPLANADE_GRADE)
+        route([(-504,-33),(-504,-52)],9,"paving",ESPLANADE_GRADE)
         route([(-633,135),(-632,153),(-629,180),(-628,251),(-611,290)],9,"paving_light",.059)
         route([(-321,118),(-311,133),(-326,150),(-347,158),(-366,157)],
               13,"paving",.051)
@@ -3200,8 +3092,10 @@ def stadium():
         for _ in range(15):
             RNG.randrange(2,12)
             RNG.randrange(9)
-    with district("CottonBowlConcessions"):
-        # Both supply points sit at the field-side end of the service tunnel.
+    # Set the concessions in the concourse beside the tunnel's exit. The
+    # service gate and the path straight through it need the full clearance.
+    concessions_offset = (45, -29)
+    with district("CottonBowlConcessions"), placement(*concessions_offset):
         kiosk(400,-355,-29,"maroon",0,True,menu=0)
         kiosk(432,-355,20,"maroon",1,True,menu=9)
         cart(415,-369,18,"maroon",menu=0)
@@ -3234,8 +3128,8 @@ def stadium():
             beam((399.14+i*.44,-353,1.50),(399.47+i*.44,-353,1.50),.095,"brick_dark",8)
         debris(413,-358,0,16)
         debris(450,-356,0,13)
-        marker("StadiumExit",gx-74*math.cos(gate_a),gz-65*math.sin(gate_a),2.02)
-    with district("CottonBowlConcourseAftermath"):
+    marker("StadiumExit",gx-74*math.cos(gate_a),gz-65*math.sin(gate_a),2.02)
+    with district("CottonBowlConcourseAftermath"), placement(*concessions_offset):
         for i,(x,z,heading,menu) in enumerate((
                 (409,-355,147,0),(449,-372,51,9),(423,-364,83,2),(397,-347,-74,10),
                 (438,-351,-27,9),(415,-379,122,0),(461,-364,57,2))):
@@ -3402,7 +3296,7 @@ def place_ambush_props():
     for tag,kind,x,z,y,heading in (
             ("EntryLoading","crate",-19,402,.035,-32),
             ("ExhibitLower","crate",-482,299,.050,19),
-            ("ExhibitUpper","crate",-635,17,4.62,91),
+            ("ExhibitUpper","crate",-635,17,ESPLANADE_GRADE,91),
             ("WaterService","barrel",-543,-103,.045,6),
             ("StockTransfer","crate",-357,-454,.044,30),
             ("StockTack","crate",-205,-466,.044,105),
@@ -3599,8 +3493,9 @@ def fair_planting():
                 (-523,187,.063,5.1,3.5),(-516,195,.063,4.1,4.7),(-513,250,.063,4.1,4.5),
                 (-463,286,.063,5.1,3.7),(-389,227,.063,5.1,4.3),(-357,309,.063,5.8,5.8),
                 (-658,147,.063,5.4,4.0),(-653,234,.063,5.4,5.1),(-643,306,.063,5.6,5.1),
-                (-618,70,4.62,4.8,4.6),(-609,52,4.62,4.8,4.4),(-539,-13,4.62,4.7,4.0),
-                (-467,14,4.62,4.0,3.4),(-465,75,4.62,5.2,4.0),(-545,-79,.012,9,6))):
+                (-618,70,ESPLANADE_GRADE,4.8,4.6),(-609,52,ESPLANADE_GRADE,4.8,4.4),
+                (-539,-13,ESPLANADE_GRADE,4.7,4.0),(-467,14,ESPLANADE_GRADE,4.0,3.4),
+                (-465,75,ESPLANADE_GRADE,5.2,4.0),(-545,-79,.012,9,6))):
             planting_bed(x,z,y,rx,rz,7200+index*17,1.25+index%4*.09 if index%3!=2 else 0)
     with district("RefugePlanting"):
         for index,(x,z) in enumerate(((-56,181),(-63,202),(-54,234),(-66,209),(-32,232),
@@ -3723,6 +3618,44 @@ def split_render_batches(base_batches):
         del BATCHES[name]
 
 
+def merge_local_render_batches(base_batches):
+    # Merge small neighbors sharing the same runtime material and export.
+    # Large scenery keeps its existing culling bounds.
+    cells = defaultdict(list)
+    cell_size = 64
+    for name,(vertices,faces,_) in BATCHES.items():
+        if not faces or len(faces)>6500 or name.startswith(
+                ("Solid_","Walk_","Paint","GrassBlades_","EntranceBalloons","Ambush","BigTex")):
+            continue
+        low = tuple(min(vertex[axis] for vertex in vertices) for axis in (0,1))
+        high = tuple(max(vertex[axis] for vertex in vertices) for axis in (0,1))
+        cell = tuple(math.floor(value/cell_size) for value in low)
+        if cell != tuple(math.floor(value/cell_size) for value in high):
+            continue
+        district_name = name.partition("__")[0]
+        if district_name.endswith("Aftermath"):
+            kind = "Aftermath"
+        elif district_name.endswith("SideSpaces") or district_name=="EsplanadeLowerFestival":
+            kind = "SideSpaces"
+        else:
+            kind = "Core" if name in base_batches else "Dressing"
+        cells[kind,*cell].append(name)
+    for (kind,x,y),names in cells.items():
+        if len(names)<2:
+            continue
+        key = f"LocalMesh{kind}__{x}_{y}"
+        vertices,faces,colors = BATCHES[key]
+        for name in names:
+            points,polygons,tints = BATCHES.pop(name)
+            offset = len(vertices)
+            vertices.extend(points)
+            faces.extend(tuple(index+offset for index in face) for face in polygons)
+            colors.extend(tints)
+            base_batches.discard(name)
+        if kind=="Core":
+            base_batches.add(key)
+
+
 def guest_oval(at, radii, color, sides=10):
     x,z,y = at
     width,depth,height = radii
@@ -3734,37 +3667,141 @@ def guest_oval(at, radii, color, sides=10):
     mascot_loft(rings, color, max(16, sides*2))
 
 
-def guest_uniform(role, look, chest, shirt, accent, trousers, fitted=False):
+def fitted_guest_shirt(chest, hip_width):
+    return [
+        (-.62,.114,.102),(-.55,chest*.54,.123),(-.44,chest*.91,.161),
+        (-.30,chest*.96,.175),(-.16,chest*.89,.169),(-.01,chest*.83,.151),
+        (.105,hip_width*.87,.126),(.18,hip_width*.81,.113),
+    ]
+
+
+def guest_shirt_front(x, z, rings):
+    index = max(0, min(len(rings)-2, bisect_right(rings, z, key=lambda row: row[0])-1))
+    low, high = rings[index:index+2]
+    blend = max(0, min(1, (z-low[0])/(high[0]-low[0])))
+    width, depth, center = (a+(b-a)*blend for a,b in zip(low[1:],high[1:]))
+    return center + depth * math.sqrt(max(.08, 1-(x/width)**2))
+
+
+def guest_fabric_panel(outline, front, tint, lift=.013, thickness=.018):
+    """Give the fabric a closed hem and shape its inside against the shirt."""
+    rows = []
+    for start,end in zip(outline,outline[1:]):
+        steps = max(1, math.ceil((end[0]-start[0])/.025))
+        rows.extend(tuple(a+(b-a)*step/steps for a,b in zip(start,end)) for step in range(steps))
+    rows.append(outline[-1])
+    span = 8
+    shell = [(left+(right-left)*i/span, z) for z,left,right in rows for i in range(span+1)]
+    size = len(shell)
+    vertices = [(x,z,front(x,z)+lift+offset) for offset in (0,-thickness) for x,z in shell]
+    faces = []
+    for row in range(len(rows)-1):
+        for i in range(span):
+            a = row*(span+1)+i
+            face = (a,a+span+1,a+span+2,a+1)
+            faces.extend((face,tuple(index+size for index in reversed(face))))
+    border = (list(range(span+1))
+              +[row*(span+1)+span for row in range(1,len(rows))]
+              +list(range(size-2,size-span-2,-1))
+              +[row*(span+1) for row in range(len(rows)-2,0,-1)])
+    for a,b in zip(border,border[1:]+border[:1]):
+        faces.append((a,b,b+size,a+size))
+    mesh(vertices,faces,tint)
+
+
+def guest_uniform(role, look, chest, shirt, accent, trousers, fitted=False, front=None):
+    if front is None:
+        hip = GUEST_BUILDS[role][look][1]
+        shirt_rings = [(z,w,d,.211) for z,w,d in fitted_guest_shirt(chest,hip)]
+        front = lambda x,z: guest_shirt_front(x,z,shirt_rings)
     if role=="Cook":
-        guest_oval((0,-.07,.410),(chest*.81,.391,.058),"cream")
-        guest_oval((0,.43,.309),(chest*.92,.275,.074),"cream")
-        box(0,.31,.369,chest*1.70,.066,.039,"white")
+        guest_fabric_panel([(-.53,-.08,.08),(-.43,-.15,.15),(-.26,-.17,.17),
+                            (-.08,-.16,.16),(.09,-.14,.14),(.19,-.13,.13)],front,"cream")
+        guest_fabric_panel([(-.055,-.17,.17),(-.019,-.17,.17)],front,"white",.024)
         for side in (-1,1):
-            for zz in (-.42,-.30,-.18):
-                column(side*.094,zz,.444,.020,.022,"iron",7)
-        box(.068,.42,.374,chest*.56,.12,.019,"cream_dark")
+            for z in (-.39,-.28,-.17):
+                x = side*.086
+                guest_oval((x,z,front(x,z)+.019),(.018,.019,.009),"iron",7)
+        guest_fabric_panel([(.035,.023,.118),(.118,.025,.125)],front,"cream_dark",.024)
     elif role=="Vendor":
-        guest_oval((0,.05,.379),(chest*.83,.41,.073),accent)
-        box(-.072,.106,.446,.14,.13,.018,"cream_dark")
-        box(.125,-.30,.423,.13,.082,.025,"flag_ivory")
+        for side in (-1,1):
+            left,right = sorted((side*.075,side*.103))
+            guest_fabric_panel([(-.53,left,right),(-.43,left,right),(-.31,left,right)],
+                               front,accent,.013)
+        guest_fabric_panel([(-.34,-.108,.108),(-.22,-.116,.116),(-.08,-.146,.146),
+                            (.035,-.158,.158),(.13,-.156,.156),(.183,-.144,.144)],front,accent)
+        guest_fabric_panel([(.025,-.098,.017),(.104,-.103,.014)],front,"cream_dark",.024)
+        guest_fabric_panel([(-.342,.048,.102),(-.30,.048,.102)],front,"flag_ivory",.024)
     elif role in ("Grandmother","Grandfather"):
         for side in (-1,1):
-            guest_oval((side*chest*.54,-.16,.302),(chest*.44,.47,.092),accent)
-            beam((side*.027,-.53,.350),(side*.027,.24,.361),.024,shirt,5)
-        for zz in (-.40,-.25,-.10,.05):
-            column(.048,zz,.363,.020,.014,"wood_dark",7)
+            outline = [(-.53,.051,chest*.47),(-.43,.070,chest*.71),(-.32,.064,chest*.73),
+                       (-.20,.036,chest*.68),(-.04,.033,chest*.62),(.104,.035,chest*.53)]
+            rows = outline if side == 1 else [(z,-right,-left) for z,left,right in outline]
+            guest_fabric_panel(rows,front,accent)
+        for z in (-.29,-.18,-.07,.04):
+            guest_oval((.032,z,front(.032,z)+.013),(.014,.014,.007),"wood_dark",7)
     elif role in CHILD_GUEST_ROLES:
         for side in (-1,1):
-            guest_oval((side*chest*.82,-.12,.22),(.057,.40,.112),accent)
-        guest_oval((0,-.08,.409),(.091,.101,.021),"gold" if look==1 else "flag_ivory")
+            outline = [(-.49,chest*.38,chest*.56),(-.31,chest*.43,chest*.62),
+                       (-.06,chest*.45,chest*.64),(.084,chest*.42,chest*.59)]
+            rows = outline if side == 1 else [(z,-right,-left) for z,left,right in outline]
+            guest_fabric_panel(rows,front,accent)
+        guest_fabric_panel([(-.14,-.044,.044),(-.056,-.044,.044)],front,
+                           "gold" if look==1 else "flag_ivory")
         if role=="Girl" and look!=1 and not fitted:
             guest_oval((0,.41,.204),(chest*1.19,.288,.142),trousers)
-    elif role=="Woman" and look!=1:
-        if not fitted:
-            guest_oval((0,.42,.211),(chest*1.19,.33,.165),trousers)
-            box(0,.21,.328,chest*1.62,.061,.024,accent)
+    elif role=="Woman" and look!=1 and not fitted:
+        guest_oval((0,.42,.211),(chest*1.19,.33,.165),trousers)
+        box(0,.21,.328,chest*1.62,.061,.024,accent)
     else:
-        box(.11,-.26,.381,.152,.144,.025,accent)
+        guest_fabric_panel([(-.29,.066,.135),(-.225,.064,.133)],front,accent)
+
+
+def guest_cap(x, z, width, length, tint, trim, chef=False):
+    # Crowns meet the skull above the brow. A short scalloped brim projects
+    # toward the front, with no volume extending down over the eyes.
+    edge = z - length*.43
+    rings = [(edge+.008,x,.227,width*1.01,.213),
+             (edge-.053,x,.225,width*1.05,.214),
+             (edge-(.17 if chef else .121),x,.223,width*.88,.18),
+             (edge-(.23 if chef else .161),x,.223,width*(.66 if chef else .58),.145),
+             (edge-(.263 if chef else .203),x,.223,width*.27,.069)]
+    count = 24
+    vertices = [(cx+w*math.cos(i*math.tau/count), level, cy+d*math.sin(i*math.tau/count))
+                for level,cx,cy,w,d in rings for i in range(count)]
+    faces = [tuple(range(count))]
+    for row in range(len(rings)-1):
+        for i in range(count):
+            a,b = row*count+i,row*count+(i+1)%count
+            faces.append((b,a,a+count,b+count))
+    faces.append(tuple(reversed(range(len(vertices)-count,len(vertices)))))
+    mesh(vertices,faces,tint)
+    if chef:
+        return
+    rows = [(edge-.041,x-width*.79,x+width*.79),
+            (edge-.014,x-width*.90,x+width*.90)]
+    guest_fabric_panel(rows,lambda dx,_: .387+.095*math.sqrt(max(0,1-((dx-x)/(width*.91))**2)),
+                       trim,.0,.052)
+
+
+def guest_bald_fringe(x, z, width, length, look, tint):
+    count = 28
+    vertices = []
+    for edge, radius in ((0,.97), (0,1.05), (.36,1.04), (.62,.95)):
+        for index in range(count):
+            azimuth = math.pi-.10 + (math.pi+.20)*index/(count-1)
+            latitude = 1.03 + edge - .17*min(0,math.sin(azimuth))
+            radial = radius*math.sin(latitude)
+            vertices.append((x+width*radial*math.cos(azimuth),
+                             z-length*radius*math.cos(latitude),
+                             .235+(.215+look*.009)*radial*math.sin(azimuth)))
+    faces = [(a,a+1,a+count+1,a+count) for row in range(3)
+             for a in range(row*count,(row+1)*count-1)]
+    faces.extend((tuple(reversed(range(count))),tuple(range(3*count,4*count))))
+    for i in (0,count-1):
+        edge = tuple(i+row*count for row in range(4))
+        faces.append(edge if i == 0 else tuple(reversed(edge)))
+    mesh(vertices,faces,tint)
 
 
 def guest_head(role, look, pose, skin, hair, accent, animated=False):
@@ -3782,8 +3819,7 @@ def guest_head(role, look, pose, skin, hair, accent, animated=False):
             guest_oval((shift+side*width*(.84 if bob else .91),z+.068,.212),
                        (.025,.057,.037) if bob else (.036,.057,.042),skin,8)
     if role=="Grandfather" and look==1:
-        for side in (-1,1):
-            guest_oval((shift+side*.170,z-.088,.259),(.068,.184,.183),hair,10)
+        guest_bald_fringe(shift,z,width,length,look,hair)
     elif animated:
         guest_oval((shift,z-.137,.269),(width*1.01,.203,.238),hair,12)
     else:
@@ -3812,31 +3848,36 @@ def guest_head(role, look, pose, skin, hair, accent, animated=False):
             guest_oval((shift+side*.237,z+.081,.120),(.065,.155,.068),hair,9)
             guest_oval((shift+side*.237,z+.024,.145),(.069,.040,.052),accent,8)
     elif child and look!=2:
-        guest_oval((shift,z-.174,.349),(width*1.03,.213,.189),accent)
-        guest_oval((shift,z-.005,.387),(width*.96,.108,.041),accent)
+        guest_cap(shift,z,width,length,accent,accent)
     elif role=="Cook":
-        guest_oval((shift,z-.276,.221),(width*.94,.285,.204),"white",12)
-        for side in (-1,0,1):
-            guest_oval((shift+side*.127,z-.415,.174),(.108,.157,.162),"white")
-        guest_oval((shift,z-.146,.308),(width,.086,.176),"cream")
-    elif role=="Vendor":
-        if look!=1:
-            guest_oval((shift,z-.169,.343),(width*.97,.189,.171),accent)
-        guest_oval((shift,z-.026,.434),(width*.94,.118,.043),"cream_dark" if look==1 else accent)
+        guest_cap(shift,z,width,length,"white","cream",chef=True)
+    elif role=="Vendor" and look!=1:
+        guest_cap(shift,z,width,length,accent,"cream_dark" if look==0 else accent)
     elif role=="Man" and look==2:
         guest_oval((shift,z+.153,.292),(width*.78,.111,.154),hair)
-    # Narrow, closed eyelids sit on the upper face.
+    def lid_depth(px,pz):
+        return .235 + (.215+look*.009)*math.sqrt(max(.1,1-((px-shift)/width)**2-((pz-z)/length)**2))
+
+    # Narrow, closed eyelids follow each cheek's curvature.
     for side in (-1,1):
         xx=shift+side*.091+(.021 if pose==2 else 0)
         if not animated:
-            beam((xx-.039,z+.029,.429),(xx+.039,z+.037,.429),.008,"wood_dark",5)
+            corners = [(xx-.041,z+.031),(xx-.017,z+.037),(xx+.017,z+.038),(xx+.041,z+.033)]
+            for a,b in zip(corners,corners[1:]):
+                beam((*a,lid_depth(*a)),(*b,lid_depth(*b)),.006,"wood_dark",6)
         if role in ("Grandmother","Grandfather") and look!=2:
+            def rim_point(angle):
+                offset = math.cos(angle)
+                return (xx+.064*offset, z+.041+.047*math.sin(angle), .454-.020*side*offset)
+
             for i in range(8):
                 a,b=i*math.tau/8,(i+1)*math.tau/8
-                beam((xx+.064*math.cos(a),z+.027+.047*math.sin(a),.446),
-                     (xx+.064*math.cos(b),z+.027+.047*math.sin(b),.446),.008,"iron",5)
+                beam(rim_point(a),rim_point(b),.008,"iron",5)
+            beam(rim_point(0 if side==1 else math.pi),(shift+side*width*.94,z+.047,.257),.006,"iron",6)
     if role in ("Grandmother","Grandfather") and look!=2:
-        beam((shift-.027,z+.027,.452),(shift+.027,z+.027,.452),.009,"iron",6)
+        bridge = (shift,z+.033,.486)
+        beam((shift-.029,z+.041,.475),bridge,.008,"iron",6)
+        beam(bridge,(shift+.029,z+.041,.475),.008,"iron",6)
     guest_oval((shift+.022,z+.088,.433),((.049,.035,.066)[look],(.048,.061,.047)[look],.047),skin,9)
     if role=="Grandfather" and look!=1:
         guest_oval((shift,z+.162,.393),(.123,.083,.055),hair)
@@ -3911,15 +3952,11 @@ def guest_colors(role,look):
     return shirt,trousers,skin,hair,accent
 
 
-def guest_torso(role,look,shirt,trousers,skin,accent,fitted=False):
+def guest_torso(role,look,shirt,trousers,skin,accent,fitted=False,uniform=True):
     chest,hip_width,body_length,_,_=GUEST_BUILDS[role][look]
     if fitted:
         # Build the shirt from its neck to its hem. The trousers carry the hips.
-        rings = [
-            (-.62,.114,.102),(-.55,chest*.54,.123),(-.44,chest*.91,.161),
-            (-.30,chest*.96,.175),(-.16,chest*.89,.169),(-.01,chest*.83,.151),
-            (.105,hip_width*.87,.126),(.18,hip_width*.81,.113),
-        ]
+        rings = fitted_guest_shirt(chest,hip_width)
         vertices = [(math.cos(i*math.tau/24)*width,z,.211+math.sin(i*math.tau/24)*height)
                     for z,width,height in rings for i in range(24)]
         faces = [tuple(reversed(range(24)))]
@@ -3935,7 +3972,8 @@ def guest_torso(role,look,shirt,trousers,skin,accent,fitted=False):
     if role in ("Grandmother","Grandfather") and look==2:
         guest_oval((0,-.40,.125),(chest*.91,.24,.143),shirt,12)
     guest_oval((0,-.628,.196),(.139,.19,.135),skin,12)
-    guest_uniform(role,look,chest,shirt,accent,trousers,fitted)
+    if uniform:
+        guest_uniform(role,look,chest,shirt,accent,trousers,fitted)
 
 
 def fallen_trousers(role, pose, look, hip_width, body_point, reverse, trousers):
@@ -4125,14 +4163,18 @@ def bake_runtime_palette(objects):
              for name,code in PALETTE.items()}
     cooked=set()
     for obj in objects:
-        if obj.type!="MESH" or obj.name.startswith(("GrassBlades_","Solid_","Walk_","Paint")):
+        if obj.type!="MESH" or obj.name.startswith(("Solid_","Walk_","Paint")):
             continue
         geometry=obj.data
         if geometry in cooked:
             continue
         cooked.add(geometry)
         roles=[material.name for material in geometry.materials]
-        kinds=[0 if obj.name.startswith("EntranceBalloons") else fair_surface_type(name) for name in roles]
+        if obj.name.startswith("GrassBlades_"):
+            # Alpha stores a palette flag, with the wind weight still in UV.x.
+            kinds=[0 if name.startswith("wildflower") else 1 for name in roles]
+        else:
+            kinds=[0 if obj.name.startswith("EntranceBalloons") else fair_surface_type(name) for name in roles]
         tints=[palette[name]+(kind/255,) for name,kind in zip(roles,kinds)]
         previous=geometry.color_attributes.get("Color")
         if previous is not None:
@@ -4386,6 +4428,7 @@ elif __name__=="__main__":
     base_batches.update(name for name in BATCHES if name == "EntranceWoodlandFloor"
                         or name.startswith("GrassBlades_EntranceUnderstory"))
     split_render_batches(base_batches)
+    merge_local_render_batches(base_batches)
     save(base_batches)
 
 

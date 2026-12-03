@@ -124,6 +124,7 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 const PROTOCOL_VERSION := 51
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
+const HEALING_REFRESH_SECONDS := 0.5
 const ENEMY_SNAPSHOT_BATCH_SIZE := 36
 const ENEMY_SNAPSHOT_NEAR_DISTANCE := 42.0
 const ENEMY_SNAPSHOT_FAR_PERIOD := 5
@@ -134,6 +135,9 @@ var _inventory_sent := PackedInt32Array()
 var _inventory_peers := PackedInt32Array()
 var _motion_sent := PackedFloat64Array()
 var _motion_refresh_at := 0.0
+var _snapshot_peers := PackedInt32Array()
+var _healing_sent := PackedFloat64Array()
+var _healing_refresh_at := 0.0
 var _enemy_snapshots_by_peer := {}
 var _enemy_snapshot_batches: Dictionary[int, PackedFloat32Array] = {}
 var _enemy_snapshot_scratch := PackedFloat32Array()
@@ -2147,16 +2151,21 @@ func end_of_frame(splats: PackedInt32Array) -> void:
 	_world_snapshot_phase = (_world_snapshot_phase + 1) % 3
 	if _world_snapshot_phase != 0:
 		return
-	var healing: PackedFloat64Array = world.healing_tomato_state()
-	_apply_healing_tomato_state.rpc(healing)
-	state_bytes_sent += healing.size() * 8 * guests
-	var motion: PackedFloat64Array = world.player_motion_state()
 	var now := _now()
-	if peers_changed or motion != _motion_sent or now >= _motion_refresh_at:
-		_apply_player_motion_state.rpc(motion)
-		state_bytes_sent += motion.size() * 8 * guests
-		_motion_sent = motion
-		_motion_refresh_at = now + MOTION_REFRESH_SECONDS
+	var snapshot_peers_changed := _snapshot_peers != peer_ids
+	_snapshot_peers = peer_ids
+	var healing: PackedFloat64Array = world.healing_tomato_state()
+	if snapshot_peers_changed or healing != _healing_sent or now >= _healing_refresh_at:
+		if rpc(&"_apply_healing_tomato_state", healing) == OK:
+			state_bytes_sent += healing.size() * 8 * guests
+			_healing_sent = healing
+			_healing_refresh_at = now + HEALING_REFRESH_SECONDS
+	var motion: PackedFloat64Array = world.player_motion_state()
+	if snapshot_peers_changed or motion != _motion_sent or now >= _motion_refresh_at:
+		if rpc(&"_apply_player_motion_state", motion) == OK:
+			state_bytes_sent += motion.size() * 8 * guests
+			_motion_sent = motion
+			_motion_refresh_at = now + MOTION_REFRESH_SECONDS
 	# Keep each unreliable datagram under the ENet MTU even during a horde.
 	if stage_two and world.is_inside_tree():
 		_send_tomatina_enemy_snapshots(peer_ids)
@@ -2177,6 +2186,9 @@ func _reset_inventory_and_motion() -> void:
 	_inventory_peers.clear()
 	_motion_sent.clear()
 	_motion_refresh_at = 0.0
+	_snapshot_peers.clear()
+	_healing_sent.clear()
+	_healing_refresh_at = 0.0
 
 
 func _send_tomatina_enemy_snapshots(peer_ids: PackedInt32Array) -> void:
