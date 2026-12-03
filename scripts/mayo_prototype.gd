@@ -7837,7 +7837,7 @@ func tutorial_is_solo() -> bool:
 ## The layer a body goes on once it is down: one nothing walks into, and one the
 ## stream's raycast still finds, so a corpse can be painted but cannot be leant on.
 const CORPSE_LAYER := 2
-const GAMEPLAY_RAY_MASK := 0xffffffff ^ TomatinaMap.BOUNDARY_GUARD_MASK
+const GAMEPLAY_RAY_MASK := 0xffffffff ^ (TomatinaMap.BOUNDARY_GUARD_MASK | PressKing.SAUCE_SURFACE_LAYER)
 
 
 ## Takes a body that is down out of everybody's way.
@@ -9093,10 +9093,19 @@ func sauce_self_exclusions(shooter: Shooter) -> Array[RID]:
 ## Glasses face forwards and can protrude past the player collision capsule.
 ## Treat a ray into the lens like a hit on its wearer.
 func cast_sauce_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D) -> Dictionary:
-	var hit := space.intersect_ray(query)
-	if hit.is_empty() or not hit.collider is Area3D:
-		return hit
+	var original_mask := query.collision_mask
+	var precision := is_instance_valid(_press_king) and _press_king.is_alive() \
+		and (original_mask & _press_king.collision_layer) != 0 \
+		and Geometry3D.get_closest_point_to_segment(_press_king.global_position,
+			query.from, query.to).distance_squared_to(_press_king.global_position) <= 64.0
 	var original_exclusions: Array[RID] = []
+	if precision:
+		original_exclusions = query.exclude
+		var excluded := original_exclusions.duplicate()
+		excluded.append(_press_king.get_rid())
+		query.exclude = excluded
+		query.collision_mask |= PressKing.SAUCE_SURFACE_LAYER
+	var hit := space.intersect_ray(query)
 	var skipped_areas := false
 	while not hit.is_empty() and hit.collider is Area3D:
 		var area := hit.collider as Area3D
@@ -9105,14 +9114,18 @@ func cast_sauce_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryPara
 			hit.collider = wearer
 			break
 		var excluded := query.exclude
-		if not skipped_areas:
+		if not skipped_areas and not precision:
 			original_exclusions = excluded.duplicate()
-			skipped_areas = true
+		skipped_areas = true
 		excluded.append(area.get_rid())
 		query.exclude = excluded
 		hit = space.intersect_ray(query)
-	if skipped_areas:
+	if skipped_areas or precision:
 		query.exclude = original_exclusions
+	if precision:
+		query.collision_mask = original_mask
+		if not hit.is_empty() and hit.collider.has_meta(&"press_king_sauce_surface"):
+			return _press_king.sauce_contact(hit)
 	return hit
 
 
@@ -9392,7 +9405,9 @@ func _simulate_points(delta: float, shooter: Shooter = null) -> void:
 						var lane_damage := -1.0
 						if three_way and collider is MayoEnemy:
 							lane_damage = (collider as MayoEnemy).sauce_damage_per_hit * SauceParts.THREE_WAY_SCALE
-						_record_splat(collider, hit.position, hit.normal, shooter, true, sauce, lane_damage, query.to - query.from)
+						_record_splat(collider, hit.position, hit.normal, shooter, true, sauce, lane_damage,
+							query.to - query.from, ContaminationGrid.BRUSH_POOL,
+							hit.get("paint_position", hit.position), hit.get("paint_normal", hit.normal))
 				_begin_landing(point, hit.position, hit.normal, on_floor)
 			else:
 				point.position = next
@@ -9493,7 +9508,8 @@ func _record_floor_splat(shooter: Shooter, burst_index: int,
 ## thing that threw them.
 func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		shooter: Shooter, damaging := true, stored_sauce := -1, damage := -1.0,
-		impact_direction := Vector3.ZERO, brush := ContaminationGrid.BRUSH_POOL) -> void:
+		impact_direction := Vector3.ZERO, brush := ContaminationGrid.BRUSH_POOL,
+		paint_position := Vector3.INF, paint_normal := Vector3.ZERO) -> void:
 	var sauce := shooter.sauce_kind if stored_sauce < 0 else stored_sauce
 	if surface is RefugeSurvivors.SauceTarget:
 		# They answer back the first time each player does it. The mark itself
@@ -9562,6 +9578,8 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		return
 	if surface is MayoEnemy:
 		var enemy := surface as MayoEnemy
+		var stain_at := paint_position if paint_position.is_finite() else hit_position
+		var stain_normal := paint_normal if not paint_normal.is_zero_approx() else hit_normal
 		if enemy.vanished:
 			return
 		var index := _enemies.find(enemy)
@@ -9588,7 +9606,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 			var crossed_before := enemy._flinch_crossed
 			if enemy is PressKing:
 				var boss := enemy as PressKing
-				if boss.is_weak_spot_hit(hit_position):
+				if boss.is_weak_spot_hit(stain_at):
 					var now_ms := Time.get_ticks_msec()
 					if now_ms - shooter.last_weak_spot_ms >= 180:
 						shooter.last_weak_spot_ms = now_ms
@@ -9596,7 +9614,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 						if is_instance_valid(_net) and _net.is_online():
 							_net.send_enemy_shake(index, recipient, 0.0, 0.0, 3)
 						apply_enemy_shake(index, recipient, 0.0, 0.0, 3)
-				boss.take_aimed_sauce_hit(hit_position, damage)
+				boss.take_aimed_sauce_hit(stain_at, damage)
 			else:
 				# **From behind it hurts more.** A body chasing one player has
 				# its back to the rest, so this is what the rest are for. Not
@@ -9631,8 +9649,8 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 			return
 		if enemy.contamination != null:
 			var body := enemy.contamination
-			brush = body.grid.position_brush(body._to_grid(hit_position, hit_normal), brush)
-		var enemy_cell := enemy.paint_mayo(hit_position, hit_normal, sauce, brush)
+			brush = body.grid.position_brush(body._to_grid(stain_at, stain_normal), brush)
+		var enemy_cell := enemy.paint_mayo(stain_at, stain_normal, sauce, brush)
 		if enemy_cell.x < 0:
 			return
 		_pending_splats.append_array(PackedInt32Array([
@@ -9672,7 +9690,8 @@ func _part_projectile_impact(hit: Dictionary, shot: Dictionary, profile: Diction
 		var direct: float = float(profile.damage) * float(shot.get("damage_scale", 1.0))
 		if target is MayoEnemy:
 			direct = SauceParts.scaled_damage(direct, target as MayoEnemy)
-		_record_splat(target, at, normal, shooter, true, sauce, direct, shot.get("impact_direction", shot.velocity))
+		_record_splat(target, at, normal, shooter, true, sauce, direct, shot.get("impact_direction", shot.velocity),
+			ContaminationGrid.BRUSH_POOL, hit.get("paint_position", at), hit.get("paint_normal", normal))
 	if blast <= 0.0:
 		return
 
@@ -10872,7 +10891,7 @@ func _land_speck(speck: MayoSpeck, space_state: PhysicsDirectSpaceState3D,
 		return false
 	query.from = from
 	query.to = to
-	var hit := space_state.intersect_ray(query)
+	var hit := cast_sauce_ray(space_state, query)
 	if hit.is_empty():
 		return false
 	if debug_profile_enabled:
@@ -10890,7 +10909,8 @@ func _land_speck(speck: MayoSpeck, space_state: PhysicsDirectSpaceState3D,
 		# a cell the same trigger pull already raised.
 		_record_floor_splat(shooter, shooter.burst_index, hit.position, speck.sauce, speck.velocity, brush)
 	elif collider.is_in_group("mayo_contaminable"):
-		_record_splat(collider, hit.position, hit.normal, shooter, false, speck.sauce, -1.0, speck.velocity, brush)
+		_record_splat(collider, hit.position, hit.normal, shooter, false, speck.sauce, -1.0, speck.velocity,
+			brush, hit.get("paint_position", hit.position), hit.get("paint_normal", hit.normal))
 	return true
 
 

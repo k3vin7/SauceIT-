@@ -873,7 +873,7 @@ func become_scarecrow() -> void:
 ## primitive visual at the body's origin, and the contamination grid wrapped
 ## round the whole thing. Colliders are the builder's own, added before this.
 func _finish_primitive_body(cell_size: float, brush_radius: float, mask: Mesh,
-		visual: Node3D, skin: Color) -> void:
+		visual: Node3D, skin: Color, use_overlay := true) -> void:
 	_body_mesh = MeshInstance3D.new()
 	_body_mesh.name = "EnemyBody"
 	_body_mesh.mesh = mask
@@ -888,7 +888,8 @@ func _finish_primitive_body(cell_size: float, brush_radius: float, mask: Mesh,
 	add_child(contamination)
 	contamination.configure(self, _body_mesh, radius, height, skin)
 	EnemyInk.apply(_visual_root)
-	contamination.add_visual_overlay(_visual_root, true)
+	if use_overlay:
+		contamination.add_visual_overlay(_visual_root, true)
 
 
 func _add_sphere_collider(sphere_radius: float, at := Vector3.ZERO) -> void:

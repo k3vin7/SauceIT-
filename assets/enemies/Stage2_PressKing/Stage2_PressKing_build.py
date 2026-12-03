@@ -237,7 +237,23 @@ def rig_parts():
         bone("Leg." + suffix, (s * .80, .12, 1.80), "Root")
         bone("Foot." + suffix, (s * 1.07, -.11, .55), "Leg." + suffix)
     bpy.ops.object.mode_set(mode="OBJECT")
+    groups = {}
     for label, group in parts.items():
+        for obj, joint in group:
+            piece = obj.name.removeprefix(BASE + "_")
+            if label == "Armor":
+                if piece.startswith(("Bed_slat_", "Hazard_stripe_")) or piece == "Bed":
+                    piece = "Cargo_back"
+                elif piece.startswith("Rail_bolt_"):
+                    piece = "Side_rail_" + piece.split("_")[2]
+                key = "Armor_" + piece
+            elif label == "Body":
+                key = "SkinPart_" + joint
+            else:
+                key = label
+            groups.setdefault(key, []).append((obj, joint))
+    for label, group in groups.items():
+        assert len({joint for _, joint in group}) == 1, label
         bpy.ops.object.select_all(action="DESELECT")
         for obj, name in group:
             obj.vertex_groups.new(name=name).add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")

@@ -47,6 +47,23 @@ const WASH_SECONDS := 0.75
 const ARENA_MARGIN := 16.0
 var exposure_seconds := OPEN_SECONDS
 const ARMOR_BREAK_FRACTION := 0.5
+const SAUCE_SURFACE_LAYER := 1 << 20
+const ARMOR_LANDING_TIME := .78
+const ARMOR_RECALL_TIME := 1.3
+const COATED_SURFACE := preload("res://assets/enemies/Stage2_PressKing/press_king_coated.gdshader")
+
+class SauceSurface:
+	var mesh: MeshInstance3D
+	var body: StaticBody3D
+	var bind: int
+	var bone: int
+
+class ArmorPiece:
+	var surface: SauceSurface
+	var loose: MeshInstance3D
+	var start: Transform3D
+	var ground: Transform3D
+	var index: int
 
 var arena := Rect2()
 var act := Act.RISE
@@ -59,7 +76,13 @@ var _shown_act := -1
 var _wave_hits := {}
 var _lob_targets := PackedVector3Array()
 var _rig_player: AnimationPlayer
-var _armor: MeshInstance3D
+var _skeleton: Skeleton3D
+var _surfaces: Array[SauceSurface] = []
+var _armor_pieces: Array[ArmorPiece] = []
+var _armor_loose := false
+var _armor_permanent := false
+var _armor_break_age := 0.0
+var _armor_recall_left := INF
 var _weak_spot: MeshInstance3D
 var _wave: MeshInstance3D
 var _wave_material: StandardMaterial3D
@@ -70,6 +93,7 @@ var _death_clock := 0.0
 var _death_landed := false
 var _splinters: CPUParticles3D
 static var _model_scene: PackedScene
+static var _coating_meshes: Dictionary[Mesh, ArrayMesh] = {}
 
 
 static func make_visual() -> Node3D:
@@ -115,7 +139,7 @@ func build_press_king(cell_size: float, brush_radius: float) -> void:
 	var visual := make_visual()
 	assert(visual != null, "Press King GLB is required for Tomatina")
 	visual.position.y = -stand_height()
-	_finish_primitive_body(cell_size, brush_radius, mask, visual, Color("ba3123"))
+	_finish_primitive_body(cell_size, brush_radius, mask, visual, Color("ba3123"), false)
 	_rig_player = rig_player(visual)
 	assert(_rig_player != null, "Press King rig did not import")
 	# The old Collapse scales the torso down to 51%; retain its joint motion,
@@ -129,8 +153,8 @@ func build_press_king(cell_size: float, brush_radius: float) -> void:
 	library.add_animation(&"Collapse",collapse)
 	_rig_player.remove_animation_library(&"")
 	_rig_player.add_animation_library(&"",library)
-	_armor = visual.find_child("Armor", true, false) as MeshInstance3D
 	_weak_spot = visual.find_child("WeakSpot", true, false) as MeshInstance3D
+	_build_sauce_surfaces()
 	for loop in [&"Idle", &"Walk"]:
 		_rig_player.get_animation(loop).loop_mode = Animation.LOOP_LINEAR
 	_build_wave()
@@ -138,6 +162,210 @@ func build_press_king(cell_size: float, brush_radius: float) -> void:
 	_build_death_burst()
 	_death_rest = _visual_root.transform
 	_update_presentation()
+
+
+func _build_sauce_surfaces() -> void:
+	_skeleton = _visual_root.find_children("*", "Skeleton3D", true, false).front() as Skeleton3D
+	for view: MeshInstance3D in _visual_root.find_children("*", "MeshInstance3D", true, false):
+		var surface := SauceSurface.new()
+		surface.mesh = view
+		var weights: PackedFloat32Array = view.mesh.surface_get_arrays(0)[Mesh.ARRAY_WEIGHTS]
+		var binds: PackedInt32Array = view.mesh.surface_get_arrays(0)[Mesh.ARRAY_BONES]
+		for index in mini(weights.size(), 4):
+			if weights[index] > .5:
+				surface.bind = binds[index]
+				break
+		surface.bone = view.skin.get_bind_bone(surface.bind)
+		if surface.bone < 0:
+			surface.bone = _skeleton.find_bone(view.skin.get_bind_name(surface.bind))
+		assert(surface.bone >= 0, "Missing Press King skin bone for " + String(view.name))
+		surface.body = StaticBody3D.new()
+		surface.body.collision_layer = 0
+		surface.body.collision_mask = 0
+		surface.body.set_meta(&"press_king_sauce_surface", true)
+		var shell := CollisionShape3D.new()
+		shell.shape = view.mesh.create_trimesh_shape()
+		add_child(surface.body)
+		surface.body.add_child(shell)
+		_surfaces.append(surface)
+		if view.name.begins_with("Armor_"):
+			var piece := ArmorPiece.new()
+			piece.surface = surface
+			piece.index = _armor_pieces.size()
+			piece.loose = MeshInstance3D.new()
+			piece.loose.name = String(view.name) + "_Loose"
+			piece.loose.mesh = view.mesh
+			for index in view.mesh.get_surface_count():
+				piece.loose.set_surface_override_material(index, view.get_active_material(index))
+			piece.loose.top_level = true
+			piece.loose.hide()
+			add_child(piece.loose)
+			_armor_pieces.append(piece)
+		_coat_sauce_surface(view)
+	assert(not _armor_pieces.is_empty(), "Press King requires separate armor pieces")
+
+
+func _coat_sauce_surface(view: MeshInstance3D) -> void:
+	var rest := global_transform.affine_inverse() * view.global_transform
+	var original := view.mesh
+	if not _coating_meshes.has(original):
+		var coated := ArrayMesh.new()
+		for index in original.get_surface_count():
+			var arrays := original.surface_get_arrays(index)
+			var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var coordinates := PackedFloat32Array()
+			coordinates.resize(positions.size() * 3)
+			for i in positions.size():
+				coordinates[i * 3] = positions[i].x
+				coordinates[i * 3 + 1] = positions[i].y
+				coordinates[i * 3 + 2] = positions[i].z
+			arrays[Mesh.ARRAY_CUSTOM0] = coordinates
+			var format := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+			coated.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, format)
+			coated.surface_set_material(index, original.surface_get_material(index))
+		_coating_meshes[original] = coated
+	view.mesh = _coating_meshes[original]
+	for index in view.mesh.get_surface_count():
+		var base := view.get_active_material(index) as ShaderMaterial
+		if base == null:
+			continue
+		var paint := ShaderMaterial.new()
+		paint.shader = COATED_SURFACE
+		for uniform in [&"pigment", &"pigment_texture", &"uv_scale", &"uv_offset", &"vertex_pigment", &"glow"]:
+			paint.set_shader_parameter(uniform, base.get_shader_parameter(uniform))
+		paint.set_shader_parameter("rest_to_body", rest)
+		paint.set_shader_parameter("mask_texture", contamination.grid.texture)
+		paint.set_shader_parameter("contour_texture", contamination.grid.contour_texture)
+		paint.set_shader_parameter("body_height", contamination.height)
+		paint.set_shader_parameter("mayo_color", contamination.mayo_color)
+		view.set_surface_override_material(index, paint)
+
+
+func _surface_pose(surface: SauceSurface) -> Transform3D:
+	return _skeleton.global_transform * _skeleton.get_bone_global_pose(surface.bone) \
+		* surface.mesh.skin.get_bind_pose(surface.bind)
+
+
+func _update_sauce_surfaces() -> void:
+	for surface in _surfaces:
+		var active := is_alive() and surface.mesh.visible
+		var layer := SAUCE_SURFACE_LAYER if active else 0
+		if surface.body.collision_layer != layer:
+			surface.body.collision_layer = layer
+		if active:
+			surface.body.global_transform = _surface_pose(surface)
+
+
+## The collision uses the live pose. The stain atlas uses skin bind space.
+func sauce_contact(hit: Dictionary) -> Dictionary:
+	for surface in _surfaces:
+		if surface.body == hit.collider:
+			var to_rest := surface.mesh.global_transform * surface.body.global_transform.affine_inverse()
+			hit["paint_position"] = to_rest * (hit.position as Vector3)
+			hit["paint_normal"] = (to_rest.basis.inverse().transposed() * (hit.normal as Vector3)).normalized()
+			hit.collider = self
+			break
+	return hit
+
+
+func _scatter_armor(only_attached: bool) -> void:
+	for piece in _armor_pieces:
+		if only_attached and not piece.surface.mesh.visible:
+			continue
+		piece.start = _surface_pose(piece.surface)
+		var bounds := piece.loose.mesh.get_aabb()
+		var centre := piece.start * bounds.get_center()
+		var heading := global_position.direction_to(Vector3(centre.x, global_position.y, centre.z))
+		if heading.is_zero_approx():
+			heading = global_basis.z
+		var fan := heading.rotated(Vector3.UP, (float(piece.index % 5) - 2.0) * .33)
+		var landing := centre + fan * (2.0 + float(piece.index % 4) * .70)
+		if arena.has_area():
+			var inside := arena.grow(-.6)
+			var flat_landing := Vector2(landing.x, landing.z).clamp(inside.position, inside.end)
+			landing.x = flat_landing.x
+			landing.z = flat_landing.y
+		var dimensions := bounds.size
+		var flat := Basis.IDENTITY
+		if dimensions.z <= minf(dimensions.x, dimensions.y):
+			flat = Basis(Vector3.RIGHT, PI * .5)
+		elif dimensions.x < dimensions.y:
+			flat = Basis(Vector3.BACK, PI * .5)
+		var rest := Basis.from_euler(Vector3(.045, piece.index * 2.4, .038)) * flat
+		var support := Transform3D(rest, Vector3.ZERO) * bounds
+		landing.y = TomatinaMap.ground_height(landing) + .035
+		piece.ground = Transform3D(rest, Vector3(landing.x, landing.y - support.position.y, landing.z)
+			- Vector3(support.get_center().x, 0.0, support.get_center().z))
+		piece.loose.global_transform = piece.start
+		piece.surface.mesh.hide()
+		piece.loose.show()
+
+
+func _update_armor_pieces(delta: float) -> void:
+	if act == Act.DEATH:
+		for piece in _armor_pieces:
+			piece.surface.mesh.hide()
+			piece.loose.hide()
+		return
+	if not armor_broken and (exposed_left <= 0.0 or (_armor_recall_left <= 0.0 and exposed_left <= .25)):
+		if _armor_loose:
+			for piece in _armor_pieces:
+				piece.surface.mesh.show()
+				piece.loose.hide()
+			_armor_recall_left = 0.0
+		_armor_loose = false
+		return
+	if not _armor_loose:
+		_scatter_armor(false)
+		_armor_loose = true
+		_armor_recall_left = exposed_left
+	# Packet rounding must never pull an already mounted board back off.
+	_armor_recall_left = minf(_armor_recall_left, exposed_left)
+	if armor_broken and not _armor_permanent:
+		if exposed_left > 0.0:
+			for piece in _armor_pieces:
+				if piece.loose.visible:
+					piece.start = piece.loose.global_transform
+		_scatter_armor(true)
+		_armor_break_age = maxf(0.0, act_time if act == Act.STAGGER else 0.0)
+		_armor_permanent = true
+	var elapsed := _armor_break_age if armor_broken else exposure_seconds - exposed_left
+	_armor_break_age += delta
+	for piece in _armor_pieces:
+		var lag := .16 + .61 * float(piece.index) / maxi(1, _armor_pieces.size() - 1)
+		var recall := ARMOR_RECALL_TIME - _armor_recall_left - lag
+		if not armor_broken and recall > 0.0:
+			var progress := clampf(recall / .53, 0.0, 1.0)
+			if progress >= 1.0:
+				piece.surface.mesh.show()
+				piece.loose.hide()
+				continue
+			# Like the brief hang and decisive stop of the Leviathan Axe recall.
+			# Lift the real piece first, then accelerate into its moving socket.
+			var destination := _surface_pose(piece.surface)
+			var travel := progress * progress * progress
+			piece.loose.global_transform = _armor_arc(piece, piece.ground, destination,
+				travel, sin(progress * PI) * (1.6 + .18 * (piece.index % 3)))
+			piece.loose.show()
+			piece.surface.mesh.hide()
+		else:
+			var drop := clampf(elapsed / (ARMOR_LANDING_TIME + .022 * (piece.index % 5)), 0.0, 1.0)
+			if drop < 1.0 and piece.start != piece.ground:
+				piece.loose.global_transform = _armor_arc(piece, piece.start, piece.ground,
+					drop, sin(drop * PI) * (.72 + .15 * (piece.index % 4)))
+			elif piece.loose.global_transform != piece.ground:
+				piece.loose.global_transform = piece.ground
+			piece.loose.show()
+			piece.surface.mesh.hide()
+
+
+func _armor_arc(piece: ArmorPiece, start: Transform3D, end: Transform3D,
+		progress: float, lift: float) -> Transform3D:
+	# Mesh origins are at the rig origin, so interpolate the board's centre.
+	var centre := piece.loose.mesh.get_aabb().get_center()
+	var pose := start.interpolate_with(end, progress)
+	pose.origin = (start * centre).lerp(end * centre, progress) + Vector3.UP * lift - pose.basis * centre
+	return pose
 
 
 func _build_wave() -> void:
@@ -208,8 +436,6 @@ func _update_presentation() -> void:
 				_splinters.restart()
 		if act == Act.STAGGER and act_time < 0.4:
 			_splinters.restart()
-	if _armor != null:
-		_armor.visible = not armor_broken and exposed_left <= 0.0
 	if _weak_spot != null:
 		_weak_spot.visible = armor_broken or exposed_left > 0.0
 	var wave_t := (act_time - SLAM_IMPACT) / WAVE_TIME
@@ -239,6 +465,8 @@ func _process(delta: float) -> void:
 		act_time += delta
 		exposed_left = maxf(exposed_left - delta, 0.0)
 		_update_presentation()
+	_update_armor_pieces(delta)
+	_update_sauce_surfaces()
 
 
 func wash_armor(delta: float) -> void:
@@ -607,8 +835,6 @@ func _update_death_burst(time: float) -> void:
 		_death_landed = true
 		_splinters.position = Vector3(0.0, -stand_height() + 0.2, 0.8)
 		_splinters.restart()
-	if _armor != null:
-		_armor.hide()
 	var burst_time := maxf(t - 0.12, 0.0)
 	for i in _death_chunks.size():
 		var angle := i * 2.399963
