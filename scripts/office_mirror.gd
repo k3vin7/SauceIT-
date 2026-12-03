@@ -7,10 +7,17 @@ const CAMERA_CLIP := 0.015
 const MIN_RENDER_WIDTH := 576
 const MAX_RENDER_WIDTH := 2304
 const RENDER_WIDTH_STEP := 288
+const IDLE_REFRESH := 1.0 / 30.0
+const SIZE_REFRESH := 0.10
+const EYE_STEP_SQUARED := 0.018 * 0.018
 
 var _reflection: SubViewport
 var _camera: Camera3D
 var _half_size: Vector2
+var _visible_last_frame := false
+var _last_rendered_eye := Vector3.INF
+var _refresh_left := 0.0
+var _size_left := 0.0
 
 
 func _ready() -> void:
@@ -43,7 +50,7 @@ func _ready() -> void:
 	material_override = glass
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var viewer := get_viewport().get_camera_3d()
 	var centre := global_position
 	var frame := global_basis.orthonormalized()
@@ -52,15 +59,26 @@ func _process(_delta: float) -> void:
 	var relative := eye - centre
 	var depth := relative.dot(normal)
 	if viewer == null or depth < 0.05 or relative.length_squared() > MAX_DISTANCE * MAX_DISTANCE:
-		_reflection.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_stop_reflection()
 		return
 	var radius := _half_size.length()
 	for plane in viewer.get_frustum():
 		if plane.distance_to(centre) > radius:
-			_reflection.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			_stop_reflection()
 			return
 
-	_update_render_size(viewer, centre, frame)
+	_size_left -= delta
+	if not _visible_last_frame or _size_left <= 0.0:
+		_update_render_size(viewer, centre, frame)
+		_size_left = SIZE_REFRESH
+	_refresh_left -= delta
+	var moved := _last_rendered_eye.distance_squared_to(eye) > EYE_STEP_SQUARED
+	if _visible_last_frame and not moved and _refresh_left > 0.0:
+		_reflection.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+	_visible_last_frame = true
+	_last_rendered_eye = eye
+	_refresh_left = IDLE_REFRESH if moved else minf(_refresh_left + IDLE_REFRESH, IDLE_REFRESH)
 	# Match the virtual eye's rays to the four edges of the glass. Placing the
 	# near plane just past its face clips the wall behind the virtual camera.
 	var reflected := eye - normal * (depth * 2.0)
@@ -71,6 +89,12 @@ func _process(_delta: float) -> void:
 	var offset := Vector2(relative.dot(frame.x), -relative.dot(frame.y)) * projected
 	_camera.set_frustum(_half_size.y * 2.0 * projected, offset, near, near + 25.0)
 	_reflection.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+
+func _stop_reflection() -> void:
+	if _visible_last_frame:
+		_reflection.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_visible_last_frame = false
 
 
 func _render_size(width: int) -> Vector2i:
@@ -86,7 +110,8 @@ func _update_render_size(viewer: Camera3D, centre: Vector3, frame: Basis) -> voi
 	for corner: Vector3 in corners:
 		if viewer.is_position_behind(corner):
 			# At close grazing angles the projected edge can cross the near plane.
-			_reflection.size = _render_size(MAX_RENDER_WIDTH)
+			if _reflection.size.x != MAX_RENDER_WIDTH:
+				_reflection.size = _render_size(MAX_RENDER_WIDTH)
 			return
 		projected.append(viewer.unproject_position(corner))
 	var viewport := viewer.get_viewport()

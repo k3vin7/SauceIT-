@@ -10,6 +10,7 @@ extends Node3D
 
 ## How close, flat, a player has to stand to the middle of a body to search it.
 const LOOT_REACH := 1.9
+const LOOT_BUCKET_SIZE := 4.0
 const LOOT_TIME := 1.0
 ## What one body gives up: one to five coins, 19% each, and `LOOT_JACKPOT` the
 ## remaining 5% of the time.
@@ -24,6 +25,7 @@ var bodies: Array[TomatinaVictimCorpse] = []
 var positions: Array[Vector3] = []
 var empty_chance := 0.0
 var _looted := {}
+var _loot_buckets: Dictionary[Vector2i, PackedInt32Array] = {}
 var _rng := RandomNumberGenerator.new()
 
 
@@ -72,7 +74,7 @@ func build(art: TomatinaVillageArt) -> void:
 		body.global_transform = Transform3D(orientation, at + Vector3.UP * size.y * 0.5)
 		world._walls.push_back(body)
 		bodies.push_back(body)
-		positions.push_back(at)
+		_add_position(at)
 		# 시체마다 피부와 머리색이 다르다. 번호로 정하므로 모든 화면에서 같은 사람이다.
 		if mesh == null:
 			continue
@@ -114,7 +116,19 @@ func add_fair_guest(view: MeshInstance3D, shapes: Dictionary[Mesh, ConcavePolygo
 	body.lift_stain(.006)
 	world._walls.push_back(body)
 	bodies.push_back(body)
-	positions.push_back(view.global_position)
+	_add_position(view.global_position)
+
+
+func _loot_bucket(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / LOOT_BUCKET_SIZE), floori(at.z / LOOT_BUCKET_SIZE))
+
+
+func _add_position(at: Vector3) -> void:
+	var bucket := _loot_bucket(at)
+	if not _loot_buckets.has(bucket):
+		_loot_buckets[bucket] = PackedInt32Array()
+	_loot_buckets[bucket].push_back(positions.size())
+	positions.push_back(at)
 
 
 func _choose_model(options: Array[String], cast: Array[String], at: Vector3, index: int) -> String:
@@ -161,16 +175,24 @@ func _choose_model(options: Array[String], cast: Array[String], at: Vector3, ind
 func in_reach(at: Vector3, visible_body := Callable()) -> int:
 	var best := -1
 	var best_distance := LOOT_REACH * LOOT_REACH
-	for index in positions.size():
-		if _looted.has(index):
-			continue
-		var offset := positions[index] - at
-		var distance := Vector2(offset.x, offset.z).length_squared()
-		if distance <= best_distance and absf(offset.y) < 2.5:
-			if visible_body.is_valid() and not visible_body.call(index):
+	var low := _loot_bucket(at - Vector3.ONE * LOOT_REACH)
+	var high := _loot_bucket(at + Vector3.ONE * LOOT_REACH)
+	for x in range(low.x, high.x + 1):
+		for z in range(low.y, high.y + 1):
+			var bucket := Vector2i(x, z)
+			if not _loot_buckets.has(bucket):
 				continue
-			best = index
-			best_distance = distance
+			for index in _loot_buckets[bucket]:
+				if _looted.has(index):
+					continue
+				var offset := positions[index] - at
+				var distance := Vector2(offset.x, offset.z).length_squared()
+				if distance > best_distance or (distance == best_distance and index < best) or absf(offset.y) >= 2.5:
+					continue
+				if visible_body.is_valid() and not visible_body.call(index):
+					continue
+				best = index
+				best_distance = distance
 	return best
 
 

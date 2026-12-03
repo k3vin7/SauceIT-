@@ -10,6 +10,8 @@ const FLIGHT_SITES := [
 const WING_COLORS := [Color("#e49b48"), Color("#82a9cb"), Color("#ece0ad")]
 const WING_EDGE := Color("#352a29")
 const SPOT := Color("#f5e4bd")
+const DRAW_DISTANCE := 46.0
+const UPDATE_DISTANCE_SQUARED := (DRAW_DISTANCE + 4.0) ** 2
 
 class Butterfly:
 	var body: Node3D
@@ -65,14 +67,20 @@ func _mesh_part(parent: Node3D, shape: Mesh) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
 	part.mesh = shape
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	part.visibility_range_end = 46.0
+	part.visibility_range_end = DRAW_DISTANCE
 	parent.add_child(part)
 	return part
 
 
 func _process(delta: float) -> void:
 	_time += delta
+	var camera := get_viewport().get_camera_3d()
+	var eye := to_local(camera.global_position) if camera != null else Vector3.INF
 	for animal in _butterflies:
+		# The flight stays within 3 m of its centre. Advance the shared clock
+		# even offscreen, then resume on the current phase when approached.
+		if camera != null and eye.distance_squared_to(animal.center) > UPDATE_DISTANCE_SQUARED:
+			continue
 		var t := _time * animal.pace + animal.phase
 		var radius := 1.45 + 0.26 * sin(t * 0.37)
 		var x := radius * (sin(t) + 0.19 * sin(t * 2.3))

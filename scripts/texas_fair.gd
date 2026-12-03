@@ -14,6 +14,7 @@ const WOODLAND_TINT := Color("#667950")
 const WORLD_SIZE := Vector2(1880.0, 1340.0)
 const WORLD_CENTER := Vector3(20.0, 0.12, 0.0)
 const PAINT_BUCKET_SIZE := 64.0
+const LOAD_BATCH_SIZE := 128
 const REACH := 4.5
 const ALL_MISSIONS := 0b111
 const HUB_SUPPLY := 6
@@ -50,19 +51,54 @@ var _gate: AnimatableBody3D
 var _gate_y := 0.0
 var _prompt: Label3D
 var _paint: Dictionary[String, ShaderMaterial] = {}
+var _art_resources: Dictionary[String, PackedScene] = {}
+var staged_loading := false
+
+
+func prepare_art() -> void:
+	# The dummy renderer shares these mesh handles with the main scene
+	# throughout headless tests. Let it create them on the main thread.
+	if DisplayServer.get_name() == "headless":
+		return
+	for path in [ART_PATH, DRESSING_PATH, SIDE_SPACES_PATH, AFTERMATH_PATH]:
+		if ResourceLoader.has_cached(path):
+			_art_resources[path] = load(path) as PackedScene
+			continue
+		var result := ResourceLoader.load_threaded_request(path, "PackedScene")
+		if result != OK and result != ERR_BUSY:
+			continue
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+			_art_resources[path] = ResourceLoader.load_threaded_get(path) as PackedScene
+
+
+func _art_scene(path: String) -> PackedScene:
+	if _art_resources.has(path):
+		return _art_resources[path]
+	return load(path) as PackedScene
 
 
 func _ready() -> void:
-	var packed := load(ART_PATH) as PackedScene
+	if not staged_loading:
+		build()
+
+
+func build() -> void:
+	var packed := _art_scene(ART_PATH)
 	assert(packed != null, "Texas Fair Blender export could not be loaded.")
 	art = packed.instantiate()
 	add_child(art)
 	for path in [DRESSING_PATH, SIDE_SPACES_PATH, AFTERMATH_PATH]:
-		var section := load(path) as PackedScene
+		var section := _art_scene(path)
 		assert(section != null, "Texas Fair festival asset could not be loaded: %s" % path)
 		art.add_child(section.instantiate())
-	for part in art.find_children("*", "MeshInstance3D", true, false):
-		var piece := part as MeshInstance3D
+	_art_resources.clear()
+	var pieces := art.find_children("*", "MeshInstance3D", true, false)
+	for index in pieces.size():
+		if staged_loading and index > 0 and index % LOAD_BATCH_SIZE == 0:
+			await get_tree().process_frame
+		var piece := pieces[index] as MeshInstance3D
 		if piece.name == &"PaintGroundSurface":
 			for vertex in piece.mesh.get_faces():
 				_ground_faces.push_back(piece.to_global(vertex))
@@ -90,7 +126,7 @@ func _ready() -> void:
 		piece.visible = false
 	_ground_buckets = _index_paint_faces(_ground_faces)
 	_raised_buckets = _index_paint_faces(_raised_faces)
-	_build_authored_surfaces()
+	await _build_authored_surfaces()
 	var butterflies := FAIR_BUTTERFLIES.new()
 	butterflies.name = "EntranceButterflies"
 	add_child(butterflies)
@@ -141,6 +177,8 @@ func _build_authored_surfaces() -> void:
 	_floor_splats = data.floor_splats
 	var boxes: PackedFloat32Array = data.boxes
 	for offset in range(0, boxes.size(), 8):
+		if staged_loading and offset > 0 and offset % (8 * LOAD_BATCH_SIZE) == 0:
+			await get_tree().process_frame
 		var at := Vector3(boxes[offset], boxes[offset + 1], boxes[offset + 2])
 		var dimensions := Vector3(boxes[offset + 3], boxes[offset + 4], boxes[offset + 5])
 		_add_paint_target(self, at, dimensions, boxes[offset + 6], boxes[offset + 7] > 0.5)
@@ -148,7 +186,11 @@ func _build_authored_surfaces() -> void:
 	var meshes := payload.decompress_dynamic(32 * 1024 * 1024, FileAccess.COMPRESSION_DEFLATE).to_float32_array()
 	assert(not meshes.is_empty(), "Missing the authored Texas Fair prop collision meshes")
 	var cursor := 0
+	var mesh_index := 0
 	while cursor < meshes.size():
+		if staged_loading and mesh_index > 0 and mesh_index % LOAD_BATCH_SIZE == 0:
+			await get_tree().process_frame
+		mesh_index += 1
 		var solid := meshes[cursor] > 0.5
 		var count := int(meshes[cursor + 1])
 		cursor += 2
@@ -191,6 +233,8 @@ func seed_floor_stains(floor: FloorContamination) -> void:
 	# including any cells washed by a player.
 	const STRIDE := 7
 	for offset in range(0, _floor_splats.size(), STRIDE):
+		if staged_loading and offset > 0 and offset % (STRIDE * LOAD_BATCH_SIZE) == 0:
+			await get_tree().process_frame
 		var at := Vector3(_floor_splats[offset], _floor_splats[offset + 1], _floor_splats[offset + 2])
 		var sauce := int(_floor_splats[offset + 3])
 		var brush := int(_floor_splats[offset + 4])
@@ -286,12 +330,22 @@ func _paint_tile(region: Rect2, origin: Vector3, faces: PackedVector3Array,
 		var high := pa.max(pb).max(pc)
 		if not world_bounds.intersects(Rect2(low, high - low)):
 			continue
-		var projected := PackedVector2Array([pa, pb, pc])
 		var surf_normal := (b - a).cross(c - a).normalized()
 		if absf(surf_normal.y) < 0.1:
 			continue
 		if surf_normal.y < 0.0:
 			surf_normal = -surf_normal
+		# An interior triangle needs neither polygon clipping nor triangulation.
+		if low.x >= world_bounds.position.x and low.y >= world_bounds.position.y \
+				and high.x <= world_bounds.end.x and high.y <= world_bounds.end.y:
+			var points := [a, b, c] if (pb - pa).cross(pc - pa) > 0.0 else [a, c, b]
+			for point: Vector3 in points:
+				surface.set_normal(surf_normal)
+				surface.set_uv((Vector2(point.x, point.z) - world_bounds.position) / world_bounds.size)
+				surface.add_vertex(point + Vector3.UP * lift - origin)
+			has_faces = true
+			continue
+		var projected := PackedVector2Array([pa, pb, pc])
 		for patch: PackedVector2Array in Geometry2D.intersect_polygons(projected, border):
 			for index in Geometry2D.triangulate_polygon(patch):
 				var point := patch[index]

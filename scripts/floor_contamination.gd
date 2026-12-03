@@ -76,6 +76,8 @@ var _batch_slots_by_tile := PackedByteArray()
 var _clean_batch_materials: Dictionary[int, ShaderMaterial] = {}
 var _festival_before_attack := false
 var _painted_tiles: Dictionary[int, MeshInstance3D] = {}
+const SPARSE_TILE_MESH_CACHE_SIZE := 32
+var _recent_tile_meshes: Dictionary[int, Mesh] = {}
 
 
 func _ready() -> void:
@@ -245,6 +247,7 @@ func _to_grid(world_position: Vector3) -> Vector2:
 
 
 func _rebuild_floor() -> void:
+	_recent_tile_meshes.clear()
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
@@ -371,7 +374,12 @@ func _on_tile_paint_changed(index: int, has_paint: bool) -> void:
 func _update_sparse_tile(index: int, has_paint: bool) -> void:
 	if not has_paint:
 		if _painted_tiles.has(index):
-			_painted_tiles[index].queue_free()
+			var old := _painted_tiles[index] as MeshInstance3D
+			if ground_layer_mesh.is_valid() or raised_layer_mesh.is_valid():
+				if _recent_tile_meshes.size() >= SPARSE_TILE_MESH_CACHE_SIZE:
+					_recent_tile_meshes.erase(_recent_tile_meshes.keys()[0])
+				_recent_tile_meshes[index] = old.mesh
+			old.queue_free()
 			_painted_tiles.erase(index)
 		return
 	var region := grid.tile_region(index)
@@ -381,7 +389,11 @@ func _update_sparse_tile(index: int, has_paint: bool) -> void:
 	var quad := MeshInstance3D.new()
 	var layer_mesh := raised_layer_mesh if raised else ground_layer_mesh
 	if layer_mesh.is_valid():
-		quad.mesh = layer_mesh.call(region, global_position)
+		if _recent_tile_meshes.has(index):
+			quad.mesh = _recent_tile_meshes[index]
+			_recent_tile_meshes.erase(index)
+		else:
+			quad.mesh = layer_mesh.call(region, global_position)
 	else:
 		var patch := PlaneMesh.new()
 		patch.size = region.size

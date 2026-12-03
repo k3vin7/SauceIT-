@@ -1159,6 +1159,7 @@ var _shadow_material: Material
 var _camera: Camera3D
 var _floor: FloorContamination
 var _walls: Array[ContaminableObject] = []
+var _wall_indices: Dictionary[int, int] = {}
 var _enemies: Array[MayoEnemy] = []
 const DORMANT_GRUNT_CELL_SIZE := 24.0
 var _active_tomatina_enemies: Dictionary[int, bool] = {}
@@ -1652,7 +1653,7 @@ func _ready() -> void:
 		_capture_mouse()
 	_floor.configure(grid_cell_size, contamination_brush_radius)
 	if is_instance_valid(_texas_fair):
-		_texas_fair.seed_floor_stains(_floor)
+		await _texas_fair.seed_floor_stains(_floor)
 	for wall in _walls:
 		wall.configure(grid_cell_size, contamination_brush_radius)
 	_update_camera()
@@ -3359,6 +3360,7 @@ func _build_world() -> void:
 		_texas_fair.name = "TexasFair"
 		_texas_fair.paint_cell_size = grid_cell_size
 		_texas_fair.paint_brush_radius = contamination_brush_radius
+		_texas_fair.staged_loading = staged_loading
 	_floor = FloorScript.new()
 	_floor.name = "FloorContamination"
 	# 연습장의 바닥은 사무실 바닥 위에 소스 자국만 얹는다.
@@ -3402,6 +3404,9 @@ func _build_world() -> void:
 		await _build_tomatina()
 	elif map_kind == MapKind.TEXAS_FAIR:
 		add_child(_texas_fair)
+		if staged_loading:
+			await _texas_fair.prepare_art()
+			await _texas_fair.build()
 		_walls.append_array(_texas_fair.paint_targets)
 		_refill_stations.append_array(_texas_fair.refill_stations)
 		_victims = TomatinaVictims.new()
@@ -3413,8 +3418,10 @@ func _build_world() -> void:
 		# Exported names have zero-padded IDs. Use them for the same ordering on every peer.
 		guests.sort_custom(func(a: Node, b: Node) -> bool: return String(a.name) < String(b.name))
 		var shapes: Dictionary[Mesh, ConcavePolygonShape3D] = {}
-		for guest: MeshInstance3D in guests:
-			_victims.add_fair_guest(guest, shapes)
+		for index in guests.size():
+			if staged_loading and index > 0 and index % TexasFair.LOAD_BATCH_SIZE == 0:
+				await get_tree().process_frame
+			_victims.add_fair_guest(guests[index] as MeshInstance3D, shapes)
 	else:
 		_build_street()
 		if stage_mode:
@@ -9505,7 +9512,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 			brush = ContaminationGrid.stroke_brush(wall.paint_tangent(hit_normal, impact_direction.normalized()))
 		brush = wall.position_brush(hit_position, hit_normal, brush)
 		var splat := wall.paint_mayo(hit_position, hit_normal, sauce, brush)
-		var index := _walls.find(wall)
+		var index := _wall_index(wall)
 		if splat.x < 0 or index < 0:
 			return
 		_pending_splats.append_array(PackedInt32Array([
@@ -10210,13 +10217,21 @@ func painted_grid_snapshot() -> Array:
 func apply_grid_snapshot_part(index: int, cells: PackedByteArray) -> bool:
 	if index == 0:
 		return _floor.restore_cells(cells)
-	var cursor := 1
-	for wall in _walls:
-		for face in wall.face_count():
-			if cursor == index:
-				return wall.restore_cells(face, cells)
-			cursor += 1
-	return false
+	if index < 0:
+		return false
+	var address := index - 1
+	var wall_index := address / FACES_PER_WALL
+	return wall_index < _walls.size() and _walls[wall_index].restore_cells(address % FACES_PER_WALL, cells)
+
+
+func _wall_index(wall: ContaminableObject) -> int:
+	var id := wall.get_instance_id()
+	var index := _wall_indices.get(id, -1) as int
+	if index < 0 or index >= _walls.size() or _walls[index] != wall:
+		index = _walls.find(wall)
+		if index >= 0:
+			_wall_indices[id] = index
+	return index
 
 
 ## A body's stain, for a peer joining a session that is already messy. Bodies
@@ -12374,7 +12389,7 @@ func _wash_hose_surface(hit: Dictionary) -> void:
 	if wall != null:
 		if wall.painted_cell_count() == 0:
 			return
-		var index := _walls.find(wall)
+		var index := _wall_index(wall)
 		if index >= 0:
 			var washed := wall.wash_at(hit.position, hit.normal, HOSE_WALL_WASH_RADIUS)
 			if washed.x >= 0:

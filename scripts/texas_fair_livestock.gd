@@ -23,6 +23,7 @@ const PENS := {
 const WALK_SPEED := {"Cow": 1.13, "Pig": 1.08, "Chicken": 0.84}
 const FORAGE_TIME := {"Cow": 2.7, "Pig": 2.1, "Chicken": 1.45}
 const TURN_TIME := 0.42
+const ANIMATE_DISTANCE_SQUARED := 135.0 ** 2
 
 class Animal:
 	var model: Node3D
@@ -71,7 +72,14 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_elapsed += delta
+	var camera := get_viewport().get_camera_3d()
+	var eye := to_local(camera.global_position) if camera != null else Vector3.INF
 	for animal in _animals:
+		var near := camera == null or eye.distance_squared_to(animal.model.position) <= ANIMATE_DISTANCE_SQUARED
+		if animal.player.active != near:
+			animal.player.active = near
+		if not near:
+			continue
 		_place(animal)
 
 

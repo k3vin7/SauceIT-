@@ -1108,12 +1108,18 @@ func _probe_victim_hose(scene) -> void:
 			var query := PhysicsRayQueryParameters3D.create(from, from - Vector3.UP * (body.size.y + 3.0),
 				scene.CORPSE_LAYER)
 			var sauce: Dictionary = {}
-			for across in [0.0, -0.18, 0.18, -0.34, 0.34]:
-				anchor.x = bounds.get_center().x + across * bounds.size.x
-				from = body._view.to_global(Vector3(anchor.x, body.size.y + 2.0, anchor.y))
-				query.from = from
-				query.to = from - Vector3.UP * (body.size.y + 3.0)
-				sauce = scene.cast_sauce_ray(space, query)
+			# The legs can cross or curl away from the nominal sample line.
+			# Stay in the same half of the pose, but sample nearby rows too.
+			for row in [depth, depth * .7, depth * 1.3]:
+				anchor.y = bounds.get_center().z + row * bounds.size.z
+				for across in [0.0, -0.18, 0.18, -0.34, 0.34, -0.46, 0.46]:
+					anchor.x = bounds.get_center().x + across * bounds.size.x
+					from = body._view.to_global(Vector3(anchor.x, body.size.y + 2.0, anchor.y))
+					query.from = from
+					query.to = from - Vector3.UP * (body.size.y + 3.0)
+					sauce = scene.cast_sauce_ray(space, query)
+					if sauce.get("collider") == body:
+						break
 				if sauce.get("collider") == body:
 					break
 			if sauce.get("collider") != body:
