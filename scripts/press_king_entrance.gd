@@ -12,6 +12,9 @@ const RETURN_START := 5.0
 const RETURN_CUT := 5.55
 const BREACH_FRONTAGE := ["BoundaryWall", "UrbanUpperShutters", "UrbanUpperCasements",
 	"FacadeWindow", "FacadeLantern", "FacadePots", "TrimStone", "FestivalFront"]
+## The world's corpse layer: the sauce finds it, bodies walk through it.
+const SAUCE_ONLY_LAYER := 2
+
 var world
 var active := false
 var played := false
@@ -70,7 +73,28 @@ func _box(parent: Node3D, at: Vector3, size: Vector3, material: Material) -> Mes
 	mesh.material_override = material
 	mesh.position = at
 	parent.add_child(mesh)
+	# The facade stands a few centimetres proud of the street wall the sauce
+	# would otherwise stop on, hidden behind it; each piece takes its own stain
+	# on the sauce-only layer and carries it as it flies.
+	var stain := ContaminableObject.new()
+	stain.name = "FacadeSauce"
+	stain.size = size
+	stain.paint_only = true
+	stain.lazy_paint = true
+	stain.collision_layer = SAUCE_ONLY_LAYER
+	stain.collision_mask = 0
+	mesh.add_child(stain)
 	return mesh
+
+
+## The plaster skin and its windows go with the breach; so must their stains'
+## colliders, or the sauce would stop on an unseen wall.
+func _show_house_front(shown: bool) -> void:
+	for piece: MeshInstance3D in wall_skins + house_details:
+		piece.visible = shown
+		for stain in piece.get_children():
+			if stain is ContaminableObject:
+				(stain as ContaminableObject).collision_layer = SAUCE_ONLY_LAYER if shown else 0
 
 func _material(color: Color, weathered := false, masonry := false) -> ShaderMaterial:
 	var result := ShaderMaterial.new()
@@ -247,10 +271,7 @@ func present(t: float) -> void:
 	if t >= BREAK_TIME:
 		if not actor.visible:
 			_remove_old_wall()
-			for skin in wall_skins:
-				skin.hide()
-			for detail in house_details:
-				detail.hide()
+			_show_house_front(false)
 			actor.show()
 			rig.play(&"Walk")
 			dust.restart()
@@ -332,10 +353,7 @@ func reset_intro() -> void:
 	for i in chunks.size():
 		chunks[i].position = chunk_rests[i]
 		chunks[i].rotation = Vector3.ZERO
-	for skin in wall_skins:
-		skin.show()
-	for detail in house_details:
-		detail.show()
+	_show_house_front(true)
 
 
 func spawn_point() -> Vector3:
@@ -346,10 +364,7 @@ func restore_breached() -> void:
 		return
 	played = true
 	_remove_old_wall()
-	for skin in wall_skins:
-		skin.hide()
-	for detail in house_details:
-		detail.hide()
+	_show_house_front(false)
 	for i in chunks.size():
 		chunks[i].position = chunk_rests[i] + Vector3(4.0 + i%5,0,(float(i%6)-2.5)*1.7)
 		chunks[i].position.y = 0.18

@@ -49,6 +49,7 @@ func configure(owner_world) -> void:
 	_build_facade()
 	facade.rotation.y = -PI*.5
 	_build_physical_wall()
+	world._register_paint_surfaces(facade)
 	_build_titles()
 	title.text = "소방차 도착"
 	subtitle.text = "생존 팀원과 집결한 뒤 [E] 탑승"
@@ -63,6 +64,8 @@ func configure(owner_world) -> void:
 	shape.size = Vector3(sealed_wall_span,6.8,bay.size.y)
 	collider.shape = shape
 	barrier.add_child(collider)
+	# Only bars the lane; what the sauce meets is the masonry drawn in front.
+	barrier.set_meta(&"sauce_pass_through", true)
 	truck_body = ContaminableObject.new()
 	truck_body.name = "ExtractionTruckBody"
 	truck_body.size = TomatinaMap.fire_truck_box().size
@@ -583,6 +586,10 @@ func _build_physical_wall() -> void:
 		shape.size = (mesh.mesh as BoxMesh).size
 		collider.shape = shape
 		body.add_child(collider)
+		# A rigid body cannot carry the wall grids itself. The brick's mesh came
+		# with a stain box of the same size (`_box`), which falls with it; a ray
+		# that meets the brick first hands the splat to that box.
+		body.set_meta(&"sauce_paint_proxy", mesh.get_node("FacadeSauce"))
 		wall_bodies.append(body)
 
 func _physics_process(delta: float) -> void:

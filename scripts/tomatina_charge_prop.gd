@@ -11,6 +11,8 @@ var truck: bool
 var station := -1
 var drop_stations: Array[int] = []
 var slot_fills: Array[StaticBody3D] = []
+## The stain on the prop's art (`_paint_tomatina_prop_art`); gone with the prop.
+var paint: StaticBody3D
 var nav_cells: Array[Vector2i] = []
 var broken := false
 var drop_points := PackedVector3Array()
@@ -34,6 +36,8 @@ func set_intact(intact: bool) -> void:
 	wall.collision_layer = 1 if intact else 0
 	for slot in slot_fills:
 		slot.collision_layer = wall.collision_layer
+	if paint != null:
+		paint.collision_layer = world.CORPSE_LAYER if intact else 0
 
 
 func animate_break(direction: Vector3, animated: bool) -> void:

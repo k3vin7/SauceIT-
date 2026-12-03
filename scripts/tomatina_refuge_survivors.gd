@@ -158,7 +158,6 @@ var people: Array[Survivor] = []
 var _room_people: Dictionary[int, PackedInt32Array] = {}
 var _no_survivors := PackedInt32Array()
 var _bench_meshes: Array[ArrayMesh] = [null, null]
-var _bench_shape := BoxShape3D.new()
 var _nearby: Array[Survivor] = []
 var _nearby_clock := 0.0
 var claimed_rooms := 0
@@ -173,10 +172,6 @@ var _pending_thanks := false
 var _active := -1
 var _page := 0
 var _seconds := 0.0
-
-
-func _ready() -> void:
-	_bench_shape.size = BENCH_SIZE
 
 
 func build_room(room: Rect2i, index: int) -> void:
@@ -248,13 +243,16 @@ func _build_recovery_seat(survivor: Survivor, side: int) -> void:
 	visual.name = "RecoverySeat"
 	visual.mesh = _bench_meshes[variant]
 	survivor.add_child(visual)
-	var body := StaticBody3D.new()
-	body.collision_mask = 0
+	var body := REFUGE.paint_box(BENCH_SIZE)
+	body.name = "RecoverySeatSauce"
 	body.position = BENCH_CENTRE
-	var shape := CollisionShape3D.new()
-	shape.shape = _bench_shape
-	body.add_child(shape)
+	body.cell_size = world.grid_cell_size
+	body.brush_radius = world.contamination_brush_radius
 	survivor.add_child(body)
+	# Same build order on every peer, so the index is the splat's address.
+	world._walls.push_back(body)
+	# The back rest and the kit on the seat rise above the box.
+	world._add_mesh_paint(visual)
 
 
 static func _bake_bench(kit_x: float) -> ArrayMesh:

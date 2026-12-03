@@ -4,6 +4,7 @@ const StreamVisualScript := preload("res://scripts/stream_visual.gd")
 const FloorScript := preload("res://scripts/floor_contamination.gd")
 const PlayerScript := preload("res://scripts/player_controller.gd")
 const WallScript := preload("res://scripts/contaminable_object.gd")
+const MeshPaintScript := preload("res://scripts/texas_fair_paint_mesh.gd")
 const CrosshairScript := preload("res://scripts/crosshair.gd")
 const NetPanelScript := preload("res://scripts/net_panel.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
@@ -5316,6 +5317,8 @@ func _fill_narrow_slots(props: Array, charge_props := {}) -> void:
 				block_at.y = (bottom + top) * 0.5
 				var body := StaticBody3D.new()
 				body.name = "SlotFill%03d" % filled
+				# Nothing is drawn here: the sauce falls on into the slot.
+				body.set_meta(&"sauce_pass_through", true)
 				var collision := CollisionShape3D.new()
 				var shape := BoxShape3D.new()
 				shape.size = block_size
@@ -5780,13 +5783,26 @@ var _tomatina_map_nodes: Node3D
 ## 노드 맵의 그림을 월드에 붙인다. 아트 조각은 모델별 MultiMesh로 다시 묶어(원래와 같은
 ## "TomatinaVillageArt" 묶음) 그리고, 장식 줄·모닥불·안내판 같은 나머지 노드는 그대로 둔다.
 ## 설계용 노드(바닥 칸, 적, 쓰러진 사람, 경로)는 이미 읽었으므로 버린다.
-func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary) -> void:
+func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
+		prop_walls := {}) -> void:
 	var map := _tomatina_map_nodes
 	var prop_art := {}
 	for box in charge_props:
 		var path: NodePath = box.get("node_path", NodePath())
 		if not path.is_empty():
 			prop_art[map.get_node(path)] = charge_props[box]
+	# Each prop's art, as the code map's `prop_placements` gives it.
+	var placements := {}
+	for box in prop_walls:
+		var path: NodePath = box.get("node_path", NodePath())
+		var prop := map.get_node_or_null(path) if not path.is_empty() else null
+		if prop == null:
+			continue
+		var drawn := []
+		for piece in prop.find_children("*", "", true, false):
+			if piece is TomatinaArtPiece:
+				drawn.append([piece.model, TomatinaAuthoredMap.relative_transform(piece, map)])
+		placements[box] = drawn
 	for pruned in ["Floor", "Enemies", "Victims", "Routes", "Spawns"]:
 		var node := map.get_node_or_null(pruned)
 		if node != null:
@@ -5818,6 +5834,49 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary)
 	for fire in map.find_children("Fire", "Node3D", true, false):
 		if fire.is_in_group("tomatina_fire"):
 			fire.reparent(self)
+	_paint_tomatina_village(art, charge_props, prop_walls, placements)
+
+
+## A prop's box is only its footprint for walking: with the village art drawn
+## over it, the box shows no stain (a barrel or a stall is not a box, and quads
+## on the box would float). The stain goes on the art's own triangles instead,
+## and the sauce passes through the box to reach them -- or whatever is behind,
+## where the art leaves a gap. A breakable prop carries its surface with it.
+##
+## The merged house fronts and the bunting had no collider of their own either:
+## balconies, cornices, upper storeys and flags took no sauce.
+## `placements`: per prop box, [model, world transform] of each art piece.
+func _paint_tomatina_village(art: TomatinaVillageArt, charge_props: Dictionary,
+		prop_walls: Dictionary, placements: Dictionary) -> void:
+	var village := get_node_or_null("TomatinaVillageArt")
+	if village != null:
+		for frontage in village.get_children():
+			if frontage is MeshInstance3D and String(frontage.name).begins_with("StreetFrontage_"):
+				_add_mesh_paint(frontage)
+	var bunting := get_node_or_null("FestivalBunting") as Node3D
+	if bunting != null:
+		_add_mesh_paint(bunting)
+	for box in prop_walls:
+		if not placements.has(box):
+			continue
+		var prop_holder := charge_props.get(box) as Node3D
+		var into := Transform3D.IDENTITY
+		if prop_holder != null:
+			into = prop_holder.global_transform.affine_inverse()
+		var points := PackedVector3Array()
+		for drawn in placements[box]:
+			var mesh := art.kit_mesh(drawn[0])
+			if mesh == null:
+				continue
+			var placement: Transform3D = into * (drawn[1] as Transform3D)
+			for point in mesh.get_faces():
+				points.append(placement * point)
+		var paint := _mesh_paint_from(points, prop_holder if prop_holder != null else self)
+		if paint == null:
+			continue
+		(prop_walls[box] as Node).set_meta(&"sauce_pass_through", true)
+		if prop_holder != null:
+			prop_holder.paint = paint
 
 
 func _build_tomatina_arcade_solids(has_art: bool) -> void:
@@ -5860,6 +5919,7 @@ func _build_tomatina() -> void:
 	var parked_trucks := TomatinaMap.parked_trucks()
 	var truck := TomatinaMap.fire_truck_box()
 	var charge_props := {}
+	var prop_walls := {}
 	if not practice_range:
 		_build_tomatina_boundary_guard()
 	for box in TomatinaMap.boundary_boxes():
@@ -5883,6 +5943,7 @@ func _build_tomatina() -> void:
 			continue
 		_create_wall("Prop%02d_%s" % [_walls.size(), box["name"]], box["position"],
 			box["size"], box["color"], not has_art, false, 0.14)
+		prop_walls[box] = _walls[-1]
 		var supply := TomatinaMap.is_supply_prop(box)
 		if supply:
 			_add_tomatina_supply(box)
@@ -5897,9 +5958,10 @@ func _build_tomatina() -> void:
 	if TomatinaMap.street_profile_enabled():
 		_build_tomatina_arcade_solids(has_art)
 	if has_art and _tomatina_map_nodes != null:
-		_attach_tomatina_map_art(_tomatina_art, charge_props)
+		_attach_tomatina_map_art(_tomatina_art, charge_props, prop_walls)
 	elif has_art:
 		_tomatina_art.build(self, debris, parked_trucks, truck, charge_props)
+		_paint_tomatina_village(_tomatina_art, charge_props, prop_walls, _tomatina_art.prop_placements)
 	if _tomatina_map_nodes != null and not _tomatina_map_nodes.is_inside_tree():
 		_tomatina_map_nodes.free()
 		_tomatina_map_nodes = null
@@ -5927,6 +5989,7 @@ func _build_tomatina() -> void:
 		refuge.name = "Refuge%d" % room
 		add_child(refuge)
 		refuge.build(TomatinaMap.safe_rooms()[room], room)
+		_register_paint_surfaces(refuge)
 		_refuge_doors.append_array(refuge.doors)
 		_build_refuge_shower(room)
 		_refuge_survivors.build_room(TomatinaMap.safe_rooms()[room], room)
@@ -5936,6 +5999,7 @@ func _build_tomatina() -> void:
 	_boss_entrance = load("res://scripts/press_king_entrance.gd").new()
 	add_child(_boss_entrance)
 	_boss_entrance.configure(self)
+	_register_paint_surfaces(_boss_entrance)
 	var siren := TomatinaMap.at_cell(TomatinaMap.siren_cell())
 	_siren_zone = Rect2(Vector2(siren.x, siren.z) - Vector2.ONE * 1.7, Vector2.ONE * 3.4)
 	_build_zone_marker("Siren", _siren_zone, Color(1.0, 0.74, 0.18, 0.55))
@@ -5946,6 +6010,7 @@ func _build_tomatina() -> void:
 	_pump_generator.name = "PumpGenerator"
 	_pump_generator.position = siren
 	add_child(_pump_generator)
+	_add_mesh_paint(_pump_generator)
 	var label := Label3D.new()
 	label.text = "발전기"
 	_siren_label = label
@@ -6013,7 +6078,7 @@ func _build_tomatina_route_signs() -> void:
 	# 노드 맵은 안내판·표지를 Art/Signs 노드로 가지고 있다.
 	if _tomatina_map_nodes != null:
 		return
-	TomatinaVillageArt.build_plaza_waymarks(self)
+	_register_paint_surfaces(TomatinaVillageArt.build_plaza_waymarks(self))
 	var signage := Node3D.new()
 	signage.name = "TomatinaRouteSigns"
 	add_child(signage)
@@ -6441,6 +6506,76 @@ func _oriented_size(facing: Vector3, width: float, height: float, depth: float) 
 	if absf(facing.x) > 0.5:
 		return Vector3(depth, height, width)
 	return Vector3(width, height, depth)
+
+
+## Gives every `ContaminableObject` under `holder` the world's cell and brush and
+## adds it to `_walls`, in tree order -- the same on every peer, so the index is
+## what a splat on it is sent as.
+func _register_paint_surfaces(holder: Node) -> void:
+	var stack: Array[Node] = [holder]
+	while not stack.is_empty():
+		var node: Node = stack.pop_front()
+		if node is ContaminableObject:
+			(node as ContaminableObject).configure(grid_cell_size, contamination_brush_radius)
+			_walls.push_back(node)
+			continue
+		stack.append_array(node.get_children())
+
+
+## A sauce-only surface cut from the drawn triangles of every mesh under
+## `holder`, for a prop that has no collider of its own: the stain follows the
+## model instead of a box around it, and bodies still walk through it.
+func _add_mesh_paint(holder: Node3D) -> ContaminableObject:
+	var into_holder := holder.global_transform.affine_inverse()
+	var points := PackedVector3Array()
+	var views: Array[Node] = holder.find_children("*", "MeshInstance3D", true, false)
+	if holder is MeshInstance3D:
+		views.push_front(holder)
+	for view: MeshInstance3D in views:
+		if view.mesh == null or not view.is_visible_in_tree():
+			continue
+		var placement := into_holder * view.global_transform
+		for point in view.mesh.get_faces():
+			points.append(placement * point)
+	return _mesh_paint_from(points, holder)
+
+
+## `_add_mesh_paint` on each drawn piece under `root` separately, for art whose
+## pieces move on their own (doors that swing, panels that burst off): every
+## stain rides on its piece.
+func _add_mesh_paint_each(root: Node3D) -> void:
+	for view: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		if view.get_parent() is MeshInstance3D or view.get_parent() is ContaminableObject:
+			continue
+		_add_mesh_paint(view)
+
+
+## The sauce-only surface for `points` (triangles in `parent`'s space), added
+## under `parent` and to `_walls` for sync. Null when there are no triangles.
+func _mesh_paint_from(points: PackedVector3Array, parent: Node3D) -> ContaminableObject:
+	if points.is_empty():
+		return null
+	var low := Vector3.INF
+	var high := -Vector3.INF
+	for point in points:
+		low = low.min(point)
+		high = high.max(point)
+	var target = MeshPaintScript.new()
+	target.name = "MeshSauce"
+	target.position = (low + high) * 0.5
+	target.size = (high - low).max(Vector3.ONE * 0.05) + Vector3.ONE * 0.002
+	for i in points.size():
+		points[i] -= target.position
+	target.triangles = points
+	target.paint_only = true
+	target.lazy_paint = true
+	target.collision_layer = CORPSE_LAYER
+	target.collision_mask = 0
+	target.cell_size = grid_cell_size
+	target.brush_radius = contamination_brush_radius
+	parent.add_child(target)
+	_walls.push_back(target)
+	return target
 
 
 ## A `ContaminableObject` under `holder`, sharing the world's cell and brush.
@@ -8145,6 +8280,8 @@ func _build_street_breakout(enemy: MayoEnemy, tag: StringName, leg: int) -> void
 		_create_wall("MarketShutter", sill + Vector3.UP * (size.y * 0.5), size, Color("725045"), true, true)
 	add_child(breakout)
 	breakout.build(enemy, _walls.back(), cab, _tomatina_art)
+	# The panels stand proud of the boxes and burst off with the monster.
+	_add_mesh_paint_each(breakout)
 	_street_breakouts.append(breakout)
 
 
@@ -9111,10 +9248,17 @@ func cast_sauce_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryPara
 		query.collision_mask |= PressKing.SAUCE_SURFACE_LAYER
 	var hit := space.intersect_ray(query)
 	var skipped_areas := false
-	while not hit.is_empty() and hit.collider is Area3D:
-		var area := hit.collider as Area3D
-		var wearer := area.get_meta("visor_player", null) as MayoPlayer
-		if is_instance_valid(wearer) and (query.to - query.from).dot(area.global_basis.z) > 0.0:
+	# Areas, and unseen blockers (`sauce_pass_through`) that only keep bodies out
+	# of a gap: the sauce goes on to whatever is actually drawn behind them.
+	while not hit.is_empty() and (hit.collider is Area3D \
+			or (is_instance_valid(hit.collider) and (hit.collider as Object).has_meta(&"sauce_pass_through"))):
+		var area := hit.collider as CollisionObject3D
+		# `get_meta` with a null default still reports a missing key.
+		var wearer: MayoPlayer = null
+		if area.has_meta("visor_player"):
+			wearer = area.get_meta("visor_player") as MayoPlayer
+		if area is Area3D and is_instance_valid(wearer) \
+				and (query.to - query.from).dot(area.global_basis.z) > 0.0:
 			hit.collider = wearer
 			break
 		var excluded := query.exclude
@@ -9124,6 +9268,13 @@ func cast_sauce_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryPara
 		excluded.append(area.get_rid())
 		query.exclude = excluded
 		hit = space.intersect_ray(query)
+	# A collider whose shape is not the drawn surface (a door blocker, a brick
+	# that falls later) hands the stain to the surface it stands for.
+	if not hit.is_empty() and is_instance_valid(hit.collider) \
+			and (hit.collider as Object).has_meta(&"sauce_paint_proxy"):
+		var proxy := (hit.collider as Object).get_meta(&"sauce_paint_proxy") as ContaminableObject
+		if is_instance_valid(proxy):
+			hit.collider = proxy
 	if skipped_areas or precision:
 		query.exclude = original_exclusions
 	if precision:
@@ -12657,6 +12808,8 @@ func _build_hose_stand(slot: int, at: Vector3) -> void:
 	cap.bottom_radius = 0.2
 	cap.height = 0.1
 	_hose_part(stand, cap, brass, Vector3(0.0, 1.12, 0.0))
+	# Before the nozzle goes on: it is lifted off the stand and carried away.
+	_add_mesh_paint(stand)
 	var anchor := Marker3D.new()
 	anchor.name = "Anchor"
 	anchor.position = Vector3(0.0, 1.0, 0.0)

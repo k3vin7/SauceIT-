@@ -67,7 +67,8 @@ static func configure_pavement(floor_body: FloorContamination) -> void:
 	floor_body.pavement_bounds = Rect2(Vector2(corner.x, corner.z), Vector2(bounds.size) * StreetMap.CELL)
 
 
-static func build_plaza_waymarks(parent: Node3D) -> void:
+## Returns the root so the world can register the plaques' sauce boxes.
+static func build_plaza_waymarks(parent: Node3D) -> Node3D:
 	var root := Node3D.new()
 	root.name = "PlazaWaymarks"
 	parent.add_child(root)
@@ -98,6 +99,17 @@ static func build_plaza_waymarks(parent: Node3D) -> void:
 		face.mesh = tile
 		face.position.z = 0.063
 		plaque.add_child(face)
+		# The plaque stands proud of the wall; without its own box the sauce
+		# lands on the wall behind it and is hidden.
+		var stain := ContaminableObject.new()
+		stain.name = "WaymarkSauce"
+		stain.size = Vector3(1.48, 0.51, 0.136)
+		stain.position.z = 0.013
+		stain.paint_only = true
+		stain.lazy_paint = true
+		stain.collision_layer = 2
+		stain.collision_mask = 0
+		plaque.add_child(stain)
 
 		var lettering := Label3D.new()
 		lettering.text = entry[2]
@@ -107,6 +119,12 @@ static func build_plaza_waymarks(parent: Node3D) -> void:
 		lettering.outline_size = 0
 		lettering.modulate = Color("e7d7b1")
 		plaque.add_child(lettering)
+	return root
+
+
+## The kit's mesh for a model name, or null.
+func kit_mesh(model: String) -> Mesh:
+	return _meshes.get(model) as Mesh
 
 
 func load_kit() -> bool:
@@ -150,7 +168,9 @@ func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dicti
 		var box := debris[index]
 		record_tag = "debris:%d" % index
 		_prop_art_parent = prop_art.get(box)
+		_capture_prop(box)
 		_add_debris(box)
+		_capture = null
 		_prop_art_parent = null
 		if box["name"] == "RefugeBrazier":
 			var centre: Vector3 = box["position"]
@@ -159,7 +179,9 @@ func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dicti
 	for index in parked_trucks.size():
 		record_tag = "parked:%d" % index
 		_prop_art_parent = prop_art.get(parked_trucks[index])
+		_capture_prop(parked_trucks[index])
 		_add_debris(parked_trucks[index])
+		_capture = null
 		_prop_art_parent = null
 	for index in TomatinaMap.safe_rooms().size():
 		record_tag = "room:%d" % index
@@ -167,6 +189,17 @@ func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dicti
 	record_tag = "landmark"
 	_place("Church", TomatinaMap.at_cell(Vector2(36.5, 20.6)), Vector3.BACK, Vector3(17, 15, 9))
 	emit_batches(parent)
+
+
+## Per prop box, the [model, world transform] of each art piece drawn for it,
+## so the world can lay the prop's stain on the art itself.
+var prop_placements := {}
+var _capture = null
+
+
+func _capture_prop(box: Dictionary) -> void:
+	_capture = []
+	prop_placements[box] = _capture
 
 
 ## 노드 맵 굽기용: 켜 두면 `_place`가 놓는 조각마다 [모델, 변환, record_tag]를 남긴다.
@@ -187,6 +220,8 @@ func add_arcades() -> void:
 func add_placement(key: String, placement: Transform3D) -> void:
 	if not _meshes.has(key):
 		return
+	if _capture != null:
+		_capture.append([key, placement])
 	if _prop_art_parent != null:
 		add_prop_placement(_prop_art_parent, key, placement)
 		return

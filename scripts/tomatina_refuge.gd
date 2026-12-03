@@ -14,6 +14,8 @@ const DOOR_HEIGHT := 3.48
 const TRACK_Z := 0.52
 const ACCENTS := [Color("427379"), Color("916136"), Color("874b51")]
 const ACTOR_MASK := preload("res://scripts/tomatina_sauce_parts.gd").MORTAR_PREVIEW_ACTOR_MASK
+## The world's corpse layer: found by the sauce, walked through by bodies.
+const SAUCE_ONLY_LAYER := 2
 
 var doors: Array[Door] = []
 var _plaster := finish(Color("c3ae92"))
@@ -83,15 +85,25 @@ func _wall_section(wall: Node3D, start: float, end: float, accent: StandardMater
 		var repairs := SurfaceTool.new()
 		repairs.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for index in 4:
-			append_colored_box(repairs, Vector3(x + (index - 1.5) * 0.46, 4.59 + sin(index * 2.1) * 0.12, 0.32),
+			_repair_board(wall, repairs, Vector3(x + (index - 1.5) * 0.46, 4.59 + sin(index * 2.1) * 0.12, 0.32),
 				Vector3(0.4, 1.28 - 0.07 * index, 0.15), Color("775943").lightened(index * 0.06),
 				(index - 1.5) * 0.045)
-		append_colored_box(repairs, Vector3(x, 4.53, 0.43), Vector3(1.96, 0.17, 0.11), Color("503d31"), -0.09)
+		_repair_board(wall, repairs, Vector3(x, 4.53, 0.43), Vector3(1.96, 0.17, 0.11), Color("503d31"), -0.09)
 		for index in 3:
-			append_colored_box(repairs, Vector3(x + (index - 1) * 0.60, 0.58, 0.31),
+			_repair_board(wall, repairs, Vector3(x + (index - 1) * 0.60, 0.58, 0.31),
 				Vector3(0.57, 1.15 + 0.12 * (index % 2), 0.10), Color("7c7664").darkened(index * 0.08),
 				(index - 1) * 0.045)
 		_board_mesh(wall, "SalvagedWallRepairs", repairs)
+
+
+## One nailed-on board: drawn into the shared mesh, stained on its own box.
+func _repair_board(wall: Node3D, repairs: SurfaceTool, at: Vector3, size: Vector3,
+		tint: Color, angle: float) -> void:
+	append_colored_box(repairs, at, size, tint, angle)
+	var stain := paint_box(size, false)
+	stain.name = "RepairBoardSauce"
+	stain.transform = Transform3D(Basis(Vector3.BACK, angle), at)
+	wall.add_child(stain)
 
 
 static func append_colored_box(surface: SurfaceTool, at: Vector3, size: Vector3, tint: Color, angle := 0.0) -> void:
@@ -191,6 +203,14 @@ func _build_door(door: Door, slide_side: float, exterior: String, interior: Stri
 	var blocker := box_shape(Vector3(DOOR_WIDTH + 0.08, DOOR_HEIGHT, 0.46))
 	blocker.position = Vector3(0, DOOR_HEIGHT * 0.5, TRACK_Z - 0.08)
 	body.add_child(blocker)
+	# The blocker is deeper than the planks and stays put while the leaf slides,
+	# so the sauce it stops is drawn on a leaf-sized surface riding the leaf.
+	var stain := paint_box(Vector3(3.78, 3.39, 0.16))
+	stain.name = "LeafSauce"
+	stain.position = Vector3.UP * (DOOR_HEIGHT * 0.5)
+	stain.collision_layer = 0
+	leaf.add_child(stain)
+	body.set_meta(&"sauce_paint_proxy", stain)
 	door.configure(blocker, leaf, slide_side)
 
 
@@ -212,11 +232,26 @@ static func box(parent: Node3D, title: String, at: Vector3, size: Vector3,
 	visual.position = at
 	visual.mesh = mesh
 	parent.add_child(visual)
-	if solid:
-		var body := StaticBody3D.new()
-		body.collision_mask = 0
-		body.add_child(box_shape(size))
-		visual.add_child(body)
+	# Every box takes sauce on its own faces: a solid one through its collider,
+	# trim and fittings through a sauce-only box nobody bumps into. Without it
+	# the stain lands on the plaster behind a stone base, an eave or a lamp and
+	# is hidden. The world gives each the shared grid size and registers it for
+	# sync once the room is built.
+	visual.add_child(paint_box(size, solid))
+
+
+## A box collider that takes sauce on its own faces, drawn over the room's art.
+## `solid` false: on the sauce-only layer the stream's casts find and everyone
+## walks through.
+static func paint_box(size: Vector3, solid := true) -> ContaminableObject:
+	var body := ContaminableObject.new()
+	body.size = size
+	body.paint_only = true
+	body.lazy_paint = true
+	body.collision_mask = 0
+	if not solid:
+		body.collision_layer = SAUCE_ONLY_LAYER
+	return body
 
 
 static func box_shape(size: Vector3) -> CollisionShape3D:
