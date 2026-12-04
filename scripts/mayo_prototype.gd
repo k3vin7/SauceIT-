@@ -1277,6 +1277,10 @@ const BREAKOUT_BREACH_CUE := 23
 const BREAKOUT_TAG := -994
 const REFUGE_DOOR_TAG := -993
 const REFUGE_GIFT_TAG := -992
+## 잔해: 다가간 적이 있으면 10, 거기에 들이받힌 횟수를 더한 값.
+const RUBBLE_GATE_TAG := -991
+## 분실물: 무전을 받았으면 1, 주운 것 비트 << 1, 돌려준 것 비트 << 4.
+const LOST_ITEMS_TAG := -990
 const TomatinaRefuge := preload("res://scripts/tomatina_refuge.gd")
 const RefugeSurvivors := preload("res://scripts/tomatina_refuge_survivors.gd")
 var _refuge_doors: Array[TomatinaRefuge.Door] = []
@@ -1390,6 +1394,10 @@ var _plaza_rect := Rect2()
 var _horde_spawned := false
 var _spawner: TomatinaSpawner
 var _truck_rescue: TomatinaTruckRescue
+## 1구간 끝의 잔해: 브루트를 유인해 세 번 들이받게 해야 열린다.
+var _rubble_gate: TomatinaRubbleGate
+## 2구간: 이네스가 흘린 지갑·가방·열쇠를 주워 시장 피난처에서 돌려준다.
+var _lost_items: TomatinaLostItems
 ## Bodies of the horde still to be built, and how many have been: the edge a
 ## body comes in from is decided by its number, so the stagger changes when
 ## each arrives and nothing about where.
@@ -1763,6 +1771,10 @@ func _physics_process(delta: float) -> void:
 			_spawner.advance(delta)
 		if is_instance_valid(_truck_rescue) and _is_authority():
 			_truck_rescue.advance(delta)
+		if is_instance_valid(_rubble_gate) and _is_authority():
+			_rubble_gate.advance(delta)
+		if is_instance_valid(_lost_items) and _is_authority():
+			_lost_items.advance(delta)
 		_advance_released_hoses(delta, true)
 		_advance_fire_hoses(delta)
 		_advance_hose_wave(delta)
@@ -3106,6 +3118,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				_try_open_refuge_shop()
 			elif target.kind == "loot":
 				_start_local_loot_hold(int(target.id))
+			elif target.kind == "survivor" and is_instance_valid(_lost_items) \
+					and _lost_items.wants_return(int(target.id)):
+				var owner_id := int(target.id)
+				_refuge_survivors.say(owner_id, _lost_items.return_line(), TomatinaLostItems.DoctorDialogue.VoiceCue.AFFIRM)
+				if _is_authority():
+					perform_context_action(_local.peer_id, "lost_return", owner_id)
+				else:
+					_net.request_context_action("lost_return", owner_id)
 			elif target.kind == "survivor":
 				var survivor_id := int(target.id)
 				if _refuge_survivors.talk(survivor_id) and _refuge_survivors.offers_gift(survivor_id):
@@ -6236,9 +6256,23 @@ func apply_tomatina_prop_pickup(index: int, drop: int) -> void:
 		_charge_props[index].consume(drop)
 
 
+## 잔해처럼 여러 번 들이받아야 하는 소품이 한 번 맞고 아직 서 있다. 권한에서만:
+## 남은 횟수는 잔해 퀘스트의 큐로 모든 피어에 같은 순서로 간다.
+func crack_tomatina_prop(prop: ChargeProp, direction: Vector3) -> void:
+	if not _is_authority() or prop.broken or prop.hits_left <= 1:
+		return
+	var left: int = prop.hits_left - 1
+	if is_instance_valid(_rubble_gate) and _rubble_gate.prop == prop:
+		_rubble_gate.cracked(left)
+	else:
+		prop.show_crack(left, direction, true)
+
+
 func _reset_tomatina_charge_props() -> void:
 	for prop in _charge_props:
 		if not prop.broken:
+			if prop.hits_left < int(prop.box.get("hits", 1)):
+				prop.reset()
 			continue
 		prop.reset()
 		if prop.station >= 0:
@@ -6814,6 +6848,20 @@ func _build_enemies() -> void:
 			_truck_rescue.world = self
 			add_child(_truck_rescue)
 			_truck_rescue.build()
+			if is_instance_valid(_rubble_gate):
+				_rubble_gate.free()
+			_rubble_gate = TomatinaRubbleGate.new()
+			_rubble_gate.name = "TomatinaRubbleGate"
+			_rubble_gate.world = self
+			add_child(_rubble_gate)
+			_rubble_gate.build()
+			if is_instance_valid(_lost_items):
+				_lost_items.free()
+			_lost_items = TomatinaLostItems.new()
+			_lost_items.name = "TomatinaLostItems"
+			_lost_items.world = self
+			add_child(_lost_items)
+			_lost_items.build()
 			if is_instance_valid(_spawner):
 				_spawner.free()
 			_spawner = TomatinaSpawner.new()
@@ -7810,6 +7858,10 @@ func _reset_tomatina_finale() -> void:
 		_spawner.reset()
 	if is_instance_valid(_truck_rescue):
 		_truck_rescue.reset()
+	if is_instance_valid(_rubble_gate):
+		_rubble_gate.reset()
+	if is_instance_valid(_lost_items):
+		_lost_items.reset()
 	_horde_spawned = false
 	_horde_pending = 0
 	_horde_spawned_count = 0
@@ -8168,6 +8220,10 @@ func _update_stage_objective(alive := -1) -> void:
 			objective = "교회 광장으로 이동"
 			if _local != null and TomatinaMap.in_rect(_plaza_rect, _local.player.global_position):
 				objective = "발전기를 켜세요"
+			elif is_instance_valid(_rubble_gate) and _rubble_gate.is_active():
+				objective = _rubble_gate.objective_text()
+			if is_instance_valid(_lost_items):
+				objective += _lost_items.objective_suffix()
 			if is_instance_valid(_truck_rescue):
 				objective += _truck_rescue.objective_suffix()
 		elif _finale_elapsed < FINALE_DURATION:
@@ -13390,6 +13446,15 @@ func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: 
 		if is_instance_valid(_truck_rescue):
 			_truck_rescue.receive(cue, at)
 		return
+	if cue in [TomatinaRubbleGate.NOTICE_CUE, TomatinaRubbleGate.CRACK_CUE,
+			TomatinaRubbleGate.REINFORCE_CUE, TomatinaRubbleGate.DONE_CUE]:
+		if is_instance_valid(_rubble_gate):
+			_rubble_gate.receive(cue, duration)
+		return
+	if cue in [TomatinaLostItems.ASK_CUE, TomatinaLostItems.PICK_CUE, TomatinaLostItems.RETURN_CUE]:
+		if is_instance_valid(_lost_items):
+			_lost_items.receive(cue, duration)
+		return
 	if cue == BREAKOUT_RATTLE_CUE or cue == BREAKOUT_BREACH_CUE:
 		for breakout in _street_breakouts:
 			if at.distance_squared_to(breakout.global_position) > 0.01:
@@ -13708,6 +13773,10 @@ func tomatina_status() -> PackedFloat64Array:
 		data.append_array(PackedFloat64Array([REFUGE_DOOR_TAG, open_doors]))
 	if is_instance_valid(_refuge_survivors):
 		data.append_array(PackedFloat64Array([REFUGE_GIFT_TAG, _refuge_survivors.claimed_rooms]))
+	if is_instance_valid(_rubble_gate) and _rubble_gate.state != TomatinaRubbleGate.State.WAITING:
+		data.append_array(PackedFloat64Array([RUBBLE_GATE_TAG, 10 + _rubble_gate.hits_taken()]))
+	if is_instance_valid(_lost_items) and _lost_items.status_value() != 0:
+		data.append_array(PackedFloat64Array([LOST_ITEMS_TAG, _lost_items.status_value()]))
 	if is_instance_valid(_press_king):
 		data.append_array(PackedFloat64Array([PRESS_KING_WASH_TAG, _press_king.wash_progress()]))
 	if _finale_elapsed >= FINALE_DURATION and not is_instance_valid(_press_king):
@@ -13771,6 +13840,14 @@ func apply_tomatina_status(data: PackedFloat64Array) -> void:
 		if data[at] == REFUGE_GIFT_TAG:
 			if is_instance_valid(_refuge_survivors):
 				_refuge_survivors.claimed_rooms |= int(data[at + 1])
+			continue
+		if data[at] == RUBBLE_GATE_TAG:
+			if is_instance_valid(_rubble_gate):
+				_rubble_gate.restore(true, int(data[at + 1]) - 10)
+			continue
+		if data[at] == LOST_ITEMS_TAG:
+			if is_instance_valid(_lost_items):
+				_lost_items.restore(int(data[at + 1]))
 			continue
 		if data[at] == HOSE_PENDING_TAG:
 			_hose_wave_pending = int(data[at + 1])
@@ -13895,6 +13972,17 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 		return
 	if not is_instance_valid(play_support):
 		return
+	if kind == "lost_return":
+		if not is_instance_valid(_refuge_survivors) or not is_instance_valid(_lost_items) \
+				or not _lost_items.wants_return(target_id) or shooter.player.state != MayoPlayer.State.NORMAL:
+			return
+		var lost_owner := _refuge_survivors.people[target_id]
+		var owner_at := lost_owner.talk_point()
+		if not lost_owner.in_reach(shooter.player.global_position) \
+				or not _tomatina_static_hit(player_eye_position(shooter), owner_at).is_empty():
+			return
+		_sauce_parts.grant_coins(_lost_items.hand_over(), owner_at)
+		return
 	if kind == "survivor":
 		if not is_instance_valid(_refuge_survivors) or not _refuge_survivors.offers_gift(target_id) \
 				or shooter.player.state != MayoPlayer.State.NORMAL:
@@ -13926,6 +14014,9 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 				_truck_rescue.open(target_id)
 		"ambush_truck":
 			_spring_ambush_truck(target_id, shooter.player)
+		"lost_item":
+			if is_instance_valid(_lost_items):
+				_lost_items.pick(target_id)
 		"rescue":
 			if not _rescue_attempts.has(peer):
 				_rescue_attempts[peer] = {"peer": target_id, "left": TOMATINA_RESCUE_TIME,

@@ -97,6 +97,13 @@ const SIDE_ALLEYS := [
 ]
 const MARKET_SHORTCUT := [Vector2(10.1, 166.2), Vector2(13.5, 156.5), Vector2(15.5, 143.5), Vector2(22.5, 132.0), Vector2(28.0, 122.5)]
 const MARKET_GATE_CELL := Vector2(15.0, 146.0)
+## 1구간 끝, 급수 마당 바로 앞에서 길을 막는 잔해(`TomatinaRubbleGate`). 동쪽으로 뻗은
+## 짧은 직선 구간(셀 x=33, y=197~200)을 끝까지 막는다. 소스로는 부서지지 않고 브루트가
+## 돌진으로 `RUBBLE_GATE_HITS`번 들이받아야 무너진다. 다가오는 길은 서쪽이다.
+const RUBBLE_GATE_CELL := Vector2(33.5, 199.0)
+const RUBBLE_GATE_SIZE := Vector3(3.0, 3.4, 4.0 * StreetMap.CELL - 0.03)
+const RUBBLE_GATE_HITS := 3
+const RUBBLE_GATE_NAME := "RubbleGate"
 const CLOSED_PASSAGE_STUB := 0.56
 const CLOSED_PASSAGE_BARRIER := 0.43
 const TRUCK_ROW := 44.0
@@ -921,7 +928,20 @@ static func debris_boxes() -> Array[Dictionary]:
 		_debris = _fixed_debris_boxes()
 		_add_festival_aftermath(_debris)
 		_add_route_supplies_and_cover(_debris)
+		# 맨 끝에: 앞의 소품 번호(아트·벽 순서)가 그대로 남는다.
+		_debris.push_back(rubble_gate_box())
 	return _debris.duplicate(true)
+
+
+## 1구간 끝의 잔해. 브루트가 세 번 들이받아야 무너지는 돌진 소품이다.
+static func rubble_gate_box() -> Dictionary:
+	var box := metre_box(RUBBLE_GATE_CELL, RUBBLE_GATE_SIZE, RUBBLE_GATE_NAME, RUBBLE)
+	box["hits"] = RUBBLE_GATE_HITS
+	return box
+
+
+static func is_rubble_gate(box: Dictionary) -> bool:
+	return box["name"] == RUBBLE_GATE_NAME
 
 
 static func _fixed_debris_boxes() -> Array[Dictionary]:
@@ -1231,7 +1251,7 @@ static func is_supply_prop(box: Dictionary) -> bool:
 static func is_charge_prop(box: Dictionary) -> bool:
 	var name: String = box["name"]
 	return is_supply_prop(box) or is_charge_truck(box) or name.begins_with("PlazaStall") \
-		or name.ends_with("WreckCanopy") or name in ["MarketBarrels", "CollapsedStall", "OverturnedHandcart"]
+		or name.ends_with("WreckCanopy") or name in ["MarketBarrels", "CollapsedStall", "OverturnedHandcart", RUBBLE_GATE_NAME]
 
 
 static func is_charge_truck(box: Dictionary) -> bool:

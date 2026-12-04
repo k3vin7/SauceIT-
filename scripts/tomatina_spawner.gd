@@ -81,6 +81,9 @@ var world
 ## street it is in metres.
 var points: Array[Dictionary] = []
 var _leg_start: Array[float] = []
+## 1구간 끝 잔해(`TomatinaRubbleGate`)가 길에서 몇 m 지점인가. 잔해가 서 있는 동안
+## 그 너머의 곳은 쓰지 않는다. 잔해가 없는 맵이면 INF.
+var _gate_along := INF
 var _held := false
 
 var _rng := RandomNumberGenerator.new()
@@ -146,6 +149,16 @@ func build() -> void:
 	for point in points:
 		var land: Array[Vector2i] = point["land"]
 		point["along"] = along_street(TomatinaMap.at_cell(Vector2(land[0]) + Vector2(0.5, 0.5)))
+	_gate_along = INF
+	if is_instance_valid(world._rubble_gate) and world._rubble_gate.prop != null:
+		_gate_along = along_street(world._rubble_gate.prop.box["position"])
+
+
+## 다른 곳에서 불러낸 몸(잔해 브루트)도 여기서 맡는다: 모두가 멀리 떠나면 치워지고,
+## 살아 있는 동안은 이 구간의 상한에 든다.
+func adopt(index: int) -> void:
+	if not _spawned.has(index):
+		_spawned.push_back(index)
 
 
 ## How far down the street a place is, in metres from the entrance, measured
@@ -347,6 +360,8 @@ func _pick_in_band(players: Array, close: bool) -> int:
 				or float(point["along"]) < lead + AHEAD_MARGIN:
 			continue
 		if _smashed(point):
+			continue
+		if _gate_along != INF and world._rubble_gate.blocks_along(float(point["along"]), _gate_along):
 			continue
 		var weight := float(SOURCE_WEIGHT[int(point["source"])])
 		if close and in_front_of_any(origin, players):

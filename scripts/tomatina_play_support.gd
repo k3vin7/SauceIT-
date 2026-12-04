@@ -237,6 +237,13 @@ func context_candidates(shooter) -> Array:
 			var cargo: Vector3 = world._street_breakouts[truck].global_position
 			_candidate(out, shooter, "ambush_truck", truck, cargo, "짐칸 열어 보기", 0.5,
 				cargo + Vector3.UP * 1.2)
+	# 이네스가 흘린 물건: 바닥에 놓여 있으니 내려다봐야 보인다.
+	if is_instance_valid(world._lost_items):
+		var item: int = world._lost_items.item_in_reach(player)
+		if item >= 0:
+			var lying: Vector3 = world._lost_items.item_at(item)
+			_candidate(out, shooter, "lost_item", item, lying + Vector3.UP * 0.2,
+				world._lost_items.prompt(item), -0.5, lying + Vector3.UP * 0.9)
 	return out
 
 
@@ -260,7 +267,7 @@ func _candidate(out: Array, shooter, kind: String, id: int, at: Vector3, text: S
 	var distance := offset.length()
 	var facing: Vector3 = -world._aim_basis(shooter).z
 	var alignment := facing.dot(offset.normalized()) if distance > 0.01 else 1.0
-	if kind in ["pickup", "shop", "shower", "loot", "refuge_door", "survivor"]:
+	if kind in ["pickup", "shop", "shower", "loot", "refuge_door", "survivor", "lost_item"]:
 		if alignment < (0.35 if kind == "survivor" else -0.1):
 			return
 		var query := PhysicsRayQueryParameters3D.create(eye, at, 1)

@@ -425,6 +425,9 @@ func build_dialogue(layer: CanvasLayer) -> void:
 
 func prompt(index: int) -> String:
 	var person := people[index].person
+	var lost = world.get("_lost_items")
+	if lost != null and is_instance_valid(lost) and lost.wants_return(index):
+		return "%s · 물건 돌려주기" % person.name
 	var more: bool = _active == index and _page + 1 < person.lines.size()
 	return "%s · %s" % [person.name, "이어서 듣기" if more else "말 걸기"]
 
@@ -457,6 +460,36 @@ func talk(index: int) -> bool:
 	_panel.show()
 	_play_voice(survivor, cue, 1.0 if _page <= 0 else 0.98)
 	return reacts or _page == 0
+
+
+## A line that is not one of their own pages: the lost items handed back
+## (`TomatinaLostItems`). The next ordinary talk starts again from the first page.
+func say(index: int, text: String, cue: int) -> void:
+	if _panel == null or index < 0 or index >= people.size():
+		return
+	var survivor := people[index]
+	if _active >= 0:
+		people[_active].stop_reply()
+	_active = index
+	_page = -1
+	_speaker.text = survivor.person.name
+	_line.text = text
+	_pending_thanks = false
+	_thanks.hide()
+	_seconds = clampf(3.4 + text.length() * 0.082, 4.0, 8.0)
+	survivor.replying = minf(_seconds - 1.0, 1.2 + text.length() * 0.055)
+	survivor.phase = 0.0
+	_panel.show()
+	_play_voice(survivor, cue, 1.0)
+
+
+## The green line under what they said, for whoever is talking to them now.
+func show_thanks(index: int, text: String) -> void:
+	if index != _active or _panel == null or not _panel.visible:
+		return
+	_thanks.text = text
+	_thanks.show()
+	_seconds = maxf(_seconds, 5.5)
 
 
 ## Whether this is the first time `peer` has put sauce on this person, which is

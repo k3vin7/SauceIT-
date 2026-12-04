@@ -176,6 +176,7 @@ func _run() -> void:
 	var truck_zone: Rect2 = TomatinaMap.fire_truck_zone()
 	var truck_centre := Vector3(truck_zone.get_center().x, 0.0, truck_zone.get_center().y)
 	_check(scene._nav != null, "stage 2 built no router")
+	var gate_cells := _open_rubble_gate(scene)
 	var route: PackedVector3Array = scene._nav.route(scene.spawn_position_for(0), truck_centre)
 	print("route from the start to the fire truck: %d waypoints" % route.size())
 	_check(not route.is_empty(), "the rubble closures cut the main route")
@@ -187,6 +188,7 @@ func _run() -> void:
 		for cell: Vector2i in TomatinaMap._box_cells([box] as Array[Dictionary]):
 			_check(not scene._nav.is_walkable(cell), "%s is visually blocked but navigable" % box["name"])
 	scene._nav.build()
+	_open_rubble_gate(scene)
 	for room in TomatinaMap.SAFE_ROOMS:
 		for y in range(room.position.y, room.end.y):
 			for x in range(room.position.x, room.end.x):
@@ -196,12 +198,13 @@ func _run() -> void:
 		_check(scene._nav.route(scene.spawn_position_for(0), truck_centre).is_empty(),
 			"the main route can bypass a refuge")
 		scene._nav.build()
+		_open_rubble_gate(scene)
 	# And nothing on the lattice is cut off: a truck a cell and a half deep
 	# parked opposite another in a three-cell alley closes it, and the router
 	# would quietly route round the whole fork.
 	var open := {}
 	for cell in StreetMap.floor_cells().keys():
-		if not StreetMap.blocked_cells().has(cell):
+		if not StreetMap.blocked_cells().has(cell) or gate_cells.has(cell):
 			open[cell] = true
 	var start := StreetMap.cell_at(scene.spawn_position_for(0))
 	var reached := {start: true}
@@ -1736,3 +1739,15 @@ func _run_profile() -> void:
 		world.free()
 		await process_frame
 	quit()
+
+
+## The heap at the end of the first leg is a gate a brute's charge opens
+## (`TomatinaRubbleGate`, checked by `probe_tomatina_rubble_gate`): the
+## reachability checks here treat it as opened, as they treat a truck.
+func _open_rubble_gate(scene) -> Dictionary:
+	var cells := {}
+	if is_instance_valid(scene._rubble_gate) and scene._rubble_gate.prop != null:
+		for cell: Vector2i in scene._rubble_gate.prop.nav_cells:
+			cells[cell] = true
+			scene._nav.grid.set_point_solid(cell, false)
+	return cells

@@ -702,6 +702,9 @@ func _add_debris(box: Dictionary) -> void:
 	var size: Vector3 = box["size"]
 	var key := "Rubble"
 	var facing := Vector3.BACK
+	if TomatinaMap.is_rubble_gate(box):
+		_add_rubble_gate(box)
+		return
 	if box.get("closed_passage", false):
 		key = "BrokenFestivalBarrier" if name.ends_with("BrokenBarrier") else "CollapsedStoneWall"
 	elif TomatinaMap.is_aftermath_prop(box):
@@ -770,6 +773,32 @@ func _add_debris(box: Dictionary) -> void:
 		_add_vehicle(key, box.position, facing, size)
 		return
 	_add_box_model(key, box, facing, size)
+
+
+## 1구간 끝의 잔해(`TomatinaMap.rubble_gate_box`): 길을 가로지른 돌무더기 다섯 덩이와
+## 그 앞에 넘어진 돌담·축제 바리케이드. 상자는 동서 방향으로 얇고 남북으로 길다.
+## 돌진 소품이라 이 조각들은 소품 노드 밑에 붙고, 무너지면 함께 사라진다.
+const RUBBLE_GATE_PIECES := [
+	# 모델, 상자 가운데에서 [동서, 남북] m, 크기 (가로, 높이, 깊이), 바라보는 쪽
+	["Rubble", Vector2(0.15, -7.1), Vector3(4.5, 3.3, 3.0), Vector3.RIGHT],
+	["Rubble", Vector2(-0.1, -3.5), Vector3(4.2, 3.6, 3.1), Vector3.LEFT],
+	["Rubble", Vector2(0.1, 0.1), Vector3(4.4, 3.4, 3.0), Vector3.RIGHT],
+	["Rubble", Vector2(-0.15, 3.7), Vector3(4.3, 3.7, 3.1), Vector3.LEFT],
+	["Rubble", Vector2(0.1, 7.2), Vector3(4.4, 3.2, 3.0), Vector3.RIGHT],
+	["CollapsedStoneWall", Vector2(-1.25, -5.2), Vector3(4.1, 1.5, 1.9), Vector3.RIGHT],
+	["CollapsedStoneWall", Vector2(-1.3, 5.4), Vector3(4.1, 1.4, 1.9), Vector3.RIGHT],
+	["BrokenFestivalBarrier", Vector2(-1.45, 1.6), Vector3(3.8, 1.6, 1.6), Vector3.LEFT],
+]
+
+
+func _add_rubble_gate(box: Dictionary) -> void:
+	var middle: Vector3 = box["position"]
+	var size: Vector3 = box["size"]
+	var floor_y := middle.y - size.y * 0.5
+	for piece: Array in RUBBLE_GATE_PIECES:
+		var offset: Vector2 = piece[1]
+		var at := Vector3(middle.x + offset.x, floor_y, middle.z + offset.y)
+		_place(piece[0], at, piece[3], piece[2])
 
 
 func _make_ember_mesh() -> SphereMesh:
