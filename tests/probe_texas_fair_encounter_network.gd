@@ -101,4 +101,66 @@ func _run() -> void:
 			_check(stall_received and remote.opened and not remote.panel.visible,
 				"Client missed the stall pack or broken shutter")
 			break
+	await _check_replicated_attack()
 	_finish()
+
+
+func _check_replicated_attack() -> void:
+	var encounters = server_world._texas_encounters
+	var ground: Vector3 = encounters._surface_at(Vector3(0.0, .04, 376.0))
+	if not ground.is_finite():
+		_check(false, "Missing network attack fixture floor")
+		return
+	server_world.set_physics_process(false)
+	var victim: MayoPlayer = server_world._local.player
+	var mirrored: MayoPlayer = client_world._shooters[victim.peer_id].player
+	victim.health = victim.max_health
+	victim.damage_grace = 0.0
+	victim.state = MayoPlayer.State.NORMAL
+	victim.global_position = ground + Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5) + Vector3.BACK * 5.0
+	var index: int = server_world.tutorial_spawn_enemy(Encounters.FIRST_KIND + Encounters.R.PICKLE, ground)
+	if index < 0:
+		_check(false, "Missing network attack fixture enemy")
+		return
+	var attacker := server_world._enemies[index] as Encounters.Enemy
+	var initial_received := await _wait_for_health(mirrored, victim.max_health)
+	_check(initial_received, "Client missed pre-attack health")
+	encounters._hazards.clear()
+	encounters.begin_attack(attacker, victim.global_position, .82)
+	encounters._clock += .4
+	encounters._advance_hazards([victim])
+	_check(is_equal_approx(victim.health, victim.max_health), "Host attack hit during windup")
+	encounters._clock += .43
+	encounters._advance_hazards([victim])
+	_check(is_equal_approx(victim.health, victim.max_health - 9.0), "Host attack did not resolve once")
+	var damage_received := await _wait_for_health(mirrored, victim.health)
+	_check(damage_received, "Client did not receive host attack damage")
+	var remote: MayoEnemy = client_world.enemy_at(index)
+	if not is_instance_valid(remote):
+		var spawned := await _until(func() -> bool: return client_world.enemy_count() > index, 120)
+		if not spawned:
+			_check(false, "Client missed the defeat fixture enemy")
+			return
+		remote = client_world.enemy_at(index)
+	var prior: PackedFloat32Array = server_world.enemy_state(index, 1)
+	var host_debris: int = server_world._debris.size()
+	var client_debris: int = client_world._debris.size()
+	attacker.take_sauce_hit(Vector3.INF, attacker.health)
+	# No state packets are sent here. The burst event must reach the client by itself.
+	var burst_received := await _until(func() -> bool: return remote.vanished, 120)
+	_check(attacker.vanished and burst_received, "Defeat event did not remove both bodies")
+	_check(server_world._debris.size() == host_debris + 1 and client_world._debris.size() == client_debris + 1,
+		"Defeat did not create one debris pile on each peer")
+	client_world.apply_enemy_state(prior, false, index)
+	client_world.apply_enemy_state(server_world.enemy_state(index, 1), false, index)
+	_check(not remote.is_alive() and client_world._debris.size() == client_debris + 1,
+		"Enemy snapshots revived the body or duplicated the debris")
+
+
+func _wait_for_health(player: MayoPlayer, expected: float) -> bool:
+	for frame in 120:
+		server_world._net.end_of_frame(PackedInt32Array())
+		await physics_frame
+		if is_equal_approx(player.health, expected):
+			return true
+	return false

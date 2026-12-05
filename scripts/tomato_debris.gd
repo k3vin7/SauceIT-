@@ -59,8 +59,8 @@ static func piece_material(skin: Color) -> StandardMaterial3D:
 
 ## `radius` is the body that burst; `skin` is its colour. The pieces are a
 ## few flattened chunks of it, so a big tomato leaves big pieces.
-func setup(centre: Vector3, radius: float, skin: Color) -> void:
-	global_position = Vector3(centre.x, 0.0, centre.z)
+func setup(centre: Vector3, radius: float, skin: Color, floor_y := 0.0) -> void:
+	global_position = Vector3(centre.x, floor_y, centre.z)
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var count := clampi(int(round(5.0 + radius * 4.0)), 5, MAX_PIECES)
@@ -95,7 +95,7 @@ func setup(centre: Vector3, radius: float, skin: Color) -> void:
 		_scales[index] = Vector3(rng.randf_range(0.8, 1.3), squash, rng.randf_range(0.8, 1.3)) * piece_radius
 		var angle := rng.randf_range(0.0, TAU)
 		var out := Vector3(cos(angle), 0.0, sin(angle))
-		_positions[index] = out * radius * 0.4 + Vector3.UP * maxf(centre.y, radius * 0.5)
+		_positions[index] = out * radius * 0.4 + Vector3.UP * maxf(centre.y - floor_y, radius * 0.5)
 		_rotations[index] = Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)
 		_velocities[index] = out * rng.randf_range(2.0, 4.5 + radius) \
 			+ Vector3.UP * rng.randf_range(2.0, 4.0)
@@ -115,7 +115,7 @@ func _process(delta: float) -> void:
 		var at := _positions[index] + velocity * delta
 		var rest := _rest_heights[index]
 		if terrain_height.is_valid():
-			rest += float(terrain_height.call(global_position + at))
+			rest += float(terrain_height.call(global_position + at)) - global_position.y
 		if at.y <= rest:
 			at.y = rest
 			if absf(velocity.y) < SETTLE_SPEED * 4.0 or velocity.length() < SETTLE_SPEED:

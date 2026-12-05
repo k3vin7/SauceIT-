@@ -1373,6 +1373,7 @@ const CROWD_CELL := 6.0
 ## How many burst tomatoes' pieces stay on the road before the oldest are
 ## swept: a cap on scenery, not on anything the fight reads.
 const TOMATO_DEBRIS_CAP := 120
+const TEXAS_FAIR_DEBRIS_CAP := 48
 var _debris: Array[TomatoDebris] = []
 ## A player running through juice takes a drop on the glasses this often.
 const JUICE_SPLASH_INTERVAL := 0.35
@@ -2792,6 +2793,7 @@ func _process(_delta: float) -> void:
 	_update_camera()
 	if map_kind == MapKind.TOMATINA:
 		_update_hose_visuals(_delta)
+	if map_kind == MapKind.TOMATINA or map_kind == MapKind.TEXAS_FAIR:
 		_refresh_enemy_visual_distances(_delta)
 	if not is_instance_valid(_viewmodel_animation):
 		_viewmodel_animation = preload("res://scripts/viewmodel_animation.gd").new()
@@ -2832,7 +2834,11 @@ func _process(_delta: float) -> void:
 
 func _refresh_enemy_visual_distances(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
-	var roster_size := _enemies.size()
+	var fair := is_instance_valid(_texas_encounters)
+	var light := get_node_or_null("KeyLight") as DirectionalLight3D
+	if fair and light != null and not light.shadow_enabled:
+		return
+	var roster_size := _texas_encounters.active_enemies.size() if fair else _enemies.size()
 	if camera == null or roster_size == 0:
 		return
 	# Refresh over several draws instead of changing every shadow on one draw.
@@ -2843,12 +2849,12 @@ func _refresh_enemy_visual_distances(delta: float) -> void:
 	var at := camera.global_position
 	# An embedded world (the office firing range) is lit by the room it stands in
 	# and has no sun of its own.
-	var light := get_node_or_null("KeyLight") as DirectionalLight3D
 	var shadow_distance := 42.0 if light == null \
 		else minf(light.directional_shadow_max_distance * 0.6, 42.0)
 	for update in count:
 		_enemy_visual_lod_cursor %= roster_size
-		var enemy := _enemies[_enemy_visual_lod_cursor]
+		var index := _texas_encounters.active_enemies[_enemy_visual_lod_cursor] if fair else _enemy_visual_lod_cursor
+		var enemy := _enemies[index]
 		enemy.update_visual_distance(enemy.global_position.distance_squared_to(at), shadow_distance)
 		_enemy_visual_lod_cursor += 1
 
@@ -3400,6 +3406,7 @@ func _build_world() -> void:
 	if map_kind == MapKind.TEXAS_FAIR:
 		_floor.grid.sparse = true
 		_floor.tile_cells = 200
+		_floor.sparse_tile_draw_distance = 50.0
 		_floor.raised_layer_width = TexasFair.WORLD_SIZE.x
 		_floor.floor_size.x *= 2.0
 		_floor.raised_layer_mesh = _texas_fair.raised_paint_tile
@@ -4636,6 +4643,9 @@ func _build_environment() -> void:
 		sun.light_energy = 0.98
 		sun.directional_shadow_max_distance = 75.0
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	if map_kind == MapKind.TEXAS_FAIR:
+		sun.shadow_enabled = false
+		sun.directional_shadow_max_distance = 48.0
 	add_child(sun)
 
 
@@ -6991,7 +7001,10 @@ func retire_tomatina_enemy(index: int) -> void:
 	enemy.hurt_by = 0
 	enemy.global_position = Vector3(enemy.global_position.x, RETIRED_ENEMY_DEPTH, enemy.global_position.z)
 	enemy.health = 0.0
-	enemy.vanish()
+	if is_instance_valid(_texas_encounters):
+		_texas_encounters.hide_enemy(enemy, index, false)
+	else:
+		enemy.vanish()
 
 
 ## Adds one body the tutorial asked for and returns its index in the enemy list,
@@ -7133,6 +7146,9 @@ func _register_enemy(enemy: MayoEnemy) -> void:
 			enemy.defeated.connect(_queue_healing_drop.bind(index))
 		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
 			enemy.simulation_wake_requested.connect(_wake_tomatina_enemy.bind(index))
+	elif is_instance_valid(_texas_encounters):
+		_texas_encounters.active_enemies.append(index)
+		enemy.defeated.connect(_texas_encounters.enemy_defeated.bind(enemy, index), CONNECT_DEFERRED)
 	if _blast_grid_built and _blast_grid_in_tick:
 		_update_blast_cell(index, enemy.global_position)
 
@@ -7526,16 +7542,17 @@ func _tomato_down(enemy: MayoEnemy) -> void:
 			enemy.collision_layer = CORPSE_LAYER | SauceParts.MORTAR_PREVIEW_ACTOR_MASK
 
 
-func _leave_debris(centre: Vector3, radius: float, skin: Color) -> void:
+func _leave_debris(centre: Vector3, radius: float, skin: Color, floor_y := 0.0) -> void:
 	var debris: TomatoDebris
-	if _debris.size() >= TOMATO_DEBRIS_CAP:
+	var capacity := TEXAS_FAIR_DEBRIS_CAP if map_kind == MapKind.TEXAS_FAIR else TOMATO_DEBRIS_CAP
+	if _debris.size() >= capacity:
 		debris = _debris.pop_front()
 	else:
 		debris = TomatoDebris.new()
 		debris.name = "TomatoDebris%d" % _debris.size()
 		add_child(debris)
 	debris.terrain_height = _floor.terrain_height
-	debris.setup(centre, radius, skin)
+	debris.setup(centre, radius, skin, floor_y)
 	_debris.push_back(debris)
 
 
@@ -8589,6 +8606,8 @@ func _advance_enemies(delta: float) -> void:
 			_active_tomatina_order.sort()
 			_active_tomatina_order_dirty = false
 		indices = _active_tomatina_order
+	elif is_instance_valid(_texas_encounters):
+		indices = _texas_encounters.active_enemies
 	# A summoned grunt comes for whoever is on the street, whichever leg it
 	# popped on: it follows the party out of its section until it is left behind.
 	var street_targets: Array = _spawner.street_players() if is_instance_valid(_spawner) else []
@@ -8686,7 +8705,7 @@ func _advance_enemies(delta: float) -> void:
 		enemy.crowd_hold = (frame + index) % 2 == 1
 		if not enemy.crowd_hold and enemy.is_alive() and enemy.needs_crowd_steering():
 			if not buckets_ready:
-				buckets = _crowd_buckets()
+				buckets = _crowd_buckets(indices if is_instance_valid(_texas_encounters) else _enemies.size())
 				buckets_ready = true
 			var cell := _crowd_cell(previous_position)
 			if not neighbours_by_cell.has(cell):
@@ -8732,9 +8751,10 @@ func _advance_enemies(delta: float) -> void:
 ## The live bodies, by the coarse `CROWD_CELL` they stand in. Bowled tomatoes
 ## are left out here as they are in `_crowd_direction`: nothing steers round
 ## a thing that rolls through it.
-func _crowd_buckets() -> Dictionary:
+func _crowd_buckets(indices: Variant) -> Dictionary:
 	var buckets := {}
-	for other in _enemies:
+	for index: int in indices:
+		var other := _enemies[index]
 		if not is_instance_valid(other) or not other.is_alive() \
 				or other.kind == MayoEnemy.EnemyKind.TOMATO_BALL:
 			continue
@@ -8978,6 +8998,8 @@ func debug_clear_enemies() -> void:
 	for enemy in _enemies:
 		enemy.queue_free()
 	_enemies.clear()
+	if is_instance_valid(_texas_encounters):
+		_texas_encounters.active_enemies.clear()
 	if is_instance_valid(_spawner):
 		_spawner.reset()
 	_active_tomatina_enemies.clear()
@@ -9035,9 +9057,12 @@ func apply_enemy_state(data: PackedFloat32Array, interpolate := false, start := 
 	if start < 0:
 		return
 	var end := mini(_enemies.size(), start + data.size() / ENEMY_STATE_STRIDE)
+	var fair := is_instance_valid(_texas_encounters)
 	for index in range(start, end):
 		var at := (index - start) * ENEMY_STATE_STRIDE
 		var enemy := _enemies[index]
+		if fair and enemy.vanished:
+			continue
 		var was_alive := enemy.is_alive()
 		var was_at := enemy.global_position
 		enemy.apply_network_state(
@@ -9049,6 +9074,9 @@ func apply_enemy_state(data: PackedFloat32Array, interpolate := false, start := 
 		# radius is the same on every peer by construction.
 		if was_alive and not enemy.is_alive() and not _is_authority():
 			# Taken away rather than killed (`retire_tomatina_enemy`): nothing to draw.
+			if fair:
+				_texas_encounters.hide_enemy(enemy, index, enemy.global_position.y > RETIRED_ENEMY_DEPTH + 1.0)
+				continue
 			if enemy.global_position.y <= RETIRED_ENEMY_DEPTH + 1.0 					and enemy.kind != MayoEnemy.EnemyKind.TOMATO_BALL:
 				enemy.vanish()
 				continue

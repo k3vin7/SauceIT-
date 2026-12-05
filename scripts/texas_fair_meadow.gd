@@ -1,8 +1,8 @@
 extends Node3D
 
 const TILE_SIZE := 24.0
-const TILE_RADIUS := 3
-const FADE_END := 52.0
+const TILE_RADIUS := 2
+const FADE_END := 34.0
 const WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
 const TINTS := [Color("#687951"), Color("#748457"), Color("#8b825c"), Color("#93a060")]
 
@@ -42,7 +42,7 @@ func _process(_delta: float) -> void:
 	if focus != _focus:
 		_queue_tiles(focus)
 	# Budget new batches across frames after a district change or teleport.
-	for i in mini(_pending.size(), 5):
+	for i in mini(_pending.size(), 2):
 		var key: Vector2i = _pending.pop_back()
 		_visible_tiles[key] = _make_tile(key)
 
@@ -105,8 +105,10 @@ func _make_tile(key: Vector2i) -> MultiMeshInstance3D:
 func _make_tuft() -> ArrayMesh:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 8:
-		var angle := i * 2.4
+	for blade in 5:
+		# Sample the full clump footprint with fewer blades.
+		var i := roundi(blade * 7.0 / 4.0)
+		var angle := blade * TAU / 5.0
 		var forward := Vector3(sin(angle), 0.0, cos(angle))
 		var across := Vector3(forward.z, 0.0, -forward.x)
 		var root := forward * (0.12 + 0.073 * i)

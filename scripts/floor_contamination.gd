@@ -24,6 +24,7 @@ var terrain_regions: Array[Rect2] = []
 var raised_layer_width := 0.0
 var raised_layer_mesh: Callable
 var ground_layer_mesh: Callable
+var sparse_tile_draw_distance := 0.0
 ## How much thicker a cell gets per **pass** -- one trigger pull -- rather than
 ## per splat that lands on it. A burst lays one layer down over everything it
 ## reaches; see `ContaminationGrid._coats` for why. The threshold below is set
@@ -402,6 +403,9 @@ func _update_sparse_tile(index: int, has_paint: bool) -> void:
 	quad.material_override = grid.tile_material(index)
 	quad.material_override.set_shader_parameter("paint_only", true)
 	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if sparse_tile_draw_distance > 0.0 and quad.mesh != null:
+		quad.visibility_range_end = sparse_tile_draw_distance + quad.get_aabb().size.length() * 0.5
+		quad.visibility_range_end_margin = 5.0
 	add_child(quad)
 	_painted_tiles[index] = quad
 

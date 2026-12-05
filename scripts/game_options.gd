@@ -79,16 +79,22 @@ func apply_world(world: Node) -> void:
 	world.set("viewmodel_scale", float(settings.viewmodel))
 	var light := world.get_node_or_null("KeyLight") as DirectionalLight3D
 	var quality := int(settings.quality)
-	var shadow_level := int(settings.shadows) - 1 if int(settings.shadows) > 0 else quality
+	var texas_fair: bool = world.map_kind == world.MapKind.TEXAS_FAIR
+	var automatic_quality := 0 if texas_fair and quality == 1 else quality
+	var shadow_level := int(settings.shadows) - 1 if int(settings.shadows) > 0 else automatic_quality
 	if light != null:
 		light.shadow_enabled = shadow_level > 0
 		if world.map_kind == world.MapKind.TOMATINA:
 			light.directional_shadow_max_distance = 48.0 if shadow_level == 1 else 75.0
 			light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadow_level == 1 \
 				else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		elif texas_fair:
+			light.directional_shadow_max_distance = 32.0 if shadow_level == 1 else 48.0
+			light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if shadow_level == 1 \
+				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		else:
 			light.directional_shadow_max_distance = 65.0 if shadow_level == 1 else 95.0
-	var scale_level := int(settings.render_scale) - 1 if int(settings.render_scale) > 0 else quality
+	var scale_level := int(settings.render_scale) - 1 if int(settings.render_scale) > 0 else automatic_quality
 	world.get_viewport().scaling_3d_scale = RENDER_SCALES[scale_level]
 	if world.has_method("set_fps_display_visible"):
 		world.set_fps_display_visible(bool(settings.show_fps))

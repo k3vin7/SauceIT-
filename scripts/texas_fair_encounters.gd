@@ -2,6 +2,8 @@ extends Node3D
 
 const Enemy := preload("res://scripts/texas_fair_enemy.gd")
 const MissionRoutes := preload("res://scripts/texas_fair_routes.gd")
+const Footprint := preload("res://scripts/texas_fair_attack_footprint.gd")
+const Shape := Footprint.Shape
 const R := Enemy.Role
 const MODEL_PATH := "res://assets/enemies/Stage3_FairEnemies/TexasFairEnemies.glb"
 const FIRST_KIND := 100
@@ -10,11 +12,14 @@ const WARN := 500
 const STIR := 501
 const STREAK := 502
 const LOB := 503
-const FOAM := 504
-const LANE := 505
-const FAN := 506
-const COOKIE_SHELL := 507
 const STALL_RATTLE := 508
+const STRIKE_CUE := 510
+const IMPACT_CUE := 514
+const POOL_CUE := 518
+const POSE_CUE := 522
+const ENEMY_BURST_CUE := 523
+const FOOTPRINT_FILL: Array[Color] = [Color("f85f252c"), Color("fb4a3770"), Color("52cbcb5e")]
+const FOOTPRINT_EDGE: Array[Color] = [Color("ffd681"), Color("fff2cf"), Color("a4fff1")]
 const OPEN_TIME := 0.6
 const ALIVE_LIMIT := 38
 const ROUTE_REACH := 29.0
@@ -83,11 +88,16 @@ const RETURN_ROSTERS := [
 	[R.CORNDOG, R.PICKLE_CHIP, R.TURKEY, R.COOKIE],
 	[R.CHURRO, R.PICKLE_CHIP, R.LEMONADE, R.CORNDOG],
 ]
+const DEBRIS_COLORS: Array[Color] = [
+	Color("e89b40"), Color("628441"), Color("713626"), Color("efe1ac"), Color("f1e3bd"),
+	Color("6b5147"), Color("9f9b45"), Color("cd8040"), Color("9b592e"), Color("a65628"), Color("dcd35b"),
+]
 
 static var _models: Dictionary[String, Mesh] = {}
 static var _shapes: Dictionary[String, Shape3D] = {}
 var world
 var fair
+var active_enemies: Array[int] = []
 var _sites: Array[Dictionary] = []
 var _stalls: Array[Dictionary] = []
 var _stall_ready_at := 0.0
@@ -96,6 +106,7 @@ var _waves: Dictionary = {}
 var _route_packs: Dictionary[Vector2i, bool] = {}
 var _return_packs: Dictionary[int, bool] = {}
 var _hazards: Array[Dictionary] = []
+var _footprint_material: StandardMaterial3D
 var _poofs: TomatinaSpawner
 var _boss: MayoEnemy
 var _clock := 0.0
@@ -235,6 +246,10 @@ func _unlock_extraction() -> void:
 
 
 func reset() -> void:
+	active_enemies.clear()
+	for debris: TomatoDebris in world._debris:
+		debris.queue_free()
+	world._debris.clear()
 	_hazards.clear()
 	_queued.clear()
 	_waves.clear()
@@ -268,6 +283,28 @@ func reset() -> void:
 		site.opened = false
 
 
+func enemy_defeated(enemy: Enemy, index: int) -> void:
+	if world._is_authority() and is_instance_valid(enemy) and not enemy.is_alive() and not enemy.vanished:
+		var at := enemy.global_position
+		hide_enemy(enemy, index, true)
+		world._net.broadcast_combat_warning(at, Vector3(float(index), 0.0, 0.0), 0.0, ENEMY_BURST_CUE)
+
+
+func hide_enemy(enemy: Enemy, index: int, burst: bool) -> void:
+	if enemy.vanished:
+		return
+	active_enemies.erase(index)
+	var at := enemy.global_position
+	enemy.vanish()
+	enemy.process_mode = Node.PROCESS_MODE_DISABLED
+	if burst:
+		var start := at + Vector3.UP * .2
+		var ground := _wall_end(start, Vector3.DOWN * 20.0, enemy)
+		var floor_y := ground.y if ground.y > start.y - 19.99 else at.y - enemy.stand_height()
+		_poof(at)
+		world._leave_debris(at, clampf(enemy.radius, .35, 1.45), DEBRIS_COLORS[enemy.role], floor_y)
+
+
 func _mission_allowed(mission: int) -> bool:
 	if mission < 0:
 		return true
@@ -287,7 +324,7 @@ func targets_for(enemy: MayoEnemy, targets: Array) -> Array:
 
 func advance(delta: float, targets: Array) -> void:
 	_clock += delta
-	_advance_hazards(delta, targets)
+	_advance_hazards(targets)
 	for i in range(_queued.size()-1, -1, -1):
 		var order := _queued[i]
 		if float(order.due) > _clock:
@@ -499,12 +536,8 @@ func _emerge_from_stall(enemy: Enemy, stall: Dictionary) -> void:
 			var aim := (target.global_position - enemy.global_position).slide(Vector3.UP).normalized()
 			if aim.dot(facing) > .55:
 				heading = aim
-		_emit(LANE, enemy.global_position - Vector3.UP * enemy.stand_height(), heading * 6.8, .36)
-		var charge := enemy.create_tween()
-		charge.tween_interval(.36)
-		charge.tween_callback(func() -> void:
-			if enemy.is_alive():
-				enemy.launch_drive(heading, .63))
+		enemy.hold_attack(.58, Enemy.ROSTER[R.BRISKET][5])
+		_queue_drive(enemy, enemy.global_position - Vector3.UP * enemy.stand_height(), heading, 6.8, .58)
 
 
 func _burst_stall_shutter(panel: ContaminableObject, facing: Vector3) -> void:
@@ -663,7 +696,29 @@ func _emit(cue: int, at: Vector3, direction: Vector3, duration: float) -> void:
 
 
 func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:
+	if cue == ENEMY_BURST_CUE:
+		var enemy := world.enemy_at(int(direction.x)) as Enemy
+		if is_instance_valid(enemy) and not enemy.vanished:
+			enemy.global_position = at
+			enemy.health = 0.0
+			hide_enemy(enemy, int(direction.x), true)
+		return
 	if DisplayServer.get_name() == "headless":
+		return
+	if cue >= STRIKE_CUE or cue in [STREAK, LOB]:
+		var camera := get_viewport().get_camera_3d()
+		if camera != null and camera.global_position.distance_squared_to(at) > 90.0 ** 2:
+			return
+	if cue == POSE_CUE:
+		var index := int(direction.x)
+		if index >= 0 and index < world._enemies.size():
+			var enemy := world._enemies[index] as Enemy
+			if is_instance_valid(enemy) and enemy.is_alive():
+				enemy.show_attack_pose(duration)
+				world._play_combat_warning(at, 210.0 + enemy.role * 19.0, duration)
+		return
+	if cue >= STRIKE_CUE and cue < POSE_CUE:
+		_show_footprint(at, direction, duration, cue)
 		return
 	if cue == STALL_RATTLE:
 		_poof(at + Vector3.UP * .32)
@@ -692,39 +747,39 @@ func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> voi
 		tick.tween_method(animate, 0.0, 1.0, duration)
 		tick.tween_callback(shot.queue_free)
 		return
-	if cue in [LANE, FAN]:
-		var marker := MeshInstance3D.new()
-		var span := direction.length()
-		marker.mesh = world._tomatina_ground_warning(at, direction.normalized(), span,
-			span * .60 if cue == FAN else 1.45)
-		marker.material_override = _effect_material(Color("f5aa53"))
-		marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(marker)
-		get_tree().create_timer(duration).timeout.connect(marker.queue_free)
-		world._play_combat_warning(at, 205.0 if cue == LANE else 315.0, duration)
-		return
-	if cue == COOKIE_SHELL:
-		var remnant := _effect_ball(at + Vector3.UP * .34, .48, Color("cc802f"))
-		remnant.scale = Vector3(1.22, .70, .70)
-		var fade := create_tween()
-		fade.tween_interval(duration * .60)
-		fade.tween_property(remnant, "scale", Vector3.ZERO, duration * .40)
-		fade.tween_callback(remnant.queue_free)
-		return
 	var radius := maxf(direction.length(), 0.66)
 	var ring := TorusMesh.new()
-	ring.inner_radius = radius * (.76 if cue == FOAM else .94)
+	ring.inner_radius = radius * .94
 	ring.outer_radius = radius
 	ring.rings = 24
 	ring.ring_segments = 8
 	var sign := MeshInstance3D.new()
 	sign.mesh = ring
-	sign.material_override = _effect_material(Color("ffe179") if cue != FOAM else Color("fff0b9"))
+	sign.material_override = _effect_material(Color("ffe179"))
 	sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sign)
 	sign.global_position = at + Vector3.UP * .06
 	sign.scale.y = .12
 	get_tree().create_timer(duration).timeout.connect(sign.queue_free)
+
+
+func _show_footprint(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:
+	var phase := floori(float(cue - STRIKE_CUE) / 4.0)
+	var shape := (cue - STRIKE_CUE) % 4
+	if _footprint_material == null:
+		_footprint_material = _effect_material(Color.WHITE)
+		_footprint_material.vertex_color_use_as_albedo = true
+		_footprint_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_footprint_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var marker := MeshInstance3D.new()
+	marker.mesh = Footprint.mesh(shape, direction, FOOTPRINT_FILL[phase], FOOTPRINT_EDGE[phase])
+	marker.material_override = _footprint_material
+	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(marker)
+	marker.global_position = at + Vector3.UP * .075
+	var lifetime := marker.create_tween()
+	lifetime.tween_interval(duration)
+	lifetime.tween_callback(marker.queue_free)
 
 
 func _effect_material(tint: Color) -> StandardMaterial3D:
@@ -749,182 +804,282 @@ func _effect_ball(at: Vector3, radius: float, tint: Color) -> MeshInstance3D:
 	return piece
 
 
-func warn_attack(enemy: MayoEnemy, aim: Vector3, delay: float) -> void:
-	var at := enemy.global_position - Vector3.UP * enemy.stand_height()
-	var role: int = enemy.get("role")
-	var heading := Vector3(aim.x - at.x, 0.0, aim.z - at.z).normalized()
-	if role in [R.BRISKET, R.PICKLE, R.TURKEY] and not heading.is_zero_approx():
-		var span := 9.0 if role == R.BRISKET else 5.0 if role == R.TURKEY else 10.5
-		_emit(LANE if role == R.BRISKET else FAN, at, heading * span, delay)
-		return
-	var location := Vector3(aim.x, at.y, aim.z) if role in [R.CHURRO, R.POPCORN, R.COOKIE] else at
-	_emit(WARN, location, Vector3.RIGHT * (4.7 if role == R.GRILLER else 1.25), delay)
-
-
-func release_attack(enemy: MayoEnemy, aim: Vector3) -> void:
-	var role: int = enemy.get("role")
+func begin_attack(enemy: Enemy, aim: Vector3, windup: float) -> float:
 	var base := enemy.global_position - Vector3.UP * enemy.stand_height()
-	var heading := Vector3(aim.x-base.x, 0, aim.z-base.z).normalized()
-	var aimed_ground := Vector3(aim.x, base.y, aim.z)
-	match role:
-		R.BRISKET, R.PICKLE_CHIP, R.COOKIE:
-			var direction := heading.rotated(Vector3.UP, .56) if role == R.COOKIE else heading
-			if role == R.COOKIE:
-				_emit(COOKIE_SHELL, base, Vector3.ZERO, 1.5)
-			enemy.call("launch_drive", direction, .74 if role == R.BRISKET else .39)
+	var heading := Vector3(aim.x - base.x, 0.0, aim.z - base.z).normalized()
+	if heading.is_zero_approx():
+		heading = -enemy.global_basis.z
+	var target_floor := aim - Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5)
+	var index: int = world._enemies.find(enemy)
+	_emit(POSE_CUE, base, Vector3(float(index), 0.0, 0.0), windup)
+	match enemy.role:
 		R.CORNDOG:
-			_cone(enemy, base, heading, 3.5, .03, 8.0, .52)
-			_hazards.append({"type": "sweep", "due": _clock + .32, "at": base,
-				"direction": heading.rotated(Vector3.UP, -.37), "owner": enemy})
+			_queue_strike(enemy, Shape.SECTOR, base,
+				_sector(heading.rotated(Vector3.UP, .36), 3.65, .77), windup, 8.0)
+			_queue_strike(enemy, Shape.SECTOR, base,
+				_sector(heading.rotated(Vector3.UP, -.36), 3.65, .77), windup + .42, 8.0, {"lead": .42})
+			return windup + .42
 		R.PICKLE:
-			_cone(enemy, base, heading, 10.5, .79, 7.0, 2.5, true)
+			var span := _open_lane(enemy, base, heading, 9.2)
+			if span > .15:
+				_queue_strike(enemy, Shape.LANE, base, heading * span + Vector3.UP * .99,
+					windup, 9.0, {"slow": true})
+		R.BRISKET, R.CHURRO:
+			_queue_drive(enemy, base, heading, 9.6 if enemy.role == R.BRISKET else 4.6, windup)
 		R.POPCORN:
+			var across := heading.cross(Vector3.UP)
 			for i in 3:
-				var offset := heading.cross(Vector3.UP) * (i - 1) * 2.15
-				var at := aimed_ground + offset
-				var wait := .72 + i * .09
-				_emit(WARN, at, Vector3.RIGHT * 1.25, wait)
-				_emit(LOB, enemy.global_position, at - enemy.global_position, wait)
-				_hazards.append({"type": "impact", "due": _clock + wait, "at": at,
-					"radius": 1.28, "damage": 9.0, "height": 1.9})
+				var landing := _surface_at(target_floor + across * (float(i) - 1.0) * 2.55)
+				if landing.is_finite():
+					_queue_strike(enemy, Shape.DISC, landing, Vector3.RIGHT * 1.32,
+						windup + i * .29, 10.0, {"lead": .66, "lob": true})
+			return windup + .58
 		R.FOAM:
-			for i in 4:
-				var at := base + heading * (1.2 + i * 1.35)
-				if not _clear_line(base + Vector3.UP * .45, at + Vector3.UP * .45, enemy):
+			for i in 3:
+				var spot := _surface_at(base + heading * (1.8 + i * 1.72))
+				if not spot.is_finite() or not _clear_line(base + Vector3.UP * .52, spot + Vector3.UP * .52, enemy):
 					break
-				_emit(FOAM, at, Vector3.RIGHT * .96, 3.5)
-				_hazards.append({"type": "foam", "end": _clock + 3.5, "at": at})
+				_queue_strike(enemy, Shape.DISC, spot, Vector3.RIGHT * 1.10,
+					windup, 0.0, {"type": "pool"})
 		R.GRILLER:
-			_hit_area(base, 5.45, 17.0, 2.7, true)
-		R.CHURRO:
-			if _clear_line(enemy.global_position, aimed_ground + Vector3.UP * .35, enemy):
-				enemy.call("launch_drive", heading, .30)
+			_queue_strike(enemy, Shape.DISC, base, Vector3.RIGHT * 3.6,
+				windup, 17.0, {"push": 5.5})
+			_queue_strike(enemy, Shape.RING, base, Vector3(6.6, 3.6, 0.0),
+				windup + .68, 13.0, {"lead": .68, "push": 4.0})
+			return windup + .68
+		R.PICKLE_CHIP:
+			var bite := base + heading * 1.05
+			_queue_strike(enemy, Shape.DISC, bite, Vector3.RIGHT * 1.06, windup, 6.0)
+		R.COOKIE:
+			_queue_strike(enemy, Shape.DISC, base, Vector3.RIGHT * 2.85, windup, 9.0, {"push": 3.4})
 		R.TURKEY:
-			_cone(enemy, base, heading, 5.0, .54, 15.0, 1.1)
+			_queue_strike(enemy, Shape.SECTOR, base, _sector(heading, 4.65, 1.16),
+				windup, 14.0, {"push": 4.5})
 		R.LEMONADE:
-			var origin := enemy.global_position + Vector3.UP * .60
-			var direction := (aim - origin).normalized()
-			_launch_ice(enemy, origin, direction, true)
+			var origin := base + Vector3.UP * .95
+			var shot := (aim - origin).normalized() * 15.0
+			var end := _wall_end(origin, shot, enemy)
+			var flat := Vector3(end.x - origin.x, 0.0, end.z - origin.z)
+			if flat.length_squared() > .04:
+				_queue_strike(enemy, Shape.LANE, base,
+					flat + Vector3.UP * (MayoPlayer.CAPSULE_RADIUS + .19), windup, 10.0,
+					{"type": "fire_ice", "origin": origin, "finish": end})
+	return windup
+
+
+func _sector(heading: Vector3, reach: float, half_angle: float) -> Vector3:
+	return heading * reach + Vector3.UP * half_angle
+
+
+func _queue_drive(enemy: Enemy, base: Vector3, heading: Vector3, reach: float, windup: float) -> void:
+	var width := enemy.radius + MayoPlayer.CAPSULE_RADIUS
+	var span := _open_lane(enemy, base, heading, reach)
+	if span > .15:
+		_queue_strike(enemy, Shape.LANE, base, heading * span + Vector3.UP * width,
+			windup, 0.0, {"type": "drive"})
+
+
+func _open_lane(enemy: Enemy, base: Vector3, heading: Vector3, reach: float) -> float:
+	var end := _wall_end(base + Vector3.UP * .56, heading * reach, enemy)
+	return clampf((end - base).dot(heading), 0.0, reach)
+
+
+func _queue_strike(owner: Enemy, shape: int, at: Vector3, direction: Vector3, delay: float,
+		damage: float, options: Dictionary = {}) -> void:
+	var lead := float(options.get("lead", delay))
+	var strike := {
+		"type": options.get("type", "strike"), "due": _clock + delay, "owner": owner,
+		"start": owner.global_position, "at": at, "direction": direction, "shape": shape,
+		"damage": damage, "push": options.get("push", 0.0), "slow": options.get("slow", false),
+		"lob": options.get("lob", false), "committed": false,
+		"origin": options.get("origin"), "finish": options.get("finish"),
+	}
+	_hazards.append(strike)
+	if lead < delay:
+		_hazards.append({"type": "warn", "due": _clock + delay - lead, "strike": strike})
+	else:
+		_warn_strike(strike, lead)
+
+
+func _warn_strike(strike: Dictionary, lead: float) -> void:
+	_emit(STRIKE_CUE + int(strike.shape), strike.at, strike.direction, lead)
+	if strike.lob:
+		var origin: Vector3 = strike.start + Vector3.UP * .38
+		_emit(LOB, origin, strike.at - origin, lead)
+		strike.committed = true
+
+
+func _attack_source_ready(strike: Dictionary) -> bool:
+	if strike.committed:
+		return true
+	var owner := strike.owner as Enemy
+	var tolerance := .36 if strike.type in ["drive", "fire_ice"] else 1.25
+	return is_instance_valid(owner) and owner.is_alive() and not owner.vanished and not is_instance_valid(owner.bait) \
+		and owner.global_position.distance_squared_to(strike.start) <= tolerance * tolerance
 
 
 func _players() -> Array:
 	var players: Array = []
 	for shooter in world._shooters.values():
 		var player: MayoPlayer = shooter.player
-		if not player.is_incapacitated() and not fair.contains_refuge_player(player.global_position):
+		if _can_hit(player):
 			players.append(player)
 	return players
 
 
-func _clear_line(start: Vector3, end: Vector3, source: MayoEnemy = null, target: MayoPlayer = null) -> bool:
+func _can_hit(player: MayoPlayer) -> bool:
+	return not player.is_incapacitated() and not fair.contains_refuge_player(player.global_position)
+
+
+func _surface_at(at: Vector3) -> Vector3:
+	var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * .75, at - Vector3.UP * 1.35, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or not hit.collider.is_in_group("mayo_floor"):
+		return Vector3.INF
+	return hit.position
+
+
+func _wall_end(start: Vector3, travel: Vector3, owner: Enemy = null, player: MayoPlayer = null) -> Vector3:
 	var skip: Array[RID] = []
-	if is_instance_valid(source):
-		skip.append(source.get_rid())
-	if is_instance_valid(target):
-		skip.append(target.get_rid())
-	var ray := PhysicsRayQueryParameters3D.create(start, end, 1, skip)
-	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+	if is_instance_valid(owner):
+		skip.append(owner.get_rid())
+	if is_instance_valid(player):
+		skip.append(player.get_rid())
+	var ray := PhysicsRayQueryParameters3D.create(start, start + travel, 1, skip)
+	var space := get_world_3d().direct_space_state
+	# Bodies are processed separately. A teammate in the way isn't terrain cover.
+	for index in 6:
+		var hit := space.intersect_ray(ray)
+		if hit.is_empty():
+			return ray.to
+		if hit.collider is not MayoPlayer and hit.collider is not MayoEnemy:
+			return hit.position
+		skip.append(hit.rid)
+		ray.exclude = skip
+	return start
 
 
-func _cone(owner: MayoEnemy, at: Vector3, forward: Vector3, reach: float, arc: float,
-		damage: float, height: float, slow := false) -> void:
-	for player: MayoPlayer in _players():
-		var distance := player.global_position - at
-		var flat := Vector3(distance.x, 0, distance.z)
-		var feet := distance.y - MayoPlayer.CAPSULE_HEIGHT * .5
-		if flat.length_squared() > reach * reach or flat.normalized().dot(forward) < arc \
-				or feet > height or feet < -2.1:
+func _clear_line(start: Vector3, end: Vector3, owner: Enemy = null, player: MayoPlayer = null) -> bool:
+	return _wall_end(start, end - start, owner, player).is_equal_approx(end)
+
+
+func _hit_strike(strike: Dictionary, targets: Array) -> void:
+	var at: Vector3 = strike.at
+	var owner := strike.owner as Enemy
+	for player: MayoPlayer in targets:
+		if not _can_hit(player):
 			continue
-		if not _clear_line(at + Vector3.UP * (maxf(height, .58) * .65), player.global_position, owner, player):
+		var offset := player.global_position - at - Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5)
+		if offset.y < -.70 or offset.y > .92 or not Footprint.contains(strike.shape, strike.direction, offset):
 			continue
-		world._damage_player(player, damage)
-		if slow:
+		if not _clear_line(at + Vector3.UP * .53, player.global_position - Vector3.UP * .28, owner, player):
+			continue
+		if strike.push > 0.0:
+			player.apply_enemy_impact(offset, strike.push, 1.1)
+		world._damage_player(player, strike.damage)
+		if strike.slow:
 			player.splash_mustard()
 
 
-func _hit_area(at: Vector3, reach: float, damage: float, height: float, push := false) -> void:
+func drive_contact(enemy: Enemy, from: Vector3, to: Vector3, heading: Vector3) -> bool:
+	var heavy := enemy.role == R.BRISKET
+	var width := enemy.drive_footprint.y
+	var start := Vector3(from.x, 0.0, from.z)
+	var end := Vector3(to.x, 0.0, to.z)
 	for player: MayoPlayer in _players():
-		var distance := player.global_position - at
-		var flat := Vector3(distance.x, 0, distance.z)
-		var feet := distance.y - MayoPlayer.CAPSULE_HEIGHT * .5
-		if flat.length_squared() > reach * reach or feet > height or feet < -2.1 \
-				or not _clear_line(at + Vector3.UP * .62, player.global_position, null, player):
+		var at := player.global_position
+		var height := at.y - MayoPlayer.CAPSULE_HEIGHT * .5 - (to.y - enemy.stand_height())
+		if height < -.68 or height > .92 \
+				or not Footprint.contains(Shape.LANE, enemy.drive_footprint, at - enemy.drive_origin):
 			continue
-		if push:
-			player.apply_enemy_impact(flat, 7.0, 1.8)
-		world._damage_player(player, damage)
-
-
-func drive_contact(enemy: MayoEnemy, from: Vector3, to: Vector3) -> bool:
-	var role: int = enemy.get("role")
-	for player: MayoPlayer in _players():
-		var position := player.global_position
-		position.y -= (MayoPlayer.CAPSULE_HEIGHT - enemy.height) * .5
-		var near := Geometry3D.get_closest_point_to_segment(position, from, to)
-		if near.distance_squared_to(position) > (enemy.radius + .68) ** 2:
+		var flat := Vector3(at.x, 0.0, at.z)
+		if (flat - start).dot(heading) < -.12:
 			continue
-		if not _clear_line(enemy.global_position, player.global_position, enemy, player):
+		var near := Geometry3D.get_closest_point_to_segment(flat, start, end)
+		if near.distance_squared_to(flat) > width * width:
 			continue
-		player.apply_enemy_impact(position - from, 8.0 if role == R.BRISKET else 4.0, 1.3)
-		world._damage_player(player, 16.0 if role == R.BRISKET else 6.0)
+		if not _clear_line(enemy.global_position, at - Vector3.UP * .30, enemy, player):
+			continue
+		player.apply_enemy_impact(heading, 7.5 if heavy else 3.6, 1.2)
+		world._damage_player(player, 16.0 if heavy else 8.0)
 		return true
 	return false
 
 
-func _launch_ice(enemy: MayoEnemy, start: Vector3, direction: Vector3, bounce: bool) -> void:
-	var skip: Array[RID] = [enemy.get_rid()]
-	for player: MayoPlayer in _players():
-		skip.append(player.get_rid())
-	var ray := PhysicsRayQueryParameters3D.create(start, start + direction * 20.0, 1, skip)
-	var wall := get_world_3d().direct_space_state.intersect_ray(ray)
-	var finish: Vector3 = wall.position if not wall.is_empty() else ray.to
-	var travel := maxf(.04, start.distance_to(finish) / 18.0)
+func _advance_hazards(targets: Array) -> void:
+	for i in range(_hazards.size() - 1, -1, -1):
+		var hazard := _hazards[i]
+		if hazard.type == "pool_active":
+			if _clock >= float(hazard.due):
+				_hazards.remove_at(i)
+			else:
+				_slow_pool(hazard, targets)
+			continue
+		if hazard.type == "ice":
+			var finished := _advance_ice(hazard, targets)
+			if finished:
+				_hazards.remove_at(i)
+			continue
+		if _clock < float(hazard.due):
+			continue
+		_hazards.remove_at(i)
+		if hazard.type == "warn":
+			var strike: Dictionary = hazard.strike
+			if _attack_source_ready(strike):
+				_warn_strike(strike, maxf(.05, float(strike.due) - _clock))
+			continue
+		if not _attack_source_ready(hazard):
+			continue
+		match String(hazard.type):
+			"drive":
+				var enemy: Enemy = hazard.owner
+				enemy.launch_drive(hazard.at, hazard.direction)
+			"fire_ice":
+				_fire_ice(hazard.origin, hazard.finish)
+			"pool":
+				_emit(POOL_CUE + int(hazard.shape), hazard.at, hazard.direction, 3.6)
+				hazard.type = "pool_active"
+				hazard.due = _clock + 3.6
+				_hazards.append(hazard)
+			_:
+				_emit(IMPACT_CUE + int(hazard.shape), hazard.at, hazard.direction, .18)
+				_hit_strike(hazard, targets)
+
+
+func _slow_pool(pool: Dictionary, targets: Array) -> void:
+	var at: Vector3 = pool.at
+	for player: MayoPlayer in targets:
+		if not _can_hit(player):
+			continue
+		var offset := player.global_position - at - Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5)
+		if absf(offset.y) <= .38 and Footprint.contains(pool.shape, pool.direction, offset) \
+				and _clear_line(at + Vector3.UP * .25, player.global_position, null, player):
+			player.mustard_slow = maxf(player.mustard_slow, .32)
+
+
+func _fire_ice(start: Vector3, finish: Vector3) -> void:
+	var travel := maxf(.04, start.distance_to(finish) / 16.0)
 	_emit(STREAK, start, finish - start, travel)
 	_hazards.append({"type": "ice", "start": start, "at": start, "finish": finish,
-		"began": _clock, "due": _clock + travel, "wall": wall, "owner": enemy,
-		"bounce": bounce, "direction": direction})
+		"began": _clock, "due": _clock + travel, "hit": {}})
 
 
-func _advance_hazards(_delta: float, targets: Array) -> void:
-	for i in range(_hazards.size()-1, -1, -1):
-		var hazard := _hazards[i]
-		var at: Vector3 = hazard.at
-		match String(hazard.type):
-			"foam":
-				if _clock >= float(hazard.end):
-					_hazards.remove_at(i)
-				else:
-					for player: MayoPlayer in targets:
-						var feet := player.global_position - Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5)
-						if not player.is_incapacitated() and not fair.contains_refuge_player(player.global_position) \
-								and feet.distance_squared_to(at) < 1.0:
-							player.mustard_slow = maxf(player.mustard_slow, .32)
-			"ice":
-				var phase := clampf((_clock - float(hazard.began)) / (float(hazard.due) - float(hazard.began)), 0, 1)
-				var start: Vector3 = hazard.start
-				var point := start.lerp(hazard.finish, phase)
-				var struck := false
-				for player: MayoPlayer in targets:
-					if player.is_incapacitated() or fair.contains_refuge_player(player.global_position):
-						continue
-					var near := Geometry3D.get_closest_point_to_segment(player.global_position, at, point)
-					if near.distance_squared_to(player.global_position) < .76 ** 2:
-						world._damage_player(player, 10.0)
-						struck = true
-						break
-				hazard.at = point
-				if struck or phase >= 1.0:
-					_hazards.remove_at(i)
-					if not struck and hazard.bounce and not hazard.wall.is_empty() \
-							and absf(hazard.wall.normal.y) < .45 and is_instance_valid(hazard.owner):
-						var direction: Vector3 = hazard.direction.bounce(hazard.wall.normal)
-						_launch_ice(hazard.owner, point + direction * .08, direction, false)
-			_:
-				if float(hazard.due) > _clock:
-					continue
-				_hazards.remove_at(i)
-				if hazard.type == "sweep":
-					if is_instance_valid(hazard.owner) and hazard.owner.is_alive():
-						_cone(hazard.owner, at, hazard.direction, 3.85, .04, 8.0, .60)
-				else:
-					_hit_area(at, hazard.radius, hazard.damage, hazard.height)
+func _advance_ice(shot: Dictionary, targets: Array) -> bool:
+	var phase := clampf((_clock - float(shot.began)) / (float(shot.due) - float(shot.began)), 0.0, 1.0)
+	var start: Vector3 = shot.start
+	var previous: Vector3 = shot.at
+	var point := start.lerp(shot.finish, phase)
+	if point.is_equal_approx(previous):
+		return phase >= 1.0
+	for player: MayoPlayer in targets:
+		if shot.hit.has(player.peer_id) or not _can_hit(player):
+			continue
+		var spine := Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5 - MayoPlayer.CAPSULE_RADIUS)
+		var closest := Geometry3D.get_closest_points_between_segments(previous, point,
+			player.global_position - spine, player.global_position + spine)
+		if closest[0].distance_squared_to(closest[1]) <= (MayoPlayer.CAPSULE_RADIUS + .19) ** 2 \
+				and _clear_line(closest[0], closest[1], null, player):
+			world._damage_player(player, 10.0)
+			shot.hit[player.peer_id] = true
+	shot.at = point
+	return phase >= 1.0

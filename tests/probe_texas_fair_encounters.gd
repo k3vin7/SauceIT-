@@ -74,26 +74,163 @@ func run() -> void:
 		var spawn: Vector3 = encounters._clear_spawn(point, point + Vector3(0, 1.28, 19),
 			Encounters.OBJECTIVE_ROSTERS[mission][0], 12.0)
 		ok = check(spawn != Vector3.INF, "No clear mission enemy spawn %d" % mission) and ok
-	player.global_position = Vector3(31.6, MayoPlayer.CAPSULE_HEIGHT * .5 + .04, 400.9)
-	player.health = 100.0
-	player.damage_grace = 0.0
-	var corndog: MayoEnemy = world._enemies[roster_indices[Encounters.R.CORNDOG]]
-	var ground := corndog.global_position - Vector3.UP * corndog.stand_height()
-	player.global_position = ground + Vector3(0.0, MayoPlayer.CAPSULE_HEIGHT * .5, -2.7)
-	encounters.release_attack(corndog, player.global_position)
-	ok = check(player.health < 100.0 and not encounters._hazards.is_empty(),
-		"Corndog sweep did not hit and queue its follow-up") and ok
-	encounters._hazards.clear()
-	var popcorn: MayoEnemy = world._enemies[roster_indices[Encounters.R.POPCORN]]
-	encounters.release_attack(popcorn, popcorn.global_position + Vector3.FORWARD * 7.0)
-	ok = check(encounters._hazards.size() == 3, "Popcorn did not schedule three impacts") and ok
-	if is_instance_valid(encounters._boss):
-		encounters._boss.health = 0.0
-	ok = check(encounters.can_extract(), "Defeated griller failed to unlock extraction") and ok
+	var attacks_ok := await check_attacks(world, encounters, player, roster_indices)
+	ok = attacks_ok and ok
+	var defeats_ok := await check_defeats(world, encounters, roster_indices)
+	ok = defeats_ok and ok
 	ok = check(fair.missions == 0 and fair.pending_mission == -1, "Combat changed mission progress") and ok
 	print("Texas Fair encounter smoke test: ", "PASS" if ok else "FAIL")
 	world.free()
 	quit(0 if ok else 1)
+
+
+func check_defeats(world, encounters, indices: Array[int]) -> bool:
+	var ok := true
+	var index := indices[Encounters.R.PICKLE]
+	var enemy: MayoEnemy = world.enemy_at(index)
+	var retired := indices[Encounters.R.COOKIE]
+	var debris_count: int = world._debris.size()
+	var enemy_count: int = world.enemy_count()
+	enemy.take_sauce_hit(Vector3.INF, enemy.health)
+	world.retire_tomatina_enemy(retired)
+	await process_frame
+	await process_frame
+	ok = check(enemy.vanished and not enemy._visual_root.visible and enemy.collision_layer == 0
+		and enemy.get_node("Body").disabled and enemy.process_mode == Node.PROCESS_MODE_DISABLED,
+		"Defeated body still renders, collides, or processes") and ok
+	ok = check(not encounters.active_enemies.has(index) and not encounters.active_enemies.has(retired)
+		and world.enemy_count() == enemy_count and world.enemy_at(index) == enemy,
+		"Defeat or retirement broke the active roster or fixed enemy indices") and ok
+	ok = check(world._debris.size() == debris_count + 1, "Defeat did not leave one pile, or retirement left pieces") and ok
+	if world._debris.size() > debris_count:
+		var remains: TomatoDebris = world._debris.back()
+		ok = check(remains.piece_count() > 0, "Debris pile has no rendered pieces") and ok
+	var boss: MayoEnemy = encounters._boss
+	if not check(is_instance_valid(boss), "Missing extraction guard"):
+		return false
+	var platform := StaticBody3D.new()
+	var platform_shape := CollisionShape3D.new()
+	var slab := BoxShape3D.new()
+	slab.size = Vector3(8.0, .5, 8.0)
+	platform_shape.shape = slab
+	platform.add_child(platform_shape)
+	world.add_child(platform)
+	platform.global_position = Vector3(0.0, 4.75, 348.0)
+	boss.global_position = platform.global_position + Vector3.UP * (.25 + boss.stand_height())
+	await physics_frame
+	boss.take_sauce_hit(Vector3.INF, boss.health)
+	await process_frame
+	await process_frame
+	ok = check(encounters.can_extract() and boss.vanished,
+		"Defeated griller failed to disappear and unlock extraction") and ok
+	var boss_debris: TomatoDebris = world._debris.back()
+	ok = check(is_equal_approx(boss_debris.global_position.y, 5.0),
+		"Debris fell through the elevated floor") and ok
+	platform.free()
+	return ok
+
+
+func check_attacks(world, encounters, player: MayoPlayer, indices: Array[int]) -> bool:
+	var ok := true
+	var at: Vector3 = encounters._surface_at(Vector3(0.0, .04, 376.0))
+	if not check(at.is_finite() and not indices.has(-1), "Attack fixture is unavailable"):
+		return false
+	var distances := [2.7, 6.0, 5.8, 7.0, 3.52, 2.7, 1.6, 3.5, 2.1, 3.5, 8.0]
+	var seat := at + Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5)
+	for role in indices.size():
+		var enemy := world._enemies[indices[role]] as Encounters.Enemy
+		var original := enemy.global_position
+		var start := at + Vector3.UP * (enemy.stand_height() + .02)
+		enemy.global_position = start
+		enemy._attack_wait = 0.0
+		enemy._preparing = 0.0
+		player.global_position = seat + Vector3.BACK * float(distances[role])
+		player.health = 100.0
+		player.damage_grace = 0.0
+		player.mustard_slow = 0.0
+		encounters._hazards.clear()
+		await physics_frame
+		enemy.advance(1.0 / 60.0, [player])
+		ok = check(not encounters._hazards.is_empty(), "Role %d did not wind up" % role) and ok
+		ok = check(is_equal_approx(player.health, 100.0), "Role %d hit before its warning" % role) and ok
+		var drive := role in [Encounters.R.BRISKET, Encounters.R.CHURRO]
+		for tick in 150:
+			if drive:
+				await physics_frame
+			encounters._clock += 1.0 / 60.0
+			encounters._advance_hazards([player])
+			if drive and (enemy._preparing > 0.0 or enemy._drive_remaining > 0.0):
+				enemy.advance(1.0 / 60.0, [player])
+		if role == Encounters.R.FOAM:
+			ok = check(player.mustard_slow > 0.0 and is_equal_approx(player.health, 100.0),
+				"Foam did not slow the player inside the marked pool") and ok
+		else:
+			ok = check(player.health < 100.0, "Role %d did not land its marked attack" % role) and ok
+		if drive:
+			ok = check(enemy.global_position.distance_squared_to(start) > 1.0,
+				"Role %d did not travel down its lane" % role) and ok
+		enemy.global_position = original
+
+	var pickle := world._enemies[indices[Encounters.R.PICKLE]] as Encounters.Enemy
+	pickle.global_position = at + Vector3.UP * pickle.stand_height()
+	encounters._hazards.clear()
+	player.health = 100.0
+	player.damage_grace = 0.0
+	encounters.begin_attack(pickle, seat + Vector3.BACK * 5.0, 0.8)
+	player.global_position = seat + Vector3(2.4, 0.0, 5.0)
+	encounters._clock += .81
+	encounters._advance_hazards([player])
+	ok = check(is_equal_approx(player.health, 100.0), "Side step stayed inside the old aim") and ok
+
+	player.global_position = seat + Vector3.BACK * 5.0
+	encounters.begin_attack(pickle, player.global_position, .8)
+	var living_health := pickle.health
+	pickle.health = 0.0
+	encounters._clock += .81
+	encounters._advance_hazards([player])
+	ok = check(is_equal_approx(player.health, 100.0), "Defeated enemy finished winding up") and ok
+	pickle.health = living_health
+
+	player.global_position = seat + Vector3.BACK * 5.0
+	var cover := StaticBody3D.new()
+	var collider := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.5, 2.5, .35)
+	collider.shape = box
+	cover.add_child(collider)
+	world.add_child(cover)
+	cover.global_position = at + Vector3(0.0, 1.25, 2.5)
+	await physics_frame
+	encounters.begin_attack(pickle, player.global_position, .8)
+	encounters._clock += .81
+	encounters._advance_hazards([player])
+	ok = check(is_equal_approx(player.health, 100.0), "A marked attack hit through cover") and ok
+	cover.free()
+	var footprint := Encounters.Footprint
+	var outer_wave := Vector3(6.6, 3.6, 0.0)
+	ok = check(not footprint.contains(Encounters.Shape.RING, outer_wave, Vector3.RIGHT * 3.0)
+		and footprint.contains(Encounters.Shape.RING, outer_wave, Vector3.RIGHT * 5.0)
+		and not footprint.contains(Encounters.Shape.RING, outer_wave, Vector3.RIGHT * 7.0),
+		"Griller outer wave lost its center or outer safe zone") and ok
+	encounters._hazards.clear()
+	encounters._queued.clear()
+	encounters._check_at = encounters._clock + 3.0
+	for other: MayoEnemy in world._enemies:
+		if other != pickle:
+			other.set("home", at + Vector3.RIGHT * 300.0)
+	pickle.home = at
+	pickle._attack_wait = 0.0
+	pickle._preparing = 0.0
+	world._stage_input_enabled = true
+	world.set_physics_process(true)
+	for frame in 75:
+		await physics_frame
+		if player.health < 100.0:
+			break
+	world._stage_input_enabled = false
+	world.set_physics_process(false)
+	ok = check(is_equal_approx(player.health, 91.0), "Stage physics did not run the attack from AI to damage") and ok
+	return ok
 
 
 func check_encounter_density(fair, encounters, player: MayoPlayer) -> bool:
@@ -235,8 +372,13 @@ func check_stall_ambushes(world, fair, encounters, player: MayoPlayer) -> bool:
 		encounters._advance_stalls([player], Encounters.ALIVE_LIMIT)
 		ok = check(encounters._queued.is_empty(), "Stall ambush repeated") and ok
 	fair.missions = 0
-	await create_timer(.48).timeout
-	ok = check(is_instance_valid(charger) and charger._drive_left > 0.0,
+	var opening: Array = encounters._hazards.filter(func(entry: Dictionary) -> bool:
+		return entry.type == "drive" and entry.owner == charger)
+	ok = check(opening.size() == 1, "Brisket did not telegraph its opening charge") and ok
+	if opening.size() == 1:
+		encounters._clock = float(opening[0].due) + .001
+		encounters._advance_hazards([player])
+	ok = check(is_instance_valid(charger) and charger._drive_remaining > 0.0,
 		"Brisket did not launch its opening charge") and ok
 	print("Texas Fair stall packs ", tested, " and ", members, " scheduled enemies")
 	return check(tested[0] + tested[1] == Encounters.STALL_ANCHORS.size(), "Missing stall coverage") and ok

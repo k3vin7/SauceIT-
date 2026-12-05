@@ -94,10 +94,14 @@ func build() -> void:
 	assert(packed != null, "Texas Fair Blender export could not be loaded.")
 	art = packed.instantiate()
 	add_child(art)
+	var aftermath: Node3D
 	for path in [DRESSING_PATH, SIDE_SPACES_PATH, AFTERMATH_PATH]:
 		var section := _art_scene(path)
 		assert(section != null, "Texas Fair festival asset could not be loaded: %s" % path)
-		art.add_child(section.instantiate())
+		var section_root := section.instantiate() as Node3D
+		art.add_child(section_root)
+		if path == AFTERMATH_PATH:
+			aftermath = section_root
 	_art_resources.clear()
 	var pieces := art.find_children("*", "MeshInstance3D", true, false)
 	for index in pieces.size():
@@ -120,7 +124,7 @@ func build() -> void:
 			piece.hide()
 			continue
 		if not (piece.name.begins_with("Walk_") or piece.name.begins_with("Solid_")):
-			_style_surfaces(piece)
+			_style_surfaces(piece, aftermath.is_ancestor_of(piece))
 			if piece.name == &"BigTex":
 				_add_mascot_paint(piece)
 			continue
@@ -382,10 +386,16 @@ func _paint_tile(region: Rect2, origin: Vector3, faces: PackedVector3Array,
 	return surface.commit() if has_faces else null
 
 
-func _style_surfaces(piece: MeshInstance3D) -> void:
+func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
 	var balloon_breeze := piece.name.begins_with("EntranceBalloons")
 	var grass_blades := piece.name.begins_with("GrassBlades_")
 	var compact_grass := piece.name.begins_with("GrassBlades_EntranceUnderstory")
+	if aftermath or grass_blades:
+		# Include the bounds so the nearest edge stays visible at the draw distance.
+		var size := piece.get_aabb().size * piece.global_basis.get_scale().abs()
+		var draw_distance := 30.0 if grass_blades else 65.0
+		piece.visibility_range_end = draw_distance + size.length() * 0.5
+		piece.visibility_range_end_margin = 5.0
 	if balloon_breeze:
 		piece.extra_cull_margin = 1.0
 	elif grass_blades:
@@ -401,6 +411,8 @@ func _style_surfaces(piece: MeshInstance3D) -> void:
 			_paint[grass_key] = grass_material
 		piece.material_override = _paint[grass_key]
 		return
+	if not balloon_breeze and piece.name != &"BigTex":
+		piece.lod_bias = 0.45
 	for surface in piece.mesh.get_surface_count():
 		var base := piece.mesh.surface_get_material(surface) as StandardMaterial3D
 		if base == null:

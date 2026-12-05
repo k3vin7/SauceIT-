@@ -130,7 +130,7 @@ const ENEMY_SNAPSHOT_NEAR_DISTANCE := 42.0
 const ENEMY_SNAPSHOT_FAR_PERIOD := 5
 const ENEMY_SNAPSHOT_REFRESH_PERIOD := 20
 var _world_snapshot_phase := 0
-var _tomatina_snapshot_number := 0
+var _enemy_snapshot_number := 0
 var _inventory_sent := PackedInt32Array()
 var _inventory_peers := PackedInt32Array()
 var _motion_sent := PackedFloat64Array()
@@ -351,7 +351,7 @@ func bind(new_world: Node) -> void:
 	if world != new_world:
 		_enemy_snapshots_by_peer.clear()
 		_enemy_snapshot_batches.clear()
-		_tomatina_snapshot_number = 0
+		_enemy_snapshot_number = 0
 		_world_snapshot_phase = 0
 		_clear_stage_input()
 		_reset_inventory_and_motion()
@@ -2147,6 +2147,7 @@ func end_of_frame(splats: PackedInt32Array) -> void:
 		_apply_sauce_shop_state.rpc(shop, coins)
 		state_bytes_sent += (shop.size() + coins.size()) * 4 * guests
 	var stage_two: bool = world.map_kind == world.MapKind.TOMATINA
+	var stage_three: bool = world.map_kind == world.MapKind.TEXAS_FAIR
 	# Give the per-tick player pose and recoil room ahead of world snapshots.
 	_world_snapshot_phase = (_world_snapshot_phase + 1) % 3
 	if _world_snapshot_phase != 0:
@@ -2167,8 +2168,8 @@ func end_of_frame(splats: PackedInt32Array) -> void:
 			_motion_sent = motion
 			_motion_refresh_at = now + MOTION_REFRESH_SECONDS
 	# Keep each unreliable datagram under the ENet MTU even during a horde.
-	if stage_two and world.is_inside_tree():
-		_send_tomatina_enemy_snapshots(peer_ids)
+	if (stage_two or stage_three) and world.is_inside_tree():
+		_send_enemy_snapshots(peer_ids, stage_two)
 	else:
 		for start in range(0, world.enemy_count(), ENEMY_SNAPSHOT_BATCH_SIZE):
 			var enemies: PackedFloat32Array = world.enemy_state(start, ENEMY_SNAPSHOT_BATCH_SIZE)
@@ -2191,8 +2192,8 @@ func _reset_inventory_and_motion() -> void:
 	_healing_refresh_at = 0.0
 
 
-func _send_tomatina_enemy_snapshots(peer_ids: PackedInt32Array) -> void:
-	_tomatina_snapshot_number += 1
+func _send_enemy_snapshots(peer_ids: PackedInt32Array, smooth: bool) -> void:
+	_enemy_snapshot_number += 1
 	for id in _enemy_snapshots_by_peer.keys():
 		if not peer_ids.has(id):
 			_enemy_snapshots_by_peer.erase(id)
@@ -2204,7 +2205,7 @@ func _send_tomatina_enemy_snapshots(peer_ids: PackedInt32Array) -> void:
 			_enemy_snapshots_by_peer.get_or_add(id, {})
 	for start in range(0, world.enemy_count(), ENEMY_SNAPSHOT_BATCH_SIZE):
 		var batch_number := start / ENEMY_SNAPSHOT_BATCH_SIZE
-		var staggered := _tomatina_snapshot_number + batch_number
+		var staggered := _enemy_snapshot_number + batch_number
 		var refresh := staggered % ENEMY_SNAPSHOT_REFRESH_PERIOD == 0
 		var far_turn := staggered % ENEMY_SNAPSHOT_FAR_PERIOD == 0
 		world.fill_enemy_state(_enemy_snapshot_scratch, start, ENEMY_SNAPSHOT_BATCH_SIZE)
@@ -2222,10 +2223,10 @@ func _send_tomatina_enemy_snapshots(peer_ids: PackedInt32Array) -> void:
 			elif previous != state and (far_turn or _enemy_snapshot_important(state, previous, positions[id])):
 				recipients.append(id)
 		if recipients.size() == peer_ids.size():
-			_apply_enemy_state.rpc(state, start, true)
+			_apply_enemy_state.rpc(state, start, smooth)
 		else:
 			for id in recipients:
-				_apply_enemy_state.rpc_id(id, state, start, true)
+				_apply_enemy_state.rpc_id(id, state, start, smooth)
 		for id in recipients:
 			_enemy_snapshots_by_peer[id][start] = state
 		state_bytes_sent += (state.size() * 4 + 8) * recipients.size()
