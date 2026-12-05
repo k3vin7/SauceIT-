@@ -25,6 +25,9 @@ var bodies: Array[TomatinaVictimCorpse] = []
 var positions: Array[Vector3] = []
 var empty_chance := 0.0
 var _looted := {}
+## Bodies with something still on them after they were searched (Inés's wallet,
+## `TomatinaLostItems`): searched again until it is found, for nothing else.
+var _held := {}
 var _loot_buckets: Dictionary[Vector2i, PackedInt32Array] = {}
 var _rng := RandomNumberGenerator.new()
 
@@ -171,7 +174,8 @@ func _choose_model(options: Array[String], cast: Array[String], at: Vector3, ind
 	return best
 
 
-## The nearest body within reach of `at` that has not been searched, or -1.
+## The nearest body within reach of `at` that has not been searched (or is
+## held), or -1.
 func in_reach(at: Vector3, visible_body := Callable()) -> int:
 	var best := -1
 	var best_distance := LOOT_REACH * LOOT_REACH
@@ -183,7 +187,7 @@ func in_reach(at: Vector3, visible_body := Callable()) -> int:
 			if not _loot_buckets.has(bucket):
 				continue
 			for index in _loot_buckets[bucket]:
-				if _looted.has(index):
+				if _looted.has(index) and not _held.has(index):
 					continue
 				var offset := positions[index] - at
 				var distance := Vector2(offset.x, offset.z).length_squared()
@@ -201,7 +205,7 @@ func is_looted(index: int) -> bool:
 
 
 func can_loot(index: int, at: Vector3) -> bool:
-	if index < 0 or index >= positions.size() or is_looted(index):
+	if index < 0 or index >= positions.size() or (is_looted(index) and not _held.has(index)):
 		return false
 	var offset := positions[index] - at
 	return Vector2(offset.x, offset.z).length_squared() <= LOOT_REACH * LOOT_REACH and absf(offset.y) < 2.5
@@ -220,9 +224,12 @@ static func coins_for(roll: float, empty := 0.0) -> int:
 
 
 ## Authority only: searches body `index` and pays its coins into every purse.
+## A held body searched before gives no coins the second time: 0.
 func loot(index: int) -> int:
-	if index < 0 or index >= positions.size() or _looted.has(index):
+	if index < 0 or index >= positions.size():
 		return -1
+	if _looted.has(index):
+		return 0 if _held.has(index) else -1
 	var count := coins_for(_rng.randf(), empty_chance)
 	_looted[index] = count > 0
 	world._sauce_parts.dirty = true
@@ -251,5 +258,15 @@ func search_was_empty(index: int) -> bool:
 	return not _looted.get(index, true)
 
 
+func hold(index: int) -> void:
+	if index >= 0 and index < positions.size():
+		_held[index] = true
+
+
+func release(index: int) -> void:
+	_held.erase(index)
+
+
 func reset() -> void:
 	_looted.clear()
+	_held.clear()

@@ -1,6 +1,6 @@
 extends SceneTree
 
-## 1구간 끝 잔해 퀘스트(`TomatinaRubbleGate`): 다가가면 뒤에서 브루트 셋, 돌진 한 번에
+## 1구간 끝 잔해 퀘스트(`TomatinaRubbleGate`): 다가가면 뒤에서 브루트 둘, 돌진 한 번에
 ## 한 번만 세고, 세 번째에 무너지며 길이 열리고, 브루트가 다 죽으면 하나가 더 온다.
 var failures: Array[String] = []
 
@@ -53,8 +53,8 @@ func run() -> void:
 		gate.advance(1.0 / 60.0)
 	_check(gate.state == TomatinaRubbleGate.State.ACTIVE, "walking up to the heap did not set it off")
 	var brutes: Array = gate._brutes.duplicate()
-	_check(brutes.size() == 3, "%d brutes came, not three" % brutes.size())
-	_check(world._enemies.size() == before + 3, "the brutes were not appended once each")
+	_check(brutes.size() == TomatinaRubbleGate.BRUTES and brutes.size() == 2, "%d brutes came, not two" % brutes.size())
+	_check(world._enemies.size() == before + 2, "the brutes were not appended once each")
 	for index in brutes:
 		var brute: MayoEnemy = world._enemies[index]
 		_check(brute.kind == MayoEnemy.EnemyKind.TOMATO_BRUTE, "a summons was not a brute")

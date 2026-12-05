@@ -1281,8 +1281,11 @@ const REFUGE_DOOR_TAG := -993
 const REFUGE_GIFT_TAG := -992
 ## 잔해: 다가간 적이 있으면 10, 거기에 들이받힌 횟수를 더한 값.
 const RUBBLE_GATE_TAG := -991
-## 분실물: 무전을 받았으면 1, 주운 것 비트 << 1, 돌려준 것 비트 << 4.
+## 분실물: 이네스가 부탁했으면 1, 주운 것 비트 << 1, 돌려준 것 비트 << 4, 지갑이 든
+## 시체 번호 + 1 << 7.
 const LOST_ITEMS_TAG := -990
+## 길에 떨어져 있는 이네스의 물건 하나(`TomatinaLostItems.pack_drop`).
+const LOST_DROP_TAG := -989
 const TomatinaRefuge := preload("res://scripts/tomatina_refuge.gd")
 const RefugeSurvivors := preload("res://scripts/tomatina_refuge_survivors.gd")
 var _refuge_doors: Array[TomatinaRefuge.Door] = []
@@ -7152,6 +7155,7 @@ func _register_enemy(enemy: MayoEnemy) -> void:
 		_active_tomatina_order_dirty = true
 		if not is_ball:
 			enemy.defeated.connect(_queue_healing_drop.bind(index))
+			enemy.defeated.connect(_note_lost_item_kill.bind(index))
 		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
 			enemy.simulation_wake_requested.connect(_wake_tomatina_enemy.bind(index))
 	elif is_instance_valid(_texas_encounters):
@@ -11856,6 +11860,14 @@ func _queue_healing_drop(index: int) -> void:
 		_pending_healing_deaths[index] = true
 
 
+## A tomato put down may have been carrying Inés's bag or keys (`TomatinaLostItems`).
+func _note_lost_item_kill(index: int) -> void:
+	if _is_authority() and is_instance_valid(_lost_items) and index < _enemies.size():
+		var enemy := _enemies[index]
+		if is_instance_valid(enemy):
+			_lost_items.queue_kill(enemy.global_position, enemy.get_rid())
+
+
 func _advance_healing_tomatoes(delta: float) -> void:
 	var deaths: Array
 	if map_kind == MapKind.TOMATINA:
@@ -12155,6 +12167,9 @@ func _advance_body_loot(delta: float) -> void:
 					receive_empty_body_search()
 				else:
 					_net.send_empty_body_search(int(peer))
+			# Inés's wallet is on one of the second leg's bodies.
+			if is_instance_valid(_lost_items):
+				_lost_items.searched(int(attempt.body))
 
 
 func receive_empty_body_search() -> void:
@@ -13526,9 +13541,10 @@ func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: 
 		if is_instance_valid(_rubble_gate):
 			_rubble_gate.receive(cue, duration)
 		return
-	if cue in [TomatinaLostItems.ASK_CUE, TomatinaLostItems.PICK_CUE, TomatinaLostItems.RETURN_CUE]:
+	if cue in [TomatinaLostItems.ASK_CUE, TomatinaLostItems.PICK_CUE, TomatinaLostItems.RETURN_CUE,
+			TomatinaLostItems.DROP_CUE]:
 		if is_instance_valid(_lost_items):
-			_lost_items.receive(cue, duration)
+			_lost_items.receive(cue, duration, at)
 		return
 	if cue == BREAKOUT_RATTLE_CUE or cue == BREAKOUT_BREACH_CUE:
 		for breakout in _street_breakouts:
@@ -13854,6 +13870,8 @@ func tomatina_status() -> PackedFloat64Array:
 		data.append_array(PackedFloat64Array([RUBBLE_GATE_TAG, 10 + _rubble_gate.hits_taken()]))
 	if is_instance_valid(_lost_items) and _lost_items.status_value() != 0:
 		data.append_array(PackedFloat64Array([LOST_ITEMS_TAG, _lost_items.status_value()]))
+		for lying in _lost_items.drop_status():
+			data.append_array(PackedFloat64Array([LOST_DROP_TAG, lying]))
 	if is_instance_valid(_press_king):
 		data.append_array(PackedFloat64Array([PRESS_KING_WASH_TAG, _press_king.wash_progress()]))
 	if _finale_elapsed >= FINALE_DURATION and not is_instance_valid(_press_king):
@@ -13925,6 +13943,10 @@ func apply_tomatina_status(data: PackedFloat64Array) -> void:
 		if data[at] == LOST_ITEMS_TAG:
 			if is_instance_valid(_lost_items):
 				_lost_items.restore(int(data[at + 1]))
+			continue
+		if data[at] == LOST_DROP_TAG:
+			if is_instance_valid(_lost_items):
+				_lost_items.restore_drop(data[at + 1])
 			continue
 		if data[at] == HOSE_PENDING_TAG:
 			_hose_wave_pending = int(data[at + 1])

@@ -172,6 +172,9 @@ var _pending_thanks := false
 var _active := -1
 var _page := 0
 var _seconds := 0.0
+## The refuge a line was called across (`say`'s `room_wide`): it stays up while
+## the player is anywhere in it. -1 for an ordinary line, said to the one beside them.
+var _room_wide := -1
 
 
 func build_room(room: Rect2i, index: int) -> void:
@@ -443,6 +446,7 @@ func talk(index: int) -> bool:
 	if _active >= 0:
 		people[_active].stop_reply()
 	_active = index
+	_room_wide = -1
 	_speaker.text = survivor.person.name
 	var cue: int
 	if reacts:
@@ -462,21 +466,25 @@ func talk(index: int) -> bool:
 	return reacts or _page == 0
 
 
-## A line that is not one of their own pages: the lost items handed back
-## (`TomatinaLostItems`). The next ordinary talk starts again from the first page.
-func say(index: int, text: String, cue: int) -> void:
+## A line that is not one of their own pages: the lost items asked for and
+## handed back (`TomatinaLostItems`). The next ordinary talk starts again from
+## the first page. `room_wide` calls it across their refuge, to somebody who has
+## only just come in: it stays up while the player is anywhere in that refuge,
+## and a long call stays up longer.
+func say(index: int, text: String, cue: int, room_wide := false) -> void:
 	if _panel == null or index < 0 or index >= people.size():
 		return
 	var survivor := people[index]
 	if _active >= 0:
 		people[_active].stop_reply()
 	_active = index
+	_room_wide = survivor.room_index if room_wide else -1
 	_page = -1
 	_speaker.text = survivor.person.name
 	_line.text = text
 	_pending_thanks = false
 	_thanks.hide()
-	_seconds = clampf(3.4 + text.length() * 0.082, 4.0, 8.0)
+	_seconds = clampf(3.4 + text.length() * 0.082, 4.0, 11.0 if room_wide else 8.0)
 	survivor.replying = minf(_seconds - 1.0, 1.2 + text.length() * 0.055)
 	survivor.phase = 0.0
 	_panel.show()
@@ -561,6 +569,7 @@ func dismiss() -> void:
 		return
 	people[_active].stop_reply()
 	_active = -1
+	_room_wide = -1
 	_panel.hide()
 
 
@@ -571,9 +580,13 @@ func _process(delta: float) -> void:
 	var player: MayoPlayer = world._local.player
 	if _active >= 0:
 		_seconds -= delta
+		var out_of_earshot: bool
+		if _room_wide >= 0:
+			out_of_earshot = TomatinaMap.safe_room_at(StreetMap.cell_at(player.global_position)) != _room_wide
+		else:
+			out_of_earshot = people[_active].global_position.distance_squared_to(player.global_position) > 4.5 ** 2
 		if _seconds <= 0.0 or not world.gameplay_input_enabled() or world._refuge_shop_room >= 0 \
-				or world.is_cinematic_active() or player.state != MayoPlayer.State.NORMAL \
-				or people[_active].global_position.distance_squared_to(player.global_position) > 4.5 ** 2:
+				or world.is_cinematic_active() or player.state != MayoPlayer.State.NORMAL or out_of_earshot:
 			dismiss()
 	_nearby_clock -= delta
 	if _nearby_clock <= 0.0:

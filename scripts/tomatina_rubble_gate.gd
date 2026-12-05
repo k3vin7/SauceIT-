@@ -3,7 +3,7 @@ extends Node3D
 
 ## Stage 2, first leg: the road into the water yard is buried under a collapsed
 ## heap (`TomatinaMap.rubble_gate_box`). Sauce does nothing to it; a brute's
-## charge does. Walk up to it and three brutes come up the street behind the
+## charge does. Walk up to it and two brutes come up the street behind the
 ## party. Stand with the heap at your back, step aside when one winds up, and
 ## it ploughs into the stone instead of you. Three charges and the road is open.
 ##
@@ -24,9 +24,9 @@ const NOTICE_CUE := 32
 const CRACK_CUE := 33
 const REINFORCE_CUE := 34
 const DONE_CUE := 35
-const BRUTES := 3
-## Seconds after the notice that each of the three appears.
-const ARRIVALS := [0.6, 1.5, 2.4]
+const BRUTES := 2
+## Seconds after the notice that each of the `BRUTES` appears.
+const ARRIVALS := [0.6, 1.5]
 ## Seconds between the last of them going down and the next one coming.
 const REINFORCE_DELAY := 3.5
 ## How near the heap, on the approach side, somebody has to come to set it off.
