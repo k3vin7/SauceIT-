@@ -79,12 +79,15 @@ func apply_world(world: Node) -> void:
 	world.set("viewmodel_scale", float(settings.viewmodel))
 	var light := world.get_node_or_null("KeyLight") as DirectionalLight3D
 	var quality := int(settings.quality)
-	var texas_fair: bool = world.map_kind == world.MapKind.TEXAS_FAIR
+	# The office lobby has a view to set but no map kind.
+	var map_kind: Variant = world.get("map_kind")
+	var texas_fair: bool = map_kind != null and map_kind == world.MapKind.TEXAS_FAIR
+	var tomatina: bool = map_kind != null and map_kind == world.MapKind.TOMATINA
 	var automatic_quality := 0 if texas_fair and quality == 1 else quality
 	var shadow_level := int(settings.shadows) - 1 if int(settings.shadows) > 0 else automatic_quality
 	if light != null:
 		light.shadow_enabled = shadow_level > 0
-		if world.map_kind == world.MapKind.TOMATINA:
+		if tomatina:
 			light.directional_shadow_max_distance = 48.0 if shadow_level == 1 else 75.0
 			light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadow_level == 1 \
 				else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
