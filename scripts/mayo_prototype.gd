@@ -4787,11 +4787,13 @@ func _build_player_visual(shooter: Shooter) -> void:
 	_set_embedded_mirror_layer(shooter)
 
 
-func _set_embedded_mirror_layer(shooter: Shooter) -> void:
+func _set_embedded_mirror_layer(shooter: Shooter, visual: Node3D = null) -> void:
 	if not embedded or not shooter.is_local:
 		return
+	if visual == null:
+		visual = shooter.player_visual
 	var layer := 1 << (preload("res://scripts/office_mirror.gd").AVATAR_LAYER - 1)
-	for mesh: GeometryInstance3D in shooter.player_visual.find_children("*", "GeometryInstance3D", true, false):
+	for mesh: GeometryInstance3D in visual.find_children("*", "GeometryInstance3D", true, false):
 		mesh.layers = layer if _first_person else 1
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -14599,6 +14601,8 @@ func _update_character_part_tip(shooter: Shooter) -> void:
 		shooter.character_part_shown = wanted
 		if wanted != SauceParts.Part.STANDARD:
 			shooter.character_part_tip = SauceParts.build_tip(wanted, anchor, Vector3.ZERO)
+			# The fitting is built after the avatar's render layers were set.
+			_set_embedded_mirror_layer(shooter, shooter.character_part_tip)
 	if is_instance_valid(shooter.character_part_tip):
 		var forward := _world_nozzle_forward(shooter)
 		var up := _aim_basis(shooter).y
