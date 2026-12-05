@@ -209,6 +209,9 @@ func context_candidates(shooter) -> Array:
 			var lift := 0.38 if loose_tomato else 1.4
 			_candidate(out, shooter, "refill", station, stall if loose_tomato else at,
 				label, 0.5, stall + Vector3.UP * lift)
+		elif supply.has("drop") and world.item_slots(shooter.peer_id).find(0, 1) >= 0:
+			_candidate(out, shooter, "crate_tomato", station, stall, "토마토 줍기", 0.5,
+				stall + Vector3.UP * 0.38)
 	if world.item_slots(shooter.peer_id).find(0, 1) >= 0:
 		for id in world._healing_tomatoes:
 			if int(id) < 0 or int(id) >= 1000000:

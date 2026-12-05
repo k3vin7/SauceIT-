@@ -6272,6 +6272,12 @@ func apply_tomatina_prop_pickup(index: int, drop: int) -> void:
 		_charge_props[index].consume(drop)
 
 
+func _consume_tomatina_supply_drop(source: Dictionary) -> void:
+	apply_tomatina_prop_pickup(source.prop, source.drop)
+	if is_instance_valid(_net) and _net.is_server():
+		_net.broadcast_tomatina_prop_pickup(source.prop, source.drop)
+
+
 ## 잔해처럼 여러 번 들이받아야 하는 소품이 한 번 맞고 아직 서 있다. 권한에서만:
 ## 남은 횟수는 잔해 퀘스트의 큐로 모든 피어에 같은 순서로 간다.
 func crack_tomatina_prop(prop: ChargeProp, direction: Vector3) -> void:
@@ -10269,6 +10275,8 @@ func station_in_reach(player: MayoPlayer) -> int:
 		return -1
 	var best := -1
 	var best_distance := refill_reach
+	var best_drop := -1
+	var best_drop_distance := minf(refill_reach, 1.8)
 	for index in _refill_stations.size():
 		var station: Dictionary = _refill_stations[index]
 		if not station.get("active", true):
@@ -10276,13 +10284,13 @@ func station_in_reach(player: MayoPlayer) -> int:
 		var to_player: Vector3 = player.global_position - station["position"]
 		if station.has("drop"):
 			var gap := to_player.length()
-			if gap > 1.8 or gap > best_distance:
+			if gap > best_drop_distance:
 				continue
 			if not _tomatina_supply_line_clear(player.global_position,
 					station.position + Vector3.UP * 0.1, [player.get_rid()]):
 				continue
-			best_distance = gap
-			best = index
+			best_drop_distance = gap
+			best_drop = index
 			continue
 		var elevation := absf(to_player.y)
 		to_player.y = 0.0
@@ -10306,7 +10314,8 @@ func station_in_reach(player: MayoPlayer) -> int:
 			continue
 		best_distance = distance
 		best = index
-	return best
+	# An intact counter's footprint can be closer than a tomato at the player's feet.
+	return best_drop if best_drop >= 0 else best
 
 
 ## Shared by the proximity prompt and the authority's refill checks.
@@ -10388,9 +10397,7 @@ func refill_for(peer_id: int, sauce: int) -> bool:
 		if shooter.player.state != MayoPlayer.State.NORMAL or sauce != int(source.sauce) \
 				or (shooter.sauce >= 0.999 and shooter.sauce_kind == STATION_SAUCES[sauce]):
 			return false
-		apply_tomatina_prop_pickup(source.prop, source.drop)
-		if is_instance_valid(_net) and _net.is_server():
-			_net.broadcast_tomatina_prop_pickup(source.prop, source.drop)
+		_consume_tomatina_supply_drop(source)
 	apply_refill(peer_id, sauce)
 	# The tutorial counts this one. Read off the top-up the game already did
 	# rather than from a request a client made, so a client cannot declare itself
@@ -14108,18 +14115,25 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 			refill_for(peer, target_id)
 		"range_part":
 			buy_or_equip_sauce_part(peer, target_id)
-		"range_tomato":
-			# 연습장의 토마토 상자: 줍는 것과 같은 일이고, 토마토는 상자에서 새로 나온다.
-			if not practice_range:
+		"range_tomato", "crate_tomato":
+			var loose := kind == "crate_tomato"
+			if not loose and not practice_range:
 				return
-			var range_slots := item_slots(peer)
-			var free_slot := range_slots.find(0, 1)
+			var tomato_slots := item_slots(peer)
+			var free_slot := tomato_slots.find(0, 1)
 			if free_slot < 0:
 				return
-			_record_motion_event(peer, 1, PracticeRange.TOMATO_SPOT)
+			var at := PracticeRange.TOMATO_SPOT
+			if loose:
+				var source := _refill_stations[target_id]
+				at = source.position
+				_consume_tomatina_supply_drop(source)
+				if is_instance_valid(shooter.procedural_motion):
+					shooter.procedural_motion.reach_for(at)
+			_record_motion_event(peer, 1, at)
 			if not _held_tomatoes.has(peer) or not is_instance_valid(_held_tomatoes[peer]):
-				_held_tomatoes[peer] = _make_healing_tomato(PracticeRange.TOMATO_SPOT)
-			range_slots[free_slot] = 1
+				_held_tomatoes[peer] = _make_healing_tomato(at)
+			tomato_slots[free_slot] = 1
 			_item_selected[peer] = free_slot
 			shooter.firing = false
 			shooter.fire_hold = 0.0

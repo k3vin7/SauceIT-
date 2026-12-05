@@ -89,7 +89,7 @@ func run() -> void:
 			"loose tomato prompt missing")
 		world.perform_context_action(target.peer_id, "refill", station)
 		_check(world._local.sauce == 1.0 and crate.spent == 1, "pickup did not refill and consume one tomato")
-		_check(not world.refill_for(target.peer_id, world.STATION_SAUCE_HERE), "full bottle consumed a second tomato")
+		_check(not world.refill_for(target.peer_id, world.STATION_SAUCE_HERE), "full bottle accepted a refill")
 		var snapshot: Array = world.tomatina_prop_break_state()
 		world._reset_tomatina_charge_props()
 		_check(not crate.broken and crate.visible and crate.wall.collision_layer == 1, "reset did not restore crate")
@@ -98,6 +98,29 @@ func run() -> void:
 		_check(crate.spent == 1 and not world._refill_stations[crate.drop_stations[0]].active,
 			"snapshot respawned consumed tomato")
 		_check(world._refill_stations[crate.drop_stations[1]].active, "snapshot lost remaining tomatoes")
+		target.global_position = crate.drop_points[1] + Vector3.UP
+		var next_station: int = crate.drop_stations[1]
+		world._refill_stations.append({
+			"position": crate.drop_points[1] + Vector3.RIGHT * 0.6,
+			"half_footprint": Vector2(0.4, 0.4),
+			"sauce": world._refill_stations[next_station].sauce,
+		})
+		world._local.aim_pitch = deg_to_rad(-85.0)
+		await physics_frame
+		_check(world.play_support.context_candidates(world._local).any(func(candidate):
+			return candidate.kind == "crate_tomato" and candidate.id == next_station),
+			"full bottle hid the loose tomato pickup prompt")
+		var interact := InputEventKey.new()
+		interact.physical_keycode = KEY_E
+		interact.pressed = true
+		var chosen: Dictionary = world.play_support.context_target(world._local)
+		world._unhandled_input(interact)
+		_check(world.local_holds_tomato() and world.item_slots(target.peer_id)[1] == 1 and crate.spent == 3
+			and not crate._tomatoes[1].visible, "E did not pick up loose tomato (target %s, input %s)"
+			% [chosen.get("kind", ""), world.gameplay_input_enabled()])
+		world.perform_context_action(target.peer_id, "crate_tomato", next_station)
+		_check(world.item_slots(target.peer_id)[2] == 0 and crate.spent == 3,
+			"already collected loose tomato was picked up twice")
 	for failure in failures:
 		push_error(failure)
 	if failures.is_empty():
