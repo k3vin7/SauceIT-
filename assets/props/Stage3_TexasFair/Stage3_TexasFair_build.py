@@ -3575,6 +3575,69 @@ def ground_paint_surface():
             colors.append("cream")
 
 
+def export_meadow_sites():
+    # Ray-test the dressed map so strands never appear through paving,
+    # tents, water, vehicles or stands. Keep the existing dense entrance art.
+    vertices, faces, ground_types = [], [], []
+    for name,(points,polygons,colors) in BATCHES.items():
+        if name.startswith(("GrassBlades_","Paint","Walk_","Solid_")):
+            continue
+        offset = len(vertices)
+        vertices.extend(points)
+        for face, color in zip(polygons, colors):
+            if min(points[i][2] for i in face)>14:
+                continue
+            faces.append(tuple(i+offset for i in face))
+            ground_types.append(color)
+    surface = BVHTree.FromPolygons(vertices, faces)
+    scatter = random.Random(603117)
+    tufts, flights = [], []
+    step = 2.45
+    flight_cells = {}
+    for ix in range(math.ceil(1860/step)):
+        for iz in range(math.ceil(1300/step)):
+            x = -910+(ix+scatter.random())*step
+            z = -650+(iz+scatter.random())*step
+            if (abs(x)<72 and 264<z<496) or not (-910<x<950 and -650<z<650):
+                continue
+            hit,normal,face,_ = surface.ray_cast(Vector((x,-z,14)),Vector((0,0,-1)),14.1)
+            if hit is None or normal.z<.75 or hit.z>.22:
+                continue
+            cover = ground_types[face]
+            # Leave the stock yard's roads and pens usable while restoring
+            # rough grass near the perimeter fence and between the paddocks.
+            stock_verge = (-523<x<-86 and -588<z<-292 and
+                           (x<-513 or x>-98 or z<-579 or -312<z<-294))
+            if (cover not in {"grass","grass_dark","grass_light","lawn","lawn_light"}
+                    and not (stock_verge and cover == "dust")):
+                continue
+            pitch = abs(x-497)<70 and abs(z+444)<40
+            # Groups of short blades read as continuous turf on the pitch.
+            tufts.append((x,hit.z+(.002 if pitch else .006),z))
+            pitch_edge = pitch and (abs(x-497)>64 or abs(z+444)>35)
+            if (not pitch or pitch_edge) and scatter.random()<(.35 if stock_verge else .18):
+                cell = (math.floor(x/24),math.floor(z/24))
+                flight_cells.setdefault(cell,(x,hit.z,z))
+    # Use the existing planted islands in paved districts as additional
+    # habitats, so the livestock and ride lanes also have nearby flight sites.
+    for name,(points,_,_) in BATCHES.items():
+        if not name.startswith("GrassBlades_") or name.startswith("GrassBlades_EntranceUnderstory"):
+            continue
+        for x,depth,y in points[::31]:
+            if y>.62 or (abs(x)<72 and 264<-depth<496):
+                continue
+            cell = (math.floor(x/24),math.floor(-depth/24))
+            flight_cells.setdefault(cell,(x,y,-depth))
+    flights.extend(flight_cells.values())
+    data = '[gd_resource type="Resource" format=3]\n\n[resource]\n'
+    payload = np.asarray(tufts + flights,dtype="<f4").tobytes()
+    data += f'metadata/tuft_count = {len(tufts)}\n'
+    data += f'metadata/site_bytes = {len(payload)}\n'
+    data += 'metadata/sites = "' + base64.b64encode(zlib.compress(payload,6)).decode("ascii") + '"\n'
+    (ROOT/"Stage3_TexasFair_meadow.tres").write_text(data,encoding="utf-8")
+    print(f"Meadow: {len(tufts)} grass tufts, {len(flights)} butterfly sites")
+
+
 def split_render_batches(base_batches):
     # Cull dense scenery by its actual neighborhood. Assign whole polygons
     # intact, and keep large pavement faces out of the prop batches' bounds.
@@ -4424,11 +4487,13 @@ elif __name__=="__main__":
     ground_fallen_guests()
     ground_paint_surface()
     settle_loose_props()
-    base_batches.add("PaintGroundSurface")
-    base_batches.update(name for name in BATCHES if name == "EntranceWoodlandFloor"
-                        or name.startswith("GrassBlades_EntranceUnderstory"))
-    split_render_batches(base_batches)
-    merge_local_render_batches(base_batches)
-    save(base_batches)
+    export_meadow_sites()
+    if "--meadow-only" not in sys.argv:
+        base_batches.add("PaintGroundSurface")
+        base_batches.update(name for name in BATCHES if name == "EntranceWoodlandFloor"
+                            or name.startswith("GrassBlades_EntranceUnderstory"))
+        split_render_batches(base_batches)
+        merge_local_render_batches(base_batches)
+        save(base_batches)
 
 

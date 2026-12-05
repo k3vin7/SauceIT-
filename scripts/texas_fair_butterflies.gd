@@ -11,24 +11,21 @@ const WING_COLORS := [Color("#e49b48"), Color("#82a9cb"), Color("#ece0ad")]
 const WING_EDGE := Color("#352a29")
 const SPOT := Color("#f5e4bd")
 const DRAW_DISTANCE := 46.0
-const UPDATE_DISTANCE_SQUARED := (DRAW_DISTANCE + 4.0) ** 2
+const CELL_SIZE := 24.0
+const VISIBLE_CAPACITY := 192
 
-class Butterfly:
-	var body: Node3D
-	var left: Node3D
-	var right: Node3D
-	var center: Vector3
-	var phase: float
-	var pace: float
-
-var _butterflies: Array[Butterfly] = []
+var meadow_sites: PackedVector3Array
+var _cells: Dictionary[Vector2i, Array] = {}
+var _flights: Array[Vector3] = []
+var _wings: Array[MultiMesh] = []
+var _bodies: MultiMesh
+var _focus := Vector2i.MAX
 var _time := 0.0
 
 
 func _ready() -> void:
-	var wings: Array[ArrayMesh] = []
 	for color in WING_COLORS:
-		wings.append(_build_wing(color))
+		_wings.append(_make_batch(_build_wing(color), VISIBLE_CAPACITY * 2))
 	var body_mesh := SphereMesh.new()
 	body_mesh.radial_segments = 6
 	body_mesh.rings = 3
@@ -36,64 +33,90 @@ func _ready() -> void:
 	shell.albedo_color = WING_EDGE
 	shell.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	body_mesh.material = shell
+	_bodies = _make_batch(body_mesh, VISIBLE_CAPACITY)
 	for side: float in [-1.0, 1.0]:
-		for index in FLIGHT_SITES.size():
-			var site: Vector3 = FLIGHT_SITES[index]
-			var animal := Butterfly.new()
-			animal.body = Node3D.new()
-			animal.body.name = "Butterfly%d" % _butterflies.size()
-			add_child(animal.body)
-			animal.center = Vector3(side * site.x, site.y, site.z + (1.3 if side < 0.0 else 0.0))
-			animal.phase = index * 1.93 + side * 0.54
-			animal.pace = 0.76 + float(index % 4) * 0.11
-			animal.body.scale = Vector3.ONE * (0.81 + float(index % 3) * 0.13)
-			var abdomen := _mesh_part(animal.body, body_mesh)
-			abdomen.scale = Vector3(0.028, 0.027, 0.167)
-			var head := _mesh_part(animal.body, body_mesh)
-			head.position.z = -0.083
-			head.scale = Vector3.ONE * 0.034
-			animal.left = Node3D.new()
-			animal.right = Node3D.new()
-			animal.body.add_child(animal.left)
-			animal.body.add_child(animal.right)
-			var wing := wings[index % wings.size()]
-			_mesh_part(animal.left, wing).scale.x = -1.0
-			_mesh_part(animal.right, wing)
-			_butterflies.append(animal)
-	_process(0.0)
+		for site: Vector3 in FLIGHT_SITES:
+			_add_flight(Vector3(side * site.x, site.y, site.z + (1.3 if side < 0.0 else 0.0)))
+	for site in meadow_sites:
+		for i in 4:
+			var angle := i * 2.4 + site.x
+			_add_flight(site + Vector3(cos(angle) * 1.5, 1.14 + i * 0.19, sin(angle) * 1.5))
 
 
-func _mesh_part(parent: Node3D, shape: Mesh) -> MeshInstance3D:
-	var part := MeshInstance3D.new()
-	part.mesh = shape
-	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	part.visibility_range_end = DRAW_DISTANCE
-	parent.add_child(part)
-	return part
+func _make_batch(mesh: Mesh, capacity: int) -> MultiMesh:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = mesh
+	batch.instance_count = capacity
+	batch.visible_instance_count = 0
+	batch.custom_aabb = AABB(Vector3(-930, -2, -670), Vector3(1910, 12, 1340))
+	var view := MultiMeshInstance3D.new()
+	view.multimesh = batch
+	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(view)
+	return batch
+
+
+func _cell_at(point: Vector3) -> Vector2i:
+	return Vector2i(floori(point.x / CELL_SIZE), floori(point.z / CELL_SIZE))
+
+
+func _add_flight(point: Vector3) -> void:
+	var cell := _cell_at(point)
+	if not _cells.has(cell):
+		_cells[cell] = []
+	_cells[cell].append(point)
 
 
 func _process(delta: float) -> void:
 	_time += delta
 	var camera := get_viewport().get_camera_3d()
-	var eye := to_local(camera.global_position) if camera != null else Vector3.INF
-	for animal in _butterflies:
-		# The flight stays within 3 m of its centre. Advance the shared clock
-		# even offscreen, then resume on the current phase when approached.
-		if camera != null and eye.distance_squared_to(animal.center) > UPDATE_DISTANCE_SQUARED:
+	if camera == null:
+		_bodies.visible_instance_count = 0
+		for wings in _wings:
+			wings.visible_instance_count = 0
+		return
+	var eye := to_local(camera.global_position)
+	var focus := _cell_at(eye)
+	if focus != _focus:
+		_focus = focus
+		_flights.clear()
+		for x in range(focus.x - 3, focus.x + 4):
+			for z in range(focus.y - 3, focus.y + 4):
+				_flights.append_array(_cells.get(Vector2i(x, z), []))
+	var counts := Vector3i.ZERO
+	var bodies := 0
+	for center in _flights:
+		var distance := eye.distance_squared_to(center)
+		if distance >= DRAW_DISTANCE * DRAW_DISTANCE:
 			continue
-		var t := _time * animal.pace + animal.phase
+		var variant := posmod(hash(center), _wings.size())
+		var phase := center.x * 0.271 + center.z * 0.423
+		var pace := 0.88 + 0.16 * sin(phase)
+		var t := _time * pace + phase
 		var radius := 1.45 + 0.26 * sin(t * 0.37)
 		var x := radius * (sin(t) + 0.19 * sin(t * 2.3))
 		var z := 1.75 * (sin(t * 0.77 + 1.2) + 0.16 * cos(t * 2.4))
 		var y := 0.39 * sin(t * 1.81) + 0.12 * sin(t * 5.1)
-		animal.body.position = animal.center + Vector3(x, y, z)
-		var facing_x := radius * (cos(t) + 0.437 * cos(t * 2.3))
-		var facing_z := 1.75 * (0.77 * cos(t * 0.77 + 1.2) - 0.384 * sin(t * 2.4))
-		animal.body.rotation = Vector3(y * 0.17, atan2(-facing_x, -facing_z), sin(t * 2.1) * 0.17)
-		var flutter := 0.28 + 0.89 * sin(_time * TAU * (6.5 + animal.pace) + animal.phase * 3.2)
-		animal.left.rotation.z = -flutter
-		animal.right.rotation.z = flutter
-
+		var dx := radius * (cos(t) + 0.437 * cos(t * 2.3))
+		var dz := 1.75 * (0.77 * cos(t * 0.77 + 1.2) - 0.384 * sin(t * 2.4))
+		var heading := Vector3(y * 0.17, atan2(-dx, -dz), sin(t * 2.1) * 0.17)
+		var scale := (1.1 + 0.25 * sin(phase)) * (1.0 - smoothstep(37.0, DRAW_DISTANCE, sqrt(distance)))
+		var pose := Transform3D(Basis.from_euler(heading).scaled(Vector3.ONE * scale), center + Vector3(x, y, z))
+		var flap := 0.28 + 0.89 * sin(_time * TAU * (6.5 + pace) + phase * 3.2)
+		var wings := _wings[variant]
+		var slot := counts[variant] * 2
+		wings.set_instance_transform(slot, pose * Transform3D(Basis(Vector3.BACK, flap), Vector3.ZERO))
+		var left := Basis(Vector3.BACK, -flap) * Basis.from_scale(Vector3(-1, 1, 1))
+		wings.set_instance_transform(slot + 1, pose * Transform3D(left, Vector3.ZERO))
+		counts[variant] += 1
+		_bodies.set_instance_transform(bodies, pose.scaled_local(Vector3(0.028, 0.027, 0.17)))
+		bodies += 1
+		if bodies == VISIBLE_CAPACITY:
+			break
+	for variant in _wings.size():
+		_wings[variant].visible_instance_count = counts[variant] * 2
+	_bodies.visible_instance_count = bodies
 
 func _build_wing(color: Color) -> ArrayMesh:
 	var outline := StandardMaterial3D.new()

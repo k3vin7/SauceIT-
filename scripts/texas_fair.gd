@@ -9,7 +9,10 @@ const FAIR_PAINT_MESH := preload("res://scripts/texas_fair_paint_mesh.gd")
 const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
 const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
 const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
+const FAIR_MEADOW := preload("res://scripts/texas_fair_meadow.gd")
+const MEADOW_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_meadow.tres"
 const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
+const MISSION_ROUTES := preload("res://scripts/texas_fair_routes.gd")
 const WOODLAND_TINT := Color("#667950")
 const WORLD_SIZE := Vector2(1880.0, 1340.0)
 const WORLD_CENTER := Vector3(20.0, 0.12, 0.0)
@@ -46,6 +49,7 @@ var points: Array[Vector3] = []
 var _entrance_spawn: Vector3
 var missions := 0
 var pending_mission := -1
+var extraction_guard_down := false
 var searched := 0
 var _gate: AnimatableBody3D
 var _gate_y := 0.0
@@ -128,9 +132,9 @@ func build() -> void:
 	_ground_buckets = _index_paint_faces(_ground_faces)
 	_raised_buckets = _index_paint_faces(_raised_faces)
 	await _build_authored_surfaces()
-	var butterflies := FAIR_BUTTERFLIES.new()
-	butterflies.name = "EntranceButterflies"
-	add_child(butterflies)
+	MISSION_ROUTES.build_refills(self, refill_stations)
+	if DisplayServer.get_name() != "headless":
+		_build_meadow()
 	var livestock := FAIR_LIVESTOCK.new()
 	livestock.name = "LivestockAnimals"
 	add_child(livestock)
@@ -159,6 +163,24 @@ func build() -> void:
 	_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_prompt.no_depth_test = true
 	_prompt.hide()
+
+
+func _build_meadow() -> void:
+	var layout := load(MEADOW_PATH) as Resource
+	var packed := Marshalls.base64_to_raw(layout.get_meta("sites"))
+	var raw := packed.decompress(layout.get_meta("site_bytes"), FileAccess.COMPRESSION_DEFLATE)
+	var values := raw.to_float32_array()
+	var tuft_end := int(layout.get_meta("tuft_count")) * 3
+	assert(tuft_end > 0 and tuft_end < values.size() and values.size() % 3 == 0)
+	var meadow := FAIR_MEADOW.new()
+	meadow.name = "FairMeadow"
+	meadow.sites = values.slice(0, tuft_end)
+	add_child(meadow)
+	var butterflies := FAIR_BUTTERFLIES.new()
+	butterflies.name = "FairButterflies"
+	for i in range(tuft_end, values.size(), 3):
+		butterflies.meadow_sites.append(Vector3(values[i], values[i + 1], values[i + 2]))
+	add_child(butterflies)
 
 
 func _add_mascot_paint(view: MeshInstance3D) -> void:
@@ -223,6 +245,7 @@ func _build_authored_surfaces() -> void:
 			"facing": global_basis * Vector3.BACK.rotated(Vector3.UP, yaw),
 			"service_half_width": vendors[offset + 4],
 			"sauce": int(vendors[offset + 5]),
+			"kiosk": sign_at.y - at.y > 2.4,
 		})
 		var sign := _add_sign(menu_names[int(vendors[offset + 6])], to_global(sign_at),
 			vendors[offset + 10], rad_to_deg(yaw))
@@ -367,6 +390,7 @@ func _style_surfaces(piece: MeshInstance3D) -> void:
 		piece.extra_cull_margin = 1.0
 	elif grass_blades:
 		piece.extra_cull_margin = 0.6
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var grass_key := "wind_understory" if compact_grass else "wind_grass"
 		if not _paint.has(grass_key):
 			var grass_material := ShaderMaterial.new()
@@ -502,6 +526,8 @@ func update_prompt(at: Vector3, enabled: bool) -> void:
 		_prompt.text = "[E]  %s" % TARGETS[index][1]
 		if index == HUB_SUPPLY and pending_mission >= 0:
 			_prompt.text = "[E]  미션 완료 보고"
+		elif index == EXTRACTION and not extraction_guard_down:
+			_prompt.text = "하프타임 그릴러를 먼저 쓰러뜨리세요"
 		_prompt.global_position = points[index] + Vector3.UP * 0.85
 
 
@@ -539,6 +565,8 @@ func _update_gate() -> void:
 
 func objective_text() -> String:
 	if missions == ALL_MISSIONS:
+		if not extraction_guard_down:
+			return "코튼 볼 서비스 게이트 개방\n경기장에서 하프타임 그릴러 처치"
 		return "코튼 볼 서비스 게이트 개방\n경기장 안쪽으로 이동해 구조 요청"
 	if pending_mission >= 0:
 		return "%s 완료\n생존 팀원 전원 중앙 대피소 복귀\n보급대에서 [E] 보고" % TARGETS[pending_mission][1]

@@ -4,6 +4,7 @@ render_mode cull_disabled, diffuse_lambert, specular_disabled;
 uniform vec4 woodland_tint : source_color = vec4(0.40, 0.47, 0.31, 1.0);
 uniform float woodland_blend = 0.0;
 uniform float wind_strength = 1.0;
+uniform float coverage_distance = 0.0;
 varying float blade_height;
 varying float blade_gust;
 
@@ -13,6 +14,12 @@ void vertex() {
 	float wave = sin(dot(rest.xz, vec2(0.061, 0.039)) - TIME * 1.88);
 	float flutter = sin(dot(rest.xz, vec2(0.38, -0.24)) + TIME * 2.91);
 	float bend = blade_height * blade_height * wind_strength;
+	if (coverage_distance > 0.0) {
+		float fade = 1.0 - smoothstep(coverage_distance - 14.0, coverage_distance,
+			distance(rest.xz, CAMERA_POSITION_WORLD.xz));
+		VERTEX *= fade;
+		bend *= fade;
+	}
 	blade_gust = 0.17 + wave * 0.20 + flutter * 0.071;
 	VERTEX.xz += bend * vec2(blade_gust, blade_gust * 0.48 + flutter * 0.047);
 	VERTEX.y -= bend * abs(blade_gust) * 0.19;

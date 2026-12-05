@@ -1,0 +1,930 @@
+extends Node3D
+
+const Enemy := preload("res://scripts/texas_fair_enemy.gd")
+const MissionRoutes := preload("res://scripts/texas_fair_routes.gd")
+const R := Enemy.Role
+const MODEL_PATH := "res://assets/enemies/Stage3_FairEnemies/TexasFairEnemies.glb"
+const FIRST_KIND := 100
+const KIND_STRIDE := 16
+const WARN := 500
+const STIR := 501
+const STREAK := 502
+const LOB := 503
+const FOAM := 504
+const LANE := 505
+const FAN := 506
+const COOKIE_SHELL := 507
+const STALL_RATTLE := 508
+const OPEN_TIME := 0.6
+const ALIVE_LIMIT := 38
+const ROUTE_REACH := 29.0
+const RETIRE_DISTANCE := 170.0
+# Coordinates are the authored service points rounded to the nearest metre.
+# The last four are on the Cotton Bowl approach and concourse.
+const STALL_ANCHORS := [
+	Vector2(9, 382), Vector2(-9, 356), Vector2(10, 293), Vector2(-11, 258), Vector2(22, 240),
+	Vector2(-109, 148), Vector2(-300, 152), Vector2(-468, 93), Vector2(-534, 89),
+	Vector2(-649, -16), Vector2(-488, -10), Vector2(-425, -119), Vector2(-160, 206),
+	Vector2(-98, -82), Vector2(-119, -169), Vector2(-220, -308), Vector2(-176, -337), Vector2(-158, -501),
+	Vector2(83, 237), Vector2(184, 148), Vector2(380, 173), Vector2(461, 112),
+	Vector2(561, 216), Vector2(608, 147), Vector2(677, 128), Vector2(710, 178),
+	Vector2(406, -53), Vector2(256, -164), Vector2(31, -213), Vector2(-180, -247),
+	Vector2(346, -246), Vector2(397, -323), Vector2(451, -296), Vector2(476, -381),
+]
+const STADIUM_STALLS := 4
+const STALL_ROSTERS := [
+	[R.PICKLE_CHIP, R.CHURRO, R.COOKIE],
+	[R.BRISKET, R.CORNDOG, R.PICKLE_CHIP, R.CHURRO],
+]
+
+# Tag, mission (-1 for entrance, 3 for stadium), first creature, followers.
+const SITES := [
+	["EntryLoading", -1, R.PICKLE_CHIP, [R.CHURRO, R.CORNDOG]],
+	["ExhibitLower", 0, R.CHURRO, [R.CORNDOG]],
+	["ExhibitUpper", 0, R.COOKIE, [R.PICKLE_CHIP]],
+	["WaterService", 0, R.PICKLE, [R.CHURRO, R.CORNDOG]],
+	["StockTransfer", 1, R.COOKIE, [R.TURKEY]],
+	["StockTack", 1, R.CORNDOG, [R.BRISKET]],
+	["StockService", 1, R.FOAM, [R.PICKLE_CHIP]],
+	["MidwayDrinks", 2, R.LEMONADE, [R.FOAM]],
+	["MidwayReceiving", 2, R.CHURRO, [R.POPCORN, R.COOKIE]],
+	["CottonBowlQueue", 3, R.CORNDOG, [R.POPCORN]],
+	["CottonBowlBeer", 3, R.FOAM, [R.LEMONADE]],
+]
+const OBJECTIVE_ROSTERS := [
+	[R.PICKLE, R.CHURRO, R.CORNDOG, R.PICKLE_CHIP, R.COOKIE, R.CHURRO, R.FOAM, R.PICKLE_CHIP],
+	[R.BRISKET, R.TURKEY, R.COOKIE, R.CORNDOG, R.PICKLE_CHIP, R.COOKIE, R.CHURRO, R.CORNDOG],
+	[R.POPCORN, R.LEMONADE, R.PICKLE_CHIP, R.CHURRO, R.FOAM, R.CORNDOG, R.COOKIE, R.CHURRO],
+	[R.GRILLER, R.POPCORN, R.FOAM, R.CORNDOG, R.COOKIE, R.LEMONADE, R.CHURRO, R.PICKLE_CHIP,
+		R.BRISKET, R.CORNDOG],
+]
+# Route bends and side exits from the level layout. Packs trigger in either
+# direction, including after a district's objective has been reported.
+const ROUTES := [
+	[[Vector2(0, 345), Vector2(0, 290), Vector2(0, 230), Vector2(0, 170)],
+		[R.CHURRO, R.PICKLE_CHIP, R.CORNDOG, R.COOKIE, R.CHURRO, R.PICKLE_CHIP]],
+	[[Vector2(-105, 143), Vector2(-181, 146), Vector2(-262, 116), Vector2(-333, 107),
+		Vector2(-427, 50), Vector2(-489, -61), Vector2(-535, -93), Vector2(-624, -100), Vector2(-143, 234)],
+		[R.COOKIE, R.CHURRO, R.PICKLE_CHIP, R.PICKLE, R.CORNDOG, R.CHURRO]],
+	[[Vector2(-55, 5), Vector2(-125, -99), Vector2(-145, -181), Vector2(-221, -269),
+		Vector2(-232, -360), Vector2(-249, -432), Vector2(-223, -486), Vector2(-127, -469), Vector2(-344, -175),
+		Vector2(-79, -219), Vector2(30, -227), Vector2(146, -216)],
+		[R.CORNDOG, R.COOKIE, R.PICKLE_CHIP, R.TURKEY, R.COOKIE, R.CHURRO]],
+	[[Vector2(99, 139), Vector2(174, 156), Vector2(252, 128), Vector2(333, 136), Vector2(428, 147),
+		Vector2(523, 153), Vector2(623, 153), Vector2(694, 134), Vector2(731, 192), Vector2(422, 65), Vector2(389, -69),
+		Vector2(319, -142), Vector2(113, 247)],
+		[R.PICKLE_CHIP, R.CHURRO, R.LEMONADE, R.POPCORN, R.CHURRO, R.COOKIE]],
+	[[Vector2(91, 21), Vector2(163, -73), Vector2(246, -171), Vector2(321, -262),
+		Vector2(413, -306), Vector2(474, -377), Vector2(557, -431)],
+		[R.CORNDOG, R.FOAM, R.CHURRO, R.POPCORN, R.CORNDOG, R.PICKLE_CHIP]],
+]
+const RETURN_ROSTERS := [
+	[R.PICKLE_CHIP, R.CORNDOG, R.CHURRO, R.PICKLE],
+	[R.CORNDOG, R.PICKLE_CHIP, R.TURKEY, R.COOKIE],
+	[R.CHURRO, R.PICKLE_CHIP, R.LEMONADE, R.CORNDOG],
+]
+
+static var _models: Dictionary[String, Mesh] = {}
+static var _shapes: Dictionary[String, Shape3D] = {}
+var world
+var fair
+var _sites: Array[Dictionary] = []
+var _stalls: Array[Dictionary] = []
+var _stall_ready_at := 0.0
+var _queued: Array[Dictionary] = []
+var _waves: Dictionary = {}
+var _route_packs: Dictionary[Vector2i, bool] = {}
+var _return_packs: Dictionary[int, bool] = {}
+var _hazards: Array[Dictionary] = []
+var _poofs: TomatinaSpawner
+var _boss: MayoEnemy
+var _clock := 0.0
+var _check_at := 0.0
+var _serial_alive: Array[MayoEnemy] = []
+
+
+func build() -> void:
+	_poofs = TomatinaSpawner.new()
+	_poofs.world = world
+	add_child(_poofs)
+	for spec in SITES:
+		var tag: String = spec[0]
+		var pivot := fair.art.find_child("AmbushLidPivot_" + tag, true, false) as Node3D
+		var interior := fair.art.find_child("AmbushInterior_" + tag, true, false) as Node3D
+		var exit := fair.art.find_child("AmbushExit_" + tag, true, false) as Node3D
+		var lid := fair.art.find_child("AmbushCrateLid_" + tag, true, false) as Node3D
+		if lid == null:
+			lid = fair.art.find_child("AmbushBarrelLid_" + tag, true, false) as Node3D
+		if pivot == null or interior == null or exit == null or lid == null:
+			push_warning("Missing Texas Fair ambush art: " + tag)
+			_sites.append({})
+			continue
+		var axis := (exit.global_position - interior.global_position).cross(Vector3.UP).normalized()
+		var paint: Array[Dictionary] = []
+		for surface: ContaminableObject in fair.paint_targets:
+			var offset := surface.global_position - interior.global_position
+			if absf(surface.global_position.y - pivot.global_position.y) < 0.31 \
+					and Vector2(offset.x, offset.z).length_squared() < 5.0 and surface.size.y < 0.65 \
+					and surface.size.x > 1.7 and surface.size.z > 1.0:
+				paint.append({"node": surface, "rest": surface.global_transform})
+		_sites.append({"pivot": pivot.global_position, "inside": interior.global_position,
+			"exit": exit.global_position, "axis": axis, "lid": lid, "rest": lid.global_transform,
+			"paint": paint, "started": false, "opened": false})
+	_build_stalls()
+	build_standing()
+
+
+func build_standing() -> void:
+	for route in MissionRoutes.STANDING.size():
+		var roster: Array = ROUTES[route][1]
+		var positions: Array = MissionRoutes.STANDING[route]
+		for i in positions.size():
+			var point: Vector2 = positions[i]
+			var role: int = roster[(i + route) % roster.size()]
+			var ground: Vector3 = fair.to_global(Vector3(point.x, .025, point.y))
+			var enemy := add_enemy(FIRST_KIND + role, ground, true)
+			if enemy == null:
+				continue
+			enemy.show_sight_rings = world.show_enemy_sight
+			enemy.facing_yaw = fposmod(i * 2.39996 + route, TAU)
+			enemy.rotation.y = enemy.facing_yaw
+			world._register_enemy(enemy)
+	world.rescale_enemies()
+
+
+static func is_fair_kind(kind: int) -> bool:
+	if kind < FIRST_KIND:
+		return false
+	var slot := kind - FIRST_KIND
+	return slot < (SITES.size() + STALL_ANCHORS.size() + 1) * KIND_STRIDE \
+		and slot % KIND_STRIDE < Enemy.ROSTER.size()
+
+
+func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
+	var slot := kind - FIRST_KIND
+	var role := slot % KIND_STRIDE
+	var site_index := floori(float(slot) / KIND_STRIDE) - 1
+	var key: String = Enemy.ROSTER[role][0]
+	if _models.is_empty():
+		var packed := load(MODEL_PATH) as PackedScene
+		if packed == null:
+			push_error("Missing Texas Fair enemy GLB")
+			return null
+		var prefab := packed.instantiate()
+		for piece: MeshInstance3D in prefab.find_children("*", "MeshInstance3D", true, false):
+			_models[String(piece.name)] = piece.mesh
+		prefab.free()
+	if not _models.has(key):
+		push_error("Missing Texas Fair enemy mesh: " + key)
+		return null
+	var mesh: Mesh = _models[key]
+	if not _shapes.has(key):
+		_shapes[key] = mesh.create_convex_shape(true, true)
+	var enemy := Enemy.new()
+	enemy.name = "Fair_%s_%d" % [key, world._enemies.size()]
+	enemy.role = role
+	enemy.home = at
+	enemy.encounters = self
+	enemy.authority = world._is_authority()
+	enemy.horde_alert = not standing
+	if standing:
+		enemy.set_meta(&"fair_standing", true)
+	world.add_child(enemy)
+	enemy.build_fair(mesh, _shapes[key], world.body_cell_size, world.contamination_brush_radius)
+	enemy.global_position = at + Vector3.UP * enemy.stand_height()
+	if is_instance_valid(world.play_support):
+		enemy.attack_permission = world.play_support.request_special
+	if standing:
+		enemy.sight_range = 40.0
+		return enemy
+	_serial_alive.append(enemy)
+	if role == R.GRILLER:
+		_boss = enemy
+		enemy.defeated.connect(_unlock_extraction)
+	if site_index >= SITES.size():
+		var stall_index := site_index - SITES.size()
+		if stall_index < _stalls.size() and not _stalls[stall_index].is_empty():
+			_emerge_from_stall(enemy, _stalls[stall_index])
+	elif site_index >= 0 and not _sites[site_index].is_empty():
+		var site := _sites[site_index]
+		var first_open: bool = not site.opened
+		_open_site(site_index)
+		if first_open and world._stage_input_enabled:
+			var launch: Vector3 = site.inside
+			launch.y = float(site.pivot.y) + 0.34
+			_poof(launch)
+			# Peers see the same short visual leap. The body starts at the
+			# clear exit so its collider never gets trapped inside the prop.
+			enemy.emerge(launch)
+	else:
+		_poof(at + Vector3.UP * .24)
+	return enemy
+
+
+func _poof(at: Vector3) -> void:
+	if DisplayServer.get_name() != "headless":
+		_poofs.show_poof(at)
+
+
+func can_extract() -> bool:
+	return fair.extraction_guard_down
+
+
+func _unlock_extraction() -> void:
+	fair.extraction_guard_down = true
+
+
+func reset() -> void:
+	_hazards.clear()
+	_queued.clear()
+	_waves.clear()
+	_route_packs.clear()
+	_return_packs.clear()
+	_serial_alive.clear()
+	_boss = null
+	_clock = 0.0
+	_check_at = 0.0
+	_stall_ready_at = 0.0
+	for stall in _stalls:
+		if stall.is_empty():
+			continue
+		stall.started = false
+		stall.opened = false
+		if stall.has("panel"):
+			var panel: ContaminableObject = stall.panel
+			panel.show()
+			panel.collision_layer = 1
+	fair.extraction_guard_down = false
+	fair.apply_state(0, 0)
+	for site in _sites:
+		if site.is_empty():
+			continue
+		if site.has("motion"):
+			site.motion.kill()
+		site.lid.global_transform = site.rest
+		for surface: Dictionary in site.paint:
+			surface.node.global_transform = surface.rest
+		site.started = false
+		site.opened = false
+
+
+func _mission_allowed(mission: int) -> bool:
+	if mission < 0:
+		return true
+	if mission == 3:
+		return fair.missions == 7
+	return fair.pending_mission < 0 and (fair.missions & (1 << mission)) == 0
+
+
+func targets_for(enemy: MayoEnemy, targets: Array) -> Array:
+	var available: Array = []
+	for player: MayoPlayer in targets:
+		if not player.is_incapacitated() and not fair.contains_refuge_player(player.global_position) \
+				and enemy.get("home").distance_squared_to(player.global_position) < 64.0 ** 2:
+			available.append(player)
+	return available
+
+
+func advance(delta: float, targets: Array) -> void:
+	_clock += delta
+	_advance_hazards(delta, targets)
+	for i in range(_queued.size()-1, -1, -1):
+		var order := _queued[i]
+		if float(order.due) > _clock:
+			continue
+		_queued.remove_at(i)
+		world.tutorial_spawn_enemy(order.kind, order.at)
+	if _clock < _check_at:
+		return
+	_check_at = _clock + .22
+	_retire_distant(targets)
+	var capacity := ALIVE_LIMIT + mini(maxi(0, targets.size() - 1), 3) * 4 - _serial_alive.size()
+	if _queued.size() >= capacity:
+		return
+	_advance_objectives(targets, capacity)
+	_advance_stalls(targets, capacity)
+	_advance_sites(targets, capacity)
+	_advance_return_pack(targets, capacity)
+	_advance_route_packs(targets, capacity)
+
+
+func _retire_distant(targets: Array) -> void:
+	for i in range(_serial_alive.size() - 1, -1, -1):
+		var enemy := _serial_alive[i]
+		if not is_instance_valid(enemy) or not enemy.is_alive():
+			_serial_alive.remove_at(i)
+			continue
+		if enemy == _boss or targets.is_empty():
+			continue
+		var near_party := false
+		for player: MayoPlayer in targets:
+			if player.global_position.distance_squared_to(enemy.global_position) < RETIRE_DISTANCE ** 2:
+				near_party = true
+				break
+		if not near_party:
+			var index: int = world._enemies.find(enemy)
+			if index >= 0:
+				world.retire_tomatina_enemy(index)
+				_serial_alive.remove_at(i)
+
+
+func _advance_sites(targets: Array, capacity: int) -> void:
+	for index in _sites.size():
+		var site := _sites[index]
+		if site.is_empty() or site.started or not _mission_allowed(SITES[index][1]):
+			continue
+		var followers: Array = SITES[index][3]
+		if capacity - _queued.size() < 1 + followers.size():
+			continue
+		var exit: Vector3 = site.exit
+		var player := _near_player(targets, exit, 23.0 if index == 0 else 12.0)
+		if player == null:
+			continue
+		var at := _clear_spawn(exit, player.global_position, SITES[index][2])
+		if at == Vector3.INF:
+			continue
+		site.started = true
+		_emit(STIR, site.pivot, Vector3.ZERO, OPEN_TIME)
+		_queue_spawn(SITES[index][2], at, OPEN_TIME, index)
+		for follower in followers.size():
+			var side: Vector3 = site.axis * (6.0 if follower % 2 == 0 else -6.0)
+			var other := _clear_spawn(exit + side, player.global_position, followers[follower])
+			if other != Vector3.INF:
+				_queue_spawn(followers[follower], other, 1.1 + follower * .73)
+		break
+
+
+func _advance_objectives(targets: Array, capacity: int) -> void:
+	for mission in OBJECTIVE_ROSTERS.size():
+		if _waves.has(mission) or not _mission_allowed(mission):
+			continue
+		var roster: Array = OBJECTIVE_ROSTERS[mission]
+		if capacity - _queued.size() < roster.size():
+			continue
+		var objective: Vector3 = fair.points[mission if mission < 3 else fair.EXTRACTION]
+		var player := _near_player(targets, objective, 27.0 if mission < 3 else 52.0)
+		if player == null:
+			continue
+		var leader := _clear_spawn(objective, player.global_position, roster[0], 12.0)
+		if leader == Vector3.INF:
+			continue
+		_waves[mission] = true
+		_emit(WARN, leader, Vector3.ZERO, OPEN_TIME)
+		_queue_spawn(roster[0], leader, OPEN_TIME)
+		for i in range(1, roster.size()):
+			var seed := objective + Vector3(8.0 * sin(i * 2.4), 0, 8.0 * cos(i * 2.4))
+			var spot := _clear_spawn(seed, player.global_position, roster[i], 7.0)
+			if spot == Vector3.INF:
+				spot = _clear_spawn(objective, player.global_position, roster[i], 20.0)
+			if spot != Vector3.INF:
+				var delay := .8 + i * .48
+				_emit(WARN, spot, Vector3.ZERO, delay)
+				_queue_spawn(roster[i], spot, delay)
+		break
+
+
+func _build_stalls() -> void:
+	for i in STALL_ANCHORS.size():
+		var anchor: Vector2 = STALL_ANCHORS[i]
+		var choice := -1
+		var best := 2.0 ** 2
+		for j in fair.refill_stations.size():
+			var vendor: Dictionary = fair.refill_stations[j]
+			if not vendor.kiosk:
+				continue
+			var local: Vector3 = fair.to_local(vendor.position)
+			if fair.REFUGE_INTERIOR.grow(18.0).has_point(local):
+				continue
+			var distance := anchor.distance_squared_to(Vector2(local.x, local.z))
+			if distance < best:
+				best = distance
+				choice = j
+		if choice < 0:
+			_stalls.append({})
+			continue
+		var vendor: Dictionary = fair.refill_stations[choice]
+		var at: Vector3 = vendor.position
+		var facing: Vector3 = vendor.facing
+		var heavy := i % 3 == 1
+		var stall := {"at": at, "facing": facing, "heavy": heavy,
+			"stadium": i >= STALL_ANCHORS.size() - STADIUM_STALLS, "started": false, "opened": false}
+		if heavy:
+			stall.panel = _build_stall_shutter(at, facing)
+		_stalls.append(stall)
+
+
+func _build_stall_shutter(at: Vector3, facing: Vector3) -> ContaminableObject:
+	var panel := ContaminableObject.new()
+	panel.size = Vector3(3.22, 1.72, .22)
+	panel.position = to_local(at - facing * .25 + Vector3.UP * .88)
+	panel.rotation.y = atan2(facing.x, facing.z)
+	fair._register_paint_target(self, panel, true)
+	world._walls.append(panel)
+	var tones := [Color("#885035"), Color("#a16a44"), Color("#704129")]
+	for i in 8:
+		_stall_board(panel, Vector3((i - 3.5) * .4, 0, 0), Vector3(.397, 1.72, .22), tones[i % 3])
+	for y: float in [-.53, .52]:
+		_stall_board(panel, Vector3(0, y, .137), Vector3(3.21, .16, .073), tones[2])
+	var brace := _stall_board(panel, Vector3(0, 0, .162), Vector3(3.15, .105, .07), tones[1])
+	brace.rotation.z = .35
+	return panel
+
+
+func _stall_board(parent: Node3D, at: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
+	var model := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var finish := StandardMaterial3D.new()
+	finish.albedo_color = tint
+	finish.roughness = .91
+	mesh.material = finish
+	model.mesh = mesh
+	model.position = at
+	parent.add_child(model)
+	return model
+
+
+func _advance_stalls(targets: Array, capacity: int) -> void:
+	if _clock < _stall_ready_at:
+		return
+	for i in _stalls.size():
+		var stall := _stalls[i]
+		if stall.is_empty() or stall.started or (stall.stadium and not _mission_allowed(3)):
+			continue
+		var roster: Array = STALL_ROSTERS[int(stall.heavy)]
+		if capacity - _queued.size() < roster.size():
+			continue
+		var facing: Vector3 = stall.facing
+		var side := facing.cross(Vector3.UP)
+		var at: Vector3 = stall.at
+		for player: MayoPlayer in targets:
+			if player.is_incapacitated() or fair.contains_refuge_player(player.global_position):
+				continue
+			var relative := player.global_position - at
+			var front := relative.dot(facing)
+			if front < .25 or front > 8.0 or absf(relative.dot(side)) > 3.8 or absf(relative.y) > 2.0:
+				continue
+			var lead := _clear_spawn(at + facing * 3.8, player.global_position, roster[0], 2.3, 2.3)
+			if lead == Vector3.INF:
+				continue
+			stall.started = true
+			_stall_ready_at = _clock + 4.0
+			_emit(STALL_RATTLE, at, facing, .82)
+			_queue_spawn(roster[0], lead, .82, i + SITES.size())
+			for j in range(1, roster.size()):
+				var across := -1.0 if j % 2 == 0 else 1.0
+				var seed := at + facing * (3.6 + j * .8) + side * across * (1.6 + j * .6)
+				var spot := _clear_spawn(seed, player.global_position, roster[j], 4.0, 2.6)
+				if spot != Vector3.INF:
+					_queue_spawn(roster[j], spot, 1.14 + j * .36, i + SITES.size())
+			return
+
+
+func _emerge_from_stall(enemy: Enemy, stall: Dictionary) -> void:
+	var at: Vector3 = stall.at
+	var facing: Vector3 = stall.facing
+	if not stall.opened and (not stall.heavy or enemy.role == R.BRISKET):
+		stall.opened = true
+		if stall.has("panel"):
+			_burst_stall_shutter(stall.panel, facing)
+	if not world._stage_input_enabled:
+		return
+	_poof(at + Vector3.UP * .75)
+	var behind_counter := at - facing * .85 + Vector3.UP * .20
+	enemy.emerge(behind_counter, .36, .85)
+	if enemy.authority and enemy.role == R.BRISKET:
+		var heading := facing
+		var target := _near_player(_players(), at, 13.0)
+		if target != null:
+			var aim := (target.global_position - enemy.global_position).slide(Vector3.UP).normalized()
+			if aim.dot(facing) > .55:
+				heading = aim
+		_emit(LANE, enemy.global_position - Vector3.UP * enemy.stand_height(), heading * 6.8, .36)
+		var charge := enemy.create_tween()
+		charge.tween_interval(.36)
+		charge.tween_callback(func() -> void:
+			if enemy.is_alive():
+				enemy.launch_drive(heading, .63))
+
+
+func _burst_stall_shutter(panel: ContaminableObject, facing: Vector3) -> void:
+	panel.hide()
+	panel.set_deferred("collision_layer", 0)
+	if DisplayServer.get_name() == "headless" or not world._stage_input_enabled:
+		return
+	world._play_combat_warning(panel.global_position, 112.0, .22)
+	var fragments := Node3D.new()
+	add_child(fragments)
+	var flight := fragments.create_tween().set_parallel()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(panel.global_position)
+	for source: MeshInstance3D in panel.get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D):
+		if not source.mesh is BoxMesh:
+			continue
+		var piece := source.duplicate() as MeshInstance3D
+		fragments.add_child(piece)
+		piece.global_transform = source.global_transform
+		var start := piece.global_position
+		var speed := facing * rng.randf_range(3.4, 7.0) + Vector3.UP * rng.randf_range(1.5, 4.7)
+		speed += facing.cross(Vector3.UP) * rng.randf_range(-3.0, 3.0)
+		var spin := rng.randf_range(-6.0, 6.0)
+		flight.tween_method(func(t: float) -> void:
+			piece.global_position = start + speed * t + Vector3.DOWN * (6.5 * t * t)
+			piece.rotate_object_local(Vector3.RIGHT, spin * .016)
+			piece.scale = Vector3.ONE * (1.0 - smoothstep(.50, .82, t)), 0.0, .82, .82)
+	flight.chain().tween_callback(fragments.queue_free)
+
+
+func _advance_route_packs(targets: Array, capacity: int) -> void:
+	if _clock < 2.0:
+		return
+	for route in ROUTES.size():
+		if route == ROUTES.size() - 1 and not _mission_allowed(3):
+			continue
+		var roster: Array = ROUTES[route][1]
+		# Leave enough slots for the next authored ambush or objective fight.
+		if capacity - _queued.size() < roster.size() + 10:
+			return
+		var anchors: Array = ROUTES[route][0]
+		for i in anchors.size():
+			var key := Vector2i(route, i)
+			if _route_packs.has(key):
+				continue
+			var at: Vector3 = fair.to_global(Vector3(anchors[i].x, .05, anchors[i].y))
+			var player := _near_player(targets, at, ROUTE_REACH)
+			if player != null and _queue_pack(at, player, roster, i * 2.4):
+				_route_packs[key] = true
+				return
+
+
+func _advance_return_pack(targets: Array, capacity: int) -> void:
+	var mission: int = fair.pending_mission
+	if mission < 0 or _return_packs.has(mission):
+		return
+	var roster: Array = RETURN_ROSTERS[mission]
+	if capacity - _queued.size() < roster.size():
+		return
+	var objective: Vector3 = fair.points[mission]
+	var hub: Vector3 = fair.points[fair.HUB_SUPPLY]
+	for player: MayoPlayer in targets:
+		var at := player.global_position
+		var distance := objective.distance_to(at)
+		if player.is_incapacitated() or distance < 19.0 or distance > 64.0:
+			continue
+		if at.distance_squared_to(hub) >= objective.distance_squared_to(hub):
+			continue
+		var toward_hub := (hub - at).slide(Vector3.UP).normalized()
+		if _queue_pack(at + toward_hub * 11.0, player, roster, 0.8):
+			_return_packs[mission] = true
+			return
+
+
+func _queue_pack(center: Vector3, player: MayoPlayer, roster: Array, angle: float) -> bool:
+	var queued_before := _queued.size()
+	for i in roster.size():
+		var offset := Vector3.FORWARD.rotated(Vector3.UP, angle + i * 2.4) * (5.0 + i * 1.55)
+		var at := _clear_spawn(center + offset, player.global_position, roster[i], 5.0, 8.0)
+		if at == Vector3.INF:
+			continue
+		var delay := .6 + i * .33
+		_emit(WARN, at, Vector3.ZERO, delay)
+		_queue_spawn(roster[i], at, delay)
+	return _queued.size() > queued_before
+
+
+func _near_player(targets: Array, at: Vector3, reach: float) -> MayoPlayer:
+	for player: MayoPlayer in targets:
+		if not player.is_incapacitated() and not fair.contains_refuge_player(player.global_position) \
+				and player.global_position.distance_squared_to(at) < reach * reach:
+			return player
+	return null
+
+
+func _clear_spawn(seed: Vector3, player: Vector3, role: int, spread := 4.6, player_gap := 3.3) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var party := _players()
+	var query := PhysicsShapeQueryParameters3D.new()
+	var capsule := CylinderShape3D.new()
+	capsule.radius = 1.68 if role in [R.BRISKET, R.GRILLER] else 1.0
+	capsule.height = 2.0
+	query.shape = capsule
+	query.collision_mask = 1
+	for i in 13:
+		var offset := Vector3(sin(i*2.4), 0.0, cos(i*2.4)) * spread * (0.0 if i == 0 else .7 + .05 * i)
+		var test := seed + offset
+		if test.distance_squared_to(player) < player_gap ** 2:
+			continue
+		var down := PhysicsRayQueryParameters3D.create(test + Vector3.UP * 7.0, test - Vector3.UP * 6.0, 1)
+		var floor_hit := space.intersect_ray(down)
+		if floor_hit.is_empty() or not floor_hit.collider.is_in_group("mayo_floor"):
+			continue
+		var at: Vector3 = floor_hit.position
+		if fair.REFUGE_INTERIOR.grow(8.0).has_point(fair.to_local(at)):
+			continue
+		if _near_player(party, at, player_gap) != null:
+			continue
+		var reserved := false
+		for order in _queued:
+			if at.distance_squared_to(order.at) < 3.25 ** 2:
+				reserved = true
+				break
+		if reserved:
+			continue
+		query.transform.origin = at + Vector3.UP * 1.09
+		if space.intersect_shape(query, 1).is_empty():
+			return at
+	return Vector3.INF
+
+
+func _queue_spawn(role: int, at: Vector3, wait: float, site := -1) -> void:
+	_queued.append({"kind": FIRST_KIND + (site + 1) * KIND_STRIDE + role,
+		"at": at, "due": _clock + wait})
+
+
+func _open_site(index: int) -> void:
+	var site := _sites[index]
+	if site.opened:
+		return
+	site.opened = true
+	var pivot: Vector3 = site.pivot
+	var hinge := Basis(site.axis, 1.95)
+	var xf := Transform3D(hinge, pivot - hinge * pivot)
+	for surface: Dictionary in site.paint:
+		surface.node.global_transform = xf * surface.rest
+	var lift := create_tween()
+	site.motion = lift
+	lift.tween_property(site.lid, "global_transform", xf * site.rest, .25) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _emit(cue: int, at: Vector3, direction: Vector3, duration: float) -> void:
+	show_cue(at, direction, duration, cue)
+	world._net.broadcast_combat_warning(at, direction, duration, cue)
+
+
+func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if cue == STALL_RATTLE:
+		_poof(at + Vector3.UP * .32)
+		world._play_combat_warning(at, 171.0, duration)
+		return
+	if cue == STIR:
+		for site in _sites:
+			if site.is_empty() or site.opened or at.distance_squared_to(site.pivot) > .01:
+				continue
+			var shake := create_tween()
+			site.motion = shake
+			for i in 6:
+				var offset := Vector3.UP * (.075 if i % 2 == 0 else 0.0)
+				shake.tween_property(site.lid, "global_position", site.rest.origin + offset, duration / 6.0)
+			break
+		world._play_combat_warning(at, 165.0, duration)
+		return
+	if cue in [STREAK, LOB]:
+		var shot := _effect_ball(at, .19 if cue == STREAK else .27,
+			Color("abe3ed") if cue == STREAK else Color("fff0a4"))
+		var tick := create_tween()
+		var animate := func(t: float) -> void:
+			shot.global_position = at + direction * t
+			if cue == LOB:
+				shot.global_position.y += 3.1 * sin(t * PI)
+		tick.tween_method(animate, 0.0, 1.0, duration)
+		tick.tween_callback(shot.queue_free)
+		return
+	if cue in [LANE, FAN]:
+		var marker := MeshInstance3D.new()
+		var span := direction.length()
+		marker.mesh = world._tomatina_ground_warning(at, direction.normalized(), span,
+			span * .60 if cue == FAN else 1.45)
+		marker.material_override = _effect_material(Color("f5aa53"))
+		marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(marker)
+		get_tree().create_timer(duration).timeout.connect(marker.queue_free)
+		world._play_combat_warning(at, 205.0 if cue == LANE else 315.0, duration)
+		return
+	if cue == COOKIE_SHELL:
+		var remnant := _effect_ball(at + Vector3.UP * .34, .48, Color("cc802f"))
+		remnant.scale = Vector3(1.22, .70, .70)
+		var fade := create_tween()
+		fade.tween_interval(duration * .60)
+		fade.tween_property(remnant, "scale", Vector3.ZERO, duration * .40)
+		fade.tween_callback(remnant.queue_free)
+		return
+	var radius := maxf(direction.length(), 0.66)
+	var ring := TorusMesh.new()
+	ring.inner_radius = radius * (.76 if cue == FOAM else .94)
+	ring.outer_radius = radius
+	ring.rings = 24
+	ring.ring_segments = 8
+	var sign := MeshInstance3D.new()
+	sign.mesh = ring
+	sign.material_override = _effect_material(Color("ffe179") if cue != FOAM else Color("fff0b9"))
+	sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sign)
+	sign.global_position = at + Vector3.UP * .06
+	sign.scale.y = .12
+	get_tree().create_timer(duration).timeout.connect(sign.queue_free)
+
+
+func _effect_material(tint: Color) -> StandardMaterial3D:
+	var ink := StandardMaterial3D.new()
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.albedo_color = tint
+	return ink
+
+
+func _effect_ball(at: Vector3, radius: float, tint: Color) -> MeshInstance3D:
+	var shape := SphereMesh.new()
+	shape.radius = radius
+	shape.height = radius * 2.0
+	shape.radial_segments = 8
+	shape.rings = 4
+	var piece := MeshInstance3D.new()
+	piece.mesh = shape
+	piece.material_override = _effect_material(tint)
+	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(piece)
+	piece.global_position = at
+	return piece
+
+
+func warn_attack(enemy: MayoEnemy, aim: Vector3, delay: float) -> void:
+	var at := enemy.global_position - Vector3.UP * enemy.stand_height()
+	var role: int = enemy.get("role")
+	var heading := Vector3(aim.x - at.x, 0.0, aim.z - at.z).normalized()
+	if role in [R.BRISKET, R.PICKLE, R.TURKEY] and not heading.is_zero_approx():
+		var span := 9.0 if role == R.BRISKET else 5.0 if role == R.TURKEY else 10.5
+		_emit(LANE if role == R.BRISKET else FAN, at, heading * span, delay)
+		return
+	var location := Vector3(aim.x, at.y, aim.z) if role in [R.CHURRO, R.POPCORN, R.COOKIE] else at
+	_emit(WARN, location, Vector3.RIGHT * (4.7 if role == R.GRILLER else 1.25), delay)
+
+
+func release_attack(enemy: MayoEnemy, aim: Vector3) -> void:
+	var role: int = enemy.get("role")
+	var base := enemy.global_position - Vector3.UP * enemy.stand_height()
+	var heading := Vector3(aim.x-base.x, 0, aim.z-base.z).normalized()
+	var aimed_ground := Vector3(aim.x, base.y, aim.z)
+	match role:
+		R.BRISKET, R.PICKLE_CHIP, R.COOKIE:
+			var direction := heading.rotated(Vector3.UP, .56) if role == R.COOKIE else heading
+			if role == R.COOKIE:
+				_emit(COOKIE_SHELL, base, Vector3.ZERO, 1.5)
+			enemy.call("launch_drive", direction, .74 if role == R.BRISKET else .39)
+		R.CORNDOG:
+			_cone(enemy, base, heading, 3.5, .03, 8.0, .52)
+			_hazards.append({"type": "sweep", "due": _clock + .32, "at": base,
+				"direction": heading.rotated(Vector3.UP, -.37), "owner": enemy})
+		R.PICKLE:
+			_cone(enemy, base, heading, 10.5, .79, 7.0, 2.5, true)
+		R.POPCORN:
+			for i in 3:
+				var offset := heading.cross(Vector3.UP) * (i - 1) * 2.15
+				var at := aimed_ground + offset
+				var wait := .72 + i * .09
+				_emit(WARN, at, Vector3.RIGHT * 1.25, wait)
+				_emit(LOB, enemy.global_position, at - enemy.global_position, wait)
+				_hazards.append({"type": "impact", "due": _clock + wait, "at": at,
+					"radius": 1.28, "damage": 9.0, "height": 1.9})
+		R.FOAM:
+			for i in 4:
+				var at := base + heading * (1.2 + i * 1.35)
+				if not _clear_line(base + Vector3.UP * .45, at + Vector3.UP * .45, enemy):
+					break
+				_emit(FOAM, at, Vector3.RIGHT * .96, 3.5)
+				_hazards.append({"type": "foam", "end": _clock + 3.5, "at": at})
+		R.GRILLER:
+			_hit_area(base, 5.45, 17.0, 2.7, true)
+		R.CHURRO:
+			if _clear_line(enemy.global_position, aimed_ground + Vector3.UP * .35, enemy):
+				enemy.call("launch_drive", heading, .30)
+		R.TURKEY:
+			_cone(enemy, base, heading, 5.0, .54, 15.0, 1.1)
+		R.LEMONADE:
+			var origin := enemy.global_position + Vector3.UP * .60
+			var direction := (aim - origin).normalized()
+			_launch_ice(enemy, origin, direction, true)
+
+
+func _players() -> Array:
+	var players: Array = []
+	for shooter in world._shooters.values():
+		var player: MayoPlayer = shooter.player
+		if not player.is_incapacitated() and not fair.contains_refuge_player(player.global_position):
+			players.append(player)
+	return players
+
+
+func _clear_line(start: Vector3, end: Vector3, source: MayoEnemy = null, target: MayoPlayer = null) -> bool:
+	var skip: Array[RID] = []
+	if is_instance_valid(source):
+		skip.append(source.get_rid())
+	if is_instance_valid(target):
+		skip.append(target.get_rid())
+	var ray := PhysicsRayQueryParameters3D.create(start, end, 1, skip)
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+
+func _cone(owner: MayoEnemy, at: Vector3, forward: Vector3, reach: float, arc: float,
+		damage: float, height: float, slow := false) -> void:
+	for player: MayoPlayer in _players():
+		var distance := player.global_position - at
+		var flat := Vector3(distance.x, 0, distance.z)
+		var feet := distance.y - MayoPlayer.CAPSULE_HEIGHT * .5
+		if flat.length_squared() > reach * reach or flat.normalized().dot(forward) < arc \
+				or feet > height or feet < -2.1:
+			continue
+		if not _clear_line(at + Vector3.UP * (maxf(height, .58) * .65), player.global_position, owner, player):
+			continue
+		world._damage_player(player, damage)
+		if slow:
+			player.splash_mustard()
+
+
+func _hit_area(at: Vector3, reach: float, damage: float, height: float, push := false) -> void:
+	for player: MayoPlayer in _players():
+		var distance := player.global_position - at
+		var flat := Vector3(distance.x, 0, distance.z)
+		var feet := distance.y - MayoPlayer.CAPSULE_HEIGHT * .5
+		if flat.length_squared() > reach * reach or feet > height or feet < -2.1 \
+				or not _clear_line(at + Vector3.UP * .62, player.global_position, null, player):
+			continue
+		if push:
+			player.apply_enemy_impact(flat, 7.0, 1.8)
+		world._damage_player(player, damage)
+
+
+func drive_contact(enemy: MayoEnemy, from: Vector3, to: Vector3) -> bool:
+	var role: int = enemy.get("role")
+	for player: MayoPlayer in _players():
+		var position := player.global_position
+		position.y -= (MayoPlayer.CAPSULE_HEIGHT - enemy.height) * .5
+		var near := Geometry3D.get_closest_point_to_segment(position, from, to)
+		if near.distance_squared_to(position) > (enemy.radius + .68) ** 2:
+			continue
+		if not _clear_line(enemy.global_position, player.global_position, enemy, player):
+			continue
+		player.apply_enemy_impact(position - from, 8.0 if role == R.BRISKET else 4.0, 1.3)
+		world._damage_player(player, 16.0 if role == R.BRISKET else 6.0)
+		return true
+	return false
+
+
+func _launch_ice(enemy: MayoEnemy, start: Vector3, direction: Vector3, bounce: bool) -> void:
+	var skip: Array[RID] = [enemy.get_rid()]
+	for player: MayoPlayer in _players():
+		skip.append(player.get_rid())
+	var ray := PhysicsRayQueryParameters3D.create(start, start + direction * 20.0, 1, skip)
+	var wall := get_world_3d().direct_space_state.intersect_ray(ray)
+	var finish: Vector3 = wall.position if not wall.is_empty() else ray.to
+	var travel := maxf(.04, start.distance_to(finish) / 18.0)
+	_emit(STREAK, start, finish - start, travel)
+	_hazards.append({"type": "ice", "start": start, "at": start, "finish": finish,
+		"began": _clock, "due": _clock + travel, "wall": wall, "owner": enemy,
+		"bounce": bounce, "direction": direction})
+
+
+func _advance_hazards(_delta: float, targets: Array) -> void:
+	for i in range(_hazards.size()-1, -1, -1):
+		var hazard := _hazards[i]
+		var at: Vector3 = hazard.at
+		match String(hazard.type):
+			"foam":
+				if _clock >= float(hazard.end):
+					_hazards.remove_at(i)
+				else:
+					for player: MayoPlayer in targets:
+						var feet := player.global_position - Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5)
+						if not player.is_incapacitated() and not fair.contains_refuge_player(player.global_position) \
+								and feet.distance_squared_to(at) < 1.0:
+							player.mustard_slow = maxf(player.mustard_slow, .32)
+			"ice":
+				var phase := clampf((_clock - float(hazard.began)) / (float(hazard.due) - float(hazard.began)), 0, 1)
+				var start: Vector3 = hazard.start
+				var point := start.lerp(hazard.finish, phase)
+				var struck := false
+				for player: MayoPlayer in targets:
+					if player.is_incapacitated() or fair.contains_refuge_player(player.global_position):
+						continue
+					var near := Geometry3D.get_closest_point_to_segment(player.global_position, at, point)
+					if near.distance_squared_to(player.global_position) < .76 ** 2:
+						world._damage_player(player, 10.0)
+						struck = true
+						break
+				hazard.at = point
+				if struck or phase >= 1.0:
+					_hazards.remove_at(i)
+					if not struck and hazard.bounce and not hazard.wall.is_empty() \
+							and absf(hazard.wall.normal.y) < .45 and is_instance_valid(hazard.owner):
+						var direction: Vector3 = hazard.direction.bounce(hazard.wall.normal)
+						_launch_ice(hazard.owner, point + direction * .08, direction, false)
+			_:
+				if float(hazard.due) > _clock:
+					continue
+				_hazards.remove_at(i)
+				if hazard.type == "sweep":
+					if is_instance_valid(hazard.owner) and hazard.owner.is_alive():
+						_cone(hazard.owner, at, hazard.direction, 3.85, .04, 8.0, .60)
+				else:
+					_hit_area(at, hazard.radius, hazard.damage, hazard.height)

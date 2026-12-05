@@ -531,7 +531,9 @@ class MayoSpeck:
 enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA, TEXAS_FAIR }
 
 const TexasFair := preload("res://scripts/texas_fair.gd")
+const TexasFairEncounters := preload("res://scripts/texas_fair_encounters.gd")
 var _texas_fair: TexasFair
+var _texas_encounters: TexasFairEncounters
 ## The combat/player implementation is shared. Only this small map profile changes
 ## the floor, boundaries, spawn markers and tutorial obstacles.
 @export var map_kind: MapKind = MapKind.FESTIVAL_STREET
@@ -3613,7 +3615,7 @@ func reset_for_join() -> void:
 	_sauce_parts.reset()
 	# A tutorial roster is appended by the host. Discard offline spawns before
 	# receiving that roster, otherwise late joining duplicates enemy indices.
-	if _tutorial != null:
+	if _tutorial != null or is_instance_valid(_texas_encounters):
 		for enemy in _enemies:
 			enemy.free()
 		_enemies.clear()
@@ -3622,6 +3624,10 @@ func reset_for_join() -> void:
 		_healing_deaths.clear()
 		_largest_enemy_radius = 0.0
 		_tutorial_spawned.clear()
+	if is_instance_valid(_texas_encounters):
+		_texas_encounters.reset()
+		_texas_encounters.build_standing()
+	if _tutorial != null:
 		_tutorial.reset_session()
 	_refresh_enemy_authority()
 
@@ -6756,6 +6762,12 @@ const TOAST_RUSHER_PAIR_OFFSETS := [-3.0, 3.0]
 ## would quietly stop being half of it.
 func _build_enemies() -> void:
 	if map_kind == MapKind.TEXAS_FAIR:
+		_texas_encounters = TexasFairEncounters.new()
+		_texas_encounters.name = "FairEncounters"
+		_texas_encounters.world = self
+		_texas_encounters.fair = _texas_fair
+		add_child(_texas_encounters)
+		_texas_encounters.build()
 		return
 	# Built here rather than with the street, because it has to read the props
 	# standing on the street as well as the street itself.
@@ -7001,6 +7013,18 @@ func tutorial_spawn_enemy(kind: int, at: Vector3) -> int:
 ## Everyone's side of that: build the body and append it. The same call on every
 ## peer in the same order, so index 3 is the same monster everywhere.
 func tutorial_add_enemy(kind: int, at: Vector3) -> int:
+	if map_kind == MapKind.TEXAS_FAIR:
+		if not is_instance_valid(_texas_encounters) or not TexasFairEncounters.is_fair_kind(kind):
+			return -1
+		var fair_enemy := _texas_encounters.add_enemy(kind, at)
+		if fair_enemy == null:
+			return -1
+		_register_enemy(fair_enemy)
+		fair_enemy.show_sight_rings = show_enemy_sight
+		rescale_enemies()
+		return _enemies.size() - 1
+	if TexasFairEncounters.is_fair_kind(kind):
+		return -1
 	if kind >= MayoTutorial.KIND_TOMATO_GRUNT:
 		var tomato_index := _add_tomatina_enemy(kind, at)
 		if tomato_index >= 0:
@@ -8126,6 +8150,8 @@ var _boss_bounty_paid_for := 0
 func _check_stage_clear() -> void:
 	if not stage_mode or not _stage_roster_initialized or _stage_clear_emitted:
 		return
+	if map_kind == MapKind.TEXAS_FAIR:
+		return # The Cotton Bowl extraction interaction completes Texas Fair.
 	if map_kind == MapKind.TOMATINA:
 		_update_stage_objective()
 		# 보스를 쓰러뜨린 값. 한 번만 준다 -- 어느 보스에게 주었는지 적어 둔다.
@@ -8514,7 +8540,7 @@ func _wake_nearby_tomatina_grunts(encounter_targets: Array) -> void:
 
 
 func _advance_enemies(delta: float) -> void:
-	if _enemies.is_empty():
+	if _enemies.is_empty() and not is_instance_valid(_texas_encounters):
 		return
 	# This world's own players, not `get_nodes_in_group`. Groups are tree-wide,
 	# and the two-player harness runs four whole worlds side by side in one
@@ -8524,6 +8550,8 @@ func _advance_enemies(delta: float) -> void:
 	var targets: Array = []
 	for shooter in _shooters.values():
 		targets.push_back(shooter.player)
+	if is_instance_valid(_texas_encounters) and _stage_input_enabled and not _stage_clear_emitted:
+		_texas_encounters.advance(delta, targets)
 	var encounter_targets := [[], [], [], []]
 	var encounter_bounds: Array[Rect2] = [Rect2(), Rect2(), Rect2(), Rect2()]
 	var refuge_targets: Dictionary[int, Array] = {}
@@ -8641,6 +8669,12 @@ func _advance_enemies(delta: float) -> void:
 			if enemy.is_alive() and not enemy.vanished \
 					and (enemy.kind != MayoEnemy.EnemyKind.TOMATO_BALL or enemy.is_ball_live()):
 				enemy.in_mustard = _floor.is_slowing_at(at)
+		elif is_instance_valid(_texas_encounters):
+			chasing = _texas_encounters.targets_for(enemy, targets)
+			if chasing.is_empty() and enemy.is_alive() and enemy.has_meta(&"fair_standing"):
+				# Distant guards keep their authored positions and don't run physics.
+				continue
+			enemy.in_mustard = _floor.is_slowing_at(enemy.global_position)
 		elif _tutorial != null:
 			chasing = _tutorial.targets_for(enemy, targets)
 		# Dead ones are advanced too: they are still toppling.
@@ -13437,6 +13471,10 @@ func _on_special_warning(enemy: MayoEnemy, direction: Vector3, duration: float) 
 
 
 func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:
+	if cue >= TexasFairEncounters.WARN:
+		if is_instance_valid(_texas_encounters):
+			_texas_encounters.show_cue(at, direction, duration, cue)
+		return
 	if cue == TomatinaSpawner.STIR_CUE:
 		if is_instance_valid(_spawner):
 			_spawner.show_stir(at, duration)
@@ -13547,7 +13585,9 @@ func _tomatina_ground_warning(at: Vector3, direction: Vector3, length: float, wi
 		var centre := at + direction * (length * float(index) / strips)
 		for edge in [centre - across, centre + across]:
 			var vertex: Vector3 = edge
-			vertex.y = float(_floor.terrain_height.call(vertex)) + 0.08
+			if _floor.terrain_height.is_valid():
+				vertex.y = float(_floor.terrain_height.call(vertex))
+			vertex.y += 0.08
 			surface.add_vertex(vertex)
 	for index in strips:
 		var edge := index * 2
@@ -13916,6 +13956,8 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 		return
 	if target == TexasFair.EXTRACTION:
+		if is_instance_valid(_texas_encounters) and not _texas_encounters.can_extract():
+			return
 		for teammate: Shooter in _shooters.values():
 			if teammate.player.global_position.distance_to(at) > 32.0:
 				return
