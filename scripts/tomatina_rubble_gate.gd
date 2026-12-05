@@ -179,6 +179,9 @@ func _bring_brute(players: Array) -> bool:
 		return false
 	var enemy: MayoEnemy = world._enemies[index]
 	enemy.set_meta(META, true)
+	# The first leg's party is who it comes for. Untagged, a body counts as the
+	# plaza's (`_advance_enemies` defaults to leg 3) and stands waiting there.
+	enemy.set_meta("encounter", 0)
 	_brutes.push_back(index)
 	# A brute left behind by a party that ran on is taken away like any street
 	# summons, so it never holds up the plaza's count.

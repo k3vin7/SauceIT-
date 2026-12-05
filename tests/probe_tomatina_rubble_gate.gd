@@ -122,6 +122,16 @@ func run() -> void:
 		if status[at] == world.RUBBLE_GATE_TAG:
 			found = int(status[at + 1]) == 11
 	_check(found, "status does not carry the heap")
+
+	# 불려 온 브루트는 1구간 파티를 쫓는다. 구간 표시가 없으면 광장(3구간) 몫으로 세어져 서 있기만 한다.
+	_check(int(replacement.get_meta("encounter", -1)) == 0, "a summoned brute is not on the first leg")
+	var gap_before := replacement.global_position.distance_to(player.global_position)
+	for step in 45:
+		await physics_frame
+		world._advance_enemies(1.0 / 60.0)
+	var gap_after := replacement.global_position.distance_to(player.global_position)
+	_check(gap_after < gap_before - 0.5,
+		"a summoned brute stood still (%.2f -> %.2f m)" % [gap_before, gap_after])
 	_finish(world)
 
 
