@@ -1,0 +1,197 @@
+extends "res://tests/probe_network.gd"
+
+const Sectors := preload("res://scripts/texas_fair_sectors.gd")
+const Fair := preload("res://scripts/texas_fair.gd")
+const GardenFence := preload("res://scripts/texas_fair_garden_fence.gd")
+const SECTOR_PORT := 24805
+
+
+func _make_world(view_name: String, world_name: String):
+	var viewport := SubViewport.new()
+	viewport.name = view_name
+	viewport.own_world_3d = true
+	viewport.size = Vector2i(64, 64)
+	root.add_child(viewport)
+	var world = load("res://stage_3_texas_fair.tscn").instantiate()
+	world.name = world_name
+	world.muted = true
+	viewport.add_child(world)
+	return world
+
+
+func _run() -> void:
+	if OS.get_cmdline_user_args().has("network"):
+		await _exercise_network()
+	else:
+		await _exercise_quests()
+	_finish()
+
+
+func _exercise_quests() -> void:
+	var world = _make_world("FairView", "World")
+	await physics_frame
+	await physics_frame
+	var fair: Fair = world._texas_fair
+	_check(fair != null and fair.active_sector == 0 and fair._portal_labels.size() == 4,
+		"Expected four exits inside the shelter")
+	_check(not ResourceLoader.has_cached(Fair.ART_PATH), "The full fair asset was loaded in sector mode")
+	var old_art: WeakRef = weakref(fair._sector_art)
+	var guest_slot := -1
+	var player: MayoPlayer = world._local.player
+	player.set_physics_process(false)
+	player.global_position = Sectors.door(0, 4) + Vector3.UP
+	world.perform_context_action(1, "fair_sector", 4)
+	_check(world._fair_pending_sector < 0 and fair.active_sector == 0, "Cotton Bowl was unlocked too early")
+	await _check_garden_fence(world)
+	for sector in range(1, 4):
+		if not await _travel(world, sector):
+			return
+		await _check_garden_fence(world)
+		var mission := sector - 1
+		_check(fair.target_available(mission), "Mission unavailable in sector %d" % sector)
+		_check(fair.art.find_children("FairGuest_*", "MeshInstance3D").size() < fair.guest_slots,
+			"The active scene contains the whole fair")
+		if sector == 1:
+			_check(old_art.get_ref() == null, "The previous region scene was not freed")
+			for i in world._victims.bodies.size():
+				var body: TomatinaVictimCorpse = world._victims.bodies[i]
+				if is_instance_valid(body):
+					body.paint_mayo_cell(0, Vector2i.ZERO)
+					if body.painted_cell_count() > 0:
+						guest_slot = i
+						world._victims.set_looted([i])
+						break
+			_check(guest_slot >= 0, "No paintable guest was available in sector 1")
+		await _interact(world, mission)
+		_check(fair.pending_mission == mission, "Mission completion did not survive the normal interaction")
+		if not await _travel(world, 0):
+			return
+		_check(fair.pending_mission == mission, "Mission completion was lost on return")
+		await _interact(world, Fair.HUB_SUPPLY)
+		_check(fair.pending_mission < 0 and fair.missions == (1 << sector) - 1, "Report did not advance quest bits")
+		if sector == 1 and guest_slot >= 0:
+			if not await _travel(world, 1):
+				return
+			var guest: TomatinaVictimCorpse = world._victims.bodies[guest_slot]
+			_check(is_instance_valid(guest) and guest.painted_cell_count() > 0
+				and world._victims.is_looted(guest_slot), "Guest paint or loot was lost on revisit")
+			if not await _travel(world, 0):
+				return
+	var lock: Node3D = fair._sector_entries.get_node("SectorDoor4/FinalSectorLock")
+	_check(not lock.visible, "Cotton Bowl door remained locked after all three reports")
+	if await _travel(world, 4):
+		await _check_garden_fence(world)
+		_check(fair.target_available(Fair.EXTRACTION) and fair._gate.position.y > 9,
+			"Cotton Bowl extraction or stadium gate did not inherit the reports")
+		await _travel(world, 0)
+	_check(fair.missions == Fair.ALL_MISSIONS, "Final unlock did not survive the return trip")
+
+
+func _check_garden_fence(world) -> void:
+	await physics_frame
+	await physics_frame
+	var fair: Fair = world._texas_fair
+	var region := fair.active_sector
+	var boundary: StaticBody3D = fair._sector_entries.get_node("GardenFenceBoundary")
+	var outline: Array = GardenFence.OUTLINES[region]
+	var space := fair.get_world_3d().direct_space_state
+	var player: MayoPlayer = world._local.player
+	var enemy: MayoEnemy = world._enemies[world._texas_encounters.active_enemies[0]]
+	var jump_rise := player.jump_speed ** 2 / (2.0 * player.fall_gravity)
+	var player_stopped := false
+	var enemy_stopped := false
+	var sauce_crossed := false
+	_check(boundary.get_child_count() == outline.size() and boundary.collision_mask == 0
+		and boundary.collision_layer == GardenFence.ACTOR_MASK, "Incorrect fence collision geometry")
+	for index in outline.size():
+		var a: Vector2 = outline[index]
+		var b: Vector2 = outline[(index + 1) % outline.size()]
+		var center := (a + b) * 0.5
+		var normal := (b - a).orthogonal().normalized()
+		var origin := Vector3(center.x + normal.x * 3.5, jump_rise, center.y + normal.y * 3.5)
+		var travel := Vector3(-normal.x, 0, -normal.y) * 7.0
+		if not GardenFence.contains(region, origin):
+			origin += travel
+			travel = -travel
+		var eye := origin + Vector3.UP
+		var wall_ray := PhysicsRayQueryParameters3D.create(eye, eye + travel, GardenFence.ACTOR_MASK)
+		_check(space.intersect_ray(wall_ray).get("collider") == boundary,
+			"Fence segment %d in region %d left a gap" % [index, region])
+		var sauce_ray := PhysicsRayQueryParameters3D.create(eye, eye + travel, world.GAMEPLAY_RAY_MASK)
+		var shot: Dictionary = world.cast_sauce_ray(space, sauce_ray)
+		_check(shot.get("collider") != boundary, "A sauce ray struck the garden fence")
+		if not shot.is_empty():
+			continue
+		sauce_crossed = true
+		player_stopped = player_stopped or _actor_hits_fence(player, origin, travel,
+			MayoPlayer.CAPSULE_HEIGHT * .5, boundary)
+		enemy_stopped = enemy_stopped or _actor_hits_fence(enemy, origin, travel, enemy.stand_height(), boundary)
+	_check(player_stopped and enemy_stopped and sauce_crossed,
+		"Region %d must block jumping actors while still allowing sauce casts" % region)
+
+
+func _actor_hits_fence(actor: CharacterBody3D, origin: Vector3, travel: Vector3, height: float,
+		boundary: StaticBody3D) -> bool:
+	var hit := KinematicCollision3D.new()
+	var from := Transform3D(actor.global_basis, origin + Vector3.UP * height)
+	return actor.test_move(from, travel, hit) and hit.get_collider() == boundary
+
+
+func _interact(world, target: int) -> void:
+	var player: MayoPlayer = world._local.player
+	var fair: Fair = world._texas_fair
+	for edge in [Vector3.BACK, Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD]:
+		player.global_position = fair.points[target] + edge * 2.6
+		player.global_position.y = MayoPlayer.CAPSULE_HEIGHT * .5
+		await physics_frame
+		var before := fair.progress_state()
+		world.perform_context_action(1, "texas_fair", target)
+		if fair.progress_state() != before:
+			return
+
+
+func _travel(world, sector: int) -> bool:
+	var fair: Fair = world._texas_fair
+	var player: MayoPlayer = world._local.player
+	player.global_position = Sectors.door(fair.active_sector, sector) + Vector3.UP
+	world.perform_context_action(1, "fair_sector", sector)
+	var arrived := await _until(func(): return fair.active_sector == sector and world._fair_pending_sector < 0, 240)
+	_check(arrived, "Did not arrive in sector %d" % sector)
+	return arrived
+
+
+func _exercise_network() -> void:
+	server_world = _make_world("ServerView", "World")
+	client_world = _make_world("ClientView", "World")
+	await physics_frame
+	set_multiplayer(SceneMultiplayer.new(), ^"/root/ServerView/World")
+	set_multiplayer(SceneMultiplayer.new(), ^"/root/ClientView/World")
+	_check(server_world._net.host(SECTOR_PORT, true), "Could not start fair host")
+	_check(client_world._net.join("127.0.0.1", SECTOR_PORT), "Could not start fair guest")
+	if not await _until(func(): return server_world._shooters.size() == 2 and client_world._shooters.size() == 2 \
+			and client_world._net.debug_state_packets > 0, 720):
+		_check(false, "Peers did not join")
+		return
+	var door: Vector3 = Sectors.door(0, 2)
+	for id in server_world._shooters:
+		var player: MayoPlayer = server_world._shooters[id].player
+		player.global_position = door + Vector3(float(id != 1) * 1.6, 1.29, 0)
+	await physics_frame
+	server_world.perform_context_action(1, "fair_sector", 2)
+	var arrived := await _until(func(): return server_world._texas_fair.active_sector == 2 \
+		and client_world._texas_fair.active_sector == 2 and server_world._fair_pending_sector < 0 \
+		and client_world._fair_pending_sector < 0, 480)
+	_check(arrived, "Peers failed to commit to the same field scene: host %s/%s, guest %s/%s" % [
+		server_world._texas_fair.active_sector, server_world._fair_pending_sector,
+		client_world._texas_fair.active_sector, client_world._fair_pending_sector])
+	if not arrived:
+		return
+	var return_door := Sectors.door(2, 0)
+	for id in server_world._shooters:
+		var player: MayoPlayer = server_world._shooters[id].player
+		player.global_position = return_door + Vector3(float(id != 1) * 1.6, 1.29, 0)
+	await physics_frame
+	client_world._net.request_context_action("fair_sector", 0)
+	_check(await _until(func(): return server_world._texas_fair.active_sector == 0 \
+		and client_world._texas_fair.active_sector == 0 and server_world._fair_pending_sector < 0 \
+		and client_world._fair_pending_sector < 0, 480), "Client-requested return did not synchronize")

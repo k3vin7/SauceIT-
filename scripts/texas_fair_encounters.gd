@@ -29,12 +29,11 @@ const RETIRE_DISTANCE := 170.0
 const STALL_ANCHORS := [
 	Vector2(9, 382), Vector2(-9, 356), Vector2(10, 293), Vector2(-11, 258), Vector2(22, 240),
 	Vector2(-109, 148), Vector2(-300, 152), Vector2(-468, 93), Vector2(-534, 89),
-	Vector2(-649, -16), Vector2(-488, -10), Vector2(-425, -119), Vector2(-160, 206),
-	Vector2(-98, -82), Vector2(-119, -169), Vector2(-220, -308), Vector2(-176, -337), Vector2(-158, -501),
-	Vector2(83, 237), Vector2(184, 148), Vector2(380, 173), Vector2(461, 112),
+	Vector2(-649, -16), Vector2(-488, -10),
+	Vector2(-108, -35), Vector2(-142, -93), Vector2(-220, -183), Vector2(-176, -212), Vector2(-158, -376),
+	Vector2(184, 148), Vector2(380, 173), Vector2(461, 112),
 	Vector2(561, 216), Vector2(608, 147), Vector2(677, 128), Vector2(710, 178),
-	Vector2(406, -53), Vector2(256, -164), Vector2(31, -213), Vector2(-180, -247),
-	Vector2(346, -246), Vector2(397, -323), Vector2(451, -296), Vector2(476, -381),
+	Vector2(211, -79), Vector2(313, -108), Vector2(396, -151), Vector2(421, -236),
 ]
 const STADIUM_STALLS := 4
 const STALL_ROSTERS := [
@@ -69,18 +68,16 @@ const ROUTES := [
 	[[Vector2(0, 345), Vector2(0, 290), Vector2(0, 230), Vector2(0, 170)],
 		[R.CHURRO, R.PICKLE_CHIP, R.CORNDOG, R.COOKIE, R.CHURRO, R.PICKLE_CHIP]],
 	[[Vector2(-105, 143), Vector2(-181, 146), Vector2(-262, 116), Vector2(-333, 107),
-		Vector2(-427, 50), Vector2(-489, -61), Vector2(-535, -93), Vector2(-624, -100), Vector2(-143, 234)],
+		Vector2(-427, 50), Vector2(-489, -61), Vector2(-535, -93), Vector2(-624, -100)],
 		[R.COOKIE, R.CHURRO, R.PICKLE_CHIP, R.PICKLE, R.CORNDOG, R.CHURRO]],
-	[[Vector2(-55, 5), Vector2(-125, -99), Vector2(-145, -181), Vector2(-221, -269),
-		Vector2(-232, -360), Vector2(-249, -432), Vector2(-223, -486), Vector2(-127, -469), Vector2(-344, -175),
-		Vector2(-79, -219), Vector2(30, -227), Vector2(146, -216)],
+	[[Vector2(-54, 16), Vector2(-100, -47), Vector2(-163, -79), Vector2(-222, -146),
+		Vector2(-232, -235), Vector2(-249, -307), Vector2(-223, -361), Vector2(-127, -344)],
 		[R.CORNDOG, R.COOKIE, R.PICKLE_CHIP, R.TURKEY, R.COOKIE, R.CHURRO]],
 	[[Vector2(99, 139), Vector2(174, 156), Vector2(252, 128), Vector2(333, 136), Vector2(428, 147),
-		Vector2(523, 153), Vector2(623, 153), Vector2(694, 134), Vector2(731, 192), Vector2(422, 65), Vector2(389, -69),
-		Vector2(319, -142), Vector2(113, 247)],
+		Vector2(523, 153), Vector2(623, 153), Vector2(694, 134), Vector2(731, 192)],
 		[R.PICKLE_CHIP, R.CHURRO, R.LEMONADE, R.POPCORN, R.CHURRO, R.COOKIE]],
-	[[Vector2(91, 21), Vector2(163, -73), Vector2(246, -171), Vector2(321, -262),
-		Vector2(413, -306), Vector2(474, -377), Vector2(557, -431)],
+	[[Vector2(91, 27), Vector2(156, -24), Vector2(221, -62), Vector2(276, -95),
+		Vector2(315, -137), Vector2(337, -183), Vector2(502, -286)],
 		[R.CORNDOG, R.FOAM, R.CHURRO, R.POPCORN, R.CORNDOG, R.PICKLE_CHIP]],
 ]
 const RETURN_ROSTERS := [
@@ -112,12 +109,21 @@ var _boss: MayoEnemy
 var _clock := 0.0
 var _check_at := 0.0
 var _serial_alive: Array[MayoEnemy] = []
+var _site_progress: Dictionary[String, Vector2i] = {}
 
 
 func build() -> void:
 	_poofs = TomatinaSpawner.new()
 	_poofs.world = world
 	add_child(_poofs)
+	_bind_sites()
+	_build_stalls()
+	build_standing()
+	refresh_sector()
+
+
+func _bind_sites() -> void:
+	_sites.clear()
 	for spec in SITES:
 		var tag: String = spec[0]
 		var pivot := fair.art.find_child("AmbushLidPivot_" + tag, true, false) as Node3D
@@ -127,22 +133,58 @@ func build() -> void:
 		if lid == null:
 			lid = fair.art.find_child("AmbushBarrelLid_" + tag, true, false) as Node3D
 		if pivot == null or interior == null or exit == null or lid == null:
-			push_warning("Missing Texas Fair ambush art: " + tag)
+			if not fair.stream_sectors:
+				push_warning("Missing Texas Fair ambush art: " + tag)
 			_sites.append({})
 			continue
 		var axis := (exit.global_position - interior.global_position).cross(Vector3.UP).normalized()
 		var paint: Array[Dictionary] = []
 		for surface: ContaminableObject in fair.paint_targets:
-			var offset := surface.global_position - interior.global_position
-			if absf(surface.global_position.y - pivot.global_position.y) < 0.31 \
+			var rest: Transform3D = surface.get_meta(&"ambush_rest", surface.global_transform)
+			var offset := rest.origin - interior.global_position
+			if absf(rest.origin.y - pivot.global_position.y) < 0.31 \
 					and Vector2(offset.x, offset.z).length_squared() < 5.0 and surface.size.y < 0.65 \
 					and surface.size.x > 1.7 and surface.size.z > 1.0:
-				paint.append({"node": surface, "rest": surface.global_transform})
-		_sites.append({"pivot": pivot.global_position, "inside": interior.global_position,
+				surface.set_meta(&"ambush_rest", rest)
+				paint.append({"node": surface, "rest": rest})
+		var progress: Vector2i = _site_progress.get(tag, Vector2i.ZERO)
+		var site := {"pivot": pivot.global_position, "inside": interior.global_position,
 			"exit": exit.global_position, "axis": axis, "lid": lid, "rest": lid.global_transform,
-			"paint": paint, "started": false, "opened": false})
-	_build_stalls()
-	build_standing()
+			"paint": paint, "started": progress.x != 0, "opened": false}
+		_sites.append(site)
+		if progress.y:
+			_open_site(_sites.size() - 1, true)
+
+
+func finish_sector_motion() -> void:
+	for site in _sites:
+		if site.has("motion"):
+			site.motion.kill()
+
+
+func refresh_sector() -> void:
+	if not fair.stream_sectors:
+		return
+	_bind_sites()
+	active_enemies.clear()
+	for index in world._enemies.size():
+		var enemy: MayoEnemy = world._enemies[index]
+		var awake := _active_sector(int(enemy.get_meta(&"fair_sector", 0))) and not enemy.vanished
+		enemy.visible = awake
+		enemy.process_mode = Node.PROCESS_MODE_INHERIT if awake else Node.PROCESS_MODE_DISABLED
+		if awake:
+			active_enemies.append(index)
+	for stall in _stalls:
+		if stall.has("panel"):
+			var panel: ContaminableObject = stall.panel
+			var awake := _active_sector(int(stall.sector))
+			panel.process_mode = Node.PROCESS_MODE_INHERIT if awake else Node.PROCESS_MODE_DISABLED
+			panel.visible = awake and not stall.opened
+	_hazards.clear()
+
+
+func _active_sector(sector: int) -> bool:
+	return not fair.stream_sectors or sector == fair.active_sector
 
 
 func build_standing() -> void:
@@ -156,6 +198,7 @@ func build_standing() -> void:
 			var enemy := add_enemy(FIRST_KIND + role, ground, true)
 			if enemy == null:
 				continue
+			enemy.set_meta(&"fair_sector", route)
 			enemy.show_sight_rings = world.show_enemy_sight
 			enemy.facing_yaw = fposmod(i * 2.39996 + route, TAU)
 			enemy.rotation.y = enemy.facing_yaw
@@ -192,8 +235,11 @@ func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 	if not _shapes.has(key):
 		_shapes[key] = mesh.create_convex_shape(true, true)
 	var enemy := Enemy.new()
+	if fair.stream_sectors:
+		enemy.collision_mask |= fair.GARDEN_FENCE.ACTOR_MASK
 	enemy.name = "Fair_%s_%d" % [key, world._enemies.size()]
 	enemy.role = role
+	enemy.set_meta(&"fair_sector", fair.active_sector)
 	enemy.home = at
 	enemy.encounters = self
 	enemy.authority = world._is_authority()
@@ -255,6 +301,7 @@ func reset() -> void:
 	_waves.clear()
 	_route_packs.clear()
 	_return_packs.clear()
+	_site_progress.clear()
 	_serial_alive.clear()
 	_boss = null
 	_clock = 0.0
@@ -327,7 +374,7 @@ func advance(delta: float, targets: Array) -> void:
 	_advance_hazards(targets)
 	for i in range(_queued.size()-1, -1, -1):
 		var order := _queued[i]
-		if float(order.due) > _clock:
+		if not _active_sector(int(order.sector)) or float(order.due) > _clock:
 			continue
 		_queued.remove_at(i)
 		world.tutorial_spawn_enemy(order.kind, order.at)
@@ -335,8 +382,14 @@ func advance(delta: float, targets: Array) -> void:
 		return
 	_check_at = _clock + .22
 	_retire_distant(targets)
-	var capacity := ALIVE_LIMIT + mini(maxi(0, targets.size() - 1), 3) * 4 - _serial_alive.size()
-	if _queued.size() >= capacity:
+	var present := _serial_alive.size()
+	if fair.stream_sectors:
+		present = 0
+		for enemy in _serial_alive:
+			if is_instance_valid(enemy) and _active_sector(enemy.get_meta(&"fair_sector", 0)):
+				present += 1
+	var capacity := ALIVE_LIMIT + mini(maxi(0, targets.size() - 1), 3) * 4 - present
+	if _pending_in_sector() >= capacity:
 		return
 	_advance_objectives(targets, capacity)
 	_advance_stalls(targets, capacity)
@@ -345,13 +398,23 @@ func advance(delta: float, targets: Array) -> void:
 	_advance_route_packs(targets, capacity)
 
 
+func _pending_in_sector() -> int:
+	if not fair.stream_sectors:
+		return _queued.size()
+	var count := 0
+	for order in _queued:
+		if _active_sector(int(order.sector)):
+			count += 1
+	return count
+
+
 func _retire_distant(targets: Array) -> void:
 	for i in range(_serial_alive.size() - 1, -1, -1):
 		var enemy := _serial_alive[i]
 		if not is_instance_valid(enemy) or not enemy.is_alive():
 			_serial_alive.remove_at(i)
 			continue
-		if enemy == _boss or targets.is_empty():
+		if enemy == _boss or targets.is_empty() or not _active_sector(enemy.get_meta(&"fair_sector", 0)):
 			continue
 		var near_party := false
 		for player: MayoPlayer in targets:
@@ -371,7 +434,7 @@ func _advance_sites(targets: Array, capacity: int) -> void:
 		if site.is_empty() or site.started or not _mission_allowed(SITES[index][1]):
 			continue
 		var followers: Array = SITES[index][3]
-		if capacity - _queued.size() < 1 + followers.size():
+		if capacity - _pending_in_sector() < 1 + followers.size():
 			continue
 		var exit: Vector3 = site.exit
 		var player := _near_player(targets, exit, 23.0 if index == 0 else 12.0)
@@ -381,6 +444,7 @@ func _advance_sites(targets: Array, capacity: int) -> void:
 		if at == Vector3.INF:
 			continue
 		site.started = true
+		_site_progress[String(SITES[index][0])] = Vector2i(1, 0)
 		_emit(STIR, site.pivot, Vector3.ZERO, OPEN_TIME)
 		_queue_spawn(SITES[index][2], at, OPEN_TIME, index)
 		for follower in followers.size():
@@ -393,10 +457,10 @@ func _advance_sites(targets: Array, capacity: int) -> void:
 
 func _advance_objectives(targets: Array, capacity: int) -> void:
 	for mission in OBJECTIVE_ROSTERS.size():
-		if _waves.has(mission) or not _mission_allowed(mission):
+		if _waves.has(mission) or not _mission_allowed(mission) or not _active_sector(mission + 1):
 			continue
 		var roster: Array = OBJECTIVE_ROSTERS[mission]
-		if capacity - _queued.size() < roster.size():
+		if capacity - _pending_in_sector() < roster.size():
 			continue
 		var objective: Vector3 = fair.points[mission if mission < 3 else fair.EXTRACTION]
 		var player := _near_player(targets, objective, 27.0 if mission < 3 else 52.0)
@@ -443,8 +507,10 @@ func _build_stalls() -> void:
 		var at: Vector3 = vendor.position
 		var facing: Vector3 = vendor.facing
 		var heavy := i % 3 == 1
+		var stadium := i >= STALL_ANCHORS.size() - STADIUM_STALLS
 		var stall := {"at": at, "facing": facing, "heavy": heavy,
-			"stadium": i >= STALL_ANCHORS.size() - STADIUM_STALLS, "started": false, "opened": false}
+			"sector": 4 if stadium else fair.SECTORS.at_position(at),
+			"stadium": stadium, "started": false, "opened": false}
 		if heavy:
 			stall.panel = _build_stall_shutter(at, facing)
 		_stalls.append(stall)
@@ -486,10 +552,10 @@ func _advance_stalls(targets: Array, capacity: int) -> void:
 		return
 	for i in _stalls.size():
 		var stall := _stalls[i]
-		if stall.is_empty() or stall.started or (stall.stadium and not _mission_allowed(3)):
+		if stall.is_empty() or not _active_sector(int(stall.sector)) or stall.started or (stall.stadium and not _mission_allowed(3)):
 			continue
 		var roster: Array = STALL_ROSTERS[int(stall.heavy)]
-		if capacity - _queued.size() < roster.size():
+		if capacity - _pending_in_sector() < roster.size():
 			continue
 		var facing: Vector3 = stall.facing
 		var side := facing.cross(Vector3.UP)
@@ -572,11 +638,11 @@ func _advance_route_packs(targets: Array, capacity: int) -> void:
 	if _clock < 2.0:
 		return
 	for route in ROUTES.size():
-		if route == ROUTES.size() - 1 and not _mission_allowed(3):
+		if not _active_sector(route) or (route == ROUTES.size() - 1 and not _mission_allowed(3)):
 			continue
 		var roster: Array = ROUTES[route][1]
 		# Leave enough slots for the next authored ambush or objective fight.
-		if capacity - _queued.size() < roster.size() + 10:
+		if capacity - _pending_in_sector() < roster.size() + 10:
 			return
 		var anchors: Array = ROUTES[route][0]
 		for i in anchors.size():
@@ -592,10 +658,10 @@ func _advance_route_packs(targets: Array, capacity: int) -> void:
 
 func _advance_return_pack(targets: Array, capacity: int) -> void:
 	var mission: int = fair.pending_mission
-	if mission < 0 or _return_packs.has(mission):
+	if mission < 0 or _return_packs.has(mission) or not _active_sector(mission + 1):
 		return
 	var roster: Array = RETURN_ROSTERS[mission]
-	if capacity - _queued.size() < roster.size():
+	if capacity - _pending_in_sector() < roster.size():
 		return
 	var objective: Vector3 = fair.points[mission]
 	var hub: Vector3 = fair.points[fair.HUB_SUPPLY]
@@ -641,10 +707,12 @@ func _clear_spawn(seed: Vector3, player: Vector3, role: int, spread := 4.6, play
 	capsule.radius = 1.68 if role in [R.BRISKET, R.GRILLER] else 1.0
 	capsule.height = 2.0
 	query.shape = capsule
-	query.collision_mask = 1
+	query.collision_mask = 1 | fair.GARDEN_FENCE.ACTOR_MASK
 	for i in 13:
 		var offset := Vector3(sin(i*2.4), 0.0, cos(i*2.4)) * spread * (0.0 if i == 0 else .7 + .05 * i)
 		var test := seed + offset
+		if fair.stream_sectors and not fair.GARDEN_FENCE.contains(fair.active_sector, fair.to_local(test)):
+			continue
 		if test.distance_squared_to(player) < player_gap ** 2:
 			continue
 		var down := PhysicsRayQueryParameters3D.create(test + Vector3.UP * 7.0, test - Vector3.UP * 6.0, 1)
@@ -671,19 +739,23 @@ func _clear_spawn(seed: Vector3, player: Vector3, role: int, spread := 4.6, play
 
 func _queue_spawn(role: int, at: Vector3, wait: float, site := -1) -> void:
 	_queued.append({"kind": FIRST_KIND + (site + 1) * KIND_STRIDE + role,
-		"at": at, "due": _clock + wait})
+		"at": at, "due": _clock + wait, "sector": fair.active_sector})
 
 
-func _open_site(index: int) -> void:
+func _open_site(index: int, restored := false) -> void:
 	var site := _sites[index]
 	if site.opened:
 		return
 	site.opened = true
+	_site_progress[String(SITES[index][0])] = Vector2i(1, 1)
 	var pivot: Vector3 = site.pivot
 	var hinge := Basis(site.axis, 1.95)
 	var xf := Transform3D(hinge, pivot - hinge * pivot)
 	for surface: Dictionary in site.paint:
 		surface.node.global_transform = xf * surface.rest
+	if restored:
+		site.lid.global_transform = xf * site.rest
+		return
 	var lift := create_tween()
 	site.motion = lift
 	lift.tween_property(site.lid, "global_transform", xf * site.rest, .25) \

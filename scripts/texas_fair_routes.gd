@@ -1,7 +1,6 @@
 extends RefCounted
 
-# Floor locations along the authored circuit. Outer groups come
-# from the main paths and the separate service walks, in route order.
+# Floor locations along the main paths and inside the mission districts.
 const STANDING := [
 	[
 		Vector2(0.00, 351.00), Vector2(0.00, 339.00), Vector2(-5.68, 288.06),
@@ -15,19 +14,16 @@ const STANDING := [
 		Vector2(-330.31, 101.63), Vector2(-432.81, 51.51), Vector2(-421.19, 48.49),
 		Vector2(-488.55, -66.98), Vector2(-489.45, -55.02), Vector2(-529.48, -90.64),
 		Vector2(-539.80, -89.40), Vector2(-535.71, -98.96), Vector2(-628.02, -95.54),
-		Vector2(-619.98, -104.46), Vector2(-145.92, 228.76), Vector2(-140.08, 239.24),
+		Vector2(-619.98, -104.46),
 	],
 	[
-		Vector2(-55.00, 11.00), Vector2(-55.00, -1.00), Vector2(-130.68, -100.94),
-		Vector2(-119.32, -97.06), Vector2(-141.33, -185.75), Vector2(-142.73, -175.45),
-		Vector2(-150.95, -181.81), Vector2(-217.70, -263.99), Vector2(-224.30, -274.01),
-		Vector2(-237.81, -358.49), Vector2(-226.19, -361.51), Vector2(-248.55, -437.98),
-		Vector2(-244.04, -428.62), Vector2(-254.41, -429.40), Vector2(-217.48, -483.64),
-		Vector2(-228.52, -488.36), Vector2(-131.02, -464.54), Vector2(-122.98, -473.46),
-		Vector2(-346.92, -180.24), Vector2(-338.00, -174.91), Vector2(-347.08, -169.85),
-		Vector2(-73.10, -220.07), Vector2(-84.90, -217.93), Vector2(29.10, -221.07),
-		Vector2(30.90, -232.93), Vector2(140.68, -218.77), Vector2(151.06, -219.23),
-		Vector2(146.26, -210.01),
+		Vector2(-49, 24), Vector2(-60, 29), Vector2(-78, -21), Vector2(-89, -18),
+		Vector2(-111, -47), Vector2(-106, -56), Vector2(-155, -70),
+		Vector2(-181, -88), Vector2(-188, -99), Vector2(-213, -135),
+		Vector2(-223, -132), Vector2(-237.81, -233.49), Vector2(-226.19, -236.51),
+		Vector2(-248.55, -312.98), Vector2(-244.04, -303.62), Vector2(-254.41, -304.40),
+		Vector2(-217.48, -358.64), Vector2(-228.52, -363.36),
+		Vector2(-131.02, -339.54), Vector2(-122.98, -348.46),
 	],
 	[
 		Vector2(99.00, 145.00), Vector2(99.00, 133.00), Vector2(168.32, 154.06),
@@ -37,21 +33,18 @@ const STANDING := [
 		Vector2(523.45, 147.02), Vector2(522.55, 158.98), Vector2(628.52, 155.36),
 		Vector2(617.48, 150.64), Vector2(689.98, 138.46), Vector2(692.15, 128.29),
 		Vector2(699.87, 135.25), Vector2(728.08, 186.76), Vector2(733.92, 197.24),
-		Vector2(427.90, 63.93), Vector2(416.10, 66.07), Vector2(388.10, -63.07),
-		Vector2(384.31, -72.74), Vector2(394.59, -71.19), Vector2(313.68, -144.77),
-		Vector2(324.32, -139.23), Vector2(117.34, 242.86), Vector2(108.66, 251.14),
 	],
 	[
-		Vector2(91.00, 27.00), Vector2(85.80, 18.00), Vector2(96.20, 18.00),
-		Vector2(157.32, -74.94), Vector2(168.68, -71.06), Vector2(249.67, -175.75),
-		Vector2(242.33, -166.25), Vector2(324.30, -256.99), Vector2(315.01, -261.64),
-		Vector2(323.69, -267.37), Vector2(407.19, -304.49), Vector2(418.81, -307.51),
-		Vector2(468.87, -382.49), Vector2(473.55, -371.02), Vector2(562.52, -428.64),
-		Vector2(552.20, -427.40), Vector2(556.29, -436.96),
+		Vector2(79, 42), Vector2(85, 48), Vector2(116, 7), Vector2(126, 8),
+		Vector2(151, -22), Vector2(177, -32), Vector2(182, -42),
+		Vector2(220, -60), Vector2(250, -77), Vector2(256, -88),
+		Vector2(284, -102), Vector2(300, -126), Vector2(320, -150),
+		Vector2(337, -183), Vector2(419, -232), Vector2(497.20, -282.40),
+		Vector2(501.29, -291.96),
 	],
 ]
 
-# Baked service-side locations and yaw, grouped west, north, and east.
+# Service-side locations and yaw, grouped by the three original sauce rotations.
 const REFILLS := [
 	[
 		[Vector2(-105.35, 134.01), 0.0395],
@@ -62,21 +55,21 @@ const REFILLS := [
 		[Vector2(-481.14, -65.39), -1.0614],
 		[Vector2(-540.14, -85.61), 2.5338],
 		[Vector2(-623.29, -108.97), -0.0785],
-		[Vector2(-137.87, 226.61), -0.6069],
+		[Vector2(-559, -91), 0.0],
 	],
 	[
-		[Vector2(-62.47, 10.03), 2.1632],
-		[Vector2(-132.47, -93.97), 2.1632],
-		[Vector2(-153.74, -178.87), 1.8100],
-		[Vector2(-214.19, -274.88), -0.8584],
-		[Vector2(-240.93, -358.92), 1.6911],
-		[Vector2(-240.24, -434.07), -1.3389],
-		[Vector2(-231.11, -489.90), 1.1221],
-		[Vector2(-128.57, -460.14), 2.9663],
-		[Vector2(-336.76, -169.66), -2.2066],
-		[Vector2(-77.53, -210.12), -2.9771],
-		[Vector2(29.34, -235.98), 0.0733],
-		[Vector2(145.15, -207.04), 3.0470],
+		[Vector2(-49, 57), 2.03],
+		[Vector2(-74, 2), 1.94],
+		[Vector2(-106, -37), 1.25],
+		[Vector2(-155, -59), 2.09],
+		[Vector2(-208, -142), -0.54],
+		[Vector2(-240.93, -233.92), 1.6911],
+		[Vector2(-240.24, -309.07), -1.3389],
+		[Vector2(-231.11, -364.90), 1.1221],
+		[Vector2(-128.57, -335.14), 2.9663],
+		[Vector2(77, 28), 0.79],
+		[Vector2(204, -39), -2.04],
+		[Vector2(319, -125), -0.86],
 	],
 	[
 		[Vector2(100.99, 130.22), -0.2229],
@@ -88,10 +81,10 @@ const REFILLS := [
 		[Vector2(623.00, 144.00), 0.0000],
 		[Vector2(696.33, 142.69), -2.8801],
 		[Vector2(738.59, 187.16), -1.0030],
-		[Vector2(425.42, 56.68), -0.3900],
-		[Vector2(380.26, -66.85), 1.8123],
-		[Vector2(325.50, -148.23), -0.8064],
-		[Vector2(120.95, 251.21), -2.0578],
+		[Vector2(148, -34), 0.9],
+		[Vector2(292, -112), 0.45],
+		[Vector2(318, -173), 1.08],
+		[Vector2(361, -167), -1.85],
 	],
 ]
 
@@ -150,6 +143,7 @@ static func _build_stand(fair: Node3D, stand: Node3D, sauce: int) -> void:
 	var sign: Label3D = fair._add_sign(SAUCE_SIGNS[sauce], stand.to_global(Vector3(0, 2.77, 1.155)),
 		.29, stand.global_rotation_degrees.y)
 	sign.visibility_range_end = 85.0
+	sign.reparent(stand)
 	for i in 3:
 		var at := Vector3(.65 + i * .31, 1.43, .62 + (i % 2) * .22)
 		var bottle_color := canvas.lerp(Color("#fff6df"), i * .16)

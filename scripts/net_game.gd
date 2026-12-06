@@ -3624,6 +3624,39 @@ func request_context_action(kind: String, target: int) -> void:
 		_context_action.rpc_id(1, kind, target)
 
 
+func broadcast_fair_sector_begin(ticket: int, sector: int) -> void:
+	if _online and is_server() and _world_ready():
+		_begin_fair_sector.rpc(_transition_id, ticket, sector)
+
+
+func report_fair_sector_ready(ticket: int, loaded: bool) -> void:
+	if _online and not is_server() and _world_ready():
+		_ready_fair_sector.rpc_id(1, _transition_id, ticket, loaded)
+
+
+func broadcast_fair_sector_finish(ticket: int, loaded: bool) -> void:
+	if _online and is_server() and _world_ready():
+		_finish_fair_sector.rpc(_transition_id, ticket, loaded)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _begin_fair_sector(transition: int, ticket: int, sector: int) -> void:
+	if transition == _transition_id and _world_ready():
+		world.receive_fair_sector_begin(ticket, sector)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ready_fair_sector(transition: int, ticket: int, loaded: bool) -> void:
+	if is_server() and transition == _transition_id and _world_ready():
+		world.note_fair_sector_ready(multiplayer.get_remote_sender_id(), ticket, loaded)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _finish_fair_sector(transition: int, ticket: int, loaded: bool) -> void:
+	if transition == _transition_id and _world_ready():
+		world.receive_fair_sector_finish(ticket, loaded)
+
+
 func broadcast_texas_fair_state(state: Vector2i) -> void:
 	if _online and is_server() and _world_ready():
 		_apply_texas_fair_state.rpc(_transition_id, state)

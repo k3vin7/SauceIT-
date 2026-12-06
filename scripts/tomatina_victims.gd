@@ -103,7 +103,7 @@ func build(art: TomatinaVillageArt) -> void:
 		body.lift_stain(.006)
 
 
-func add_fair_guest(view: MeshInstance3D, shapes: Dictionary[Mesh, ConcavePolygonShape3D]) -> void:
+func add_fair_guest(view: MeshInstance3D, shapes: Dictionary[Mesh, ConcavePolygonShape3D], slot := -1) -> TomatinaVictimCorpse:
 	var mesh := view.mesh
 	var bounds := mesh.get_aabb()
 	var pose := view.global_transform
@@ -128,9 +128,28 @@ func add_fair_guest(view: MeshInstance3D, shapes: Dictionary[Mesh, ConcavePolygo
 	body.global_transform = frame
 	body.attach_view(view)
 	body.lift_stain(.006)
-	world._walls.push_back(body)
-	bodies.push_back(body)
-	_add_position(view.global_position)
+	if slot < 0:
+		world._walls.push_back(body)
+		bodies.push_back(body)
+		_add_position(view.global_position)
+	else:
+		bodies[slot] = body
+		positions[slot] = view.global_position
+		_bucket_body(slot, view.global_position)
+	return body
+
+
+func reserve_fair_bodies(count: int) -> void:
+	bodies.resize(count)
+	positions.resize(count)
+
+
+func unload_fair_bodies() -> void:
+	for i in bodies.size():
+		if is_instance_valid(bodies[i]):
+			bodies[i].free()
+			bodies[i] = null
+	_loot_buckets.clear()
 
 
 func _loot_bucket(at: Vector3) -> Vector2i:
@@ -138,11 +157,15 @@ func _loot_bucket(at: Vector3) -> Vector2i:
 
 
 func _add_position(at: Vector3) -> void:
+	_bucket_body(positions.size(), at)
+	positions.push_back(at)
+
+
+func _bucket_body(index: int, at: Vector3) -> void:
 	var bucket := _loot_bucket(at)
 	if not _loot_buckets.has(bucket):
 		_loot_buckets[bucket] = PackedInt32Array()
-	_loot_buckets[bucket].push_back(positions.size())
-	positions.push_back(at)
+	_loot_buckets[bucket].push_back(index)
 
 
 func _choose_model(options: Array[String], cast: Array[String], at: Vector3, index: int) -> String:
@@ -216,7 +239,8 @@ func is_looted(index: int) -> bool:
 
 
 func can_loot(index: int, at: Vector3) -> bool:
-	if index < 0 or index >= positions.size() or (is_looted(index) and not _held.has(index)):
+	if index < 0 or index >= positions.size() or not is_instance_valid(bodies[index]) \
+			or (is_looted(index) and not _held.has(index)):
 		return false
 	var offset := positions[index] - at
 	return Vector2(offset.x, offset.z).length_squared() <= LOOT_REACH * LOOT_REACH and absf(offset.y) < 2.5

@@ -4,6 +4,7 @@ import json
 import math
 from bisect import bisect_right
 import random
+import runpy
 import struct
 import sys
 import zlib
@@ -104,6 +105,7 @@ FOOD_TILT = (1.0, 0.0)
 FOOD_VARIANT = 0
 DISTRICT = "Ground"
 FRAME = (0, 0, 0, 0)
+DISTRICT_OFFSET = (0, 0)
 TREE_HEIGHT = 2.0
 VERTICAL_SCALE = 1.0
 ENTRANCE_GATE_Z = 398
@@ -112,18 +114,22 @@ ENTRANCE_MARKET_POCKETS = ((27.5,382),(27.5,367),(27.5,352),(27.5,337),
                            (27.5,264),(27.5,249))
 WEST_APPROACH = [(-57,126),(-131,145),(-203,146),(-262,116),(-321,113)]
 ESPLANADE_GRADE = .05
-STOCK_APPROACH = [(-28,67),(-70,-38),(-138,-101),(-126,-167),(-204,-241),(-232,-289)]
+STOCK_OFFSET = (0, 125)
+STADIUM_OFFSET = (-55, 145)
+STOCK_APPROACH = [(-28,67),(-59,5),(-92,-43),(-150,-72),(-200,-101),(-232,-166)]
+STOCK_WALK_WIDTH = 23
 MIDWAY_APPROACH = [(60,125),(145,156),(208,155),(276,115),(362,147)]
-CROSS_DISTRICT_PATHS = (
-    ("ExhibitServiceWalk", ((-504,-52),(-488,-66),(-466,-77),(-410,-114),
-                            (-353,-161),(-304,-230),(-232,-289)), 13),
-    ("StockServiceWalk", ((-204,-241),(-150,-224),(-76,-219),(23,-227),
-                          (121,-213),(197,-219),(238,-220),(253,-180)), 13),
-    ("MidwayServiceWalk", ((253,-180),(312,-151),(362,-104),(400,-36),
-                           (429,47),(422,102),(430,147)), 14),
-    ("WestPicnicWalk", ((-20,236),(-83,249),(-136,236),(-184,204),(-203,146)), 11),
-    ("EastPicnicWalk", ((20,236),(91,251),(148,254),(179,215),(208,155)), 11),
-)
+STADIUM_CENTER = (497,-444)
+STADIUM_RADII = (168,120)
+STADIUM_SECTIONS = 64
+STADIUM_GATE_SECTIONS = (21,24)
+STADIUM_GATE_ANGLE = sum(STADIUM_GATE_SECTIONS)*math.pi/STADIUM_SECTIONS
+STADIUM_APPROACH = [
+    (42,75),(101,17),(156,-24),(221,-62),(276,-95),(315,-137),
+    (STADIUM_CENTER[0]+STADIUM_RADII[0]*math.cos(STADIUM_GATE_ANGLE)+STADIUM_OFFSET[0],
+     STADIUM_CENTER[1]+STADIUM_RADII[1]*math.sin(STADIUM_GATE_ANGLE)+STADIUM_OFFSET[1]),
+]
+STADIUM_WALK_WIDTH = 23
 MISSION_WALKS = (
     ("WaterPumpLoop", ((-575,-108),(-599,-106),(-608,-125),(-588,-137),
                        (-558,-134),(-549,-116),(-556,-106),(-575,-108)), 6),
@@ -167,14 +173,16 @@ def placement(x, z, y=0, angle=0):
 
 
 @contextmanager
-def district(name):
-    global DISTRICT
-    before = DISTRICT
+def district(name, offset=None):
+    global DISTRICT, DISTRICT_OFFSET
+    before = DISTRICT, DISTRICT_OFFSET
     DISTRICT = name
+    if offset is not None:
+        DISTRICT_OFFSET = offset
     try:
         yield
     finally:
-        DISTRICT = before
+        DISTRICT, DISTRICT_OFFSET = before
 
 
 def world_point(x, z, y):
@@ -190,12 +198,18 @@ def local_placement(x,z,y,heading):
     return placement(*world_point(x,z,y),math.degrees(FRAME[3])+heading)
 
 
+def export_point(x, z, y):
+    x,z,y = world_point(x,z,y)
+    dx,dz = DISTRICT_OFFSET
+    return x+dx,z+dz,y
+
+
 def marker(name, x, z, y=0):
-    MARKERS[name] = world_point(x, z, y)
+    MARKERS[name] = export_point(x, z, y)
 
 
 def mesh(vertices, faces, color, collision=None):
-    transformed = [(x, -z, y) for x, z, y in (world_point(*v) for v in vertices)]
+    transformed = [(x, -z, y) for x, z, y in (export_point(*v) for v in vertices)]
     by_vertices = {}
     materials = [color]*len(faces) if isinstance(color,str) or color is None else color
     for face,material in zip(faces,materials):
@@ -231,7 +245,7 @@ def mesh(vertices, faces, color, collision=None):
 
 def box(x, z, y, w, d, h, color, collision=None, paint=False, paint_top=False):
     if (collision == "Solid" and color is not None) or paint:
-        px,pz,py = world_point(x,z,y+h/2)
+        px,pz,py = export_point(x,z,y+h/2)
         PAINT_BOXES.append((px,py,pz,w,h,d,-FRAME[3],int(collision=="Solid")))
         collision = None
     x0, x1 = x-w/2, x+w/2
@@ -281,7 +295,7 @@ def grounded_prop(x,z,y,reach=.18):
     start=len(vertices)
     yield
     if len(vertices)>start:
-        GROUND_PROPS.append((vertices,start,len(vertices),world_point(x,z,y),reach))
+        GROUND_PROPS.append((vertices,start,len(vertices),export_point(x,z,y),reach))
 
 
 @contextmanager
@@ -537,8 +551,8 @@ def wildflower(x,z,scatter,hue):
 
 
 def floor_splat(x,z,y,sauce,brush=SPLAT_POOL,dx=0.0,dz=0.0):
-    px,pz,py=world_point(x,z,y)
-    tx,tz,_=world_point(x+dx,z+dz,y)
+    px,pz,py=export_point(x,z,y)
+    tx,tz,_=export_point(x+dx,z+dz,y)
     FLOOR_SPLATS.append((px,py,pz,sauce,brush,tx-px,tz-pz))
 
 
@@ -1154,8 +1168,8 @@ def food_spill(menu,x,z,y,spread,seed,carton_required=False):
 
 
 def vendor_sign(menu,x,z,y,width,sign_z,sign_y,sign_width,color,sign_scale):
-    px,pz,py=world_point(x,z,y)
-    sx,sz,sy=world_point(x,sign_z+.105,sign_y)
+    px,pz,py=export_point(x,z,y)
+    sx,sz,sy=export_point(x,sign_z+.105,sign_y)
     VENDORS.append((px,py,pz,-FRAME[3],width,FOOD_MENU[menu][1],menu,sx,sy,sz,sign_scale))
     box(x,sign_z,sign_y-.35,sign_width,.160,.70,color,paint=True)
     box(x,sign_z+.08,sign_y+.27,sign_width,.07,.082,"cream_dark")
@@ -1397,7 +1411,7 @@ def dropped_meal(menu,x,z,y,heading,seed,spread=.68):
 
 
 def fallen_guest(x,z,y,heading,menu,seed,seat=False,role=None):
-    GUEST_SITES.append((DISTRICT,*world_point(x,z,y),math.degrees(FRAME[3])+heading,
+    GUEST_SITES.append((DISTRICT,*export_point(x,z,y),math.degrees(FRAME[3])+heading,
                         menu,seed,seat,role))
 
 
@@ -1742,9 +1756,9 @@ def roadside_food():
             (-287,124,174,"cart","red",1),
             (-84,144,171,"kiosk","teal",1), (-108,151,166,"kiosk","red",2),
             # Livestock
-            (-51,42,-64,"cart","gold",1), (-95,-81,119,"kiosk","teal",2),
-            (-176,-189,-49,"truck","cream",0),
-            (-86,-69,119,"kiosk","maroon",0), (-104,-92,118,"cart","gold",1),
+            (-48,41,-64,"cart","gold",1), (-105,-34,119,"kiosk","teal",2),
+            (-175,-68,-49,"truck","cream",0),
+            (-80,-12,119,"kiosk","maroon",0), (-122,-41,118,"cart","gold",1),
             # Midway
             (103,152,159,"truck","red",0), (184,145,0,"kiosk","gold",1),
             (319,143,154,"cart","teal",2),
@@ -1989,7 +2003,7 @@ def fair_walk_stations(path,width,first_seed,color):
             side=(-1 if (index+segment)%2 else 1)
             offset=side*(width/2+10+seed%5)
             x,z=a[0]+dx*t+edge_x*offset,a[1]+dz*t+edge_z*offset
-            if clear_crosswalk(x,z,7):
+            if on_main_walk(x,z,7):
                 continue
             with placement(x,z,0,heading+(180 if side>0 else 0)):
                 bin_and_board(0,1.2,0,0,color)
@@ -2201,7 +2215,7 @@ def fair_dressing():
                           index%4!=2,(10,11,7,2,5)[index%5] if index%2==0 else None)
         for x,z,heading in ((0,232,0),(0,165,0),(-55,150,80),(54,150,100)):
             festival_span(x,z,0,heading,29,"flag_red",int(z),True)
-    with district("BarnYardExhibits"):
+    with district("BarnYardExhibits", STOCK_OFFSET):
         for index,(x,z) in enumerate((
                 (-487,-319),(-465,-351),(-440,-319),(-423,-365),(-352,-335),
                 (-323,-334),(-292,-343),(-271,-375),(-242,-409),(-236,-454),
@@ -2249,7 +2263,7 @@ def fair_dressing():
                 food_spill((10,11,2,8)[index//2],x,237.0,.084,.54,52101+index*44)
         for index,x in enumerate((389,409,433,457,478)):
             festival_span(x,244,0,90,17,"flag_red",691+index,True)
-    with district("CottonBowlQueues"):
+    with district("CottonBowlQueues", STADIUM_OFFSET):
         for index,(x,z,heading) in enumerate((
                 (362,-369,99),(343,-392,80),(337,-446,83),(348,-492,105),
                 (386,-548,188),(422,-564,188),(464,-573,164),(494,-573,174),
@@ -2265,12 +2279,11 @@ def fair_dressing():
     with district("WestPromenadeFestival"):
         fair_walk_stations(WEST_APPROACH,24,510,"teal")
     with district("StockPromenadeFestival"):
-        fair_walk_stations(STOCK_APPROACH,23,710,"maroon")
+        fair_walk_stations(STOCK_APPROACH,STOCK_WALK_WIDTH,710,"maroon")
     with district("MidwayPromenadeFestival"):
         fair_walk_stations(MIDWAY_APPROACH,24,840,"blue")
     with district("StadiumPromenadeFestival"):
-        fair_walk_stations([(42,75),(100,10),(179,-90),(253,-180),(324,-266),(570,-337)],
-                           47,980,"maroon")
+        fair_walk_stations(STADIUM_APPROACH,STADIUM_WALK_WIDTH,980,"maroon")
 
 
 def market_side_pocket(x,z,y,heading,seed):
@@ -2327,14 +2340,14 @@ def fill_fair_side_spaces():
                 (721,288,-112),(740,253,-98),(745,223,-102),(753,181,-93),
                 (740,147,-87),(734,103,-73),(674,75,-55),(614,73,-24))):
             market_side_pocket(x,z,.032,heading,index+173)
-    with district("BarnSideSpaces"):
+    with district("BarnSideSpaces", STOCK_OFFSET):
         for index,(x,z,heading) in enumerate((
                 (-486,-304,162),(-455,-307,165),(-421,-303,158),(-372,-313,148),
                 (-333,-311,155),(-197,-297,145),(-154,-318,101),(-120,-355,87),
                 (-114,-409,90),(-110,-449,87),(-113,-508,92),(-289,-553,170),
                 (-341,-555,177),(-387,-546,165),(-504,-454,-90),(-504,-397,-84))):
             market_side_pocket(x,z,.03,heading,index+202)
-    with district("StadiumSideSpaces"):
+    with district("StadiumSideSpaces", STADIUM_OFFSET):
         for index,(x,z,heading) in enumerate((
                 (352,-407,95),(346,-439,90),(355,-466,89),(363,-514,118),
                 (411,-553,174),(448,-566,172),(510,-577,170),(562,-559,164),
@@ -2342,9 +2355,9 @@ def fill_fair_side_spaces():
                 (666,-367,-65),(630,-339,-48),(588,-311,22),(545,-300,18))):
             market_side_pocket(x,z,.029,heading,index+228)
     for label,path,width,seed in (
-            ("West",WEST_APPROACH,24,510),("Stock",STOCK_APPROACH,23,710),
+            ("West",WEST_APPROACH,24,510),("Stock",STOCK_APPROACH,STOCK_WALK_WIDTH,710),
             ("Midway",MIDWAY_APPROACH,24,840),
-            ("Stadium",[(42,75),(100,10),(179,-90),(253,-180),(324,-266),(570,-337)],47,980)):
+            ("Stadium",STADIUM_APPROACH,STADIUM_WALK_WIDTH,980)):
         with district(label+"PromenadeSideSpaces"):
             for segment,(a,b) in enumerate(zip(path,path[1:])):
                 dx,dz=b[0]-a[0],b[1]-a[1]
@@ -2357,9 +2370,7 @@ def fill_fair_side_spaces():
                     offset=side*(width/2+13.4)
                     x=a[0]+dx*t-dz/span*offset
                     z=a[1]+dz*t+dx/span*offset
-                    # The older district-edge stalls must leave room for
-                    # the newer service walks where the two promenades meet.
-                    if not clear_crosswalk(x,z,6):
+                    if not on_main_walk(x,z,6):
                         market_side_pocket(x,z,.016,heading+(180 if side>0 else 0),
                                            seed+segment*27+index+31)
 
@@ -2404,7 +2415,8 @@ def fair_aftermath():
             (515,-312,-133),(551,-319,22),(602,-326,-88),(645,-357,129))),
     )
     for zone,(label,height,menus,sites) in enumerate(zones):
-        with district(label+"Aftermath"):
+        offset = {"LivestockYard": STOCK_OFFSET, "CottonBowlPlaza": STADIUM_OFFSET}.get(label)
+        with district(label+"Aftermath", offset):
             for index,(x,z,heading) in enumerate(sites):
                 seed=21013+zone*4051+index*97
                 fallen_guest(x,z,height,heading,menus[index%len(menus)],seed)
@@ -2419,6 +2431,8 @@ def fair_aftermath():
                 (570,106,.035,89,10,"Cook"),(658,167,.035,-61,3,"Vendor"),
                 (585,343,.049,22,4,"Cook"),(405,-350,.037,84,0,"Cook"),
                 (446,-368,.037,-175,9,"Vendor"))):
+            if z < -300:
+                x,z = x+STADIUM_OFFSET[0],z+STADIUM_OFFSET[1]
             fallen_guest(x,z,height,heading,menu,47101+index*31,role=role)
 
 
@@ -2811,13 +2825,15 @@ def esplanade():
 
 def livestock():
     with district("StockApproach"):
-        route(STOCK_APPROACH,23)
-        disk(-121,-161,.05,25,17,"paving_light")
-        kiosk(-118,-166,150,"maroon",2,True)
-        truck(-172,-225,-12,"cream","crate")
-        for x,z in ((-53,2),(-146,-85),(-205,-215)):
+        route(STOCK_APPROACH,STOCK_WALK_WIDTH)
+        disk(-150,-72,.05,23,16,"paving_light")
+        kiosk(-141,-90,150,"maroon",2,True)
+        truck(-197,-120,-12,"cream","crate")
+        for x,z in ((-43,2),(-132,-79),(-216,-109)):
             lamp(x,z)
-    with district("Livestock"):
+    with district("Livestock", STOCK_OFFSET):
+        marker("LivestockOrigin",0,0)
+        marker("LivestockSign",-232,-286,4)
         box(-306,-443,-.035,443,310,.077,"dust")
         route([(-232,-292),(-232,-360),(-328,-381),(-328,-466),(-277,-536),
                (-145,-536),(-124,-476),(-124,-365),(-182,-329),(-232,-292)],18,"dirt",.055)
@@ -2961,27 +2977,25 @@ def ellipse(cx,cz,rx,rz,angle):
 
 
 def stadium():
-    cx,cz,rx,rz=497,-444,168,120
-    n=64
-    gate_low,gate_high=21,24
-    gate_a=(gate_low+gate_high)*math.pi/n
+    cx,cz=STADIUM_CENTER
+    rx,rz=STADIUM_RADII
+    n=STADIUM_SECTIONS
+    gate_low,gate_high=STADIUM_GATE_SECTIONS
+    gate_a=STADIUM_GATE_ANGLE
     gx,gz=ellipse(cx,cz,rx,rz,gate_a)
     tangent=math.atan2(rx*math.sin(gate_a),-rz*math.cos(gate_a))
-    approach=[(42,75),(100,10),(179,-90),(253,-180),(324,-266),(gx,gz)]
     occupied_rows={section:3+(j*7)%12 for j,section in enumerate(
         (1,4,7,10,13,17,19,26,29,34,37,41,45,49,53,57,61))}
     with district("CottonBowlApproach"):
-        route(approach,47,"paving")
-        # Low rails and carts frame the approach without crossing it.
-        for side in (-1,1):
-            pts=[(x+side*18,z+side*13) for x,z in approach]
-            fence(pts[1:-1],1.36,"steel",12,False)
-            for i,(x,z) in enumerate(pts[1:-1]):
-                lamp(x+side*4,z+side*4)
-                kiosk(x+side*7,z+side*7,side*82,("maroon","gold","teal")[i%3],
-                      i%3,i%2==0)
-        truck(180,-56,12,"maroon","bbq")
-    with district("CottonBowlExterior"):
+        route(STADIUM_APPROACH,STADIUM_WALK_WIDTH)
+        for i,(x,z,angle) in enumerate(((101,17,43),(221,-62,30),(300,-121,47))):
+            with placement(x,z,0,-angle):
+                for side in (-1,1):
+                    lamp(0,side*16)
+                    kiosk(0,side*22,0 if side<0 else 180,
+                          ("maroon","gold","teal")[i],i,i%2==0)
+        truck(188,-24,10,"maroon","bbq")
+    with district("CottonBowlExterior", STADIUM_OFFSET):
         disk(cx,cz,.037,rx+24,rz+24,"paving",72)
         for i in range(n):
             a,b=i*math.tau/n,(i+1)*math.tau/n
@@ -3019,7 +3033,7 @@ def stadium():
                 for col in range(7):
                     box(xx-3.69+col*1.23,zz+.46,34.65+row*1.34,
                         .95,.18,.96,"white")
-    with district("CottonBowlBowl"):
+    with district("CottonBowlBowl", STADIUM_OFFSET):
         box(cx,cz,.018,140,81,.045,"lawn")
         for i in range(12):
             xx=cx-64+i*11.5
@@ -3070,7 +3084,7 @@ def stadium():
                        slope[1],slope[0]]
                 polygon(entry,[.047,.047,.31,.31],"paving_dark","Walk")
                 polygon(entry,[.047,.047,.31,.31],None,"PaintWalk")
-    with district("CottonBowlFieldAftermath"):
+    with district("CottonBowlFieldAftermath", STADIUM_OFFSET):
         backup=random.Random(30167)
         positions=[]
         for i in range(34):
@@ -3080,7 +3094,7 @@ def stadium():
                 xx,zz=cx+backup.uniform(-59,59),cz+backup.uniform(-34,34)
             positions.append((xx,zz))
             fallen_guest(xx,zz,.079,heading,(0,9,2,10,4,5)[i%6],13101+i*31)
-    with district("CottonBowlSeatsAftermath"):
+    with district("CottonBowlSeatsAftermath", STADIUM_OFFSET):
         seating_rng=random.Random(30542)
         for i,(section,row) in enumerate(occupied_rows.items()):
             rad_x,rad_z=rx-44+(row+.5)*1.9,rz-40+(row+.5)*1.9
@@ -3095,7 +3109,7 @@ def stadium():
     # Set the concessions in the concourse beside the tunnel's exit. The
     # service gate and the path straight through it need the full clearance.
     concessions_offset = (45, -29)
-    with district("CottonBowlConcessions"), placement(*concessions_offset):
+    with district("CottonBowlConcessions", STADIUM_OFFSET), placement(*concessions_offset):
         kiosk(400,-355,-29,"maroon",0,True,menu=0)
         kiosk(432,-355,20,"maroon",1,True,menu=9)
         cart(415,-369,18,"maroon",menu=0)
@@ -3128,8 +3142,9 @@ def stadium():
             beam((399.14+i*.44,-353,1.50),(399.47+i*.44,-353,1.50),.095,"brick_dark",8)
         debris(413,-358,0,16)
         debris(450,-356,0,13)
-    marker("StadiumExit",gx-74*math.cos(gate_a),gz-65*math.sin(gate_a),2.02)
-    with district("CottonBowlConcourseAftermath"), placement(*concessions_offset):
+    with district("CottonBowlBowl", STADIUM_OFFSET):
+        marker("StadiumExit",gx-74*math.cos(gate_a),gz-65*math.sin(gate_a),2.02)
+    with district("CottonBowlConcourseAftermath", STADIUM_OFFSET), placement(*concessions_offset):
         for i,(x,z,heading,menu) in enumerate((
                 (409,-355,147,0),(449,-372,51,9),(423,-364,83,2),(397,-347,-74,10),
                 (438,-351,-27,9),(415,-379,122,0),(461,-364,57,2))):
@@ -3235,8 +3250,9 @@ def beer_barrel(tag, variant):
     marker("AmbushExit_"+tag,0,radius+2.25,0)
 
 
-def clear_crosswalk(x,z,margin):
-    for _,path,width in CROSS_DISTRICT_PATHS:
+def on_main_walk(x,z,margin):
+    for path,width in ((WEST_APPROACH,24),(STOCK_APPROACH,STOCK_WALK_WIDTH),
+                       (MIDWAY_APPROACH,24),(STADIUM_APPROACH,STADIUM_WALK_WIDTH)):
         for (ax,az),(bx,bz) in zip(path,path[1:]):
             dx,dz = bx-ax,bz-az
             progress = max(0,min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz)))
@@ -3250,45 +3266,11 @@ def mission_area_walks():
         color = "paving_light" if name.startswith("Midway") else "paving_dark"
         if name.startswith("Stock"):
             color = "dirt"
-        with district(name):
+        offset = STOCK_OFFSET if name.startswith("Stock") else None
+        with district(name, offset):
             route(path,width,color,.103+index*.001)
             for i,(x,z) in enumerate(path):
                 marker(f"{name}Waypoint{i:02}",x,z)
-
-
-def cross_district_walks():
-    for route_index,(name,path,width) in enumerate(CROSS_DISTRICT_PATHS):
-        with district(name):
-            route(path,width,"paving_light",.067+route_index*.007)
-            for i,(x,z) in enumerate(path):
-                marker(f"{name}Waypoint{i:02}",x,z)
-            for i,((ax,az),(bx,bz)) in enumerate(zip(path,path[1:])):
-                dx,dz=bx-ax,bz-az
-                length=math.hypot(dx,dz)
-                if length<45:
-                    continue
-                heading=math.degrees(math.atan2(dz,dx))
-                count=max(1,round(length/37))
-                for j in range(count):
-                    phase=(j+.5)/count
-                    side=(-1 if (j+i+route_index)%2 else 1)
-                    offset=side*(width/2+8.8)
-                    x,z=ax+dx*phase-dz/length*offset,az+dz*phase+dx/length*offset
-                    if clear_crosswalk(x,z,4.0):
-                        continue
-                    seed=310+route_index*24+i*3+j
-                    angle=heading+(180 if side>0 else 0)
-                    if route_index>=3:
-                        patio_cluster(x,z,.014,angle,"teal" if route_index==3 else "maroon",
-                                      seed,True,11 if (i+j)%2 else None)
-                        planting_bed(x-dz/length*side*10,z+dx/length*side*10,
-                                     .015,5.7,4.4,seed+9600,1.08)
-                    elif (i+j)%3:
-                        market_side_pocket(x,z,.014,angle,seed)
-                    else:
-                        patio_cluster(x,z,.014,angle,"maroon" if route_index==1 else "teal",
-                                      seed,True,(5,9,10)[route_index])
-                    lamp(x+dz/length*side*2.9,z-dx/length*side*2.9,h=6.1)
 
 
 def place_ambush_props():
@@ -3300,11 +3282,15 @@ def place_ambush_props():
             ("WaterService","barrel",-543,-103,.045,6),
             ("StockTransfer","crate",-357,-454,.044,30),
             ("StockTack","crate",-205,-466,.044,105),
-            ("StockService","barrel",-119,-229,.0,-13),
+            ("StockService","barrel",-144,-99,.0,-13),
             ("MidwayDrinks","barrel",610,360,.041,-8),
             ("MidwayReceiving","crate",728,323,.0,-153),
             ("CottonBowlQueue","crate",441,-291,.0,-28),
             ("CottonBowlBeer","barrel",449,-382,.036,-119)):
+        if tag.startswith("CottonBowl"):
+            x,z = x+STADIUM_OFFSET[0],z+STADIUM_OFFSET[1]
+        elif tag in ("StockTransfer","StockTack"):
+            x,z = x+STOCK_OFFSET[0],z+STOCK_OFFSET[1]
         with placement(x,z,y,heading):
             if kind=="crate":
                 shipping_crate(tag,0 if len(tag)%2 else 1)
@@ -3328,26 +3314,22 @@ def landscape():
             for z in range(-624,556,22):
                 if RNG.random()>.35:
                     continue
-                if (-676<x<-313 and -170<z<329) or (-529<x<-79 and -597<z<-281):
+                if (-676<x<-313 and -170<z<329) or (-529<x<-79 and -597<z-STOCK_OFFSET[1]<-281):
                     continue
-                if ((x-497)/193)**2+((z+444)/149)**2<1 or (x>320 and 38<z<410):
+                if ((x-STADIUM_CENTER[0]-STADIUM_OFFSET[0])/197)**2+((z-STADIUM_CENTER[1]-STADIUM_OFFSET[1])/153)**2<1 or (x>320 and 38<z<410):
                     continue
                 if abs(x)<55 and 67<z<552 or (-320<x<367 and 80<z<177):
-                    continue
-                if -250<x<18 and -295<z<73 and abs(x-.77*z)>140:
-                    continue
-                if abs(x+z*.81-94)<42 and -370<z<114:
                     continue
                 if abs(z-538)<16 or abs(z+628)<17 or abs(x)>850:
                     continue
                 xx,zz,scale=x+RNG.uniform(-4,4),z+RNG.uniform(-4,4),RNG.uniform(1.0,1.62)
-                if clear_crosswalk(xx,zz,3.4):
+                if on_main_walk(xx,zz,9):
                     # Keep the rest of the park's seeded placements stable.
                     RNG.uniform(6,10)
                     continue
                 tree(xx,zz,scale)
         for x,z in ((-128,233),(-183,199),(-263,230),(102,247),(173,264),
-                    (136,-205),(244,-164),(357,-227),(80,306),(-140,409)):
+                    (136,-205),(244,-164),(80,306),(-140,409)):
             tree(x,z,1.52)
 
 
@@ -3505,7 +3487,8 @@ def fair_planting():
     with district("WestPromenadePlanting"):
         promenade_planting(WEST_APPROACH,24,1040)
     with district("StockPromenadePlanting"):
-        promenade_planting(STOCK_APPROACH,23,2070)
+        promenade_planting(STOCK_APPROACH,STOCK_WALK_WIDTH,2070)
+    with district("StockVergePlanting", STOCK_OFFSET):
         for index,(x,z) in enumerate(((-538,-287),(-494,-278),(-420,-269),(-360,-274),
                                        (-278,-272),(-176,-264),(-125,-272),(-76,-311))):
             planting_bed(x,z,.014,6.8,5.1,8720+index,1.28)
@@ -3516,10 +3499,9 @@ def fair_planting():
                                        (706,407),(731,359),(751,310),(781,244),(788,181),
                                        (774,123),(741,85),(702,57),(622,34),(562,40))):
             planting_bed(x,z,.036,7.8,5.3,3900+index,1.38 if index%3!=1 else 0)
-    with district("StadiumPlanting"):
-        # The straight view from the approach to the Cotton Bowl stays clear.
-        promenade_planting([(42,75),(100,10),(179,-90),(253,-180),(324,-266),(411,-296),
-                            (504,-316)],47,4000)
+    with district("StadiumPromenadePlanting"):
+        promenade_planting(STADIUM_APPROACH,STADIUM_WALK_WIDTH,4000)
+    with district("StadiumPlanting", STADIUM_OFFSET):
         for index,(x,z) in enumerate(((329,-373),(320,-411),(322,-468),(341,-534),
                                         (390,-575),(459,-596),(533,-601),(586,-588),
                                         (637,-562),(698,-514),(715,-464),(711,-414),
@@ -3606,15 +3588,18 @@ def export_meadow_sites():
             cover = ground_types[face]
             # Leave the stock yard's roads and pens usable while restoring
             # rough grass near the perimeter fence and between the paddocks.
-            stock_verge = (-523<x<-86 and -588<z<-292 and
-                           (x<-513 or x>-98 or z<-579 or -312<z<-294))
+            stock_z = z-STOCK_OFFSET[1]
+            stock_verge = (-523<x<-86 and -588<stock_z<-292 and
+                           (x<-513 or x>-98 or stock_z<-579 or -312<stock_z<-294))
             if (cover not in {"grass","grass_dark","grass_light","lawn","lawn_light"}
                     and not (stock_verge and cover == "dust")):
                 continue
-            pitch = abs(x-497)<70 and abs(z+444)<40
+            pitch_x = abs(x-STADIUM_CENTER[0]-STADIUM_OFFSET[0])
+            pitch_z = abs(z-STADIUM_CENTER[1]-STADIUM_OFFSET[1])
+            pitch = pitch_x<70 and pitch_z<40
             # Groups of short blades read as continuous turf on the pitch.
             tufts.append((x,hit.z+(.002 if pitch else .006),z))
-            pitch_edge = pitch and (abs(x-497)>64 or abs(z+444)>35)
+            pitch_edge = pitch and (pitch_x>64 or pitch_z>35)
             if (not pitch or pitch_edge) and scatter.random()<(.35 if stock_verge else .18):
                 cell = (math.floor(x/24),math.floor(z/24))
                 flight_cells.setdefault(cell,(x,hit.z,z))
@@ -4201,8 +4186,16 @@ def build_fallen_guests(art,materials):
 def fair_surface_type(name):
     if name.startswith(("grass","lawn")):
         return 8
-    if name=="dust":
+    if name in ("dust","dirt"):
         return 1
+    if name=="asphalt":
+        return 9
+    if name=="maroon":
+        return 10
+    if name in ("seat","seat_light"):
+        return 11
+    if name in ("wood","wood_dark"):
+        return 12
     if name.startswith("paving"):
         return 2
     if name=="water":
@@ -4378,6 +4371,8 @@ def save(base_batches):
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/"Stage3_TexasFair.blend"))
     proxy.hide_viewport=False
     proxy.hide_render=False
+    export_ground_blend = runpy.run_path(str(ROOT/"export_ground_blend.py"))["export_ground_blend"]
+    export_ground_blend(art.objects, PALETTE)
     bake_runtime_palette(art.objects)
     # Keep the editable scene together and export the side streets separately
     # from the core buildings and the main festival dressing.
@@ -4468,6 +4463,7 @@ def refresh_guest_export():
 
 if __name__=="__main__" and "--refresh-guests" in sys.argv:
     refresh_guest_export()
+    runpy.run_path(str(ROOT/"export_sectors.py"), run_name="__main__")
 elif __name__=="__main__":
     landscape()
     entrance_and_hub()
@@ -4481,7 +4477,6 @@ elif __name__=="__main__":
     fill_fair_side_spaces()
     fair_planting()
     fair_aftermath()
-    cross_district_walks()
     mission_area_walks()
     place_ambush_props()
     ground_fallen_guests()
@@ -4495,5 +4490,7 @@ elif __name__=="__main__":
         split_render_batches(base_batches)
         merge_local_render_batches(base_batches)
         save(base_batches)
-
-
+        runpy.run_path(str(ROOT/"export_sectors.py"), run_name="__main__")
+    else:
+        export_meadows = runpy.run_path(str(ROOT/"export_sectors.py"))["export_meadows"]
+        export_meadows(str(ROOT/"Sectors"))

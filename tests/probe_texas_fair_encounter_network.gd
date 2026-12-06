@@ -10,6 +10,7 @@ func _make_world(view_name: String, world_name: String):
 	viewport.size = Vector2i(64, 64)
 	root.add_child(viewport)
 	var world = load("res://stage_3_texas_fair.tscn").instantiate()
+	world.stream_texas_fair_sectors = false
 	world.name = world_name
 	world.muted = true
 	viewport.add_child(world)

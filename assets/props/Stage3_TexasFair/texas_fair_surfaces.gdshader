@@ -3,9 +3,18 @@ render_mode diffuse_lambert, specular_disabled;
 
 uniform vec4 woodland_tint : source_color = vec4(0.40, 0.47, 0.31, 1.0);
 uniform bool balloon_breeze = false;
+uniform sampler2D ground_colors : filter_linear, repeat_disable;
+uniform sampler2D ground_weights : filter_linear, repeat_disable;
 
+// Matches the one-metre raster baked by export_ground_blend.py.
+const vec2 GROUND_ORIGIN = vec2(-960.0, -672.0);
+const vec2 GROUND_SIZE = vec2(1920.0, 1344.0);
 const vec2 PAVER_SIZE_METRES = vec2(0.46, 0.24);
 const float JOINT_HALF_WIDTH_METRES = 0.007;
+const int ASPHALT = 9;
+const int RED_PAVERS = 10;
+const int STADIUM_TREAD = 11;
+const int TIMBER = 12;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -25,37 +34,98 @@ float grain(vec2 coordinate) {
 		mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), blend.x), blend.y);
 }
 
+float joint_mask(vec2 grid, vec2 metre_size, vec2 footprint, float half_width) {
+	vec2 seam = min(fract(grid), 1.0 - fract(grid)) * metre_size;
+	vec2 filter_width = max(footprint * 0.5, vec2(0.0006));
+	vec2 width = vec2(half_width);
+	vec2 joint = 1.0 - smoothstep(width - filter_width, width + filter_width, seam);
+	return max(joint.x, joint.y);
+}
+
+float painted_floor_shade(vec2 plan, float footprint) {
+	// One restrained set of flat paint shapes across every ground material.
+	vec2 angled = mat2(vec2(0.91, 0.41), vec2(-0.41, 0.91)) * plan;
+	vec2 patch = angled * 0.82;
+	patch.x += 0.5 * mod(floor(patch.y), 2.0);
+	vec2 patch_cell = floor(patch);
+	float patch_tone = floor(hash(patch_cell) * 4.0) / 3.0 - 0.5;
+	float broad_detail = 1.0 - smoothstep(0.12, 0.57, footprint);
+	float fine_detail = 1.0 - smoothstep(0.021, 0.14, footprint);
+	if (fine_detail <= 0.0) {
+		return 1.0 + patch_tone * broad_detail * 0.074;
+	}
+
+	vec2 brush = angled * 3.5;
+	vec2 cell = floor(brush);
+	float seed = hash(cell);
+	vec2 center = mix(vec2(0.26), vec2(0.74), vec2(seed, hash(cell + vec2(19.0, 37.0))));
+	vec2 offset = fract(brush) - center;
+	float distance_to_mark = abs(offset.x) * 4.8 + abs(offset.y) * 6.4;
+	float edge = max(0.08, footprint * 12.0);
+	float mark = 1.0 - smoothstep(0.94 - edge, 0.94 + edge, distance_to_mark);
+	float tone = mix(-0.12, 0.15, step(0.52, seed)) * step(0.30, seed);
+	return 1.0 + patch_tone * broad_detail * 0.074 + mark * fine_detail * tone;
+}
+
+float packed_soil_shade(vec2 plan, float footprint) {
+	// Broad irregular contours read as wear in the soil. Stretch the finer
+	// marks along the path so they don't compete with the larger color shapes.
+	vec2 warped = plan + vec2(grain(plan * 0.39), grain(plan * 0.35 + vec2(12.8, 5.2))) * 1.4;
+	float packed = grain(warped * vec2(0.37, 0.18));
+	float edge = max(0.018, footprint * 0.12);
+	float contour = smoothstep(0.34 - edge, 0.34 + edge, packed)
+		+ smoothstep(0.61 - edge, 0.61 + edge, packed);
+	float scuff_detail = 1.0 - smoothstep(0.035, 0.19, footprint);
+	float scuff = grain(mix(plan, warped, 0.20) * vec2(6.8, 2.8));
+	float worn = smoothstep(0.65, 0.74, scuff) - smoothstep(0.68, 0.80, 1.0 - scuff);
+	return 1.0 + (contour - 1.0) * 0.048 + worn * scuff_detail * 0.034;
+}
+
+float paver_shade(vec2 plan, vec2 footprint) {
+	float detail = 1.0 - smoothstep(0.055, 0.24, max(footprint.x, footprint.y));
+	if (detail <= 0.0) {
+		return 1.0;
+	}
+	vec2 pavers = plan / PAVER_SIZE_METRES;
+	pavers.x += 0.5 * mod(floor(pavers.y), 2.0);
+	float mortar = joint_mask(pavers, PAVER_SIZE_METRES, footprint, JOINT_HALF_WIDTH_METRES);
+	return 1.0 + detail * (0.10 * (hash(floor(pavers)) - 0.5) - 0.18 * mortar);
+}
+
+int legacy_surface(vec3 swatch) {
+	// Scene bundles built before the floor material flags carry the
+	// original 8-bit swatches in COLOR.rgb and an unset flag.
+	ivec3 rgb = ivec3(round(swatch * 255.0));
+	if (all(equal(rgb, ivec3(145, 135, 125)))) {
+		return ASPHALT;
+	}
+	if (all(equal(rgb, ivec3(173, 125, 88)))) {
+		return 1;
+	}
+	if (all(equal(rgb, ivec3(149, 77, 71)))) {
+		return RED_PAVERS;
+	}
+	if (all(equal(rgb, ivec3(169, 92, 80))) || all(equal(rgb, ivec3(185, 107, 89)))) {
+		return STADIUM_TREAD;
+	}
+	if (all(equal(rgb, ivec3(149, 105, 71))) || all(equal(rgb, ivec3(99, 74, 60)))) {
+		return TIMBER;
+	}
+	return 0;
+}
+
 vec3 woodland_floor(vec3 paint, vec2 plan) {
-	// Keep all sizes in world meters and fade each detail layer at its own
-	// pixel footprint. The ground keeps its grain from a standing viewpoint.
-	vec2 angled = mat2(vec2(0.82, 0.57), vec2(-0.57, 0.82)) * plan;
-	float footprint = max(length(dFdx(plan)), length(dFdy(plan)));
-	float field = grain(angled * 0.10);
-	float patches = grain(plan * 0.66 + vec2(0.4, 2.1));
-	float bare = smoothstep(0.44, 0.74, patches * 0.70 + field * 0.30);
+	float bare = smoothstep(0.49, 0.76, grain(plan * 0.31));
 	vec3 moss = mix(paint, woodland_tint.rgb * 0.94, 0.76);
-	vec3 soil = mix(moss, moss * vec3(1.14, 0.86, 0.82), 0.64);
-	vec3 floor_color = mix(moss, soil, bare);
-	float shade = 0.95 + field * 0.12;
-	if (footprint < 0.42) {
-		float crumbs = grain(angled * 3.7) - 0.5;
-		shade += crumbs * (1.0 - smoothstep(0.14, 0.42, footprint)) * 0.20;
-	}
-	float fine = 1.0;
-	if (footprint < 0.085) {
-		float grit = grain(plan * 17.0) - 0.5;
-		fine += grit * (1.0 - smoothstep(0.020, 0.085, footprint)) * 0.23;
-	}
-	if (footprint < 0.043) {
-		float flecks = smoothstep(0.55, 0.87, grain(angled * 31.0));
-		fine += (flecks - 0.15) * (1.0 - smoothstep(0.011, 0.043, footprint)) * 0.19;
-	}
-	floor_color *= shade * fine;
-	return floor_color;
+	vec3 soil = mix(moss, moss * vec3(1.14, 0.86, 0.82), 0.53);
+	return mix(moss, soil, bare);
 }
 
 void vertex() {
 	surface_type = int(round(COLOR.a * 255.0));
+	if (surface_type == 0 && !balloon_breeze) {
+		surface_type = legacy_surface(COLOR.rgb);
+	}
 	if (balloon_breeze) {
 		float reach = smoothstep(0.7, 18.0, VERTEX.y);
 		VERTEX.x += reach * sin(TIME * 0.92 + VERTEX.z * 0.08) * 0.82;
@@ -65,38 +135,76 @@ void vertex() {
 	world_normal = MODEL_NORMAL_MATRIX * NORMAL;
 }
 
+vec3 display_palette(vec3 swatch) {
+	if (!OUTPUT_IS_SRGB) {
+		return mix(swatch / 12.92, pow((swatch + 0.055) / 1.055, vec3(2.4)),
+			step(vec3(0.04045), swatch));
+	}
+	return swatch;
+}
+
+vec3 base_paint(vec3 swatch) {
+	float brightness = dot(swatch, vec3(0.2126, 0.7152, 0.0722));
+	return mix(swatch, vec3(brightness), 0.17) * 0.61 + vec3(0.021, 0.018, 0.016);
+}
+
+vec3 dusty_paint(vec3 paint) {
+	vec3 dusty = vec3(dot(paint, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.08, 1.01, 0.89);
+	return mix(paint, dusty, 0.32);
+}
+
+vec3 blended_floor(vec2 plan, vec2 footprint, float pixel_width, vec3 local_paint) {
+	// Turf is cut at the same half-coverage contour as the raised curb.
+	// Only the transitions between hard materials use the irregular blend.
+	vec2 ground_uv = (plan - GROUND_ORIGIN) / GROUND_SIZE;
+	if (texture(ground_weights, ground_uv).b >= 0.5) {
+		vec3 turf = surface_type == 8 ? local_paint : base_paint(display_palette(vec3(159, 157, 93) / 255.0));
+		return woodland_floor(turf, plan) * painted_floor_shade(plan, pixel_width);
+	}
+	vec2 irregularity = vec2(grain(plan * 0.57), grain(plan * 0.52 + vec2(13.1, 31.7))) - 0.5;
+	vec2 uv = ground_uv + irregularity * 1.35 / GROUND_SIZE;
+	vec3 paint = base_paint(display_palette(texture(ground_colors, uv).rgb));
+	vec2 weights = texture(ground_weights, uv).rg;
+	float shade = painted_floor_shade(plan, pixel_width);
+	if (weights.g > 0.0) {
+		paint = mix(paint, dusty_paint(paint), weights.g);
+		shade = mix(shade, packed_soil_shade(plan, pixel_width), weights.g);
+	}
+	if (weights.r > 0.0) {
+		shade *= mix(1.0, paver_shade(plan, footprint), weights.r);
+	}
+	return paint * shade;
+}
+
 void fragment() {
 	vec3 normal = normalize(world_normal);
 	vec2 plan = world_pos.xz;
-	vec3 swatch = COLOR.rgb;
-	if (!OUTPUT_IS_SRGB) {
-		swatch = mix(swatch / 12.92, pow((swatch + 0.055) / 1.055, vec3(2.4)),
-			step(vec3(0.04045), swatch));
-	}
-	float brightness = dot(swatch, vec3(0.2126, 0.7152, 0.0722));
-	vec3 paint = mix(swatch, vec3(brightness), 0.17) * 0.61 + vec3(0.021, 0.018, 0.016);
+	vec3 swatch = display_palette(COLOR.rgb);
+	vec3 paint = base_paint(swatch);
 
-	if (surface_type == 1) {
-		float field = grain(plan * 0.016) * 0.72 + grain(plan * 0.079) * 0.28;
-		float detail = 1.0 - smoothstep(0.10, 0.65, length(fwidth(plan)));
-		paint = mix(paint * vec3(0.64, 0.77, 0.70), paint * vec3(1.12, 1.02, 0.91), field);
-		paint *= 0.93 + (detail > 0.0 ? 0.17 * grain(plan * 1.6) * detail : 0.0);
+	vec2 footprint = fwidth(plan);
+	float pixel_width = max(footprint.x, footprint.y);
+	bool ground_facing = normal.y > 0.54;
+	bool at_ground = world_pos.y < 0.45;
+
+	bool paving = surface_type == 2 || (surface_type == RED_PAVERS && at_ground);
+	bool hard_ground = surface_type == ASPHALT || surface_type == STADIUM_TREAD
+		|| ((surface_type == 4 || surface_type == TIMBER) && at_ground);
+
+	bool mapped_surface = paving || surface_type == ASPHALT || surface_type == 1 || surface_type == 8;
+	bool within_bake = all(greaterThanEqual(plan, GROUND_ORIGIN))
+		&& all(lessThan(plan, GROUND_ORIGIN + GROUND_SIZE))
+		&& world_pos.y >= -0.04 && world_pos.y <= 0.22;
+	if (ground_facing && mapped_surface && within_bake && !balloon_breeze) {
+		paint = blended_floor(plan, footprint, pixel_width, paint);
 	} else if (surface_type == 8) {
-		paint = woodland_floor(paint, plan);
-	} else if (surface_type == 2 && abs(normal.y) > 0.62) {
-		// Use world-space derivatives so a staggered row boundary doesn't
-		// widen the mortar where the horizontal brick coordinate jumps.
-		vec2 footprint = fwidth(plan);
-		float detail = 1.0 - smoothstep(0.055, 0.15, max(footprint.x, footprint.y));
-		if (detail > 0.0) {
-			vec2 pavers = plan / PAVER_SIZE_METRES;
-			pavers.x += 0.5 * mod(floor(pavers.y), 2.0);
-			vec2 seam = min(fract(pavers), 1.0 - fract(pavers)) * PAVER_SIZE_METRES;
-			vec2 filter_width = max(footprint * 0.5, vec2(0.0006));
-			vec2 joint_width = vec2(JOINT_HALF_WIDTH_METRES);
-			vec2 mortar = 1.0 - smoothstep(joint_width - filter_width,
-				joint_width + filter_width, seam);
-			paint *= 1.0 + detail * (0.11 * (hash(floor(pavers)) - 0.5) - 0.18 * max(mortar.x, mortar.y));
+		paint = woodland_floor(paint, plan) * painted_floor_shade(plan, pixel_width);
+	} else if (surface_type == 1 && ground_facing) {
+		paint = dusty_paint(paint) * packed_soil_shade(plan, pixel_width);
+	} else if (ground_facing && (paving || hard_ground)) {
+		paint *= painted_floor_shade(plan, pixel_width);
+		if (paving) {
+			paint *= paver_shade(plan, footprint);
 		}
 	} else if (surface_type == 3) {
 		float ripples = grain(plan * vec2(0.42, 0.16)) * 0.73

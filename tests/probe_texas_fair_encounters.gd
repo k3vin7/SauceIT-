@@ -15,6 +15,7 @@ func check(condition: bool, message: String) -> bool:
 
 func run() -> void:
 	var world = load("res://stage_3_texas_fair.tscn").instantiate()
+	world.stream_texas_fair_sectors = false
 	world.muted = true
 	root.add_child(world)
 	await physics_frame

@@ -5,6 +5,7 @@
 [node name="Stage3TexasFair" type="Node3D"]
 script = ExtResource("1_world")
 map_kind = 3
+stream_texas_fair_sectors = true
 tutorial_enabled = false
 stage_mode = true
 network_ui_enabled = false
