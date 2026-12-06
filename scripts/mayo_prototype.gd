@@ -5602,8 +5602,13 @@ func warm_stage_materials() -> void:
 		materials.append(_blast_material)
 	# A wall's face is the same shader set up differently (`wall_face`, and
 	# paint only in the office): its first splat should not be the first draw.
-	if not _walls.is_empty() and not _walls[0].grids.is_empty():
-		materials.append(_walls[0].grids[0].material)
+	for wall in _walls:
+		if not is_instance_valid(wall):
+			continue
+		var face := wall.grids.find_custom(func(grid): return grid != null and grid.material != null)
+		if face >= 0:
+			materials.append(wall.grids[face].material)
+			break
 	var sample_mesh := SphereMesh.new()
 	sample_mesh.radius = 0.18
 	sample_mesh.height = 0.36
