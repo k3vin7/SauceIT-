@@ -3446,6 +3446,8 @@ func _build_world() -> void:
 		_victims.name = "FairVictimSearches"
 		_victims.world = self
 		_victims.empty_chance = TomatinaVictims.TEXAS_FAIR_EMPTY_CHANCE
+		_victims.texas_fair = true
+		_victims.luxury_chance = LuxuryItems.CHANCE_TEXAS_FAIR
 		add_child(_victims)
 		var guests := _texas_fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false)
 		# Exported names have zero-padded IDs. Use them for the same ordering on every peer.
@@ -4435,7 +4437,7 @@ var unlocked_parts := -1
 func _refresh_refuge_shop() -> void:
 	if _refuge_shop_room < 0 or _local == null:
 		return
-	_refuge_shop_wallet.text = "보유 코인  %d" % _local.coins
+	_refuge_shop_wallet.text = "보유 현금  %s" % LuxuryItems.money_text(_local.coins)
 	for part in SauceParts.CATALOG.size():
 		var entry: Array = SauceParts.CATALOG[part]
 		var choice := _refuge_shop_buttons[part]
@@ -4450,7 +4452,7 @@ func _refresh_refuge_shop() -> void:
 		else:
 			choice.remove_theme_stylebox_override("disabled")
 			choice.remove_theme_color_override("font_disabled_color")
-		var action := "장착 중" if equipped else ("장착" if owned else "%d코인" % entry[3])
+		var action := "장착 중" if equipped else ("장착" if owned else LuxuryItems.money_text(int(entry[3])))
 		if locked:
 			action = "잠김 · 사무실 작업대에서 해금"
 		choice.text = "%s  ·  %s\n%s" % [entry[0], action, entry[1]]
@@ -12162,7 +12164,7 @@ func _advance_body_loot(delta: float) -> void:
 		# A late or lost release must not turn a tap into a completed search.
 		if attempt.left == 0.0 and attempt.finished:
 			_loot_attempts.erase(peer)
-			if _victims.loot(int(attempt.body)) == 0:
+			if _victims.loot(int(attempt.body), int(peer)) == 0:
 				if int(peer) == _local.peer_id:
 					receive_empty_body_search()
 				else:
@@ -12174,7 +12176,7 @@ func _advance_body_loot(delta: float) -> void:
 
 func receive_empty_body_search() -> void:
 	if is_instance_valid(_texas_fair) and is_instance_valid(_health_hud):
-		_health_hud.notify_action("꽝 · 획득한 코인 없음", UI.MUTED)
+		_health_hud.notify_action("꽝 · 아무것도 없음", UI.MUTED)
 
 
 ## How many hose reels this map has, and where each one stands. Tomatina's ring
@@ -14581,7 +14583,7 @@ func carried_tomato_count() -> int:
 	return total
 
 
-## 축제를 마칠 때 팀 공용 지갑에 남은 코인. `FestivalRewards.settle`에 들어간다.
+## 축제를 마칠 때 팀 공용 지갑에 남은 현금(달러). `FestivalRewards.settle`에 들어간다.
 ## 지갑은 하나다: 얻을 때도 쓸 때도 전원의 `coins`가 같이 움직이므로 누구의 것을 읽어도 같다.
 func leftover_coin_count() -> int:
 	for shooter: Shooter in _shooters.values():

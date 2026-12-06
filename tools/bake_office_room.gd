@@ -4,7 +4,7 @@ extends SceneTree
 ## godot --headless --path . --script res://tools/bake_office_room.gd
 const SOURCE := "res://maps/command.tscn"
 const DESTINATION := "res://maps/command_runtime.scn"
-const KEEP_PATHS := ["MapScreen/Screen", "Locker/Body", "SlotMachine/Upper",
+const KEEP_PATHS := ["MapScreen/Screen", "Locker/Body",
 	"ShowerBooth/Curtain", "ShowerBooth/ShowerHead"]
 ## The baked room carries a list of its boxes under this metadata key, for the
 ## firing range to lay sauce on (`PracticeRange.walls`): [transform, size, solid,
@@ -23,7 +23,7 @@ const SAUCE_NEVER := ["DoctorHologram/Doctor", "DoctorHologram/Beam"]
 ## Things that move after the bake. Each keeps a node of its own in the baked
 ## room (never merged into the batch), so the sauce on it has something to follow.
 const SAUCE_MOVING := ["ShowerBooth/Curtain", "ShowerBooth/ShowerHead", "DoctorHologram", "Locker/Door",
-	"Locker/Body", "SlotMachine/Symbol", "SlotMachine/Bulb", "SlotMachine/Lever", "SlotMachine/Upper",
+	"Locker/Body",
 	"MapScreen/Screen"]
 
 
@@ -47,10 +47,7 @@ func _bake() -> void:
 			quit(1)
 			return
 		var parent := shape.get_parent() as Node3D
-		var slot_part := parent.name == &"SlotMachine" and (
-			str(shape.name).begins_with("Symbol") or str(shape.name).begins_with("Bulb")
-			or str(shape.name).begins_with("Lever"))
-		var separate := shape.use_collision or slot_part or not shape.visible \
+		var separate := shape.use_collision or not shape.visible \
 			or _moves(str(office.get_path_to(shape))) \
 			or shape.get_child_count() > 0 or str(office.get_path_to(shape)) in KEEP_PATHS
 		for surface in mesh.get_surface_count():

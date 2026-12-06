@@ -7,8 +7,8 @@ extends TruckLobby
 ## 움직이고 자세를 보내 준다). 여기서 바뀌는 것은 방, 화면, 그리고 할 수 있는 일이다.
 ##   * 큰 스크린의 지도 -- 갈 축제와 토마티나 연습 봇을 고른다.
 ##   * 사물함 -- 캐릭터를 다시 고른다.
-##   * 슬롯머신 -- 팀 돈을 걸고 돌린다. 누구나 할 수 있고 방장이 굴린다. 배당과 잭팟은
-##     `OfficeSlot`, 사무실에 놓인 기계의 움직임과 소리는 `OfficeSlotShow`.
+##   * 슬롯머신은 2026-12-06에 뺐다(게임물 사행성 등급). 팀 돈은 금고의 통장에서만 본다
+##     (`reports/luxury_economy_plan_2026_12_06.md`).
 ##   * 출발 구역 -- 트럭 짐칸 안이다. 전원이 타면 잠깐 센 뒤 떠난다. 지도에는 출발 버튼이 없다.
 ##     사무실 앞벽의 문을 지나 중앙 홀을 곧장 가로지르면 나오는 트럭 탑승장에 있다.
 ##     홀의 왼쪽은 사격 연습장, 오른쪽은 샤워실이다.
@@ -54,7 +54,7 @@ const MAP_SIZE := Vector2(540.0, 330.0)
 ## 지도에서 사무실이 있는 곳(지도 크기에 대한 비율).
 const OFFICE_PIN := Vector2(0.12, 0.2)
 
-enum Target { NONE, MAP, LOCKER, SLOT, DOCTOR, WORKBENCH, CURTAIN, SHOWER }
+enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER }
 
 const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
 const Controls := preload("res://scripts/game_options.gd")
@@ -81,7 +81,7 @@ const DOCTOR_LINES: Array[Array] = [
 	["자네, 혹시 내 안경 못 봤나? ...아, 쓰고 있었군.", DoctorVoice.CURIOUS],
 	["홀로그램이라 커피를 못 마셔. 이게 사는 건가.", DoctorVoice.GRUMBLE],
 	["어제 꿈에서 케첩이 나를 쫓아왔다네.", DoctorVoice.STARTLED],
-	["연구비가 또 깎였어. 슬롯머신이나 돌릴까.", DoctorVoice.GRUMBLE],
+	["연구비가 또 깎였어. 자네들, 오다가 뭐 값나가는 거 없었나?", DoctorVoice.GRUMBLE],
 	["내 박사 학위? 통신 강좌로 땄지. 비밀이네.", DoctorVoice.CHUCKLE],
 	["점심은 먹었나? 나는 3년째 못 먹었어.", DoctorVoice.CURIOUS],
 	["사실 저 지도, 나도 볼 줄 몰라.", DoctorVoice.CHUCKLE],
@@ -109,7 +109,6 @@ var _depart_height := 2.0
 var _depart_sign: Label3D
 var _depart_hud: Label
 var _depart_fired := false
-var _slot_position := Vector3.INF
 var _doctor_position := Vector3.INF
 var _workbench_position := Vector3.INF
 var _bench_layer: CanvasLayer
@@ -153,31 +152,8 @@ var _doctor_line := ""
 var _doctor_tween: Tween
 var _doctor_last := -1
 var _doctor_rng := RandomNumberGenerator.new()
-var _slot_layer: CanvasLayer
-var _slot_money: Label
-var _slot_bet_label: Label
-var _slot_reels: Array[SauceBottle] = []
-var _slot_message: Label
-var _slot_spin: Button
-var _slot_bet := 10
-var _slot_waiting := false
-## 자리를 달라고 해 놓고 방장의 답을 기다리는 중(팀원만).
-var _slot_seat_wanted := false
-var _slot_seat_request_id := 0
-var _slot_spin_request_id := 0
-var _slot_show: OfficeSlotShow
-var _slot_jackpot: Label
-var _slot_flash: ColorRect
-var _slot_coins: CPUParticles2D
-var _slot_banner: Label
-## 지금 화면에서 돌아가고 있는 한 판(reels, text, tier, gain, pot, elapsed, stopped, ticks). 없으면 빈 사전.
-var _slot_spinning: Dictionary = {}
-## 화면에 적혀 있는 돈과 잭팟. 칸이 다 멈출 때까지는 돌리기 전 값이고, 멈추면 세어 올라간다.
-var _slot_shown_money := 0
-var _slot_shown_jackpot := 0
-var _slot_count_tween: Tween
-var _slot_announce: Label
-var _slot_announce_left := 0.0
+var _announce: Label
+var _announce_left := 0.0
 var _info_label: Label
 var _prompt: PromptChip
 var _screen_label: Label3D
@@ -199,27 +175,18 @@ func _ready() -> void:
 	run_speed = OFFICE_RUN_SPEED
 	_ensure_interact_action()
 	super._ready()
-	if session != null and not session.slot_result.is_connected(_on_slot_result):
-		session.slot_result.connect(_on_slot_result)
-		session.slot_user_changed.connect(_on_slot_user_changed)
-		session.slot_seat_answered.connect(_on_slot_seat_answered)
-		session.slot_spin_rejected.connect(_on_slot_spin_rejected)
+	if session != null and not session.team_parts_changed.is_connected(_refresh_bench):
 		session.team_parts_changed.connect(_refresh_bench)
+		session.team_state_changed.connect(_on_team_state_changed)
 		session.office_props_changed.connect(_on_props_changed)
 	_apply_props(false)
 
 
 func _exit_tree() -> void:
-	if session != null and session.slot_result.is_connected(_on_slot_result):
-		session.slot_result.disconnect(_on_slot_result)
-		session.slot_user_changed.disconnect(_on_slot_user_changed)
-		session.slot_seat_answered.disconnect(_on_slot_seat_answered)
-		session.slot_spin_rejected.disconnect(_on_slot_spin_rejected)
+	if session != null and session.team_parts_changed.is_connected(_refresh_bench):
 		session.team_parts_changed.disconnect(_refresh_bench)
+		session.team_state_changed.disconnect(_on_team_state_changed)
 		session.office_props_changed.disconnect(_on_props_changed)
-		# 기계 앞에 앉은 채로 방이 바뀌면 자리를 비우고 간다.
-		if session.lobby_space == self and (is_slot_open() or _slot_seat_wanted):
-			session.release_slot_seat()
 	super._exit_tree()
 
 
@@ -242,10 +209,6 @@ func _physics_process(delta: float) -> void:
 			_prompt.text = "축제 지도 보기"
 		elif target == Target.LOCKER:
 			_prompt.text = "캐릭터 바꾸기"
-		elif target == Target.SLOT:
-			_prompt.show_key = not _slot_taken()
-			_prompt.text = "슬롯머신 돌리기" if not _slot_taken() \
-				else "P%d 사용 중" % session.slot_user
 		elif target == Target.DOCTOR:
 			_prompt.text = "박사에게 말 걸기"
 		elif target == Target.WORKBENCH:
@@ -257,8 +220,6 @@ func _physics_process(delta: float) -> void:
 	if target != Target.NONE and Input.is_action_just_pressed("interact"):
 		if target == Target.MAP:
 			open_map()
-		elif target == Target.SLOT:
-			open_slot()
 		elif target == Target.DOCTOR:
 			talk_to_doctor()
 		elif target == Target.WORKBENCH:
@@ -274,10 +235,9 @@ func _physics_process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if input_locked:
 		return
-	if is_map_open() or is_slot_open() or is_bench_open():
+	if is_map_open() or is_bench_open():
 		if event.is_action_pressed("ui_cancel"):
 			close_map()
-			close_slot()
 			close_bench()
 			get_viewport().set_input_as_handled()
 		return
@@ -293,13 +253,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func set_input_locked(locked: bool) -> void:
-	if locked:
-		_cancel_slot_seat_request()
 	super.set_input_locked(locked)
 	if _in_range and is_instance_valid(_range_world):
 		_range_world.set_menu_input_enabled(not locked)
-	# 지도나 슬롯머신을 띄운 채로 메뉴를 열었다 닫으면 커서는 그 화면 것이다.
-	if is_map_open() or is_slot_open() or is_bench_open():
+	# 지도나 작업대를 띄운 채로 메뉴를 열었다 닫으면 커서는 그 화면 것이다.
+	if is_map_open() or is_bench_open():
 		_cursor_free = true
 		_apply_mouse_mode()
 
@@ -313,7 +271,6 @@ func is_map_open() -> bool:
 func open_map() -> void:
 	if is_map_open() or session == null:
 		return
-	_cancel_slot_seat_request()
 	_build_map_panel()
 	_cursor_free = true
 	_apply_mouse_mode()
@@ -401,9 +358,8 @@ func is_bench_open() -> bool:
 
 ## 작업대 화면: 파츠마다 한 줄, 팀 돈으로 해금한다. 해금한 파츠만 축제의 상점에 나온다.
 func open_bench() -> void:
-	if is_bench_open() or is_map_open() or is_slot_open() or session == null:
+	if is_bench_open() or is_map_open() or session == null:
 		return
-	_cancel_slot_seat_request()
 	_bench_layer = CanvasLayer.new()
 	_bench_layer.name = "WorkbenchUI"
 	_bench_layer.layer = 4
@@ -430,7 +386,7 @@ func open_bench() -> void:
 	heading.add_theme_font_size_override("font_size", 30)
 	column.add_child(heading)
 	var sub := Label.new()
-	sub.text = "팀 돈으로 파츠를 해금합니다. 해금한 파츠는 축제의 피난처 상점에서 코인으로 살 수 있습니다."
+	sub.text = "통장 돈으로 파츠를 해금합니다. 해금한 파츠는 축제의 피난처 상점에서 현금으로 살 수 있습니다. 잔액은 금고의 통장에서 확인하세요."
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.add_theme_color_override("font_color", UI.MUTED)
 	column.add_child(sub)
@@ -475,7 +431,7 @@ func unlock_part(part: int) -> bool:
 func _refresh_bench() -> void:
 	if not is_bench_open() or session == null:
 		return
-	_bench_money.text = "팀 돈  %d" % session.team_money
+	_bench_money.text = "통장 결제"
 	for index in _bench_buttons.size():
 		var part := index + 1
 		var entry: Array = Parts.CATALOG[part]
@@ -483,8 +439,8 @@ func _refresh_bench() -> void:
 		var owned: bool = Parts.is_unlocked(session.team_parts, part)
 		var choice := _bench_buttons[index]
 		choice.disabled = owned or session.team_money < price
-		var state := "해금됨" if owned else ("해금  %d원" % price if session.team_money >= price \
-			else "%d원 · 돈이 모자랍니다" % price)
+		var state := "해금됨" if owned else ("해금  %s" % LuxuryItems.money_text(price) \
+			if session.team_money >= price else "%s · 잔액 부족" % LuxuryItems.money_text(price))
 		choice.text = "%s  ·  %s\n%s" % [entry[0], state, String(entry[1]).get_slice("\n", 0)]
 		if owned:
 			choice.add_theme_color_override("font_disabled_color", UI.MINT)
@@ -529,401 +485,20 @@ func _layout_doctor_dialogue() -> void:
 	_doctor_dialogue.place_above_player_hud(frame)
 
 
-# -- 슬롯머신 ------------------------------------------------------------------
-
-func is_slot_open() -> bool:
-	return _slot_layer != null and is_instance_valid(_slot_layer)
-
-
-## 다른 사람이 기계를 쓰고 있는가.
-func _slot_taken() -> bool:
-	return session != null and session.slot_user != 0 and session.slot_user != _local_id()
-
-
-## 팀원의 패널은 방장이 이 요청에 자리를 내주면 열린다.
-func open_slot() -> void:
-	if _busy() or session == null or _slot_seat_wanted:
-		return
-	_slot_seat_request_id += 1
-	if not session.request_slot_seat(_slot_seat_request_id):
-		_show_slot_unavailable()
-		return
-	if session.is_server():
-		_show_slot_panel()
-	else:
-		_slot_seat_wanted = true
-
-
-func _show_slot_unavailable() -> void:
-	show_notice("P%d 님이 슬롯머신을 쓰고 있습니다" % session.slot_user if _slot_taken() \
-		else "지금은 슬롯머신을 쓸 수 없습니다", 2.0)
-
-
-func _cancel_slot_seat_request() -> void:
-	if _slot_seat_wanted:
-		_slot_seat_wanted = false
-		session.release_slot_seat()
-
-
-func _on_slot_seat_answered(request_id: int, granted: bool) -> void:
-	if not _slot_seat_wanted or request_id != _slot_seat_request_id:
-		return
-	_slot_seat_wanted = false
-	if not granted:
-		_show_slot_unavailable()
-	elif _busy():
-		session.release_slot_seat()
-	else:
-		_show_slot_panel()
-
-
-func _on_slot_user_changed() -> void:
-	if is_slot_open() and session.slot_user != _local_id():
-		close_slot()
-
-
-func _show_slot_panel() -> void:
-	_build_slot_panel()
-	_cursor_free = true
-	_apply_mouse_mode()
-	_refresh_slot()
-
-
-func close_slot() -> void:
-	_cancel_slot_seat_request()
-	if not is_slot_open():
-		return
-	if _slot_count_tween != null:
-		_slot_count_tween.kill()
-	_slot_spinning = {}
-	_slot_layer.queue_free()
-	_slot_layer = null
-	_slot_reels.clear()
-	_slot_waiting = false
-	_cursor_free = false
-	_apply_mouse_mode()
-	# Last: on the host the seat changes hands inside this call, and the screen
-	# has to be gone already when `_on_slot_user_changed` looks.
-	if session != null and session.slot_user == _local_id():
-		session.release_slot_seat()
-
-
-## 판돈을 정한다. 1부터 팀 돈 전부까지.
-func set_slot_bet(amount: int) -> void:
-	_slot_bet = clampi(amount, 1, maxi(session.team_money, 1)) if session != null else 1
-	_refresh_slot()
-
-
-## 지금 판돈으로 돌린다. 결과는 `MayoNet.slot_result`로 온다.
-func spin_slot() -> bool:
-	if session == null or _slot_waiting or not is_slot_open():
-		return false
-	# 방장은 요청하는 자리에서 바로 결과가 나온다. 그 전에 "돌리는 중"과 돌리기 전 금액을 잡아 둔다.
-	if _slot_count_tween != null:
-		_slot_count_tween.kill()
-	_slot_shown_money = session.team_money
-	_slot_shown_jackpot = session.team_jackpot
-	_slot_waiting = true
-	_slot_spin_request_id += 1
-	if not session.request_slot_spin(_slot_bet, _slot_spin_request_id):
-		_on_slot_spin_rejected(_slot_spin_request_id)
-		return false
-	_slot_message.text = ""
-	if _slot_show != null:
-		_slot_show.play("lever")
-	_refresh_slot()
-	return true
-
-
-func _on_slot_spin_rejected(request_id: int) -> void:
-	if not is_slot_open() or not _slot_waiting or request_id != _slot_spin_request_id:
-		return
-	_slot_waiting = false
-	_slot_message.text = "지금은 이 판돈으로 돌릴 수 없습니다. 판돈을 확인해 주세요."
-	_slot_message.add_theme_color_override("font_color", UI.MUTED)
-	_refresh_slot()
-
-
-func _on_slot_result(peer_id: int, bet: int, gain: int, reels: PackedInt32Array, pot: int,
-		request_id: int) -> void:
-	var mine := peer_id == _local_id() and is_slot_open() and _slot_waiting \
-		and request_id == _slot_spin_request_id
-	var who := "나" if peer_id == _local_id() else "P%d" % peer_id
-	var tier := OfficeSlot.tier_of(reels)
-	var outcome := "당첨! +%d" % gain if gain > 0 else ("본전" if gain == 0 else "꽝  %d" % gain)
-	var text := "%s%s: %d 걸고 %s" % [["", "소스 둘 · ", "황금 둘! ", "소스 셋! ", "황금 셋!! "][tier], who, bet, outcome]
-	if pot > 0:
-		text += "  (잭팟 %d 포함)" % pot
-	# 사무실에 놓인 기계는 누가 돌렸든 움직인다. 내 화면으로 보는 판은 기계 소리를 겹치지 않는다.
-	if _slot_show != null:
-		_slot_show.spin(reels, mine)
-	if not mine:
-		# 남이 돌린 것, 또는 화면을 닫은 뒤에 온 결과: 한 줄로만 알린다. 황금 셋은 모두에게 크게.
-		if is_slot_open() and not _slot_waiting:
-			_slot_message.text = text
-		if tier == 4:
-			var shout := create_tween()
-			shout.tween_interval(OfficeSlot.stop_times(reels)[2])
-			shout.tween_callback(show_notice.bind("%s 잭팟!  +%d" % [who, gain], 5.0))
-		_refresh_slot()
-		return
-	_slot_spinning = {"reels": reels, "text": text, "tier": tier, "gain": gain, "pot": pot,
-		"elapsed": 0.0, "stopped": 0, "ticks": 0}
-
-
 func _process(delta: float) -> void:
-	if _slot_announce_left > 0.0:
-		_slot_announce_left -= delta
-		if _slot_announce_left <= 0.0 and _slot_announce != null:
-			_slot_announce.visible = false
-	if _slot_spinning.is_empty() or not is_slot_open():
-		return
-	# 세 칸이 돌다가 왼쪽부터 하나씩 멈춘다. 앞의 두 칸이 같으면 마지막 칸은 느려지며 한참 끈다.
-	_slot_spinning.elapsed += delta
-	var elapsed: float = _slot_spinning.elapsed
-	var reels: PackedInt32Array = _slot_spinning.reels
-	var stops := OfficeSlot.stop_times(reels)
-	var stopped := 0
-	for index in 3:
-		if elapsed >= stops[index]:
-			_slot_reels[index].symbol = reels[index]
-			stopped += 1
-		else:
-			_slot_reels[index].symbol = (index + OfficeSlot.spin_ticks(index, reels, elapsed)) \
-				% OfficeSlot.SYMBOLS.size()
-	var ticks := OfficeSlot.spin_ticks(2, reels, elapsed)
-	if ticks != int(_slot_spinning.ticks) and stopped < 3:
-		_slot_spinning.ticks = ticks
-		# 빨리 돌 때는 두 칸에 한 번, 끄는 동안은 칸마다 딸깍.
-		if _slot_show != null and (stopped == 2 or ticks % 2 == 0):
-			_slot_show.play("tick")
-	if stopped > int(_slot_spinning.stopped):
-		for index in range(int(_slot_spinning.stopped), stopped):
-			_pop_reel(_slot_reels[index])
-		_slot_spinning.stopped = stopped
-		if _slot_show != null:
-			_slot_show.play("stop")
-	if stopped == 3:
-		_finish_slot_spin()
-
-
-## 칸이 멈출 때 통이 한 번 튄다.
-func _pop_reel(bottle: SauceBottle) -> void:
-	bottle.pivot_offset = bottle.size * 0.5
-	bottle.scale = Vector2.ONE * 1.28
-	create_tween().tween_property(bottle, "scale", Vector2.ONE, 0.2) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-
-## 세 칸이 다 멈췄다: 결과를 알리고, 돈이 세어 올라가고, 등급에 맞게 터진다.
-func _finish_slot_spin() -> void:
-	var spin := _slot_spinning
-	_slot_spinning = {}
-	var tier: int = spin.tier
-	_slot_message.text = spin.text
-	_slot_message.add_theme_color_override("font_color",
-		UI.MUTED if tier == 0 else (UI.MINT if tier == 1 else UI.GOLD))
-	if _slot_show != null:
-		_slot_show.play(OfficeSlotShow.TIER_SFX[tier])
-	_slot_waiting = false
-	_count_slot_money([0.25, 0.5, 0.9, 1.1, 2.2][tier])
-	if tier >= 2:
-		_celebrate_slot(tier, int(spin.pot))
-	_refresh_slot()
-
-
-## 화면의 돈과 잭팟이 지금 값까지 세어 올라간다(내려간다).
-func _count_slot_money(seconds: float) -> void:
-	if _slot_count_tween != null:
-		_slot_count_tween.kill()
-	_slot_count_tween = create_tween().set_parallel(true)
-	_slot_count_tween.tween_method(func(value: float):
-		_slot_shown_money = roundi(value)
-		_write_slot_money(), float(_slot_shown_money), float(session.team_money), seconds)
-	_slot_count_tween.tween_method(func(value: float):
-		_slot_shown_jackpot = roundi(value)
-		_write_slot_money(), float(_slot_shown_jackpot), float(session.team_jackpot), seconds)
-	_slot_count_tween.finished.connect(func():
-		_slot_count_tween = null
-		_refresh_slot())
-
-
-func _write_slot_money() -> void:
-	if is_slot_open():
-		_slot_money.text = "팀 돈  %d" % _slot_shown_money
-		_slot_jackpot.text = "잭팟  %d" % _slot_shown_jackpot
-
-
-## 2배 이상: 화면이 번쩍이고 동전이 쏟아지고 큰 글자가 튀어나온다. 등급이 높을수록 크고 길다.
-func _celebrate_slot(tier: int, pot: int) -> void:
-	var view := get_viewport().get_visible_rect().size
-	_slot_flash.color = Color(1.0, 0.82, 0.3, [0.0, 0.0, 0.32, 0.45, 0.75][tier])
-	create_tween().tween_property(_slot_flash, "color:a", 0.0, [0.0, 0.0, 0.5, 0.7, 1.4][tier])
-	_slot_coins.position = view * Vector2(0.5, 0.58)
-	_slot_coins.amount = [1, 1, 40, 80, 240][tier]
-	_slot_coins.lifetime = 2.6 if tier == 4 else 1.7
-	_slot_coins.restart()
-	_slot_coins.emitting = true
-	_slot_banner.text = ["", "", "2배!", "4배!", "잭팟!  10배"][tier]
-	if pot > 0:
-		_slot_banner.text += "\n+ 잭팟 %d" % pot
-	_slot_banner.pivot_offset = view * 0.5
-	_slot_banner.scale = Vector2.ONE * 0.3
-	_slot_banner.modulate.a = 1.0
-	_slot_banner.visible = true
-	# The banner's own tween: it ends with the screen if that is closed mid-cheer.
-	var banner := _slot_banner
-	var pop := banner.create_tween()
-	pop.tween_property(_slot_banner, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	pop.tween_interval(2.4 if tier == 4 else 0.9)
-	pop.tween_property(_slot_banner, "modulate:a", 0.0, 0.35)
-	pop.tween_callback(func(): banner.visible = false)
+	if _announce_left > 0.0:
+		_announce_left -= delta
+		if _announce_left <= 0.0 and _announce != null:
+			_announce.visible = false
 
 
 ## 사무실 화면 위쪽에 잠시 표시하는 알림.
 func show_notice(message: String, seconds: float) -> void:
-	if _slot_announce == null:
+	if _announce == null:
 		return
-	_slot_announce.text = message
-	_slot_announce.visible = true
-	_slot_announce_left = seconds
-
-
-func _refresh_slot() -> void:
-	if not is_slot_open() or session == null:
-		return
-	_slot_bet = clampi(_slot_bet, 1, maxi(session.team_money, 1))
-	# 돌아가는 중이거나 세어 올라가는 중이면 화면의 금액은 그쪽이 쥐고 있다.
-	if not _slot_waiting and (_slot_count_tween == null or not _slot_count_tween.is_running()):
-		_slot_shown_money = session.team_money
-		_slot_shown_jackpot = session.team_jackpot
-	_write_slot_money()
-	_slot_bet_label.text = "판돈  %d" % _slot_bet
-	_slot_spin.disabled = _slot_waiting or session.team_money < 1
-	_slot_spin.text = "돌아가는 중…" if _slot_waiting else \
-		("돈이 없습니다" if session.team_money < 1 else "돌리기  (%d 걸기)" % _slot_bet)
-
-
-func _build_slot_panel() -> void:
-	_slot_layer = CanvasLayer.new()
-	_slot_layer.name = "SlotMachineUI"
-	_slot_layer.layer = 4
-	add_child(_slot_layer)
-	var dim := ColorRect.new()
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = UI.SHADE
-	_slot_layer.add_child(dim)
-	var centre := CenterContainer.new()
-	centre.theme = UI.theme()
-	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_slot_layer.add_child(centre)
-	var panel := PanelContainer.new()
-	centre.add_child(panel)
-	var margin := _pad(22)
-	panel.add_child(margin)
-	var column := VBoxContainer.new()
-	column.custom_minimum_size.x = 460.0
-	column.add_theme_constant_override("separation", 10)
-	margin.add_child(column)
-	column.add_child(UI.eyebrow("한 방", UI.GOLD))
-	var heading := Label.new()
-	heading.text = "슬롯머신"
-	heading.add_theme_font_size_override("font_size", 30)
-	column.add_child(heading)
-	var sub := Label.new()
-	sub.text = "황금 소스통 셋 10배 · 같은 소스 셋 4배 · 황금 둘 2배 · 같은 소스 둘 1.1배 · 다 다르면 꽝.\n팀 공용 돈을 겁니다."
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sub.add_theme_color_override("font_color", UI.MUTED)
-	column.add_child(sub)
-	var reels := HBoxContainer.new()
-	reels.alignment = BoxContainer.ALIGNMENT_CENTER
-	reels.add_theme_constant_override("separation", 12)
-	column.add_child(reels)
-	for index in 3:
-		var cell := PanelContainer.new()
-		cell.custom_minimum_size = Vector2(130.0, 150.0)
-		reels.add_child(cell)
-		var bottle := SauceBottle.new()
-		bottle.symbol = index
-		cell.add_child(bottle)
-		_slot_reels.push_back(bottle)
-	_slot_message = Label.new()
-	_slot_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_slot_message.add_theme_font_size_override("font_size", 20)
-	column.add_child(_slot_message)
-	_slot_jackpot = Label.new()
-	_slot_jackpot.add_theme_color_override("font_color", UI.GOLD)
-	_slot_jackpot.add_theme_font_size_override("font_size", 24)
-	column.add_child(_slot_jackpot)
-	_slot_money = Label.new()
-	_slot_money.add_theme_color_override("font_color", UI.MINT)
-	column.add_child(_slot_money)
-	_slot_bet_label = Label.new()
-	_slot_bet_label.add_theme_font_size_override("font_size", 22)
-	column.add_child(_slot_bet_label)
-	var steps := HBoxContainer.new()
-	steps.add_theme_constant_override("separation", 6)
-	column.add_child(steps)
-	for step in [-10, -1, 1, 10]:
-		var change := Button.new()
-		change.text = "%+d" % step
-		change.focus_mode = Control.FOCUS_NONE
-		change.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		change.pressed.connect(func(): set_slot_bet(_slot_bet + step))
-		steps.add_child(change)
-	var half := Button.new()
-	half.text = "절반"
-	half.focus_mode = Control.FOCUS_NONE
-	half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	half.pressed.connect(func(): set_slot_bet(session.team_money / 2))
-	steps.add_child(half)
-	var all_in := Button.new()
-	all_in.text = "전부"
-	all_in.focus_mode = Control.FOCUS_NONE
-	all_in.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	all_in.pressed.connect(func(): set_slot_bet(session.team_money))
-	steps.add_child(all_in)
-	_slot_spin = Button.new()
-	_slot_spin.custom_minimum_size.y = 46.0
-	_slot_spin.focus_mode = Control.FOCUS_NONE
-	UI.primary(_slot_spin)
-	_slot_spin.pressed.connect(spin_slot)
-	column.add_child(_slot_spin)
-	var close := Button.new()
-	close.text = "닫기  (Esc)"
-	close.custom_minimum_size.y = 40.0
-	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(close_slot)
-	column.add_child(close)
-	_slot_flash = ColorRect.new()
-	_slot_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_slot_flash.color = Color(1.0, 0.82, 0.3, 0.0)
-	_slot_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_slot_layer.add_child(_slot_flash)
-	_slot_coins = CPUParticles2D.new()
-	_slot_coins.emitting = false
-	_slot_coins.one_shot = true
-	_slot_coins.explosiveness = 0.8
-	_slot_coins.direction = Vector2.UP
-	_slot_coins.spread = 70.0
-	_slot_coins.initial_velocity_min = 320.0
-	_slot_coins.initial_velocity_max = 780.0
-	_slot_coins.gravity = Vector2(0.0, 1300.0)
-	_slot_coins.scale_amount_min = 7.0
-	_slot_coins.scale_amount_max = 13.0
-	_slot_coins.color = UI.GOLD
-	_slot_layer.add_child(_slot_coins)
-	_slot_banner = Label.new()
-	_slot_banner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_slot_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_slot_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_slot_banner.add_theme_font_size_override("font_size", 84)
-	_slot_banner.add_theme_color_override("font_color", Color("fff3c4"))
-	_slot_banner.add_theme_color_override("font_outline_color", Color("7a3b12"))
-	_slot_banner.add_theme_constant_override("outline_size", 18)
-	_slot_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_slot_banner.visible = false
-	_slot_layer.add_child(_slot_banner)
+	_announce.text = message
+	_announce.visible = true
+	_announce_left = seconds
 
 
 ## 방장이 지도에서 축제를 고른다. 팀원이 누른 것은 아무 일도 하지 않는다.
@@ -989,7 +564,7 @@ func _update_departure(delta: float) -> void:
 			message = "아직 캐릭터를 고르는 팀원이 있습니다"
 	if _depart_hud != null:
 		_depart_hud.text = message
-		_depart_hud.visible = message != "" and not is_map_open() and not is_slot_open()
+		_depart_hud.visible = message != "" and not is_map_open()
 	if _depart_sign != null:
 		if total > 0 and standing == total and dressed:
 			_depart_sign.text = "출발 %d" % ceili(depart_countdown)
@@ -1003,7 +578,7 @@ func interact_target() -> int:
 
 
 func _busy() -> bool:
-	return input_locked or is_map_open() or is_slot_open() or is_bench_open()
+	return input_locked or is_map_open() or is_bench_open()
 
 
 func _dress_occupant(peer_id: int, body: CharacterBody3D, index: int) -> void:
@@ -1041,7 +616,6 @@ func _target_position(target: int) -> Vector3:
 	match target:
 		Target.MAP: return _screen_position
 		Target.LOCKER: return _locker_position
-		Target.SLOT: return _slot_position
 		Target.DOCTOR: return _doctor_position
 		Target.WORKBENCH: return _workbench_position
 		Target.CURTAIN: return _curtain_position
@@ -1063,7 +637,7 @@ func _target() -> int:
 	var facing := -camera.global_basis.z
 	var best := Target.NONE
 	var best_score := INF
-	for target in [Target.MAP, Target.LOCKER, Target.SLOT, Target.DOCTOR, Target.WORKBENCH,
+	for target in [Target.MAP, Target.LOCKER, Target.DOCTOR, Target.WORKBENCH,
 			Target.CURTAIN, Target.SHOWER]:
 		var at := _target_position(target)
 		if at == Vector3.INF:
@@ -1375,9 +949,6 @@ func _build_truck() -> void:
 					"yaw": marker.global_rotation.y})
 		if not spawns.is_empty():
 			_spawns = spawns
-	var slot := _room.get_node_or_null("SlotMachine/Upper") as Node3D
-	if slot != null:
-		_slot_position = slot.global_position
 	var bench := _room.get_node_or_null("PartsWorkbench/Top") as Node3D
 	if bench != null:
 		_workbench_position = bench.global_position + Vector3.UP * 0.6
@@ -1386,10 +957,6 @@ func _build_truck() -> void:
 	var doctor := _room.get_node_or_null("DoctorHologram") as Node3D
 	if doctor != null:
 		_doctor_position = doctor.global_position + Vector3.UP * 1.5
-	_slot_show = OfficeSlotShow.new()
-	_slot_show.name = "SlotShow"
-	add_child(_slot_show)
-	_slot_show.setup(_room)
 	_depart_area = _room.get_node_or_null("Departure/DepartArea") as Area3D
 	_depart_sign = _room.get_node_or_null("Departure/Label") as Label3D
 	if _depart_area != null:
@@ -1441,17 +1008,18 @@ func _build_ui() -> void:
 	_depart_hud.size = Vector2(800.0, 48.0)
 	_depart_hud.visible = false
 	layer.add_child(_depart_hud)
-	_slot_announce = Label.new()
-	_slot_announce.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_slot_announce.add_theme_font_size_override("font_size", 38)
-	_slot_announce.add_theme_color_override("font_color", Color("fff3c4"))
-	_slot_announce.add_theme_color_override("font_outline_color", Color("7a3b12"))
-	_slot_announce.add_theme_constant_override("outline_size", 10)
-	_slot_announce.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_slot_announce.position = Vector2(-400.0, 150.0)
-	_slot_announce.size = Vector2(800.0, 54.0)
-	_slot_announce.visible = false
-	layer.add_child(_slot_announce)
+	_announce = Label.new()
+	_announce.name = "OfficeNotice"
+	_announce.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_announce.add_theme_font_size_override("font_size", 38)
+	_announce.add_theme_color_override("font_color", Color("fff3c4"))
+	_announce.add_theme_color_override("font_outline_color", Color("7a3b12"))
+	_announce.add_theme_constant_override("outline_size", 10)
+	_announce.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_announce.position = Vector2(-400.0, 150.0)
+	_announce.size = Vector2(800.0, 54.0)
+	_announce.visible = false
+	layer.add_child(_announce)
 	_doctor_dialogue = DoctorDialogue.new()
 	_doctor_dialogue.speaker_name = "소세지 박사"
 	layer.add_child(_doctor_dialogue)
@@ -1506,37 +1074,52 @@ func _refresh_panel(assignments: Dictionary) -> void:
 		lines.push_back(_roster_text(assignments))
 		lines.push_back("")
 		lines.push_back("목적지: %s" % stage_name)
-		lines.push_back("팀 돈: %d" % session.team_money)
 		_info_label.text = "\n".join(lines)
 	_refresh_progress()
-	_refresh_slot()
 	_refresh_bench()
 	_refresh_map()
 
 
-## 진열장과 기록판: 팀이 가진 전리품만 보이고, 기록판에는 돈과 완료 횟수가 적힌다.
-## 진열장의 `Trophy_<전리품 id>` 노드가 그 전리품의 자리다(`FestivalRewards.TROPHIES`).
+func _on_team_state_changed() -> void:
+	_refresh_progress()
+	_refresh_bench()
+
+
+## 기록판은 도전과제 판이다: 이룬 것과 진행도, 그리고 축제별 완료 횟수(`TeamAchievements`).
+## 돈은 여기에 적지 않는다 -- 금고의 통장에서만 본다.
 func _refresh_progress() -> void:
 	if _room == null or session == null:
 		return
 	var shelf := _room.get_node_or_null("TrophyShelf")
 	if shelf != null:
 		for child in shelf.get_children():
-			var trophy_name := String(child.name)
-			if trophy_name.begins_with("Trophy_") and child is Node3D:
-				(child as Node3D).visible = session.team_trophies.has(trophy_name.trim_prefix("Trophy_"))
-	var slot_sign := _room.get_node_or_null("SlotMachine/Label") as Label3D
-	if slot_sign != null:
-		slot_sign.text = "슬롯머신\n잭팟 %d" % session.team_jackpot
+			if String(child.name).begins_with("Trophy_") and child is Node3D:
+				(child as Node3D).visible = false
 	var records := _room.get_node_or_null("RecordBoard/Records") as Label3D
 	if records != null:
-		var lines: Array[String] = ["팀 돈  %d" % session.team_money]
-		for stage_id in StageRegistry.available_ids():
-			lines.push_back("%s  %d회" % [StageRegistry.place(stage_id),
-				int(session.team_clears.get(stage_id, 0))])
-		lines.push_back("전리품  %d / %d" % [session.team_trophies.size(),
-			FestivalRewards.TROPHIES.size()])
-		records.text = "\n".join(lines)
+		records.text = achievement_board_text(session.team)
+	var title := _room.get_node_or_null("RecordBoard/Title") as Label3D
+	if title != null:
+		title.text = "도전과제"
+
+
+## 기록판에 적는 글. 이룬 것은 "달성"과 보상 이름, 아직인 것은 진행도.
+static func achievement_board_text(state: Dictionary) -> String:
+	var lines: Array[String] = []
+	for entry in TeamAchievements.LIST:
+		var id: String = entry[0]
+		if (state.get("achievements", PackedStringArray()) as PackedStringArray).has(id):
+			lines.push_back("달성  %s · %s" % [entry[1], entry[4]])
+		else:
+			var at := TeamAchievements.progress(state, id)
+			lines.push_back("%d/%d  %s" % [at.x, at.y, entry[1]])
+	var clears: Array[String] = []
+	for stage_id in StageRegistry.available_ids():
+		clears.push_back("%s %d회" % [StageRegistry.short_name(stage_id),
+			int((state.get("clears", {}) as Dictionary).get(stage_id, 0))])
+	lines.push_back("")
+	lines.push_back(" · ".join(clears))
+	return "\n".join(lines)
 
 
 func _on_status(_message: String) -> void:
@@ -1700,75 +1283,6 @@ func _ensure_interact_action() -> void:
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_E
 	InputMap.action_add_event("interact", key)
-
-
-## 슬롯머신 한 칸: 소스통 하나를 그린다. `symbol`은 `OfficeSlot.SYMBOLS` 번호.
-## 짜는 통 모양 -- 뾰족한 뚜껑, 어깨, 몸통, 가운데 띠지 -- 에 소스마다 색과 띠지 그림이 다르다.
-class SauceBottle extends Control:
-	var symbol := 0:
-		set(value):
-			symbol = value
-			queue_redraw()
-
-	var _origin := Vector2.ZERO
-	var _unit := 1.0
-
-	## 통 그림 좌표(가로 가운데가 0, 뚜껑 끝이 세로 0, 통 높이 약 118)를 화면 좌표로.
-	func _at(x: float, y: float) -> Vector2:
-		return _origin + Vector2(x, y) * _unit
-
-	func _draw() -> void:
-		var body: Color = OfficeSlot.SYMBOL_COLORS[symbol]
-		var cap: Color = OfficeSlot.SYMBOL_CAPS[symbol]
-		var shade := body.darkened(0.22)
-		var unit := minf(size.x / 100.0, size.y / 150.0)
-		var origin := Vector2(size.x * 0.5, size.y * 0.5 - 68.0 * unit)
-		_origin = origin
-		_unit = unit
-		# 뚜껑: 뾰족한 노즐과 그 밑동.
-		draw_colored_polygon(PackedVector2Array([_at(-4, 0), _at(4, 0), _at(9, 22), _at(-9, 22)]), cap)
-		draw_rect(Rect2(_at(-13, 22), Vector2(26, 9) * unit), cap.darkened(0.12))
-		# 어깨와 몸통.
-		draw_colored_polygon(PackedVector2Array([_at(-13, 31), _at(13, 31), _at(27, 52), _at(-27, 52)]), body)
-		var trunk := StyleBoxFlat.new()
-		trunk.bg_color = body
-		trunk.set_corner_radius_all(int(9.0 * unit))
-		trunk.corner_radius_top_left = 0
-		trunk.corner_radius_top_right = 0
-		draw_style_box(trunk, Rect2(_at(-27, 51), Vector2(54, 67) * unit))
-		# 오른쪽 그늘과 왼쪽 반사광.
-		draw_rect(Rect2(_at(17, 54), Vector2(10, 56) * unit), shade)
-		draw_rect(Rect2(_at(-22, 56), Vector2(5, 50) * unit), body.lightened(0.35))
-		# 띠지와 그 위의 그림.
-		var label := Color("fff8ea") if symbol != 2 else Color("5b8fc2")
-		draw_rect(Rect2(_at(-27, 68), Vector2(54, 30) * unit), label)
-		var mark := _at(0, 83)
-		if symbol == 0:
-			# 케찹: 토마토.
-			draw_circle(mark, 10.0 * unit, Color("c2433a"))
-			draw_rect(Rect2(mark + Vector2(-5, -13) * unit, Vector2(10, 4) * unit), Color("4f9a55"))
-		elif symbol == 1:
-			# 머스터드: 겨자씨 세 알.
-			for offset in [Vector2(-10, 3), Vector2(0, -4), Vector2(10, 3)]:
-				draw_circle(mark + offset * unit, 5.0 * unit, Color("b9872a"))
-		elif symbol == 2:
-			# 마요네즈: 달걀.
-			draw_circle(mark, 11.0 * unit, Color("fff8ea"))
-			draw_circle(mark, 5.0 * unit, Color("f0b93a"))
-		else:
-			# 황금 소스통: 별.
-			var star := PackedVector2Array()
-			for point in 10:
-				var reach := (12.0 if point % 2 == 0 else 5.0) * unit
-				var angle := -PI * 0.5 + TAU * point / 10.0
-				star.append(mark + Vector2(cos(angle), sin(angle)) * reach)
-			draw_colored_polygon(star, Color("c2433a"))
-		var caption: String = OfficeSlot.SYMBOLS[symbol]
-		var font := ThemeDB.fallback_font
-		var text_size := int(13.0 * unit)
-		var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1.0, text_size).x
-		draw_string(font, Vector2(size.x * 0.5 - width * 0.5, origin.y + 138.0 * unit), caption,
-			HORIZONTAL_ALIGNMENT_LEFT, -1.0, text_size, Color("d8dfe3"))
 
 
 ## 지도 그림: 바다, 땅덩이 몇 개, 그리고 사무실에서 목적지까지의 점선.

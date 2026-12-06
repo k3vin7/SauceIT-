@@ -1194,13 +1194,13 @@ func _probe_sauce_parts(scene, player: MayoPlayer) -> void:
 	var parts := preload("res://scripts/tomatina_sauce_parts.gd")
 	var shooter = scene._local
 	var system = scene._sauce_parts
-	shooter.coins = 40
+	shooter.coins = 400
 	_check(not scene.buy_or_equip_sauce_part(player.peer_id, -1), "shop accepted an invalid part")
 	player.global_position = TomatinaMap.refuge_shop_at(0) + Vector3.UP * 1.28
 	_check(not scene.buy_or_equip_sauce_part(player.peer_id, parts.Part.CANNON),
 		"first shop sold a later part")
-	_check(scene.buy_or_equip_sauce_part(player.peer_id, parts.Part.FAN) and shooter.coins == 35,
-		"three-way purchase did not debit the wallet")
+	_check(scene.buy_or_equip_sauce_part(player.peer_id, parts.Part.FAN) and shooter.coins == 350,
+		"three-way purchase did not debit $50 from the wallet")
 	# 3갈래: 덩어리가 아니라 기본 줄기 세 가닥이 15°씩 벌어져 나가고, 소스는 두 배로 든다.
 	shooter.points.clear()
 	shooter.sauce = 1.0
@@ -1682,11 +1682,11 @@ func _run_network() -> void:
 	for index in 5:
 		host._sauce_parts._place_coin(10000 + index, avatar.global_position - Vector3.UP)
 	for _frame in 120:
-		if guest._local.coins >= 5:
+		if guest._local.coins >= 50:
 			break
 		await _frames(1)
-	_check(guest._local.coins == 5 and host._local.coins == 5,
-		"the guest's coin pickup was not shared with the host")
+	_check(guest._local.coins == 50 and host._local.coins == 50,
+		"the guest's five $10 coins were not shared with the host")
 	var parts := preload("res://scripts/tomatina_sauce_parts.gd")
 	guest._request_sauce_part(parts.Part.FAN)
 	for _frame in 120:

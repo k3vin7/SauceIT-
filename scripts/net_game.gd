@@ -202,12 +202,10 @@ signal result_votes_changed(ready: int, total: int)
 signal truck_returned
 signal session_ended(reason: String)
 signal late_join_waiting
-## 방장 쪽에서만: 사무실에서 팀 돈이 바뀌었다(슬롯머신 등). 앱이 저장 파일에 적는다.
-signal team_money_spent
-## 누군가 슬롯머신을 돌린 결과. 사무실에 있는 전원에게 온다. `gain`은 팀 돈이 변한 양이고,
-## 그중 `pot`은 터뜨려 받은 잭팟이다.
-signal slot_result(peer_id: int, bet: int, gain: int, reels: PackedInt32Array, pot: int, request_id: int)
-signal slot_spin_rejected(request_id: int)
+## 방장 쪽에서만: 사무실에서 팀 진행(통장·진열장 등, `team`)이 바뀌었다. 앱이 저장 파일에 적는다.
+signal team_progress_changed
+## 팀 진행이 바뀌었다(방장과 팀원 모두). 사무실 화면이 다시 그린다.
+signal team_state_changed
 ## The host cut the arrival shot short, for everybody.
 signal intro_skipped(transition_id: int)
 
@@ -299,13 +297,17 @@ var _joined := false
 var lobby_flow := false
 var session_phase: int = SessionPhase.OFFLINE
 var selected_stage := "stage_1"
-## 팀 공용 돈·전리품·축제별 완료 횟수. 원본은 방장의 저장 파일이고(`SauceSaveStore`),
-## 방장이 `set_team_progress`로 올리면 사무실에 있는 팀원에게 명단과 함께 간다.
-var team_money := 0
-var team_trophies := PackedStringArray()
-var team_clears: Dictionary = {}
-## 슬롯머신에 쌓인 잭팟. 팀 돈과 함께 방장의 저장 파일에 있다.
-var team_jackpot := 0
+## 팀 진행(`OfficeEconomy`의 사전): 통장, 진열장, 완료 횟수, 해금한 파츠, 도전과제 등. 원본은
+## 방장의 저장 파일이고(`SauceSaveStore.team`), 방장이 `set_team_progress`로 올리면 사무실에 있는
+## 팀원에게 명단과 함께 간다. 바꾸는 것은 방장뿐이다(바꾼 뒤 `_team_changed`).
+var team: Dictionary = OfficeEconomy.empty_state()
+## 통장 잔액(달러). 화면에는 통장(금고)에서만 보인다.
+var team_money: int:
+	get:
+		return int(team.money)
+var team_clears: Dictionary:
+	get:
+		return team.clears
 var _lobby_ready: Dictionary = {}
 ## Which of the four characters each player picked at the truck's door, peer id
 ## -> index. The same index means the same character in the truck
@@ -536,18 +538,15 @@ func can_start_stage() -> bool:
 	return lobby_flow and is_server() and all_lobby_ready() and all_characters_chosen()
 
 
-## 검사용: 0 이상이면 슬롯머신이 난수 대신 이 값으로 배당을 뽑는다(`OfficeSlot.multiplier_for`).
-var slot_pick_override := -1.0
-var _slot_rng := RandomNumberGenerator.new()
-
-
 ## 해금한 파츠가 바뀌었다(`team_parts`).
 signal team_parts_changed
 ## 사무실 소품의 상태가 바뀌었다(`office_props`).
 signal office_props_changed
 ## 팀이 사무실 작업대에서 해금한 파츠, 비트마다 하나(`TomatinaSauceParts.UNLOCK_PRICES`).
-## 원본은 방장의 저장 파일이고 팀원에게는 명단과 함께 간다.
-var team_parts := 1
+## 팀 진행(`team.parts`)의 것이다.
+var team_parts: int:
+	get:
+		return int(team.parts)
 ## 사무실 소품의 켜고 끈 상태, 비트마다 하나(`OfficeLobby.PROP_*`). 누구나 바꾸고 모두에게 보인다.
 var office_props := 0
 
@@ -579,12 +578,20 @@ func _resolve_part_unlock(peer_id: int, part: int) -> bool:
 	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id) \
 			or not _can_unlock(part):
 		return false
-	team_money -= int(SauceParts.UNLOCK_PRICES[part])
-	team_parts |= 1 << part
-	team_money_spent.emit()
-	_broadcast_lobby()
+	if not OfficeEconomy.spend(team, "파츠 해금 · %s" % SauceParts.CATALOG[part][0],
+			int(SauceParts.UNLOCK_PRICES[part])):
+		return false
+	team.parts = int(team.parts) | (1 << part)
+	_team_changed()
 	team_parts_changed.emit()
 	return true
+
+
+## 방장이 팀 진행(`team`)을 바꾼 뒤: 저장하게 알리고 팀원에게 보낸다.
+func _team_changed() -> void:
+	team_progress_changed.emit()
+	_broadcast_lobby()
+	team_state_changed.emit()
 
 
 ## 사무실 소품 하나(`bit`)를 켜거나 끈다. 사무실에 있는 누구나.
@@ -621,144 +628,6 @@ func _sync_office_props(props: int) -> void:
 	if not multiplayer.is_server():
 		office_props = props
 		office_props_changed.emit()
-
-
-## 슬롯머신 앞에 앉은 사람이 바뀌었다(`slot_user`).
-signal slot_user_changed
-signal slot_seat_answered(request_id: int, granted: bool)
-## 지금 슬롯머신을 쓰고 있는 사람의 peer id. 아무도 없으면 0. 기계는 하나라 한 번에 한 명만
-## 쓴다: 자리는 방장이 내주고, 화면을 닫거나 방을 나가면 비운다.
-var slot_user := 0
-
-
-## 방장은 바로 앉고, 팀원은 `slot_seat_answered`로 요청의 결과를 받는다.
-func request_slot_seat(request_id := 0) -> bool:
-	if not lobby_flow or session_phase != SessionPhase.TRUCK \
-			or (slot_user != 0 and slot_user != local_id()):
-		return false
-	if is_server():
-		return _take_slot_seat(local_id())
-	_request_slot_seat.rpc_id(1, request_id)
-	return true
-
-
-## 게스트가 승인 전에 닫아도 요청 뒤에 자리 반납이 도착한다. 방장은 현재 사용자만 비운다.
-func release_slot_seat() -> void:
-	if not lobby_flow:
-		return
-	if is_server():
-		_leave_slot_seat(local_id())
-	elif _online:
-		_release_slot_seat.rpc_id(1)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _request_slot_seat(request_id: int) -> void:
-	if not multiplayer.is_server():
-		return
-	var sender := multiplayer.get_remote_sender_id()
-	if _slots.has(sender) and _peer_can_receive(sender):
-		_slot_seat_answered.rpc_id(sender, request_id, _take_slot_seat(sender))
-
-
-@rpc("authority", "call_remote", "reliable")
-func _slot_seat_answered(request_id: int, granted: bool) -> void:
-	if not multiplayer.is_server():
-		slot_seat_answered.emit(request_id, granted)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _release_slot_seat() -> void:
-	if multiplayer.is_server():
-		_leave_slot_seat(multiplayer.get_remote_sender_id())
-
-
-func _take_slot_seat(peer_id: int) -> bool:
-	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id):
-		return false
-	if slot_user != 0 and slot_user != peer_id and _slots.has(slot_user):
-		return false
-	_set_slot_user(peer_id)
-	return true
-
-
-func _leave_slot_seat(peer_id: int) -> void:
-	if is_server() and slot_user == peer_id and peer_id != 0:
-		_set_slot_user(0)
-
-
-func _set_slot_user(peer_id: int) -> void:
-	if slot_user == peer_id:
-		return
-	slot_user = peer_id
-	for id in _slots.keys():
-		if int(id) != 1 and _peer_can_receive(int(id)):
-			_sync_slot_user.rpc_id(int(id), slot_user)
-	slot_user_changed.emit()
-
-
-@rpc("authority", "call_remote", "reliable")
-func _sync_slot_user(peer_id: int) -> void:
-	if not multiplayer.is_server():
-		slot_user = peer_id
-		slot_user_changed.emit()
-
-
-## 팀 돈 `bet`을 걸고 슬롯머신을 돌린다. 자리에 앉은 사람만 할 수 있고(`request_slot_seat`),
-## 굴리는 것은 방장이다.
-func request_slot_spin(bet: int, request_id := 0) -> bool:
-	if not lobby_flow or session_phase != SessionPhase.TRUCK or bet < 1 or bet > team_money \
-			or slot_user != local_id():
-		return false
-	if is_server():
-		return _resolve_slot_spin(local_id(), bet, request_id)
-	_request_slot_spin.rpc_id(1, bet, request_id)
-	return true
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _request_slot_spin(bet: int, request_id: int) -> void:
-	if not multiplayer.is_server():
-		return
-	var sender := multiplayer.get_remote_sender_id()
-	if not _resolve_slot_spin(sender, bet, request_id) and _peer_can_receive(sender):
-		_slot_spin_rejected.rpc_id(sender, request_id)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _slot_spin_rejected(request_id: int) -> void:
-	if not multiplayer.is_server():
-		slot_spin_rejected.emit(request_id)
-
-
-func _resolve_slot_spin(peer_id: int, bet: int, request_id: int) -> bool:
-	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id) \
-			or bet < 1 or bet > team_money or slot_user != peer_id:
-		return false
-	var outcome := OfficeSlot.roll(_slot_rng, slot_pick_override)
-	var gain := OfficeSlot.gain_for(bet, outcome.multiplier)
-	var pot := 0
-	if OfficeSlot.tier_of(outcome.reels) == 4:
-		pot = team_jackpot
-		team_jackpot = 0
-		gain += pot
-	elif gain < 0:
-		team_jackpot += OfficeSlot.jackpot_share(bet)
-	team_money += gain
-	team_money_spent.emit()
-	_broadcast_lobby()
-	for id in _slots.keys():
-		if int(id) != 1 and _peer_can_receive(int(id)):
-			_slot_result.rpc_id(int(id), peer_id, bet, gain, outcome.reels, pot, request_id)
-	slot_result.emit(peer_id, bet, gain, outcome.reels, pot, request_id)
-	return true
-
-
-@rpc("authority", "call_remote", "reliable")
-func _slot_result(peer_id: int, bet: int, gain: int, reels: PackedInt32Array, pot: int,
-		request_id: int) -> void:
-	if not multiplayer.is_server() and reels.size() == 3:
-		slot_result.emit(peer_id, bet, gain, reels, pot, request_id)
 
 
 # -- DEBUG -------------------------------------------------------------------
@@ -804,7 +673,7 @@ func request_debug_money(amount: int) -> bool:
 	if not debug_active() or amount <= 0:
 		return false
 	if is_server():
-		return add_team_money(amount)
+		return add_team_money(amount, "디버그 입금")
 	_debug_money.rpc_id(1, amount)
 	return true
 
@@ -812,7 +681,7 @@ func request_debug_money(amount: int) -> bool:
 @rpc("any_peer", "call_remote", "reliable")
 func _debug_money(amount: int) -> void:
 	if multiplayer.is_server() and debug_active() and _slots.has(multiplayer.get_remote_sender_id()):
-		add_team_money(clampi(amount, 1, 100000))
+		add_team_money(clampi(amount, 1, 100000), "디버그 입금")
 
 
 ## 파츠를 코인·피난처와 무관하게 바로 낀다. 디버그 모드가 켜진 방의 스테이지에서, 누구나.
@@ -834,46 +703,37 @@ func _debug_part(part: int) -> void:
 # -- /DEBUG ------------------------------------------------------------------
 
 
-## 팀 돈을 그냥 더한다(방장만, 사무실에 있는 동안).
-func add_team_money(amount: int) -> bool:
+## 통장에 돈을 그냥 넣는다(방장만, 사무실에 있는 동안). `text`가 통장에 찍힌다.
+func add_team_money(amount: int, text := "입금") -> bool:
 	if not lobby_flow or not is_server() or session_phase != SessionPhase.TRUCK or amount <= 0:
 		return false
-	team_money += amount
-	team_money_spent.emit()
-	_broadcast_lobby()
+	OfficeEconomy.add_line(team, text, amount)
+	_team_changed()
 	return true
 
 
-## 방장이 자기 저장 파일의 돈·전리품을 방에 올린다. 팀원이 부르면 아무 일도 없다.
-## `parts`를 주지 않으면(-1) 해금한 파츠는 그대로 둔다.
-func set_team_progress(money: int, trophies: PackedStringArray, clears: Dictionary,
-		jackpot := 0, parts := -1) -> void:
+## 방장이 자기 저장 파일의 팀 진행(`SauceSaveStore.team_state`)을 방에 올린다. 팀원이 부르면
+## 아무 일도 없다.
+func set_team_progress(state: Dictionary) -> void:
 	if not is_server():
 		return
-	if parts >= 0:
-		team_parts = parts | 1
-		team_parts_changed.emit()
-	team_money = money
-	team_jackpot = maxi(jackpot, 0)
-	team_trophies = trophies.duplicate()
-	team_clears = clears.duplicate()
+	team = OfficeEconomy.normalized(state)
+	team_parts_changed.emit()
 	_broadcast_lobby()
+	team_state_changed.emit()
 	if not lobby_flow:
 		roster_changed.emit()
 
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_team_progress(money: int, trophies: PackedStringArray, clears: Dictionary,
-		jackpot: int, parts: int) -> void:
+func _sync_team_progress(state: Dictionary) -> void:
 	if multiplayer.is_server():
 		return
-	if (parts | 1) != team_parts:
-		team_parts = parts | 1
+	var parts_before := team_parts
+	team = OfficeEconomy.normalized(state)
+	if team_parts != parts_before:
 		team_parts_changed.emit()
-	team_money = maxi(money, 0)
-	team_jackpot = maxi(jackpot, 0)
-	team_trophies = trophies
-	team_clears = clears
+	team_state_changed.emit()
 	roster_changed.emit()
 
 
@@ -1316,7 +1176,6 @@ func join(address: String, port := DEFAULT_PORT) -> bool:
 
 
 func leave() -> void:
-	slot_user = 0
 	office_props = 0
 	if not _online:
 		# A solo room has no peer to close, only the room itself to put away.
@@ -1704,7 +1563,6 @@ func _on_peer_disconnected(id: int) -> void:
 	_view_budget.erase(id)
 	_views.erase(id)
 	_slots.erase(id)
-	_leave_slot_seat(id)
 	_characters.erase(id)
 	_lobby_ready.erase(id)
 	_loaded_peers.erase(id)
@@ -1850,11 +1708,9 @@ func _broadcast_lobby() -> void:
 	var characters := _character_packet()
 	for peer_id in _slots.keys():
 		if int(peer_id) != 1 and _peer_can_receive(int(peer_id)):
-			_sync_team_progress.rpc_id(int(peer_id), team_money, team_trophies, team_clears, team_jackpot,
-				team_parts)
+			_sync_team_progress.rpc_id(int(peer_id), team)
 			_sync_office_props.rpc_id(int(peer_id), office_props)
 			_sync_debug_mode.rpc_id(int(peer_id), _debug_here)  # DEBUG
-			_sync_slot_user.rpc_id(int(peer_id), slot_user)
 			_sync_lobby.rpc_id(int(peer_id), packet, ready, selected_stage, session_phase,
 				characters)
 	roster_changed.emit()

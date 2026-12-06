@@ -34,9 +34,10 @@ const OWNER := "이네스"
 const ITEMS := ["지갑", "가방", "열쇠"]
 const WALLET := 0
 const ALL := (1 << 3) - 1
-## 하나에 이만큼, 셋째를 돌려주는 순간 `BONUS`를 더. 팀원 모두가 받는다.
-const COINS_EACH := 5
-const BONUS := 10
+## 하나에 이만큼(달러), 셋째를 돌려주는 순간 `BONUS`를 더. 팀원 모두가 받는다. 합쳐 $250 --
+## 셋을 가져가 박사에게 파는 것($180, `LuxuryItems`)보다 조금 많다.
+const COINS_EACH := 50
+const BONUS := 100
 const PICK_REACH := 2.6
 const ITEM_SCALE := 1.8
 ## 화면 크기로 고정한 반짝임(`fixed_size`): 1m 앞에 놓인 이만한 판과 같게 보인다.
@@ -380,7 +381,7 @@ func receive(cue: int, value: float, at := Vector3.ZERO) -> void:
 			if is_instance_valid(survivors):
 				var at_owner: Vector3 = survivors.people[owner_index].talk_point()
 				world._sauce_parts.note_burst(at_owner)
-				survivors.show_thanks(owner_index, "물건을 돌려줬어요  +%d원" % coins)
+				survivors.show_thanks(owner_index, "물건을 돌려줬어요  +%s" % LuxuryItems.money_text(coins))
 	world._update_stage_objective()
 
 

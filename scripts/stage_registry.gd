@@ -42,6 +42,12 @@ static func display_name(stage_id: String) -> String:
 	return str(STAGES.get(stage_id, STAGES["stage_1"])["display_name"])
 
 
+## 번호를 뺀 짧은 이름: "토마토 축제". 통장 줄과 기록판에 쓴다.
+static func short_name(stage_id: String) -> String:
+	var full := display_name(stage_id)
+	return full.get_slice(" · ", 1) if full.contains(" · ") else full
+
+
 static func available_ids() -> Array[String]:
 	return ["stage_1", "stage_2", "stage_3"]
 

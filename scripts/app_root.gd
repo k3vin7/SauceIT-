@@ -151,9 +151,8 @@ func _connect_session() -> void:
 	session.session_ended.connect(_on_session_ended)
 	session.intro_skipped.connect(_on_intro_skipped)
 	session.roster_changed.connect(_settle_character_pick)
-	session.team_money_spent.connect(func():
-		save_store.parts = session.team_parts
-		save_store.set_money(session.team_money, session.team_jackpot))
+	# 사무실에서 팀 진행(통장·진열장·해금 등)이 바뀌면 방장의 저장 파일에 적는다.
+	session.team_progress_changed.connect(func(): save_store.set_team_state(session.team))
 
 
 func _on_late_join_waiting() -> void:
@@ -392,10 +391,9 @@ func _show_office() -> void:
 	office.practice_bot_count = _practice_bot_count
 	office.start_requested.connect(session.request_stage_start)
 	office.character_requested.connect(_show_character_select)
-	# 방의 돈과 전리품은 방장의 저장 파일에서 온다. 축제를 마치고 돌아올 때마다 다시 올린다.
+	# 방의 팀 진행(통장·진열장 등)은 방장의 저장 파일에서 온다. 축제를 마치고 돌아올 때마다 다시 올린다.
 	if session.is_server():
-		session.set_team_progress(save_store.money, save_store.trophies, save_store.clears, save_store.jackpot,
-			save_store.parts)
+		session.set_team_progress(save_store.team_state())
 	# 캐릭터를 아직 안 골랐으면 곧바로 선택 화면이 뜬다. 사무실이 그 직전에 마우스를 잡으면
 	# 커서가 화면 가운데로 끌려갔다가 풀리므로, 처음부터 잠근 채로 들인다.
 	office.input_locked = not session.has_character(session.local_id())
@@ -664,38 +662,44 @@ func _on_stage_cleared() -> void:
 	session.finish_stage(summary)
 
 
-## 축제를 마친 방장이 번 것을 셈해 자기 저장 파일에 더한다. 결과 화면에 보여 줄 것을 돌려준다.
-func _settle_reward(players: int) -> Dictionary:
+## 축제를 마친 방장이 번 것을 셈해 자기 저장 파일에 더한다(`FestivalRewards`, `OfficeEconomy`).
+## 결과 화면에 보여 줄 것을 돌려준다: 돈의 숫자는 없다 -- 돈은 사무실 금고의 통장에서만 본다.
+func _settle_reward(_players: int) -> Dictionary:
 	var tomatoes := 0
 	if current_space != null and current_space.has_method("carried_tomato_count"):
 		tomatoes = int(current_space.call("carried_tomato_count"))
 	var coins := 0
 	if current_space != null and current_space.has_method("leftover_coin_count"):
 		coins = int(current_space.call("leftover_coin_count"))
-	var reward := FestivalRewards.settle(session.selected_stage, tomatoes, players, coins)
-	reward["owned"] = save_store.trophies.has(str(reward.trophy))
-	var error := save_store.add_reward(session.selected_stage, int(reward.money), str(reward.trophy))
-	if error != OK:
-		push_warning("보상 저장 실패 (오류 %d)" % error)
-	reward["total"] = save_store.money
-	return reward
+	var items: Array = []
+	if current_space != null and current_space.has_method("carried_item_codes"):
+		items = current_space.call("carried_item_codes")
+	var reward := FestivalRewards.settle(session.selected_stage, tomatoes, coins, items)
+	if current_space != null and current_space.has_method("ines_all_returned"):
+		reward["ines_returned"] = bool(current_space.call("ines_all_returned"))
+	var outcome := save_store.add_reward(session.selected_stage, reward)
+	if int(outcome.get("error", OK)) != OK:
+		push_warning("보상 저장 실패 (오류 %d)" % int(outcome.error))
+	return {
+		"tomatoes": int(reward.tomatoes),
+		"tomatoes_total": int(save_store.team.tomatoes),
+		"items": (reward.records as Array).size(),
+		"stored": int(outcome.get("stored", 0)),
+		"overflow": int(outcome.get("overflow", 0)),
+		"achievements": outcome.get("achievements", PackedStringArray()),
+	}
 
 
 static func reward_text(reward: Dictionary) -> String:
-	var lines: Array[String] = ["보상  돈 +%d  (보유 %d)" % [int(reward.get("money", 0)),
-		int(reward.get("total", 0))]]
-	if int(reward.get("coins", 0)) > 0:
-		lines.push_back("남긴 코인 %d 포함" % int(reward.get("coins", 0)))
-	var needed := int(reward.get("needed", 0))
-	var trophy := str(reward.get("trophy", ""))
-	if needed > 0:
-		var carried := "가져온 토마토 %d / %d개" % [int(reward.get("tomatoes", 0)), needed]
-		if trophy.is_empty():
-			lines.push_back("전리품 없음 · %s" % carried)
-		elif bool(reward.get("owned", false)):
-			lines.push_back("전리품 %s (이미 진열 중) · %s" % [FestivalRewards.trophy_name(trophy), carried])
-		else:
-			lines.push_back("전리품 획득! %s · %s" % [FestivalRewards.trophy_name(trophy), carried])
+	var lines: Array[String] = ["통장에 입금됐어요"]
+	lines.push_back("가져온 토마토 %d개" % int(reward.get("tomatoes", 0)))
+	var items := int(reward.get("items", 0))
+	if items > 0:
+		lines.push_back("가져온 물건 %d개 · 사무실 진열장으로" % items)
+	if int(reward.get("overflow", 0)) > 0:
+		lines.push_back("진열장이 %d칸 넘쳐요 · 돌아가는 트럭에서 정리해요" % int(reward.overflow))
+	for id in reward.get("achievements", PackedStringArray()):
+		lines.push_back("도전과제 달성! %s" % TeamAchievements.title_of(str(id)))
 	return "\n".join(lines)
 
 

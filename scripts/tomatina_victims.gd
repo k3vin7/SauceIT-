@@ -3,27 +3,38 @@ extends Node3D
 ## The festival-goers already lying in the streets when the party arrives.
 ##
 ## Each has a `TomatinaVictimCorpse` for sauce and water hits. Each body can be searched once by holding
-## interact for a full second. The coins go straight into every purse
-## (`TomatinaSauceParts.grant_coins`) and the HUD flies them in one at a time,
+## interact for a full second. The cash (dollars) goes straight into every purse
+## (`TomatinaSauceParts.grant_coins`) and the HUD flies it in ten dollars at a time,
 ## so the only new state on the wire is which bodies have been searched, and
 ## that rides on the coin state (see `TomatinaSauceParts.coin_state`).
+## Now and then a body holds a luxury item instead of cash (`LuxuryItems`, 2026-12-06): it goes
+## into the searcher's item slots, or onto the ground beside the body when they are full.
 
 ## How close, flat, a player has to stand to the middle of a body to search it.
 const LOOT_REACH := 1.9
 const LOOT_BUCKET_SIZE := 4.0
 const LOOT_TIME := 1.0
-## What one body gives up: one to five coins, 19% each, and `LOOT_JACKPOT` the
-## remaining 5% of the time.
-const LOOT_COINS_MIN := 1
-const LOOT_COINS_MAX := 5
-const LOOT_JACKPOT := 10
+## What one body gives up, in dollars: $10 to $50 in tens, 19% each, and
+## `LOOT_JACKPOT` the remaining 5% of the time. The Texas fair has twelve times the
+## bodies, so each one holds less: $5 to $15 (about 32% each) or $40, after a 40%
+## chance of nothing at all (`tools/economy_sim.py`).
+const LOOT_STEPS := [10, 20, 30, 40, 50]
+const LOOT_JACKPOT := 100
+const TEXAS_FAIR_STEPS := [5, 10, 15]
+const TEXAS_FAIR_JACKPOT := 40
 const LOOT_JACKPOT_CHANCE := 0.05
 const TEXAS_FAIR_EMPTY_CHANCE := 0.40
+## `loot` gave a luxury item instead of cash.
+const ITEM_FOUND := -2
 
 var world: Node3D
 var bodies: Array[TomatinaVictimCorpse] = []
 var positions: Array[Vector3] = []
 var empty_chance := 0.0
+## The Texas fair's smaller purses (`TEXAS_FAIR_STEPS`).
+var texas_fair := false
+## Of the searches that find something, how many find a luxury item (`LuxuryItems`).
+var luxury_chance := LuxuryItems.CHANCE_TOMATINA
 var _looted := {}
 ## Bodies with something still on them after they were searched (Inés's wallet,
 ## `TomatinaLostItems`): searched again until it is found, for nothing else.
@@ -211,30 +222,37 @@ func can_loot(index: int, at: Vector3) -> bool:
 	return Vector2(offset.x, offset.z).length_squared() <= LOOT_REACH * LOOT_REACH and absf(offset.y) < 2.5
 
 
-## How many coins a body holds, given a roll in [0, 1).
-static func coins_for(roll: float, empty := 0.0) -> int:
+## How many dollars a body holds, given a roll in [0, 1).
+static func coins_for(roll: float, empty := 0.0, texas := false) -> int:
 	if roll < empty:
 		return 0
 	roll = (roll - empty) / (1.0 - empty)
 	if roll < LOOT_JACKPOT_CHANCE:
-		return LOOT_JACKPOT
-	var span := LOOT_COINS_MAX - LOOT_COINS_MIN + 1
+		return TEXAS_FAIR_JACKPOT if texas else LOOT_JACKPOT
+	var steps: Array = TEXAS_FAIR_STEPS if texas else LOOT_STEPS
 	var rest := (roll - LOOT_JACKPOT_CHANCE) / (1.0 - LOOT_JACKPOT_CHANCE)
-	return LOOT_COINS_MIN + clampi(int(rest * span), 0, span - 1)
+	return int(steps[clampi(int(rest * steps.size()), 0, steps.size() - 1)])
 
 
-## Authority only: searches body `index` and pays its coins into every purse.
-## A held body searched before gives no coins the second time: 0.
-func loot(index: int) -> int:
+## Authority only: searches body `index` for `peer` and pays its cash into every
+## purse. Returns the dollars, 0 for an empty body (a held body searched before
+## also gives nothing the second time), -1 when there is nothing to search, or
+## `ITEM_FOUND` when a luxury item came out instead (`world.give_found_item`).
+func loot(index: int, peer := 0) -> int:
 	if index < 0 or index >= positions.size():
 		return -1
 	if _looted.has(index):
 		return 0 if _held.has(index) else -1
-	var count := coins_for(_rng.randf(), empty_chance)
-	_looted[index] = count > 0
 	world._sauce_parts.dirty = true
-	if count > 0:
-		world._sauce_parts.grant_coins(count, positions[index] + Vector3.UP * 0.4)
+	if _rng.randf() < empty_chance:
+		_looted[index] = false
+		return 0
+	_looted[index] = true
+	if luxury_chance > 0.0 and _rng.randf() < luxury_chance and world.has_method("give_found_item"):
+		world.give_found_item(peer, LuxuryItems.kind_for(_rng.randf()), positions[index])
+		return ITEM_FOUND
+	var count := coins_for(_rng.randf(), 0.0, texas_fair)
+	world._sauce_parts.grant_coins(count, positions[index] + Vector3.UP * 0.4)
 	return count
 
 

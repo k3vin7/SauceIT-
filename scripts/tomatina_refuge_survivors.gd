@@ -540,14 +540,15 @@ func claim_gift(index: int) -> int:
 	if not offers_gift(index):
 		return 0
 	claimed_rooms |= 1 << people[index].room_index
-	return randi_range(10, 30)
+	# $100~300, 10달러 단위.
+	return randi_range(10, 30) * 10
 
 
 func show_gift(index: int, count: int) -> void:
 	claimed_rooms |= 1 << people[index].room_index
 	if index != _active:
 		return
-	_thanks.text = "%s  +%d원" % [people[index].person.thanks, count]
+	_thanks.text = "%s  +%s" % [people[index].person.thanks, LuxuryItems.money_text(count)]
 	_thanks.show()
 	_seconds = maxf(_seconds, 5.5)
 	_pending_thanks = true

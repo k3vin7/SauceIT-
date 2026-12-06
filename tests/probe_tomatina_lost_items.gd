@@ -2,7 +2,7 @@ extends SceneTree
 
 ## 2구간 분실물(`TomatinaLostItems`): 시장 피난처에 들어서면 이네스가 부탁하고, 그 뒤로
 ## 2구간의 안 뒤진 시체 하나에서 지갑이, 2구간에서 쓰러진 토마토에게서 가방과 열쇠가
-## 나온다. 이네스에게 돌려주면 하나에 5원과 셋째에 보너스 10원.
+## 나온다. 이네스에게 돌려주면 하나에 $50과 셋째에 보너스 $100.
 var failures: Array[String] = []
 
 
@@ -95,8 +95,8 @@ func run() -> void:
 	_stand_by_owner(world, lost, player)
 	_check(survivors.prompt(lost.owner_index).contains("물건 돌려주기"), "Inés does not offer the hand-over")
 	world.perform_context_action(player.peer_id, "lost_return", lost.owner_index)
-	_check(lost.returned == 1 and world._local.coins == coins_before + 5,
-		"one item paid %d, not 5" % (world._local.coins - coins_before))
+	_check(lost.returned == 1 and world._local.coins == coins_before + 50,
+		"one item paid %d, not $50" % (world._local.coins - coins_before))
 
 	# 가방과 열쇠: 2구간 밖에서 쓰러진 토마토는 떨어뜨리지 않는다.
 	var third_leg := TomatinaMap.at_cell(Vector2(10.9, 102.6))
@@ -154,8 +154,8 @@ func run() -> void:
 	_check(lost.return_line().begins_with("나머지도"), "the late line: %s" % lost.return_line())
 	_stand_by_owner(world, lost, player)
 	world.perform_context_action(player.peer_id, "lost_return", lost.owner_index)
-	_check(world._local.coins == coins_before + 5 + 10 + 10,
-		"all three paid %d, not 25" % (world._local.coins - coins_before))
+	_check(world._local.coins == coins_before + 50 + 100 + 100,
+		"all three paid %d, not $250" % (world._local.coins - coins_before))
 	_check(lost.returned == TomatinaLostItems.ALL, "not all three handed over")
 	_check(not world._stage_objective.text.contains("이네스"), "mission card still counts: %s" % world._stage_objective.text)
 

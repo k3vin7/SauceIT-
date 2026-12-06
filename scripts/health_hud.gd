@@ -61,12 +61,14 @@ var _slot_active := UI.box(Color("443632"), UI.ACCENT, 7)
 var _bottle_glass := UI.box(Color(0.85, 0.94, 1.0, 0.5), Color.TRANSPARENT, 5)
 
 
-## 코인이 들어오는 연출. 지갑(`world._local.coins`)이 늘어난 것을 이 화면이 스스로 알아채므로
-## 방장이든 팀원이든 똑같이 보이고, 따로 보내는 것이 없다. 늘어난 만큼을 `COIN_STEP`마다
-## 하나씩 센다: 하나에 소리 한 번, 날아오는 동전 하나. 한 번에 `RICH_AT`개 이상 들어오면 대박 연출.
+## 현금이 들어오는 연출. 지갑(`world._local.coins`, 달러)이 늘어난 것을 이 화면이 스스로
+## 알아채므로 방장이든 팀원이든 똑같이 보이고, 따로 보내는 것이 없다. 늘어난 만큼을 `COIN_STEP`마다
+## `COIN_UNIT`달러씩 센다: 한 번에 소리 한 번, 날아오는 동전 하나. 한 번에 `RICH_AT`달러 이상
+## 들어오면 대박 연출.
 const COIN_STEP := 0.08
 const COIN_FLIGHT := 0.42
-const RICH_AT := 10
+const COIN_UNIT := 10
+const RICH_AT := 100
 const RICH_TIME := 2.4
 const COIN_SOUND: AudioStream = preload("res://assets/audio/slot/win_small.wav")
 const RICH_SOUND: AudioStream = preload("res://assets/audio/slot/jackpot.wav")
@@ -147,7 +149,7 @@ func _advance_coins(delta: float) -> void:
 	_coin_step_left -= delta
 	while _coin_pending > 0 and _coin_step_left <= 0.0:
 		_coin_step_left += COIN_STEP
-		_coin_pending -= 1
+		_coin_pending -= mini(COIN_UNIT, _coin_pending)
 		_coin_flights.push_back({"origin": _coin_origin, "age": 0.0,
 			"sway": sin(float(_coin_combo) * 2.4) * 46.0})
 		var voice := _coin_voices[_coin_voice_next]
@@ -221,7 +223,7 @@ func _draw_coin_effects() -> void:
 	var fade := clampf(_rich_left / 0.5, 0.0, 1.0)
 	var pop := 1.0 + 0.35 * clampf(1.0 - age / 0.25, 0.0, 1.0)
 	var font := ThemeDB.fallback_font
-	var title := "대박! +%d 코인" % _rich_gain
+	var title := "대박! +%s" % LuxuryItems.money_text(_rich_gain)
 	var size_px := roundi(46.0 * pop)
 	var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size_px).x
 	var where := Vector2(frame.get_center().x - width * 0.5, frame.position.y + frame.size.y * 0.3)
@@ -369,7 +371,7 @@ func _draw_player() -> void:
 	draw_string(font, at, Parts.CATALOG[part][0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UI.CREAM)
 	if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
 		# 코인을 하나 셀 때마다 숫자가 잠깐 커지고 밝아진다.
-		draw_string(font, at + Vector2(215.0, 0.0), "%d 코인" % shown_coins(),
+		draw_string(font, at + Vector2(215.0, 0.0), LuxuryItems.money_text(shown_coins()),
 			HORIZONTAL_ALIGNMENT_RIGHT, HUD_WIDTH - 239.0, 14 + roundi(4.0 * _coin_pulse),
 			UI.GOLD.lerp(Color.WHITE, _coin_pulse * 0.7))
 
