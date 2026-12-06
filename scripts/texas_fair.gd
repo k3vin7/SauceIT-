@@ -71,6 +71,7 @@ var guest_slots := 0
 var _sector_art: Node3D
 var _overview_districts: Array[Node3D] = []
 var _sector_entries: Node3D
+var _refuge_doors: StaticBody3D
 var _livestock: Node3D
 var _meadow_root: Node3D
 var _curbs := CURBS.new()
@@ -162,6 +163,7 @@ func build() -> void:
 	_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0)
 	_build_gate()
 	if stream_sectors:
+		_build_refuge_doors()
 		_activate_sector()
 	else:
 		_build_boundary()
@@ -287,11 +289,37 @@ func sector_door_near(at: Vector3) -> int:
 	if not stream_sectors:
 		return -1
 	if active_sector > 0:
-		return 0 if at.distance_to(SECTORS.door(active_sector, 0)) < SECTORS.REACH else -1
+		return 0 if SECTORS.can_use_door(active_sector, 0, at) else -1
 	for id in range(1, SECTORS.NAMES.size()):
-		if at.distance_to(SECTORS.door(0, id)) < SECTORS.REACH:
+		if SECTORS.can_use_door(0, id, at):
 			return id
 	return -1
+
+
+func _build_refuge_doors() -> void:
+	_refuge_doors = StaticBody3D.new()
+	_refuge_doors.name = "RefugeDoors"
+	add_child(_refuge_doors)
+	var wall_color := Color("#a89472")
+	var rear := SECTORS.REAR_WALL_Z
+	# Split the rear opening between its two doorways. The front arcade
+	# keeps its central passage from the fair's main entrance.
+	_box(_refuge_doors, Vector3(0, 7.32, rear), Vector3(13, 7.16, .82), wall_color, true)
+	_box(_refuge_doors, Vector3(0, 1.89, rear), Vector3(2.3, 3.78, .82), wall_color, true)
+	for side in [-1.0, 1.0]:
+		_box(_refuge_doors, Vector3(side * 6.02, 1.89, rear), Vector3(.96, 3.78, .82), wall_color, true)
+	for id in range(1, SECTORS.NAMES.size()):
+		var frame := SECTORS.door(0, id)
+		for x in [-1.99, 1.99]:
+			_box(_refuge_doors, frame + Vector3(x, 1.89, 0), Vector3(.42, 3.78, .82), wall_color, true)
+		_box(_refuge_doors, frame + Vector3(0, 3.56, 0), Vector3(SECTORS.FRAME_WIDTH, .44, .82), wall_color, true)
+		_box(_refuge_doors, frame + Vector3(0, 1.67, 0), Vector3(3.56, 3.34, .18), Color("#444038"), true)
+		if id == 4:
+			var lock := Node3D.new()
+			lock.name = "FinalSectorLock"
+			_refuge_doors.add_child(lock)
+			lock.position = frame
+			_box(lock, Vector3(0, 1.52, 0), Vector3(3.58, 3.04, .31), Color("#5d443e"))
 
 
 func _build_sector_entries() -> void:
@@ -299,28 +327,10 @@ func _build_sector_entries() -> void:
 	_sector_entries.name = "SectorEntrances"
 	add_child(_sector_entries)
 	_portal_labels.clear()
-	if active_sector == 0:
-		var rear_wall := StaticBody3D.new()
-		rear_wall.name = "ClosedRearPassage"
-		_sector_entries.add_child(rear_wall)
-		_box(rear_wall, Vector3(0, 5.45, 67), Vector3(13, 10.9, .8), Color("#a89472"), true)
 	for id: int in [1, 2, 3, 4] if active_sector == 0 else [0]:
-		var portal := StaticBody3D.new()
-		portal.name = "SectorDoor%d" % id
-		portal.position = SECTORS.door(active_sector, id)
 		var inward := SECTORS.inside(active_sector, id)
-		portal.rotation.y = atan2(inward.x, inward.z)
-		_sector_entries.add_child(portal)
-		for x in [-2.5, 2.5]:
-			_box(portal, Vector3(x, 1.8, 0), Vector3(.44, 3.6, .66), Color("#706b58"), true)
-		_box(portal, Vector3(0, 3.56, 0), Vector3(5.45, .45, .72), Color("#706b58"), true)
-		_box(portal, Vector3(0, 1.68, -.31), Vector3(4.62, 3.35, .08), Color("#252724"))
-		if id == 4:
-			var barrier := StaticBody3D.new()
-			barrier.name = "FinalSectorLock"
-			portal.add_child(barrier)
-			_box(barrier, Vector3(0, 1.52, 0), Vector3(4.65, 3.04, .34), Color("#5d443e"), true)
-		var label := _add_sign(SECTORS.NAMES[id], portal.to_global(Vector3(0, 4.5, .52)), .94, portal.rotation_degrees.y)
+		var at := to_global(SECTORS.door(active_sector, id) + inward * .46 + Vector3.UP * 4.25)
+		var label := _add_sign(SECTORS.NAMES[id], at, .62, rad_to_deg(atan2(inward.x, inward.z)))
 		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		label.reparent(_sector_entries)
 		_portal_labels.append(label)
@@ -330,11 +340,13 @@ func _build_sector_entries() -> void:
 
 
 func _refresh_sector_lock() -> void:
-	if not stream_sectors or active_sector != 0 or _portal_labels.size() != 4:
+	if not is_instance_valid(_refuge_doors):
 		return
 	var unlocked := missions == ALL_MISSIONS
-	var barrier := _sector_entries.get_node("SectorDoor4/FinalSectorLock") as Node3D
-	_set_scene_piece_active(barrier, not unlocked)
+	var lock := _refuge_doors.get_node("FinalSectorLock") as Node3D
+	lock.visible = not unlocked
+	if active_sector != 0 or _portal_labels.size() != 4:
+		return
 	_portal_labels[3].text = SECTORS.NAMES[4] + ("" if unlocked else "\n잠김 · 1~3구역 완료 보고 필요")
 	_portal_labels[3].modulate = Color("#e5edba") if unlocked else Color("#ffbf99")
 

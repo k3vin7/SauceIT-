@@ -3,13 +3,14 @@ extends RefCounted
 const SCENES := "res://assets/props/Stage3_TexasFair/Sectors/"
 const NAMES := ["중앙 대피소", "1구역 · 에스플러네이드", "2구역 · 가축관",
 	"3구역 · 미드웨이", "4구역 · 코튼 볼"]
-const HUB_DOORS := [Vector3.ZERO, Vector3(-36, 0, 99), Vector3(-26, 0, 71),
-	Vector3(36, 0, 99), Vector3(26, 0, 71)]
-const HUB_INSIDE := [Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT, Vector3.BACK]
-const FIELD_DOORS := [Vector3.ZERO, Vector3(-75, 0, 127), Vector3(-44, 0, 39),
-	Vector3(74, 0, 131), Vector3(61, 0, 58)]
-const FIELD_INSIDE := [Vector3.ZERO, Vector3.LEFT, Vector3(-0.45, 0, -0.89),
-	Vector3.RIGHT, Vector3(0.71, 0, -0.71)]
+const FRONT_WALL_Z := 115.0
+const REAR_WALL_Z := 67.0
+# Each route meets the same plane from the building and from the field.
+const DOORS := [Vector3.ZERO, Vector3(-4.2, 0, FRONT_WALL_Z), Vector3(-3.35, 0, REAR_WALL_Z),
+	Vector3(4.2, 0, FRONT_WALL_Z), Vector3(3.35, 0, REAR_WALL_Z)]
+const HUB_INSIDE := [Vector3.ZERO, Vector3.FORWARD, Vector3.BACK, Vector3.FORWARD, Vector3.BACK]
+const FRAME_WIDTH := 4.4
+const ARRIVAL_DEPTH := 2.6
 const REACH := 5.0
 const PARTY_REACH := 20.0
 
@@ -30,14 +31,24 @@ static func at_position(at: Vector3) -> int:
 
 
 static func door(sector: int, other: int) -> Vector3:
-	return HUB_DOORS[other] if sector == 0 else FIELD_DOORS[sector]
+	return DOORS[other if sector == 0 else sector]
 
 
 static func inside(sector: int, other: int) -> Vector3:
-	return HUB_INSIDE[other] if sector == 0 else FIELD_INSIDE[sector]
+	return HUB_INSIDE[other] if sector == 0 else -HUB_INSIDE[sector]
 
 
 static func arrival(sector: int, other: int, slot: int) -> Vector3:
-	var direction := inside(sector, other).normalized()
+	var direction := inside(sector, other)
 	var tangent := direction.cross(Vector3.UP)
-	return door(sector, other) + direction * (7.0 + (slot / 2) * 2.4) 		+ tangent * (-1.2 if slot % 2 == 0 else 1.2) + Vector3.UP * MayoPlayer.CAPSULE_HEIGHT * 0.5
+	const LANES := [0.0, -1.35, 1.35, 0.0]
+	var row := -1.35 if slot % 4 == 3 else 0.0
+	return door(sector, other) + direction * (ARRIVAL_DEPTH + row) + tangent * LANES[slot % 4] \
+		+ Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * 0.5 + 0.08)
+
+
+static func can_use_door(sector: int, other: int, at: Vector3) -> bool:
+	var offset := at - door(sector, other)
+	var direction := inside(sector, other)
+	return offset.length_squared() < REACH * REACH and offset.dot(direction) >= -0.05 \
+		and absf(offset.dot(direction.cross(Vector3.UP))) <= FRAME_WIDTH * 0.5

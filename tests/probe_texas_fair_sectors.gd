@@ -48,7 +48,7 @@ func _exercise_quests() -> void:
 	var guest_slot := -1
 	var player: MayoPlayer = world._local.player
 	player.set_physics_process(false)
-	player.global_position = Sectors.door(0, 4) + Vector3.UP
+	player.global_position = Sectors.arrival(0, 4, 0)
 	world.perform_context_action(1, "fair_sector", 4)
 	_check(world._fair_pending_sector < 0 and fair.active_sector == 0, "Cotton Bowl was unlocked too early")
 	await _check_garden_fence(world)
@@ -94,7 +94,7 @@ func _exercise_quests() -> void:
 				and world._victims.is_looted(guest_slot), "Guest paint or loot was lost on revisit")
 			if not await _travel(world, 0):
 				return
-	var lock: Node3D = fair._sector_entries.get_node("SectorDoor4/FinalSectorLock")
+	var lock: Node3D = fair._refuge_doors.get_node("FinalSectorLock")
 	_check(not lock.visible, "Cotton Bowl door remained locked after all three reports")
 	if await _travel(world, 4):
 		await _check_garden_fence(world)
@@ -193,12 +193,33 @@ func _interact(world, target: int) -> void:
 func _travel(world, sector: int) -> bool:
 	var fair: Fair = world._texas_fair
 	var player: MayoPlayer = world._local.player
-	player.global_position = Sectors.door(fair.active_sector, sector) + Vector3.UP
+	var from := fair.active_sector
+	var door := Sectors.door(from, sector)
+	var facing := Sectors.inside(sector, from)
+	var doors := fair._refuge_doors
+	_check(door.is_equal_approx(Sectors.door(sector, from))
+		and facing.is_equal_approx(-Sectors.inside(from, sector)),
+		"The two sides of a door must share one threshold and face opposite ways")
+	player.global_position = Sectors.arrival(from, sector, 0)
+	_check(fair.sector_door_near(player.global_position) == sector,
+		"The door cannot be used from its approach")
 	world.perform_context_action(1, "fair_sector", sector)
 	var arrived := await _until(func(): return fair.active_sector == sector and world._fair_pending_sector < 0, 240)
 	_check(arrived, "Did not arrive in sector %d" % sector)
 	if arrived:
 		_check_overview(fair)
+		_check(doors == fair._refuge_doors, "The shared doors were replaced on transition")
+		for slot in 4:
+			var position := Sectors.arrival(sector, from, slot)
+			_check(GardenFence.contains(sector, position) and fair.sector_door_near(position) == from,
+				"Arrival slot %d is outside the playable side of the matching door" % slot)
+			var pose := Transform3D(Basis.IDENTITY, position)
+			_check(not player.test_move(pose, facing * .7),
+				"Arrival slot %d is blocked in sector %d" % [slot, sector])
+		var arrival := player.global_position - door
+		_check(arrival.dot(facing) > 0.0
+			and (-player.global_basis.z).dot(facing) > .99,
+			"The player did not arrive facing away from the same threshold")
 	return arrived
 
 
@@ -228,10 +249,9 @@ func _exercise_network() -> void:
 			and client_world._net.debug_state_packets > 0, 720):
 		_check(false, "Peers did not join")
 		return
-	var door: Vector3 = Sectors.door(0, 2)
 	for id in server_world._shooters:
 		var player: MayoPlayer = server_world._shooters[id].player
-		player.global_position = door + Vector3(float(id != 1) * 1.6, 1.29, 0)
+		player.global_position = Sectors.arrival(0, 2, int(id != 1))
 	await physics_frame
 	server_world.perform_context_action(1, "fair_sector", 2)
 	var arrived := await _until(func(): return server_world._texas_fair.active_sector == 2 \
@@ -242,10 +262,9 @@ func _exercise_network() -> void:
 		client_world._texas_fair.active_sector, client_world._fair_pending_sector])
 	if not arrived:
 		return
-	var return_door := Sectors.door(2, 0)
 	for id in server_world._shooters:
 		var player: MayoPlayer = server_world._shooters[id].player
-		player.global_position = return_door + Vector3(float(id != 1) * 1.6, 1.29, 0)
+		player.global_position = Sectors.arrival(2, 0, int(id != 1))
 	await physics_frame
 	client_world._net.request_context_action("fair_sector", 0)
 	_check(await _until(func(): return server_world._texas_fair.active_sector == 0 \

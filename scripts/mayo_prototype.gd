@@ -14183,6 +14183,7 @@ func receive_fair_sector_finish(ticket: int, loaded: bool) -> void:
 			player.reset_physics_interpolation()
 			var inward := FairSectors.inside(target, previous)
 			shooter.aim_yaw = atan2(-inward.x, -inward.z)
+			shooter.aim_pitch = 0.0
 			player.rotation.y = shooter.aim_yaw
 		_update_camera()
 		_update_stage_objective()
