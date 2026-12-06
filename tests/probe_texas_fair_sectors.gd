@@ -35,6 +35,10 @@ func _exercise_quests() -> void:
 	var fair: Fair = world._texas_fair
 	_check(fair != null and fair.active_sector == 0 and fair._portal_labels.size() == 4,
 		"Expected four exits inside the shelter")
+	for first in range(1, Sectors.NAMES.size()):
+		for second in range(first + 1, Sectors.NAMES.size()):
+			_check(Sectors.door(0, first).distance_to(Sectors.door(0, second)) > 12.0,
+				"District doors share the same entrance bay")
 	_check(not ResourceLoader.has_cached(Fair.ART_PATH), "The full fair asset was loaded in sector mode")
 	_check_overview(fair)
 	var overview := fair.get_node("FairOverview")
@@ -94,7 +98,7 @@ func _exercise_quests() -> void:
 				and world._victims.is_looted(guest_slot), "Guest paint or loot was lost on revisit")
 			if not await _travel(world, 0):
 				return
-	var lock: Node3D = fair._refuge_doors.get_node("FinalSectorLock")
+	var lock: Node3D = fair._refuge_doors.find_child("FinalSectorLock", true, false)
 	_check(not lock.visible, "Cotton Bowl door remained locked after all three reports")
 	if await _travel(world, 4):
 		await _check_garden_fence(world)

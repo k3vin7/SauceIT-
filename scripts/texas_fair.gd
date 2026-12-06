@@ -302,24 +302,23 @@ func _build_refuge_doors() -> void:
 	add_child(_refuge_doors)
 	var wall_color := Color("#a89472")
 	var rear := SECTORS.REAR_WALL_Z
-	# Split the rear opening between its two doorways. The front arcade
-	# keeps its central passage from the fair's main entrance.
-	_box(_refuge_doors, Vector3(0, 7.32, rear), Vector3(13, 7.16, .82), wall_color, true)
-	_box(_refuge_doors, Vector3(0, 1.89, rear), Vector3(2.3, 3.78, .82), wall_color, true)
-	for side in [-1.0, 1.0]:
-		_box(_refuge_doors, Vector3(side * 6.02, 1.89, rear), Vector3(.96, 3.78, .82), wall_color, true)
+	# Close the rear arcade while leaving the main entrance arcade open.
+	_box(_refuge_doors, Vector3(0, 5.45, rear), Vector3(13, 10.9, .82), wall_color, true)
 	for id in range(1, SECTORS.NAMES.size()):
-		var frame := SECTORS.door(0, id)
+		var frame := Node3D.new()
+		_refuge_doors.add_child(frame)
+		frame.position = SECTORS.door(0, id)
+		var inward := SECTORS.inside(0, id)
+		frame.rotation.y = atan2(inward.x, inward.z)
 		for x in [-1.99, 1.99]:
-			_box(_refuge_doors, frame + Vector3(x, 1.89, 0), Vector3(.42, 3.78, .82), wall_color, true)
-		_box(_refuge_doors, frame + Vector3(0, 3.56, 0), Vector3(SECTORS.FRAME_WIDTH, .44, .82), wall_color, true)
-		_box(_refuge_doors, frame + Vector3(0, 1.67, 0), Vector3(3.56, 3.34, .18), Color("#444038"), true)
+			_box(frame, Vector3(x, 1.89, 0), Vector3(.42, 3.78, 1.22), wall_color)
+		_box(frame, Vector3(0, 3.56, 0), Vector3(SECTORS.FRAME_WIDTH, .44, 1.22), wall_color)
+		_box(frame, Vector3(0, 1.67, 0), Vector3(3.56, 3.34, 1.04), Color("#444038"))
 		if id == 4:
 			var lock := Node3D.new()
 			lock.name = "FinalSectorLock"
-			_refuge_doors.add_child(lock)
-			lock.position = frame
-			_box(lock, Vector3(0, 1.52, 0), Vector3(3.58, 3.04, .31), Color("#5d443e"))
+			frame.add_child(lock)
+			_box(lock, Vector3(0, 1.52, 0), Vector3(3.58, 3.04, 1.12), Color("#5d443e"))
 
 
 func _build_sector_entries() -> void:
@@ -343,7 +342,7 @@ func _refresh_sector_lock() -> void:
 	if not is_instance_valid(_refuge_doors):
 		return
 	var unlocked := missions == ALL_MISSIONS
-	var lock := _refuge_doors.get_node("FinalSectorLock") as Node3D
+	var lock := _refuge_doors.find_child("FinalSectorLock", true, false) as Node3D
 	lock.visible = not unlocked
 	if active_sector != 0 or _portal_labels.size() != 4:
 		return

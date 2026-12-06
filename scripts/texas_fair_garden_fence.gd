@@ -25,12 +25,12 @@ const OUTLINES := [
 		Vector2(-492, -158), Vector2(-670, -166), Vector2(-688, -46), Vector2(-682, 325),
 		Vector2(-311, 324), Vector2(-305, 165), Vector2(-256, 151), Vector2(-207, 177),
 		Vector2(-136, 174), Vector2(-66, 155),
-		Vector2(-1.85, 145), Vector2(-1.85, SECTORS.FRONT_WALL_Z),
-		Vector2(-40, SECTORS.FRONT_WALL_Z), Vector2(-66, SECTORS.FRONT_WALL_Z),
+		Vector2(-54, 151), Vector2(-49, 115), Vector2(-SECTORS.SIDE_WALL_X, 111),
+		Vector2(-SECTORS.SIDE_WALL_X, 79), Vector2(-54, 82),
 	],
 	[
-		Vector2(-23, 48), Vector2(-1.1, 52), Vector2(-1.1, SECTORS.REAR_WALL_Z),
-		Vector2(-10, SECTORS.REAR_WALL_Z), Vector2(-26, 63), Vector2(-41, 57),
+		Vector2(-23, 48), Vector2(-10, 52), Vector2(-10, SECTORS.REAR_WALL_Z),
+		Vector2(-32, SECTORS.REAR_WALL_Z), Vector2(-43, 57),
 		Vector2(-57, 50), Vector2(-83, 12), Vector2(-118, -22),
 		Vector2(-168, -47), Vector2(-227, -75), Vector2(-258, -137), Vector2(-377, -143),
 		Vector2(-542, -145), Vector2(-545, -480), Vector2(-68, -480), Vector2(-67, -147),
@@ -45,8 +45,8 @@ const OUTLINES := [
 		Vector2(718, 380), Vector2(676, 411), Vector2(540, 417), Vector2(493, 368),
 		Vector2(407, 350), Vector2(348, 329), Vector2(307, 252), Vector2(309, 192),
 		Vector2(281, 148), Vector2(225, 181), Vector2(141, 185), Vector2(64, 155),
-		Vector2(1.85, 145), Vector2(1.85, SECTORS.FRONT_WALL_Z),
-		Vector2(40, SECTORS.FRONT_WALL_Z), Vector2(64, SECTORS.FRONT_WALL_Z),
+		Vector2(53, 146), Vector2(49, 115), Vector2(SECTORS.SIDE_WALL_X, 111),
+		Vector2(SECTORS.SIDE_WALL_X, 79), Vector2(53, 82),
 	],
 	[
 		Vector2(39, 50), Vector2(64, 75), Vector2(120, 43), Vector2(173, 6),
@@ -56,8 +56,8 @@ const OUTLINES := [
 		Vector2(299, -439), Vector2(248, -400), Vector2(222, -335), Vector2(227, -261),
 		Vector2(250, -206), Vector2(280, -176), Vector2(280, -147), Vector2(245, -114),
 		Vector2(188, -84), Vector2(128, -48), Vector2(73, -5),
-		Vector2(44, 22), Vector2(11, 41), Vector2(1.1, 51),
-		Vector2(1.1, SECTORS.REAR_WALL_Z), Vector2(11, SECTORS.REAR_WALL_Z), Vector2(18, 58),
+		Vector2(44, 22), Vector2(12, 41), Vector2(12, SECTORS.REAR_WALL_Z),
+		Vector2(32, SECTORS.REAR_WALL_Z),
 	],
 ]
 
@@ -101,8 +101,9 @@ static func build(parent: Node3D, sector: int) -> void:
 		boundary.add_child(wall)
 
 		# The refuge facade supplies the visible boundary on these edges.
-		if maxf(absf(start.x), absf(finish.x)) <= 40.0 and start.y == finish.y \
-				and start.y in [SECTORS.FRONT_WALL_Z, SECTORS.REAR_WALL_Z]:
+		var rear_wall := start.y == SECTORS.REAR_WALL_Z and finish.y == start.y
+		var side_wall := absf(start.x) == SECTORS.SIDE_WALL_X and finish.x == start.x
+		if rear_wall or side_wall:
 			continue
 		var panels := maxi(1, roundi(length / PANEL_LENGTH))
 		var spacing := length / panels
