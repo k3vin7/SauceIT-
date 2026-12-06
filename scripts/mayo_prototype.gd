@@ -5633,7 +5633,9 @@ func warm_stage_materials() -> void:
 		sample.material_overlay = _enemies[0].contamination._visual_overlay
 		sample.position = Vector3(0.5, -0.51, 0.0)
 		warmup.add_child(sample)
-	if not practice_range:
+	if is_instance_valid(_texas_encounters):
+		_texas_encounters.add_spawn_warmup(warmup)
+	elif not practice_range:
 		var boss := PressKing.make_visual()
 		if boss != null:
 			boss.scale *= 0.12
@@ -5642,6 +5644,11 @@ func warm_stage_materials() -> void:
 	if map_kind == MapKind.TOMATINA:
 		_warm_hose_materials(warmup)
 		warmup.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		await RenderingServer.frame_post_draw
+	elif is_instance_valid(_texas_encounters):
+		warmup.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		# The emitter needs one update before its first visible particles.
+		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 	else:
 		warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -7073,7 +7080,9 @@ func tutorial_add_enemy(kind: int, at: Vector3) -> int:
 			return -1
 		_register_enemy(fair_enemy)
 		fair_enemy.show_sight_rings = show_enemy_sight
-		rescale_enemies()
+		if _is_authority() and fair_enemy.grade == MayoEnemy.Grade.HEAVY:
+			fair_enemy.max_health = heavy_health_for(fair_enemy.solo_health, party_size())
+			fair_enemy.health = fair_enemy.max_health
 		return _enemies.size() - 1
 	if TexasFairEncounters.is_fair_kind(kind):
 		return -1
@@ -9236,6 +9245,12 @@ func _update_mustard_field() -> void:
 			if map_kind == MapKind.TEXAS_FAIR:
 				contact.y -= MayoPlayer.CAPSULE_HEIGHT * 0.5
 			player.in_mustard = _floor.is_slowing_at(contact)
+	if is_instance_valid(_texas_encounters):
+		for index in _texas_encounters.active_enemies:
+			var enemy := _enemies[index]
+			if enemy.is_alive():
+				enemy.in_mustard = _floor.is_slowing_at(enemy.global_position)
+		return
 	if map_kind == MapKind.TOMATINA:
 		# Query enemy footing when it is about to move. Resting grunts have
 		# no movement to slow, and recheck the surface on their first tick back.

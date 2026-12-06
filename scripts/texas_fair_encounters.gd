@@ -22,6 +22,7 @@ const FOOTPRINT_FILL: Array[Color] = [Color("f85f252c"), Color("fb4a3770"), Colo
 const FOOTPRINT_EDGE: Array[Color] = [Color("ffd681"), Color("fff2cf"), Color("a4fff1")]
 const OPEN_TIME := 0.6
 const ALIVE_LIMIT := 38
+const SPAWNS_PER_FRAME := 2
 const ROUTE_REACH := 29.0
 const RETIRE_DISTANCE := 170.0
 # Coordinates are the authored service points rounded to the nearest metre.
@@ -107,6 +108,9 @@ var _footprint_material: StandardMaterial3D
 var _poofs: TomatinaSpawner
 var _boss: MayoEnemy
 var _clock := 0.0
+var _spawn_frame := -1
+var _spawns_left := SPAWNS_PER_FRAME
+var _warning_ring: TorusMesh
 var _check_at := 0.0
 var _serial_alive: Array[MayoEnemy] = []
 var _site_progress: Dictionary[String, Vector2i] = {}
@@ -305,6 +309,7 @@ func reset() -> void:
 	_serial_alive.clear()
 	_boss = null
 	_clock = 0.0
+	_spawn_frame = -1
 	_check_at = 0.0
 	_stall_ready_at = 0.0
 	for stall in _stalls:
@@ -372,11 +377,18 @@ func targets_for(enemy: MayoEnemy, targets: Array) -> Array:
 func advance(delta: float, targets: Array) -> void:
 	_clock += delta
 	_advance_hazards(targets)
-	for i in range(_queued.size()-1, -1, -1):
+	var frame := Engine.get_process_frames()
+	if frame != _spawn_frame:
+		_spawn_frame = frame
+		_spawns_left = SPAWNS_PER_FRAME
+	for i in range(_queued.size() - 1, -1, -1):
+		if _spawns_left <= 0:
+			break
 		var order := _queued[i]
 		if not _active_sector(int(order.sector)) or float(order.due) > _clock:
 			continue
 		_queued.remove_at(i)
+		_spawns_left -= 1
 		world.tutorial_spawn_enemy(order.kind, order.at)
 	if _clock < _check_at:
 		return
@@ -820,19 +832,34 @@ func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> voi
 		tick.tween_callback(shot.queue_free)
 		return
 	var radius := maxf(direction.length(), 0.66)
-	var ring := TorusMesh.new()
-	ring.inner_radius = radius * .94
-	ring.outer_radius = radius
-	ring.rings = 24
-	ring.ring_segments = 8
-	var sign := MeshInstance3D.new()
-	sign.mesh = ring
-	sign.material_override = _effect_material(Color("ffe179"))
-	sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sign := _make_warning_ring()
 	add_child(sign)
 	sign.global_position = at + Vector3.UP * .06
-	sign.scale.y = .12
+	sign.scale = Vector3(radius, radius * .12, radius)
 	get_tree().create_timer(duration).timeout.connect(sign.queue_free)
+
+
+func _make_warning_ring() -> MeshInstance3D:
+	if _warning_ring == null:
+		_warning_ring = TorusMesh.new()
+		_warning_ring.inner_radius = .94
+		_warning_ring.outer_radius = 1.0
+		_warning_ring.rings = 24
+		_warning_ring.ring_segments = 8
+		_warning_ring.material = _effect_material(Color("ffe179"))
+	var sign := MeshInstance3D.new()
+	sign.mesh = _warning_ring
+	sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return sign
+
+
+func add_spawn_warmup(viewport: SubViewport) -> void:
+	var ring := _make_warning_ring()
+	ring.scale = Vector3(.21, .025, .21)
+	ring.rotation.x = PI * .4
+	ring.position = Vector3(-.7, .1, 0)
+	viewport.add_child(ring)
+	_poofs.warm_poofs(viewport)
 
 
 func _show_footprint(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:

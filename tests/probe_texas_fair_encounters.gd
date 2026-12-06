@@ -47,6 +47,8 @@ func run() -> void:
 	ok = density_ok and ok
 	var stalls_ok := await check_stall_ambushes(world, fair, encounters, player)
 	ok = stalls_ok and ok
+	var queue_ok := await check_spawn_budget(world, encounters)
+	ok = queue_ok and ok
 	var roster_indices: Array[int] = []
 	for role in Encounters.Enemy.ROSTER.size():
 		var index: int = world.tutorial_spawn_enemy(Encounters.FIRST_KIND + role,
@@ -83,6 +85,31 @@ func run() -> void:
 	print("Texas Fair encounter smoke test: ", "PASS" if ok else "FAIL")
 	world.free()
 	quit(0 if ok else 1)
+
+
+func check_spawn_budget(world, encounters) -> bool:
+	var saved_queue: Array = encounters._queued.duplicate()
+	var saved_check: float = encounters._check_at
+	encounters._queued.clear()
+	encounters._check_at = INF
+	await process_frame
+	var count: int = world.enemy_count()
+	var budget := Encounters.SPAWNS_PER_FRAME
+	for i in budget + 1:
+		encounters._queue_spawn(Encounters.R.PICKLE_CHIP, Vector3(i * 4.0, .04, 398.0), 0.0)
+	encounters.advance(0.0, [])
+	encounters.advance(0.0, [])
+	var ok := check(world.enemy_count() == count + budget and encounters._queued.size() == 1,
+		"Catch-up physics ticks used more than one frame's spawn budget")
+	await process_frame
+	encounters.advance(0.0, [])
+	ok = check(world.enemy_count() == count + budget + 1 and encounters._queued.is_empty(),
+		"The following frame did not drain the remaining spawn") and ok
+	for index in range(count, world.enemy_count()):
+		world.retire_tomatina_enemy(index)
+	encounters._queued.assign(saved_queue)
+	encounters._check_at = saved_check
+	return ok
 
 
 func check_defeats(world, encounters, indices: Array[int]) -> bool:
