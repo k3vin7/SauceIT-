@@ -3,12 +3,12 @@ extends RefCounted
 const SCENES := "res://assets/props/Stage3_TexasFair/Sectors/"
 const NAMES := ["중앙 대피소", "1구역 · 에스플러네이드", "2구역 · 가축관",
 	"3구역 · 미드웨이", "4구역 · 코튼 볼"]
-const SIDE_WALL_X := 40.0
-const SIDE_DOOR_Z := 91.0
-const REAR_WALL_Z := 67.0
-# Each route meets the same plane from the building and from the field.
-const DOORS := [Vector3.ZERO, Vector3(-SIDE_WALL_X, 0, SIDE_DOOR_Z), Vector3(-22, 0, REAR_WALL_Z),
-	Vector3(SIDE_WALL_X, 0, SIDE_DOOR_Z), Vector3(22, 0, REAR_WALL_Z)]
+const WEST_GATE_X := -75.0
+const EAST_GATE_X := 70.0
+const NORTH_GATE_Z := 48.0
+# The same freestanding gate and threshold are visible from both sectors.
+const DOORS := [Vector3.ZERO, Vector3(WEST_GATE_X, 0, 126), Vector3(-37, 0, NORTH_GATE_Z),
+	Vector3(EAST_GATE_X, 0, 130), Vector3(44, 0, NORTH_GATE_Z)]
 const HUB_INSIDE := [Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT, Vector3.BACK]
 const FRAME_WIDTH := 4.4
 const ARRIVAL_DEPTH := 2.6

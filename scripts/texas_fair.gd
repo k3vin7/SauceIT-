@@ -301,7 +301,7 @@ func _build_refuge_doors() -> void:
 	_refuge_doors.name = "RefugeDoors"
 	add_child(_refuge_doors)
 	var wall_color := Color("#a89472")
-	var rear := SECTORS.REAR_WALL_Z
+	var rear := 67.0
 	# Close the rear arcade while leaving the main entrance arcade open.
 	_box(_refuge_doors, Vector3(0, 5.45, rear), Vector3(13, 10.9, .82), wall_color, true)
 	for id in range(1, SECTORS.NAMES.size()):
@@ -328,7 +328,7 @@ func _build_sector_entries() -> void:
 	_portal_labels.clear()
 	for id: int in [1, 2, 3, 4] if active_sector == 0 else [0]:
 		var inward := SECTORS.inside(active_sector, id)
-		var at := to_global(SECTORS.door(active_sector, id) + inward * .46 + Vector3.UP * 4.25)
+		var at := to_global(SECTORS.door(active_sector, id) + inward * .72 + Vector3.UP * 4.25)
 		var label := _add_sign(SECTORS.NAMES[id], at, .62, rad_to_deg(atan2(inward.x, inward.z)))
 		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		label.reparent(_sector_entries)

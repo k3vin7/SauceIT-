@@ -36,6 +36,8 @@ func _exercise_quests() -> void:
 	_check(fair != null and fair.active_sector == 0 and fair._portal_labels.size() == 4,
 		"Expected four exits inside the shelter")
 	for first in range(1, Sectors.NAMES.size()):
+		_check(not Fair.REFUGE_INTERIOR.grow(12).has_point(Sectors.door(0, first)),
+			"District gate is attached to the shelter")
 		for second in range(first + 1, Sectors.NAMES.size()):
 			_check(Sectors.door(0, first).distance_to(Sectors.door(0, second)) > 12.0,
 				"District doors share the same entrance bay")
