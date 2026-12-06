@@ -7,8 +7,10 @@ import os
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SOURCE_SECTIONS = ("", "_Dressing", "_SideSpaces", "_Aftermath")
+SHARED_LANDMARKS = {"Refuge", "Entrance", "BigTex", "BigTexPlaza", "EntranceFlagSupports",
+                    "EntrancePennants", "FoodStreetArch", "FoodStreetLights"}
 SHARED = {"ParkHorizon", "ParkGround__Wide", "Walk_ParkGround", "PaintGroundSurface",
-          "PaintWalk_CottonBowlBowl"}
+          "PaintWalk_CottonBowlBowl"} | SHARED_LANDMARKS
 PREFIXES = (
     ("Entrance", "MainGate", "BigTex", "Refuge", "FoodStreet", "EntryLoading"),
     ("Esplanade", "Water", "Exhibit", "WestApproach", "WestPromenade"),

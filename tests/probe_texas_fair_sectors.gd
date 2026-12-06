@@ -4,6 +4,7 @@ const Sectors := preload("res://scripts/texas_fair_sectors.gd")
 const Fair := preload("res://scripts/texas_fair.gd")
 const GardenFence := preload("res://scripts/texas_fair_garden_fence.gd")
 const SECTOR_PORT := 24805
+const SHARED_LANDMARKS := [&"Refuge", &"Entrance", &"BigTex", &"BigTexPlaza", &"FoodStreetArch"]
 
 
 func _make_world(view_name: String, world_name: String):
@@ -202,6 +203,12 @@ func _travel(world, sector: int) -> bool:
 
 
 func _check_overview(fair: Fair) -> void:
+	for landmark in SHARED_LANDMARKS:
+		var shared_mesh := fair.art.get_node_or_null(NodePath(String(landmark))) as MeshInstance3D
+		_check(is_instance_valid(shared_mesh) and shared_mesh.is_visible_in_tree(),
+			"Landmark %s disappeared while visiting sector %d" % [landmark, fair.active_sector])
+		_check(fair._sector_art.find_child(landmark, true, false) == null,
+			"Landmark %s is duplicated in the active district" % landmark)
 	_check(fair._overview_districts.size() == Sectors.NAMES.size(), "Missing baked district scenery")
 	for sector in fair._overview_districts.size():
 		var district := fair._overview_districts[sector]

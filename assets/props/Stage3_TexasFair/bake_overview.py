@@ -9,7 +9,7 @@ import zlib
 
 import numpy as np
 
-from export_sectors import ROOT, Sector, source_scene
+from export_sectors import ROOT, SHARED_LANDMARKS, Sector, source_scene
 
 
 DIRECTORY = os.path.join(ROOT, "Sectors")
@@ -57,10 +57,12 @@ def simplify(points, triangles, step):
     return points[first][welded[selected]], selected
 
 
-def district_geometry(sector):
-    model, binary = source_scene(os.path.join(DIRECTORY, f"Sector{sector}.glb"))
+def scene_geometry(name, include=None):
+    model, binary = source_scene(os.path.join(DIRECTORY, name + ".glb"))
     for node in model["nodes"]:
         name = node["name"]
+        if include is not None and name not in include:
+            continue
         if "mesh" not in node or name.startswith(("Walk_", "Solid_", "Paint", "GrassBlades_", "FairGuest_")):
             continue
         if "Aftermath" in name:
@@ -167,9 +169,11 @@ def bake():
     asset = Sector("FairOverview")
     asset.document["materials"].append({"name": "FairOverviewPalette"})
     depth = np.zeros(SHADOW_SIZE[::-1], dtype=np.float32)
+    for faces, _ in scene_geometry("Shared", SHARED_LANDMARKS):
+        bake_depth(depth, faces)
     roots = []
     for sector in range(5):
-        parts = list(district_geometry(sector))
+        parts = list(scene_geometry(f"Sector{sector}"))
         faces = np.concatenate([part[0] for part in parts])
         colors = np.concatenate([part[1] for part in parts])
         bake_depth(depth, faces)
