@@ -70,6 +70,7 @@ var _sector_art: Node3D
 var _sector_entries: Node3D
 var _livestock: Node3D
 var _meadow_root: Node3D
+var _curbs := CURBS.new()
 var _portal_labels: Array[Label3D] = []
 var _vendor_labels: Array[Label3D] = []
 var _district_signs: Array[Label3D] = []
@@ -304,7 +305,7 @@ func _build_sector_entries() -> void:
 		_portal_labels.append(label)
 	_refresh_sector_lock()
 	GARDEN_FENCE.build(_sector_entries, active_sector)
-	CURBS.build(_sector_entries, active_sector)
+	_curbs.build(_sector_entries, active_sector)
 
 
 func _refresh_sector_lock() -> void:

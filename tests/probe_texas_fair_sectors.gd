@@ -36,6 +36,10 @@ func _exercise_quests() -> void:
 		"Expected four exits inside the shelter")
 	_check(not ResourceLoader.has_cached(Fair.ART_PATH), "The full fair asset was loaded in sector mode")
 	var old_art: WeakRef = weakref(fair._sector_art)
+	var original_curbs := fair._sector_entries.get_node("PlantingCurbs") as MeshInstance3D
+	var original_mesh := original_curbs.mesh
+	var original_shape := _curb_shape(original_curbs)
+	await _check_entrance_curb(fair)
 	var guest_slot := -1
 	var player: MayoPlayer = world._local.player
 	player.set_physics_process(false)
@@ -67,6 +71,9 @@ func _exercise_quests() -> void:
 		if not await _travel(world, 0):
 			return
 		_check(fair.pending_mission == mission, "Mission completion was lost on return")
+		var revisited_curbs := fair._sector_entries.get_node("PlantingCurbs") as MeshInstance3D
+		_check(revisited_curbs.mesh == original_mesh and _curb_shape(revisited_curbs) == original_shape,
+			"Returning to a sector rebuilt the curb resources")
 		await _interact(world, Fair.HUB_SUPPLY)
 		_check(fair.pending_mission < 0 and fair.missions == (1 << sector) - 1, "Report did not advance quest bits")
 		if sector == 1 and guest_slot >= 0:
@@ -85,6 +92,29 @@ func _exercise_quests() -> void:
 			"Cotton Bowl extraction or stadium gate did not inherit the reports")
 		await _travel(world, 0)
 	_check(fair.missions == Fair.ALL_MISSIONS, "Final unlock did not survive the return trip")
+
+
+func _curb_shape(curbs: MeshInstance3D) -> ConcavePolygonShape3D:
+	var collider := curbs.get_child(0).get_child(0) as CollisionShape3D
+	return collider.shape as ConcavePolygonShape3D
+
+
+func _check_entrance_curb(fair: Fair) -> void:
+	await physics_frame
+	await physics_frame
+	var curbs := fair._sector_entries.get_node("PlantingCurbs") as MeshInstance3D
+	var shape := _curb_shape(curbs)
+	var collision_triangles := shape.get_faces().size() / 3
+	var render_triangles := curbs.mesh.get_faces().size() / 3
+	_check(collision_triangles > 0 and collision_triangles < render_triangles,
+		"Curb collision retained the visual subdivisions")
+	print("Texas Fair entrance curb triangles: %d collision / %d visual" % [collision_triangles, render_triangles])
+	for z in [428.0, 430.0, 432.0, 434.0, 436.0, 438.0, 440.0]:
+		var query := PhysicsRayQueryParameters3D.create(Vector3(18, 1, z),
+			Vector3(18, -.3, z), GardenFence.ACTOR_MASK)
+		var hit := fair.get_world_3d().direct_space_state.intersect_ray(query)
+		_check(hit.get("collider") == curbs.get_child(0) and hit.position.y >= .12,
+			"Curb collision did not cover the visible top at Z = %s" % z)
 
 
 func _check_garden_fence(world) -> void:

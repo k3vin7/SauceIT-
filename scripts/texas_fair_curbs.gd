@@ -7,12 +7,42 @@ const PROFILE := [Vector2(-.34, -.16), Vector2(-.34, -.025), Vector2(-.145, .14)
 	Vector2(.145, .14), Vector2(.34, -.025), Vector2(.34, -.16)]
 
 
-static func build(parent: Node3D, sector: int) -> void:
+class SectorCurbs:
+	var mesh: ArrayMesh
+	var collision: ConcavePolygonShape3D
+
+
+# These resources contain only curb geometry. The scene still owns every
+# visual instance and body, so leaving a sector removes both from the world.
+var _sectors: Dictionary[int, SectorCurbs] = {}
+
+
+func build(parent: Node3D, sector: int) -> void:
+	if not _sectors.has(sector):
+		_sectors[sector] = _generate(sector)
+	var geometry := _sectors[sector]
+	if geometry.mesh == null:
+		return
+	var curbs := MeshInstance3D.new()
+	curbs.name = "PlantingCurbs"
+	curbs.mesh = geometry.mesh
+	parent.add_child(curbs)
+	var body := StaticBody3D.new()
+	body.collision_layer = FENCE.ACTOR_MASK
+	body.collision_mask = 0
+	curbs.add_child(body)
+	var collider := CollisionShape3D.new()
+	collider.shape = geometry.collision
+	body.add_child(collider)
+
+
+static func _generate(sector: int) -> SectorCurbs:
+	var geometry := SectorCurbs.new()
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_smooth_group(-1)
 	var playable := PackedVector2Array(FENCE.OUTLINES[sector])
-	var added := false
+	var collision := PackedVector3Array()
 	for line: PackedVector3Array in CURB_PATHS.get_meta("paths"):
 		var closed := line[0] == line[-1]
 		var miters := PackedVector3Array()
@@ -31,7 +61,7 @@ static func build(parent: Node3D, sector: int) -> void:
 			var previous := spans[posmod(i - 1, spans.size())][1]
 			var next := spans[(i + 1) % spans.size()][0]
 			if not previous.is_equal_approx(span[0]):
-				_cap(surface, span[0], span[2], true)
+				_add_cap(surface, collision, span[0], span[2], true)
 			var blocks := maxi(1, roundi(span[0].distance_to(span[1]) / BLOCK_LENGTH))
 			for block in blocks:
 				var first := float(block) / blocks
@@ -39,23 +69,22 @@ static func build(parent: Node3D, sector: int) -> void:
 				_add_block(surface, span[0].lerp(span[1], first), span[0].lerp(span[1], last),
 					span[2].lerp(span[3], first), span[2].lerp(span[3], last))
 			if not next.is_equal_approx(span[1]):
-				_cap(surface, span[1], span[3], false)
-			added = true
-	if not added:
-		return
+				_add_cap(surface, collision, span[1], span[3], false)
+			# The beveled cross-section is identical along this span. The
+			# visible block joints and color subdivisions need no collision.
+			for face in PROFILE.size():
+				collision.append_array(_face(span[0], span[1], span[2], span[3], face))
+	if collision.is_empty():
+		return geometry
 	surface.generate_normals()
 	var finish := StandardMaterial3D.new()
 	finish.vertex_color_use_as_albedo = true
 	finish.roughness = .94
 	surface.set_material(finish)
-	var curbs := MeshInstance3D.new()
-	curbs.name = "PlantingCurbs"
-	curbs.mesh = surface.commit()
-	parent.add_child(curbs)
-	curbs.create_trimesh_collision()
-	var body := curbs.get_child(0) as StaticBody3D
-	body.collision_layer = FENCE.ACTOR_MASK
-	body.collision_mask = 0
+	geometry.mesh = surface.commit()
+	geometry.collision = ConcavePolygonShape3D.new()
+	geometry.collision.set_faces(collision)
+	return geometry
 
 
 static func _playable_intervals(a: Vector3, b: Vector3, polygon: PackedVector2Array) -> PackedVector2Array:
@@ -82,15 +111,18 @@ static func _playable_intervals(a: Vector3, b: Vector3, polygon: PackedVector2Ar
 	return intervals
 
 
-static func _cap(surface: SurfaceTool, point: Vector3, miter: Vector3, start: bool) -> void:
+static func _add_cap(surface: SurfaceTool, collision: PackedVector3Array, point: Vector3,
+		miter: Vector3, start: bool) -> void:
 	var rim := PackedVector3Array()
 	for edge: Vector2 in PROFILE:
 		rim.append(point + miter * edge.x + Vector3.UP * edge.y)
 	surface.set_color(Color("#6e6961"))
 	for i in range(1, rim.size() - 1):
-		surface.add_vertex(rim[0])
-		surface.add_vertex(rim[i] if start else rim[i + 1])
-		surface.add_vertex(rim[i + 1] if start else rim[i])
+		var triangle := PackedVector3Array([rim[0], rim[i] if start else rim[i + 1],
+			rim[i + 1] if start else rim[i]])
+		collision.append_array(triangle)
+		for vertex in triangle:
+			surface.add_vertex(vertex)
 
 
 static func _miter(line: PackedVector3Array, i: int, closed: bool) -> Vector3:
@@ -115,13 +147,17 @@ static func _add_block(surface: SurfaceTool, a: Vector3, b: Vector3, left: Vecto
 static func _strip(surface: SurfaceTool, a: Vector3, b: Vector3, left: Vector3, right: Vector3,
 		shade: float) -> void:
 	for face in PROFILE.size():
-		var p: Vector2 = PROFILE[face]
-		var q: Vector2 = PROFILE[(face + 1) % PROFILE.size()]
-		var first := a + left * p.x + Vector3.UP * p.y
-		var second := b + right * p.x + Vector3.UP * p.y
-		var third := b + right * q.x + Vector3.UP * q.y
-		var fourth := a + left * q.x + Vector3.UP * q.y
 		var tint := Color("#827e74") if face == 2 else Color("#6e6961")
 		surface.set_color(Color(tint.r * shade, tint.g * shade, tint.b * shade))
-		for vertex: Vector3 in [first, second, third, first, third, fourth]:
+		for vertex in _face(a, b, left, right, face):
 			surface.add_vertex(vertex)
+
+
+static func _face(a: Vector3, b: Vector3, left: Vector3, right: Vector3, index: int) -> PackedVector3Array:
+	var p: Vector2 = PROFILE[index]
+	var q: Vector2 = PROFILE[(index + 1) % PROFILE.size()]
+	var first := a + left * p.x + Vector3.UP * p.y
+	var second := b + right * p.x + Vector3.UP * p.y
+	var third := b + right * q.x + Vector3.UP * q.y
+	var fourth := a + left * q.x + Vector3.UP * q.y
+	return PackedVector3Array([first, second, third, first, third, fourth])
