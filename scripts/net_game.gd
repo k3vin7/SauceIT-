@@ -711,6 +711,222 @@ func _sync_appraisal(index: int, peer_id: int, left: float) -> void:
 	appraisal_changed.emit()
 
 
+# -- 돌아가는 트럭: 진열장 정리 투표 --------------------------------------------------
+# 축제에서 가져온 물건이 진열장에 다 들어가지 않으면, 결과 화면에서 모두 동의한 뒤 박사에게 보낼
+# 물건을 고른다(`TruckOverflowVote`). 방장이 시간을 재고 표를 세어 정하고, 모두에게 알린다.
+
+signal overflow_changed
+const OVERFLOW_SECONDS := 20.0
+## 경계에서 표가 같을 때 화살표가 도는 시간(뽑는 물건 하나마다)과, 끝난 결과를 보여 주는 시간.
+const OVERFLOW_SPIN_SECONDS := 2.4
+const OVERFLOW_SHOW_SECONDS := 2.5
+## 0 없음, 1 고르는 중, 2 정해짐(화살표와 결과를 보여 준 뒤 사무실로).
+var overflow_stage := 0
+## 화면에 보일 카드(`TruckOverflowVote.unpack`), 보내야 하는 수, 남은 시간.
+var overflow_cards: Array = []
+var overflow_send := 0
+var overflow_left := 0.0
+## 카드마다 받은 표, 결정한 사람들, 정해진 것(보낼 카드, 뽑기에 든 카드, 뽑힌 카드).
+var overflow_counts := PackedInt32Array()
+var overflow_confirmed := PackedInt32Array()
+var overflow_sent := PackedInt32Array()
+var overflow_tied := PackedInt32Array()
+var overflow_chosen := PackedInt32Array()
+## 이 화면에서 고른 카드.
+var overflow_mine := PackedInt32Array()
+var _overflow_records: Array = []
+var _overflow_votes: Dictionary = {}
+var _overflow_recount_at := 0.0
+var _overflow_rng := RandomNumberGenerator.new()
+
+
+## 방장: 축제를 정산한 뒤의 팀 진행을 받는다(결과 화면 동안). 팀원에게는 사무실로 돌아갈 때 보낸다.
+func adopt_team_progress(state: Dictionary) -> void:
+	if is_server():
+		team = OfficeEconomy.normalized(state)
+
+
+## 결과 화면에서 모두 동의했다: 진열장이 넘치면 정리 투표를, 아니면 사무실로.
+func _after_result_votes() -> void:
+	if not is_server() or session_phase != SessionPhase.RESULT or overflow_stage != 0:
+		return
+	if _result_continue.size() < _slots.size() or _slots.is_empty():
+		return
+	if not _start_overflow():
+		return_to_truck()
+
+
+func _start_overflow() -> bool:
+	var cards := TruckOverflowVote.candidates(team)
+	var send := TruckOverflowVote.send_count(cards)
+	if send <= 0:
+		if OfficeEconomy.fill_from_pending(team) > 0:
+			team_progress_changed.emit()
+		return false
+	_overflow_records = cards
+	overflow_cards = TruckOverflowVote.unpack(TruckOverflowVote.pack(cards))
+	overflow_send = send
+	overflow_left = OVERFLOW_SECONDS
+	overflow_counts = TruckOverflowVote.tally(cards.size(), {})
+	overflow_confirmed = PackedInt32Array()
+	overflow_sent = PackedInt32Array()
+	overflow_tied = PackedInt32Array()
+	overflow_chosen = PackedInt32Array()
+	overflow_mine = PackedInt32Array()
+	_overflow_votes.clear()
+	_overflow_rng.randomize()
+	overflow_stage = 1
+	_send_overflow()
+	return true
+
+
+func _clear_overflow() -> void:
+	overflow_stage = 0
+	overflow_cards = []
+	overflow_send = 0
+	overflow_left = 0.0
+	overflow_counts = PackedInt32Array()
+	overflow_confirmed = PackedInt32Array()
+	overflow_sent = PackedInt32Array()
+	overflow_tied = PackedInt32Array()
+	overflow_chosen = PackedInt32Array()
+	overflow_mine = PackedInt32Array()
+	_overflow_records = []
+	_overflow_votes.clear()
+	_overflow_recount_at = 0.0
+
+
+## 카드 하나를 내 표에 넣거나 뺀다(고르는 중에, 결정하기 전에만). 넘친 수까지 고를 수 있다.
+func toggle_overflow_pick(index: int) -> bool:
+	if overflow_stage != 1 or overflow_confirmed.has(local_id()) \
+			or index < 0 or index >= overflow_cards.size():
+		return false
+	var at := overflow_mine.find(index)
+	if at >= 0:
+		overflow_mine.remove_at(at)
+	elif overflow_mine.size() < overflow_send:
+		overflow_mine.push_back(index)
+	else:
+		return false
+	overflow_mine.sort()
+	_send_overflow_vote(false)
+	overflow_changed.emit()
+	return true
+
+
+## 고른 것을 결정한다. 모두 결정하면 시간이 남아도 바로 정한다.
+func confirm_overflow_picks() -> bool:
+	if overflow_stage != 1 or overflow_confirmed.has(local_id()):
+		return false
+	_send_overflow_vote(true)
+	return true
+
+
+func _send_overflow_vote(confirm: bool) -> void:
+	if is_server():
+		_accept_overflow_vote(local_id(), overflow_mine, confirm)
+	else:
+		_request_overflow_vote.rpc_id(1, overflow_mine, confirm)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_overflow_vote(picks: PackedInt32Array, confirm: bool) -> void:
+	if multiplayer.is_server():
+		_accept_overflow_vote(multiplayer.get_remote_sender_id(), picks, confirm)
+
+
+func _accept_overflow_vote(peer_id: int, picks: PackedInt32Array, confirm: bool) -> void:
+	if not is_server() or session_phase != SessionPhase.RESULT or overflow_stage != 1 \
+			or not _slots.has(peer_id) or overflow_confirmed.has(peer_id):
+		return
+	_overflow_votes[peer_id] = TruckOverflowVote.clean_picks(picks, _overflow_records.size(), overflow_send)
+	if confirm:
+		overflow_confirmed.push_back(peer_id)
+		overflow_confirmed.sort()
+	_recount_overflow()
+
+
+## 방에 남은 사람의 표만 센다. 모두 결정했으면 남은 시간을 끝낸다.
+func _recount_overflow() -> void:
+	for peer_id in _overflow_votes.keys():
+		if not _slots.has(peer_id):
+			_overflow_votes.erase(peer_id)
+	var still := PackedInt32Array()
+	for peer_id in overflow_confirmed:
+		if _slots.has(peer_id):
+			still.push_back(peer_id)
+	overflow_confirmed = still
+	overflow_counts = TruckOverflowVote.tally(_overflow_records.size(), _overflow_votes)
+	if not _slots.is_empty() and overflow_confirmed.size() >= _slots.size():
+		overflow_left = 0.0
+	_send_overflow()
+
+
+func _advance_overflow(delta: float) -> void:
+	if overflow_stage == 0:
+		return
+	if not is_server():
+		overflow_left = maxf(overflow_left - delta, 0.0)
+		return
+	if session_phase != SessionPhase.RESULT:
+		_clear_overflow()
+		return
+	if _overflow_recount_at > 0.0 and _now() >= _overflow_recount_at:
+		_overflow_recount_at = 0.0
+		if overflow_stage == 1:
+			_recount_overflow()
+	overflow_left -= delta
+	if overflow_left > 0.0:
+		return
+	if overflow_stage == 1:
+		_resolve_overflow()
+	else:
+		_clear_overflow()
+		overflow_changed.emit()
+		return_to_truck()
+
+
+## 시간이 다 됐거나 모두 결정했다: 표대로 정하고, 진열장을 다시 채우고, 보낸 것을 팔아 저장한다.
+## 팀원에게는 사무실로 돌아갈 때 팀 진행을 보낸다.
+func _resolve_overflow() -> void:
+	var result := TruckOverflowVote.resolve(overflow_counts, overflow_send, _overflow_rng)
+	overflow_sent = result.sent
+	overflow_tied = result.tied
+	overflow_chosen = result.chosen
+	TruckOverflowVote.apply(team, _overflow_records, overflow_sent)
+	team_progress_changed.emit()
+	overflow_stage = 2
+	overflow_left = OVERFLOW_SPIN_SECONDS * overflow_chosen.size() + OVERFLOW_SHOW_SECONDS
+	_send_overflow()
+
+
+func _send_overflow() -> void:
+	if _online and is_server():
+		_sync_overflow.rpc(overflow_stage, TruckOverflowVote.pack(_overflow_records), overflow_send,
+			overflow_left, overflow_counts, overflow_confirmed, overflow_sent, overflow_tied, overflow_chosen)
+	overflow_changed.emit()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _sync_overflow(stage: int, cards: PackedInt32Array, send: int, left: float, counts: PackedInt32Array,
+		confirmed: PackedInt32Array, sent: PackedInt32Array, tied: PackedInt32Array,
+		chosen: PackedInt32Array) -> void:
+	if multiplayer.is_server() or session_phase != SessionPhase.RESULT:
+		return
+	if overflow_stage == 0 and stage == 1:
+		overflow_mine = PackedInt32Array()
+	overflow_stage = clampi(stage, 0, 2)
+	overflow_cards = TruckOverflowVote.unpack(cards)
+	overflow_send = clampi(send, 0, overflow_cards.size())
+	overflow_left = maxf(left, 0.0)
+	overflow_counts = counts
+	overflow_confirmed = confirmed
+	overflow_sent = sent
+	overflow_tied = tied
+	overflow_chosen = chosen
+	overflow_changed.emit()
+
+
 ## 방장이 팀 진행(`team`)을 바꾼 뒤: 저장하게 알리고 팀원에게 보낸다.
 func _team_changed() -> void:
 	team_progress_changed.emit()
@@ -1005,6 +1221,7 @@ func finish_stage(summary := {}) -> void:
 	_waiting_peers.clear()
 	_late_loading.clear()
 	_late_syncing.clear()
+	_clear_overflow()
 	if _online:
 		_show_result.rpc(summary)
 	result_ready.emit(summary)
@@ -1038,7 +1255,7 @@ func _accept_result_continue(peer_id: int) -> bool:
 		_sync_result_continue.rpc(packet)
 	result_votes_changed.emit(packet.size(), _slots.size())
 	if packet.size() >= _slots.size() and not _slots.is_empty():
-		call_deferred("return_to_truck")
+		call_deferred("_after_result_votes")
 	return true
 
 
@@ -1060,7 +1277,7 @@ func _sync_result_continue(peers: PackedInt32Array) -> void:
 
 
 func return_to_truck() -> bool:
-	if not lobby_flow or not is_server() or session_phase != SessionPhase.RESULT:
+	if not lobby_flow or not is_server() or session_phase != SessionPhase.RESULT or overflow_stage != 0:
 		return false
 	if _slots.is_empty() or _result_continue.size() < _slots.size():
 		return false
@@ -1077,7 +1294,7 @@ func return_to_truck() -> bool:
 
 
 func replay_stage() -> bool:
-	if not lobby_flow or not is_server() or session_phase != SessionPhase.RESULT:
+	if not lobby_flow or not is_server() or session_phase != SessionPhase.RESULT or overflow_stage != 0:
 		return false
 	_transition_id += 1
 	_transition_roster = PackedInt32Array(_slots.keys())
@@ -1304,6 +1521,7 @@ func leave() -> void:
 	appraisal_index = -1
 	appraisal_peer = 0
 	appraisal_left = 0.0
+	_clear_overflow()
 	if not _online:
 		# A solo room has no peer to close, only the room itself to put away.
 		if lobby_flow:
@@ -1711,8 +1929,11 @@ func _on_peer_disconnected(id: int) -> void:
 			result_packet.sort()
 			_sync_result_continue.rpc(result_packet)
 			result_votes_changed.emit(result_packet.size(), _slots.size())
-			if result_packet.size() >= _slots.size() and not _slots.is_empty():
-				call_deferred("return_to_truck")
+			if overflow_stage == 1:
+				# 정리 투표 중에 나간 사람의 표는 빼고 다시 센다(채널이 정리된 뒤에 보낸다).
+				_overflow_recount_at = _now() + 0.1
+			elif result_packet.size() >= _slots.size() and not _slots.is_empty():
+				call_deferred("_after_result_votes")
 	_set_status("player %d left" % id)
 
 
@@ -2034,6 +2255,7 @@ func _return_to_truck() -> void:
 		return
 	session_phase = SessionPhase.TRUCK
 	_result_continue.clear()
+	_clear_overflow()
 	_lobby_ready.clear()
 	_loaded_peers.clear()
 	_transition_roster.clear()
@@ -3096,6 +3318,7 @@ func _physics_process(delta: float) -> void:
 	apply_client_input()
 	run_lobby(delta)
 	_advance_appraisal(delta)
+	_advance_overflow(delta)
 	if lobby_flow and is_server() and session_phase == SessionPhase.LOADING:
 		_load_clock += delta
 		if _load_clock >= LOAD_TIMEOUT:

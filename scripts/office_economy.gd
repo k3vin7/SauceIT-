@@ -118,6 +118,17 @@ static func put_in_case(state: Dictionary, record: Dictionary) -> int:
 	return -1
 
 
+## 진열장 빈칸에 정리를 기다리던 물건(`pending`)을 앞에서부터 넣는다. 넣은 수를 돌려준다.
+## 트럭 정리가 끝나기 전에 방이 닫혀 남은 물건은 자리가 나면 이렇게 들어간다.
+static func fill_from_pending(state: Dictionary) -> int:
+	var moved := 0
+	var pending: Array = state.pending
+	while not pending.is_empty() and put_in_case(state, pending[0]) >= 0:
+		pending.pop_front()
+		moved += 1
+	return moved
+
+
 ## 축제 정산(`FestivalRewards.settle`)을 팀 진행에 더한다: 통장에 수당과 남은 현금을 찍고,
 ## 완료 횟수와 토마토 총합을 올리고, 가져온 물건을 진열장에 넣는다. 들어가지 못한 물건은
 ## `pending`에 남아 트럭에서 정리를 기다린다. 돌려주는 것: stored(진열장에 넣은 수), overflow.
@@ -127,6 +138,7 @@ static func apply_run(state: Dictionary, stage_id: String, reward: Dictionary) -
 		add_line(state, "남은 현금", int(reward.coins))
 	state.clears[stage_id] = int(state.clears.get(stage_id, 0)) + 1
 	state.tomatoes = int(state.tomatoes) + maxi(int(reward.get("tomatoes", 0)), 0)
+	fill_from_pending(state)
 	var stored := 0
 	for record in reward.get("records", []):
 		if put_in_case(state, record) >= 0:

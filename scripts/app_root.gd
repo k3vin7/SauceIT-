@@ -51,6 +51,8 @@ var _pending_pick := -1
 var _arrival: StageArrival
 var _loading_layer: CanvasLayer
 var _result_layer: CanvasLayer
+## 진열장이 넘쳤을 때 결과 판 자리에 뜨는 정리 투표(`TruckOverflowPanel`).
+var _overflow_panel: TruckOverflowPanel
 var _result_continue_button: Button
 var _result_vote_label: Label
 var _result_reveal_tween: Tween
@@ -147,6 +149,7 @@ func _connect_session() -> void:
 	session.transition_failed.connect(_on_transition_failed)
 	session.result_ready.connect(_on_result_ready)
 	session.result_votes_changed.connect(_on_result_votes_changed)
+	session.overflow_changed.connect(_on_overflow_changed)
 	session.truck_returned.connect(_show_office)
 	session.session_ended.connect(_on_session_ended)
 	session.intro_skipped.connect(_on_intro_skipped)
@@ -407,7 +410,11 @@ func _show_office() -> void:
 	office.bank_seen_changed.connect(_on_bank_seen)
 	# 방의 팀 진행(통장·진열장 등)은 방장의 저장 파일에서 온다. 축제를 마치고 돌아올 때마다 다시 올린다.
 	if session.is_server():
-		session.set_team_progress(save_store.team_state())
+		var state := save_store.team_state()
+		# 정리 투표가 끝나기 전에 방이 닫혀 남은 물건은 진열장에 자리가 있으면 들어간다.
+		if OfficeEconomy.fill_from_pending(state) > 0:
+			save_store.set_team_state(state)
+		session.set_team_progress(state)
 	# 캐릭터를 아직 안 골랐으면 곧바로 선택 화면이 뜬다. 사무실이 그 직전에 마우스를 잡으면
 	# 커서가 화면 가운데로 끌려갔다가 풀리므로, 처음부터 잠근 채로 들인다.
 	office.input_locked = not session.has_character(session.local_id())
@@ -676,6 +683,8 @@ func _on_stage_cleared() -> void:
 		summary["statistics"] = current_space.call("mission_report")
 	if not is_instance_valid(bot_team):
 		summary["reward"] = _settle_reward(int(summary.players))
+		# 진열장이 넘쳤으면 결과 화면 다음에 정리 투표를 한다(`MayoNet._after_result_votes`).
+		session.adopt_team_progress(save_store.team_state())
 	session.finish_stage(summary)
 
 
@@ -839,6 +848,26 @@ func _vote_result_continue() -> void:
 	if not session.request_result_continue():
 		_result_continue_button.disabled = false
 		_result_continue_button.text = "다음으로 넘어가기 동의"
+
+
+## 모두 결과 화면을 넘겼는데 진열장이 넘쳤다: 결과 판을 치우고 그 자리에 정리 투표를 띄운다.
+func _on_overflow_changed() -> void:
+	if flow != Flow.RESULT or session.overflow_stage == 0 or _result_layer == null \
+			or not is_instance_valid(_result_layer):
+		return
+	if _overflow_panel == null or not is_instance_valid(_overflow_panel):
+		var old := _result_layer.find_child("ResultPanel", true, false) as Control
+		if old == null:
+			return
+		if _result_reveal_tween != null and _result_reveal_tween.is_valid():
+			_result_reveal_tween.kill()
+		_overflow_panel = TruckOverflowPanel.new()
+		_overflow_panel.session = session
+		old.get_parent().add_child(_overflow_panel)
+		old.get_parent().remove_child(old)
+		old.queue_free()
+		_set_mouse_visible(true)
+	_overflow_panel.refresh()
 
 
 func _on_result_votes_changed(ready: int, total: int) -> void:
