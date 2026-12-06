@@ -1545,89 +1545,37 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.16, 0.62)
 size = Vector3(4.8, 0.04, 0.08)
 material = SubResource("Mat_sign_yellow")
 
-[node name="Trophy_tomato_ketchup" type="Node3D" parent="TrophyShelf"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.6, 1.04, 0.36)
+[node name="CaseSlots" type="Node3D" parent="TrophyShelf"]
 
-[node name="Stand" type="CSGBox3D" parent="TrophyShelf/Trophy_tomato_ketchup"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.04, 0)
-size = Vector3(0.34, 0.08, 0.34)
-material = SubResource("Mat_plate")
+[node name="Slot0" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.936, 1.94, 0.36)
 
-[node name="Bottle" type="CSGCylinder3D" parent="TrophyShelf/Trophy_tomato_ketchup"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.29, 0)
-radius = 0.13
-height = 0.42
-sides = 12
-material = SubResource("Mat_red")
+[node name="Slot1" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.968, 1.94, 0.36)
 
-[node name="LabelBand" type="CSGCylinder3D" parent="TrophyShelf/Trophy_tomato_ketchup"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.27, 0)
-radius = 0.136
-height = 0.17
-sides = 12
-material = SubResource("Mat_cream")
+[node name="Slot2" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.000, 1.94, 0.36)
 
-[node name="LabelTomato" type="CSGSphere3D" parent="TrophyShelf/Trophy_tomato_ketchup"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.27, 0.125)
-radius = 0.05
-radial_segments = 10
-rings = 6
-material = SubResource("Mat_red")
+[node name="Slot3" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.968, 1.94, 0.36)
 
-[node name="Shoulder" type="CSGCylinder3D" parent="TrophyShelf/Trophy_tomato_ketchup"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.56, 0)
-radius = 0.13
-height = 0.12
-sides = 12
-cone = true
-material = SubResource("Mat_red")
+[node name="Slot4" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.936, 1.94, 0.36)
 
-[node name="Cap" type="CSGCylinder3D" parent="TrophyShelf/Trophy_tomato_ketchup"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
-radius = 0.05
-height = 0.12
-sides = 10
-material = SubResource("Mat_white")
+[node name="Slot5" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.936, 1.04, 0.36)
 
-[node name="EmptyStand8" type="CSGBox3D" parent="TrophyShelf"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.98, 0.36)
-size = Vector3(0.3, 0.08, 0.3)
-material = SubResource("Mat_plate")
+[node name="Slot6" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.968, 1.04, 0.36)
 
-[node name="EmptyStand1" type="CSGBox3D" parent="TrophyShelf"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.6, 0.24, 0.36)
-size = Vector3(0.3, 0.08, 0.3)
-material = SubResource("Mat_plate")
+[node name="Slot7" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.000, 1.04, 0.36)
 
-[node name="EmptyStand2" type="CSGBox3D" parent="TrophyShelf"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 0.36)
-size = Vector3(0.3, 0.08, 0.3)
-material = SubResource("Mat_plate")
+[node name="Slot8" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.968, 1.04, 0.36)
 
-[node name="EmptyStand3" type="CSGBox3D" parent="TrophyShelf"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6, 0.24, 0.36)
-size = Vector3(0.3, 0.08, 0.3)
-material = SubResource("Mat_plate")
-
-[node name="EmptyStand4" type="CSGBox3D" parent="TrophyShelf"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.08, 0.36)
-size = Vector3(0.3, 0.08, 0.3)
-material = SubResource("Mat_plate")
-
-[node name="EmptyStand5" type="CSGBox3D" parent="TrophyShelf"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6, 1.08, 0.36)
-size = Vector3(0.3, 0.08, 0.3)
-material = SubResource("Mat_plate")
-
-[node name="EmptyStand6" type="CSGBox3D" parent="TrophyShelf"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.6, 1.98, 0.36)
-size = Vector3(0.3, 0.08, 0.3)
-material = SubResource("Mat_plate")
-
-[node name="EmptyStand7" type="CSGBox3D" parent="TrophyShelf"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6, 1.98, 0.36)
-size = Vector3(0.3, 0.08, 0.3)
-material = SubResource("Mat_plate")
+[node name="Slot9" type="Node3D" parent="TrophyShelf/CaseSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.936, 1.04, 0.36)
 
 [node name="SignPlate" type="CSGBox3D" parent="TrophyShelf"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.75, 0.04)
@@ -1643,7 +1591,7 @@ material = SubResource("Mat_yellow")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.75, 0.09)
 pixel_size = 0.012
 modulate = Color(1, 0.96, 0.86, 1)
-text = "전리품 진열장"
+text = "진열장"
 font_size = 32
 
 [node name="DoctorHologram" type="Node3D" parent="."]
@@ -3537,3 +3485,88 @@ radius = 0.12
 height = 0.1
 sides = 10
 material = SubResource("Mat_bulb")
+
+[node name="Transmitter" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.6, 0, -6.2)
+
+[node name="Base" type="CSGCylinder3D" parent="Transmitter"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.12, 0)
+use_collision = true
+radius = 0.8
+height = 0.24
+sides = 16
+material = SubResource("Mat_metal_dark")
+
+[node name="Pad" type="CSGCylinder3D" parent="Transmitter"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.27, 0)
+radius = 0.58
+height = 0.06
+sides = 16
+material = SubResource("Mat_holo_ring")
+
+[node name="PylonLeft" type="CSGBox3D" parent="Transmitter"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.86, 0.95, 0)
+use_collision = true
+size = Vector3(0.16, 1.9, 0.22)
+material = SubResource("Mat_metal")
+
+[node name="PylonRight" type="CSGBox3D" parent="Transmitter"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.86, 0.95, 0)
+use_collision = true
+size = Vector3(0.16, 1.9, 0.22)
+material = SubResource("Mat_metal")
+
+[node name="Arch" type="CSGBox3D" parent="Transmitter"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.94, 0)
+size = Vector3(1.88, 0.16, 0.3)
+material = SubResource("Mat_metal")
+
+[node name="Emitter" type="CSGCylinder3D" parent="Transmitter"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.83, 0)
+radius = 0.34
+height = 0.06
+sides = 16
+material = SubResource("Mat_holo_ring")
+
+[node name="PadTop" type="Node3D" parent="Transmitter"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+
+[node name="Label" type="Label3D" parent="Transmitter"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.25, 0)
+pixel_size = 0.01
+modulate = Color(0.75, 0.97, 1, 1)
+text = "물질전송기"
+font_size = 32
+
+[node name="Safe" type="Node3D" parent="."]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 12.825, 0, -1.5)
+
+[node name="Body" type="CSGBox3D" parent="Safe"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0.4)
+use_collision = true
+size = Vector3(1.1, 1.4, 0.8)
+material = SubResource("Mat_metal_dark")
+
+[node name="Door" type="CSGBox3D" parent="Safe"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0.82)
+size = Vector3(0.92, 1.18, 0.05)
+material = SubResource("Mat_metal")
+
+[node name="Dial" type="CSGCylinder3D" parent="Safe"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0.16, 0.86, 0.86)
+radius = 0.13
+height = 0.05
+sides = 16
+material = SubResource("Mat_gold")
+
+[node name="Handle" type="CSGBox3D" parent="Safe"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.22, 0.86, 0.87)
+size = Vector3(0.06, 0.3, 0.06)
+material = SubResource("Mat_gold")
+
+[node name="Label" type="Label3D" parent="Safe"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0.4)
+pixel_size = 0.01
+modulate = Color(1, 0.96, 0.86, 1)
+text = "금고 · 통장"
+font_size = 30

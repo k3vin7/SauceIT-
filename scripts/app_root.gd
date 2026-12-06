@@ -380,6 +380,16 @@ func _on_lobby_joined() -> void:
 ## The office: where the party gathers, picks who to be, and sets out from. It
 ## is also where every stage comes back to (`truck_returned`), and while the
 ## party is standing in it the room is open to join again.
+var _guest_bank_seen := 0
+
+
+func _on_bank_seen(line: int) -> void:
+	if session.is_server():
+		save_store.set_bank_seen(line)
+	else:
+		_guest_bank_seen = line
+
+
 func _show_office() -> void:
 	flow = Flow.OFFICE
 	_clear_space()
@@ -391,6 +401,10 @@ func _show_office() -> void:
 	office.practice_bot_count = _practice_bot_count
 	office.start_requested.connect(session.request_stage_start)
 	office.character_requested.connect(_show_character_select)
+	# 통장에서 마지막으로 본 줄. 방장과 혼자하기는 저장하고, 팀원은 이 실행 동안만 기억한다
+	# (방장의 통장 줄 번호라 자기 저장 파일과 맞지 않는다).
+	office.bank_seen = save_store.bank_seen if session.is_server() else _guest_bank_seen
+	office.bank_seen_changed.connect(_on_bank_seen)
 	# 방의 팀 진행(통장·진열장 등)은 방장의 저장 파일에서 온다. 축제를 마치고 돌아올 때마다 다시 올린다.
 	if session.is_server():
 		session.set_team_progress(save_store.team_state())

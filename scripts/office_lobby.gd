@@ -9,6 +9,10 @@ extends TruckLobby
 ##   * 사물함 -- 캐릭터를 다시 고른다.
 ##   * 슬롯머신은 2026-12-06에 뺐다(게임물 사행성 등급). 팀 돈은 금고의 통장에서만 본다
 ##     (`reports/luxury_economy_plan_2026_12_06.md`).
+##   * 진열장 10칸(옛 트로피 선반, `OfficeDisplayCase`) -- 축제에서 가져온 명품과 이네스 물건.
+##   * 물질전송기(홀로그램 옆, `OfficeTransmitter`) -- 진열장 물건을 올려 10초 동안 감정하고,
+##     올린 사람이 팔지(통장 입금) 진열장에 둘지 고른다. 방장이 시간을 잰다(`MayoNet.appraisal_*`).
+##   * 금고 -- 종이 통장. 마지막으로 본 뒤 찍힌 줄이 열 때 하나씩 인쇄된다.
 ##   * 출발 구역 -- 트럭 짐칸 안이다. 전원이 타면 잠깐 센 뒤 떠난다. 지도에는 출발 버튼이 없다.
 ##     사무실 앞벽의 문을 지나 중앙 홀을 곧장 가로지르면 나오는 트럭 탑승장에 있다.
 ##     홀의 왼쪽은 사격 연습장, 오른쪽은 샤워실이다.
@@ -54,7 +58,7 @@ const MAP_SIZE := Vector2(540.0, 330.0)
 ## 지도에서 사무실이 있는 곳(지도 크기에 대한 비율).
 const OFFICE_PIN := Vector2(0.12, 0.2)
 
-enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER }
+enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER, CASE, TRANSMITTER, SAFE }
 
 const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
 const Controls := preload("res://scripts/game_options.gd")
@@ -95,6 +99,40 @@ const DOCTOR_LINES: Array[Array] = [
 	["은퇴하면 소스 가게를 차릴 걸세. 손님은 없겠지만.", DoctorVoice.CHUCKLE],
 ]
 const DOCTOR_LINE_TIME := 4.0
+## 물질전송기에 물건이 올라가 감정을 시작할 때, 그 중간에, 그리고 이미 감정한 것일 때 박사가 하는 말.
+const APPRAISAL_START_LINE := ["좋아, 분자 단위로 쪼개서 보지. 잠깐이면 되네.", DoctorVoice.CURIOUS]
+const APPRAISAL_MID_LINES: Array[Array] = [
+	["음... 이 바느질 좀 보게. 흐음.", DoctorVoice.CURIOUS],
+	["금속 성분이... 잠깐, 다시 재 보지.", DoctorVoice.GRUMBLE],
+	["이 냄새는... 아니, 신경 쓰지 말게.", DoctorVoice.CHUCKLE],
+]
+const APPRAISAL_KNOWN_LINE := ["이건 아까 본 거잖나. 값은 그대로일세.", DoctorVoice.GRUMBLE]
+## 종이 통장: 종이와 잉크 색, 새 줄이 찍히는 간격, 보이는 줄 수(최근 것부터).
+const PAPER := Color("f4ecd8")
+const PAPER_INK := Color("2c2a33")
+const PAPER_RED := Color("b23a2e")
+const PAPER_BLUE := Color("2b4f8c")
+const BANK_PRINT_SECONDS := 0.35
+const BANK_ROWS := 14
+
+## 이 화면이 통장에서 마지막으로 본 줄 번호가 바뀌었다. `AppRoot`가 저장한다.
+signal bank_seen_changed(line: int)
+var bank_seen := 0
+var _case_view: OfficeDisplayCase
+var _case_position := Vector3.INF
+var _transmitter: OfficeTransmitter
+var _transmitter_position := Vector3.INF
+var _safe_position := Vector3.INF
+## 진열장·감정 결과·통장 화면. 한 번에 하나만 뜬다.
+var _panel_layer: CanvasLayer
+var _panel_kind := ""
+var _panel_column: VBoxContainer
+var _appraisal_shown := -1
+var _appraisal_mid_left := 0.0
+var _bank_rows: Array[Control] = []
+var _bank_print_left := 0.0
+var _bank_printing := 0
+var _bank_last := 0
 
 var _room: Node3D
 var _screen_position := SCREEN_POSITION
@@ -179,7 +217,10 @@ func _ready() -> void:
 		session.team_parts_changed.connect(_refresh_bench)
 		session.team_state_changed.connect(_on_team_state_changed)
 		session.office_props_changed.connect(_on_props_changed)
+		session.appraisal_changed.connect(_on_appraisal_changed)
 	_apply_props(false)
+	_refresh_case()
+	_on_appraisal_changed()
 
 
 func _exit_tree() -> void:
@@ -187,6 +228,7 @@ func _exit_tree() -> void:
 		session.team_parts_changed.disconnect(_refresh_bench)
 		session.team_state_changed.disconnect(_on_team_state_changed)
 		session.office_props_changed.disconnect(_on_props_changed)
+		session.appraisal_changed.disconnect(_on_appraisal_changed)
 	super._exit_tree()
 
 
@@ -217,6 +259,12 @@ func _physics_process(delta: float) -> void:
 			_prompt.text = "커튼 열기" if _prop_on(PROP_CURTAIN) else "커튼 닫기"
 		elif target == Target.SHOWER:
 			_prompt.text = "샤워기 끄기" if _prop_on(PROP_SHOWER) else "샤워기 켜기"
+		elif target == Target.CASE:
+			_prompt.text = "진열장 보기"
+		elif target == Target.TRANSMITTER:
+			_prompt.text = _transmitter_prompt()
+		elif target == Target.SAFE:
+			_prompt.text = "금고 열기 · 통장 보기"
 	if target != Target.NONE and Input.is_action_just_pressed("interact"):
 		if target == Target.MAP:
 			open_map()
@@ -228,6 +276,12 @@ func _physics_process(delta: float) -> void:
 			toggle_prop(PROP_CURTAIN)
 		elif target == Target.SHOWER:
 			toggle_prop(PROP_SHOWER)
+		elif target == Target.CASE:
+			open_case_panel()
+		elif target == Target.TRANSMITTER:
+			_use_transmitter()
+		elif target == Target.SAFE:
+			open_bankbook()
 		else:
 			character_requested.emit()
 
@@ -235,10 +289,11 @@ func _physics_process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if input_locked:
 		return
-	if is_map_open() or is_bench_open():
+	if is_map_open() or is_bench_open() or is_panel_open():
 		if event.is_action_pressed("ui_cancel"):
 			close_map()
 			close_bench()
+			close_panel()
 			get_viewport().set_input_as_handled()
 		return
 	# 연습장의 몸으로 걷는 동안에는 그 월드가 마우스와 키를 받는다.
@@ -257,7 +312,7 @@ func set_input_locked(locked: bool) -> void:
 	if _in_range and is_instance_valid(_range_world):
 		_range_world.set_menu_input_enabled(not locked)
 	# 지도나 작업대를 띄운 채로 메뉴를 열었다 닫으면 커서는 그 화면 것이다.
-	if is_map_open() or is_bench_open():
+	if is_map_open() or is_bench_open() or is_panel_open():
 		_cursor_free = true
 		_apply_mouse_mode()
 
@@ -457,20 +512,30 @@ func talk_to_doctor() -> String:
 		pick = (pick + 1) % DOCTOR_LINES.size()
 	_doctor_last = pick
 	var entry := DOCTOR_LINES[pick]
-	var line: String = entry[0]
-	if _doctor_dialogue != null:
-		_doctor_line = line
-		_layout_doctor_dialogue()
-		_doctor_dialogue.modulate.a = 1.0
-		_doctor_dialogue.show()
-		_doctor_dialogue.play_voice(entry[1], _doctor_rng.randf_range(0.97, 1.03))
-		if _doctor_tween != null:
-			_doctor_tween.kill()
-		_doctor_tween = _doctor_dialogue.create_tween()
-		_doctor_tween.tween_interval(DOCTOR_LINE_TIME)
-		_doctor_tween.tween_property(_doctor_dialogue, "modulate:a", 0.0, 0.4)
-		_doctor_tween.tween_callback(_doctor_dialogue.hide)
-	return line
+	doctor_say(entry[0], entry[1])
+	return entry[0]
+
+
+## 박사의 대화창에 한 줄을 띄우고 목소리를 낸다. 잠시 뒤 사라진다.
+func doctor_say(line: String, voice: int) -> void:
+	if _doctor_dialogue == null:
+		return
+	_doctor_line = line
+	_layout_doctor_dialogue()
+	_doctor_dialogue.modulate.a = 1.0
+	_doctor_dialogue.show()
+	_doctor_dialogue.play_voice(voice, _doctor_rng.randf_range(0.97, 1.03))
+	if _doctor_tween != null:
+		_doctor_tween.kill()
+	_doctor_tween = _doctor_dialogue.create_tween()
+	_doctor_tween.tween_interval(DOCTOR_LINE_TIME)
+	_doctor_tween.tween_property(_doctor_dialogue, "modulate:a", 0.0, 0.4)
+	_doctor_tween.tween_callback(_doctor_dialogue.hide)
+
+
+## 지금 화면에 떠 있는 박사의 말. 시험이 묻는다.
+func doctor_line() -> String:
+	return _doctor_line if _doctor_dialogue != null and _doctor_dialogue.visible else ""
 
 
 func _layout_doctor_dialogue() -> void:
@@ -490,6 +555,19 @@ func _process(delta: float) -> void:
 		_announce_left -= delta
 		if _announce_left <= 0.0 and _announce != null:
 			_announce.visible = false
+	if _appraisal_mid_left > 0.0:
+		_appraisal_mid_left -= delta
+		if _appraisal_mid_left <= 0.0:
+			var line: Array = APPRAISAL_MID_LINES[_doctor_rng.randi_range(0, APPRAISAL_MID_LINES.size() - 1)]
+			doctor_say(line[0], line[1])
+	if _panel_kind == "bank" and _bank_printing < _bank_rows.size():
+		_bank_print_left -= delta
+		if _bank_print_left <= 0.0:
+			_print_bank_row(_bank_rows[_bank_printing])
+			_bank_printing += 1
+			_bank_print_left = BANK_PRINT_SECONDS
+			if _bank_printing >= _bank_rows.size():
+				_mark_bank_seen()
 
 
 ## 사무실 화면 위쪽에 잠시 표시하는 알림.
@@ -578,7 +656,7 @@ func interact_target() -> int:
 
 
 func _busy() -> bool:
-	return input_locked or is_map_open() or is_bench_open()
+	return input_locked or is_map_open() or is_bench_open() or is_panel_open()
 
 
 func _dress_occupant(peer_id: int, body: CharacterBody3D, index: int) -> void:
@@ -620,6 +698,9 @@ func _target_position(target: int) -> Vector3:
 		Target.WORKBENCH: return _workbench_position
 		Target.CURTAIN: return _curtain_position
 		Target.SHOWER: return _shower_position
+		Target.CASE: return _case_position
+		Target.TRANSMITTER: return _transmitter_position
+		Target.SAFE: return _safe_position
 	return Vector3.INF
 
 
@@ -638,7 +719,7 @@ func _target() -> int:
 	var best := Target.NONE
 	var best_score := INF
 	for target in [Target.MAP, Target.LOCKER, Target.DOCTOR, Target.WORKBENCH,
-			Target.CURTAIN, Target.SHOWER]:
+			Target.CURTAIN, Target.SHOWER, Target.CASE, Target.TRANSMITTER, Target.SAFE]:
 		var at := _target_position(target)
 		if at == Vector3.INF:
 			continue
@@ -954,6 +1035,7 @@ func _build_truck() -> void:
 		_workbench_position = bench.global_position + Vector3.UP * 0.6
 		_spans[Target.WORKBENCH] = [bench.global_basis.x.normalized(), 1.6]
 	_build_shower()
+	_build_case_and_transmitter()
 	var doctor := _room.get_node_or_null("DoctorHologram") as Node3D
 	if doctor != null:
 		_doctor_position = doctor.global_position + Vector3.UP * 1.5
@@ -1083,6 +1165,343 @@ func _refresh_panel(assignments: Dictionary) -> void:
 func _on_team_state_changed() -> void:
 	_refresh_progress()
 	_refresh_bench()
+	_refresh_case()
+
+
+# -- 진열장 · 물질전송기 · 통장 --------------------------------------------------
+
+func _build_case_and_transmitter() -> void:
+	var shelf := _room.get_node_or_null("TrophyShelf") as Node3D
+	var slot_root := _room.get_node_or_null("TrophyShelf/CaseSlots")
+	if shelf != null and slot_root != null:
+		var markers: Array[Node3D] = []
+		for child in slot_root.get_children():
+			if child is Node3D:
+				markers.push_back(child)
+		_case_view = OfficeDisplayCase.new()
+		_case_view.name = "DisplayCaseView"
+		shelf.add_child(_case_view)
+		_case_view.setup(markers)
+		_case_position = shelf.global_transform * Vector3(0.0, 1.5, 0.75)
+		_spans[Target.CASE] = [shelf.global_basis.x.normalized(), 2.2]
+	var pad := _room.get_node_or_null("Transmitter/PadTop") as Node3D
+	if pad != null:
+		_transmitter = OfficeTransmitter.new()
+		_transmitter.name = "TransmitterView"
+		pad.add_child(_transmitter)
+		_transmitter_position = pad.global_position + Vector3.UP * 0.8
+	var door := _room.get_node_or_null("Safe/Door") as Node3D
+	if door != null:
+		_safe_position = door.global_position
+
+
+func _refresh_case() -> void:
+	if _case_view != null and session != null:
+		_case_view.refresh(session.team.case, session.appraisal_index)
+	if _panel_kind == "case" and is_instance_valid(_panel_column):
+		_fill_case_panel(_panel_column)
+
+
+func _transmitter_prompt() -> String:
+	if session == null or session.appraisal_index < 0:
+		return "물질전송기 · 진열장 물건 올리기"
+	if session.appraisal_left > 0.0:
+		return "감정하는 중..."
+	return "감정 결과 · 팔기 / 두기" if session.appraisal_peer == session.local_id() else "감정 결과 · 올린 사람이 고르는 중"
+
+
+func _use_transmitter() -> void:
+	if session == null:
+		return
+	if session.appraisal_index < 0:
+		open_case_panel()
+	elif session.appraisal_left <= 0.0 and session.appraisal_peer == session.local_id():
+		open_appraisal_choice()
+	else:
+		show_notice("물질전송기가 다른 물건을 감정하고 있어요", 2.0)
+
+
+## 방장의 감정 상태가 바뀌었다(`MayoNet.appraisal_changed`): 전송기 연출, 박사의 말, 결과 화면.
+func _on_appraisal_changed() -> void:
+	_refresh_case()
+	if session == null or _transmitter == null:
+		return
+	var index: int = session.appraisal_index
+	var records: Array = session.team.case
+	if index < 0:
+		if _appraisal_shown >= 0 and _transmitter.busy():
+			var kept := _appraisal_shown < records.size() and not (records[_appraisal_shown] as Dictionary).is_empty()
+			var home := _case_view.slot_position(_appraisal_shown) if _case_view != null and kept else Vector3.INF
+			_transmitter.finish(not kept, home)
+		_appraisal_shown = -1
+		_appraisal_mid_left = 0.0
+		if _panel_kind == "appraisal":
+			close_panel()
+		return
+	if index >= records.size() or (records[index] as Dictionary).is_empty():
+		return
+	var record: Dictionary = records[index]
+	if _appraisal_shown != index:
+		_appraisal_shown = index
+		var from := _case_view.slot_position(index) if _case_view != null else Vector3.INF
+		var running: bool = session.appraisal_left > 0.0
+		_transmitter.begin(record, from, session.appraisal_left)
+		if running:
+			doctor_say(APPRAISAL_START_LINE[0], APPRAISAL_START_LINE[1])
+			_appraisal_mid_left = session.appraisal_left * 0.5
+		else:
+			doctor_say(APPRAISAL_KNOWN_LINE[0], APPRAISAL_KNOWN_LINE[1])
+	elif session.appraisal_left <= 0.0 and not _transmitter.revealed():
+		_transmitter.reveal(record)
+		_appraisal_mid_left = 0.0
+		var line := appraisal_line(record)
+		doctor_say(line[0], line[1])
+	if session.appraisal_left <= 0.0 and session.appraisal_peer == session.local_id() \
+			and _panel_kind != "appraisal" and not input_locked:
+		open_appraisal_choice()
+
+
+## 감정 결과를 보고 박사가 하는 말: [말, 목소리].
+static func appraisal_line(record: Dictionary) -> Array:
+	var kind := int(record.get("kind", 0))
+	if kind == LuxuryItems.Kind.INES_WALLET:
+		return ["이네스 씨 지갑이잖나... 진짜 가죽이군. 자네들 양심은 어디 두고 왔나?", DoctorVoice.SCOLD]
+	if kind == LuxuryItems.Kind.INES_BAG:
+		return ["이네스 씨 가방... 짝퉁일세. 그냥 돌려주지 그랬나.", DoctorVoice.GRUMBLE]
+	if kind == LuxuryItems.Kind.INES_KEYS:
+		return ["열쇠는... 그냥 열쇠야. 이걸 나더러 감정하라고?", DoctorVoice.GRUMBLE]
+	if not bool(record.get("genuine", false)):
+		return ["가짜야. 시장 바닥에서 산 거로군.", DoctorVoice.CHUCKLE]
+	if int(record.get("value", 0)) >= 2000:
+		return ["진품이야! 이거면 연구비 걱정은 당분간 끝이로군!", DoctorVoice.STARTLED]
+	return ["진품이군. 나쁘지 않아, 나쁘지 않아.", DoctorVoice.AFFIRM]
+
+
+func is_panel_open() -> bool:
+	return _panel_layer != null and is_instance_valid(_panel_layer)
+
+
+## 지금 떠 있는 화면: "case", "appraisal", "bank", 없으면 "".
+func panel_kind() -> String:
+	return _panel_kind if is_panel_open() else ""
+
+
+func close_panel() -> void:
+	if not is_panel_open():
+		return
+	_panel_layer.queue_free()
+	_panel_layer = null
+	_panel_kind = ""
+	_panel_column = null
+	_bank_rows.clear()
+	_cursor_free = false
+	_apply_mouse_mode()
+
+
+## 화면 가운데에 판 하나를 띄우고 그 안의 세로줄을 돌려준다. `paper`면 종이 통장 모양.
+func _open_panel(kind: String, width: float, paper := false) -> VBoxContainer:
+	close_panel()
+	close_map()
+	close_bench()
+	_panel_kind = kind
+	_panel_layer = CanvasLayer.new()
+	_panel_layer.name = "OfficePanel"
+	_panel_layer.layer = 4
+	add_child(_panel_layer)
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = UI.SHADE
+	_panel_layer.add_child(dim)
+	var centre := CenterContainer.new()
+	centre.theme = UI.theme()
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_panel_layer.add_child(centre)
+	var panel := PanelContainer.new()
+	if paper:
+		panel.add_theme_stylebox_override("panel", UI.box(PAPER, Color("c9b48a"), 6))
+	centre.add_child(panel)
+	var margin := _pad(22)
+	panel.add_child(margin)
+	var column := VBoxContainer.new()
+	column.custom_minimum_size.x = width
+	column.add_theme_constant_override("separation", 8)
+	margin.add_child(column)
+	_panel_column = column
+	_cursor_free = true
+	_apply_mouse_mode()
+	return column
+
+
+func _panel_label(text: String, size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	return label
+
+
+func _panel_close_button(column: VBoxContainer) -> void:
+	var close := Button.new()
+	close.text = "닫기"
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(close_panel)
+	column.add_child(close)
+
+
+## 진열장 화면: 10칸을 보여 주고, 고른 물건을 물질전송기에 올린다.
+func open_case_panel() -> void:
+	if session == null:
+		return
+	_fill_case_panel(_open_panel("case", 740.0))
+
+
+func _fill_case_panel(column: VBoxContainer) -> void:
+	for child in column.get_children():
+		column.remove_child(child)
+		child.queue_free()
+	var team: Dictionary = session.team
+	column.add_child(UI.eyebrow("감정 · 판매", UI.GOLD))
+	column.add_child(_panel_label("진열장", 30, UI.CREAM))
+	column.add_child(_panel_label(("물건을 고르면 물질전송기에 올립니다. 처음 올린 것은 %d초 동안 감정하고, "
+		+ "감정한 것은 바로 팔지 고릅니다. 판 돈은 통장에 들어갑니다.  빈칸 %d / %d")
+		% [int(session.APPRAISAL_SECONDS), OfficeEconomy.case_free(team), OfficeEconomy.CASE_SIZE], 15, UI.MUTED))
+	var busy: bool = session.appraisal_index >= 0
+	if busy:
+		column.add_child(_panel_label("물질전송기가 다른 물건을 감정하고 있습니다.", 15, UI.ACCENT))
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	column.add_child(grid)
+	for index in OfficeEconomy.CASE_SIZE:
+		var record: Dictionary = team.case[index]
+		var pick := Button.new()
+		pick.name = "Slot%d" % index
+		pick.custom_minimum_size = Vector2(136.0, 84.0)
+		pick.focus_mode = Control.FOCUS_NONE
+		pick.text = "%d\n%s" % [index + 1, LuxuryItems.tag_text(record) if not record.is_empty() else "빈칸"]
+		pick.disabled = record.is_empty() or busy
+		pick.pressed.connect(_send_to_transmitter.bind(index))
+		grid.add_child(pick)
+	_panel_close_button(column)
+
+
+func _send_to_transmitter(index: int) -> void:
+	if session != null and session.request_appraisal(index):
+		close_panel()
+
+
+## 감정 결과: 올린 사람이 팔지 진열장에 둘지 고른다.
+func open_appraisal_choice() -> void:
+	if session == null or session.appraisal_index < 0 or session.appraisal_left > 0.0 \
+			or session.appraisal_peer != session.local_id():
+		return
+	var record: Dictionary = session.team.case[session.appraisal_index]
+	if record.is_empty():
+		return
+	var genuine := bool(record.get("genuine", false))
+	var price := LuxuryItems.money_text(int(record.get("value", 0)))
+	var column := _open_panel("appraisal", 520.0)
+	column.add_child(UI.eyebrow("물질전송기", UI.MINT))
+	column.add_child(_panel_label("감정 결과", 30, UI.CREAM))
+	column.add_child(_panel_label(LuxuryItems.name_of(int(record.kind)), 24, UI.CREAM))
+	column.add_child(_panel_label(("진품 · %s" if genuine else "가품 · %s") % price, 26,
+		UI.GOLD if genuine else UI.MUTED))
+	var sell := Button.new()
+	sell.name = "Sell"
+	sell.text = "팔기 · 통장에 %s 입금" % price
+	sell.focus_mode = Control.FOCUS_NONE
+	sell.custom_minimum_size.y = 52.0
+	UI.primary(sell)
+	sell.pressed.connect(_choose_appraisal.bind(true))
+	column.add_child(sell)
+	var keep := Button.new()
+	keep.name = "Keep"
+	keep.text = "진열장에 두기 · 이름표를 달아 둡니다"
+	keep.focus_mode = Control.FOCUS_NONE
+	keep.custom_minimum_size.y = 46.0
+	keep.pressed.connect(_choose_appraisal.bind(false))
+	column.add_child(keep)
+
+
+func _choose_appraisal(sell: bool) -> void:
+	if session != null:
+		session.request_appraisal_choice(sell)
+	close_panel()
+
+
+## 통장(금고 안). 팀 돈은 여기서만 보인다. 마지막으로 본 뒤 찍힌 줄은 열 때 하나씩 인쇄된다.
+func open_bankbook() -> void:
+	if session == null:
+		return
+	var column := _open_panel("bank", 700.0, true)
+	column.add_child(_panel_label("소세지 연구소 · 보통예금 통장", 26, PAPER_INK))
+	column.add_child(_panel_label("예금주  소세지 박사와 팀원들", 15, PAPER_INK.lightened(0.35)))
+	column.add_child(_bank_row("번호", "내용", "금액", "잔액", PAPER_INK.lightened(0.35), 14))
+	var ledger: Array = session.team.ledger
+	var shown := ledger.slice(maxi(ledger.size() - BANK_ROWS, 0))
+	_bank_rows.clear()
+	_bank_last = 0
+	for line: Dictionary in shown:
+		var amount := int(line.get("amount", 0))
+		var row := _bank_row(str(int(line.get("n", 0))), str(line.get("text", "")),
+			("+" if amount >= 0 else "") + LuxuryItems.money_text(amount),
+			LuxuryItems.money_text(int(line.get("balance", 0))), PAPER_BLUE if amount >= 0 else PAPER_RED, 16)
+		column.add_child(row)
+		_bank_last = maxi(_bank_last, int(line.get("n", 0)))
+		if int(line.get("n", 0)) > bank_seen:
+			row.modulate.a = 0.0
+			_bank_rows.push_back(row)
+	if shown.is_empty():
+		column.add_child(_panel_label("아직 찍힌 줄이 없습니다.", 16, PAPER_INK.lightened(0.35)))
+	var balance := _panel_label("잔액  %s" % LuxuryItems.money_text(session.team_money), 28, PAPER_INK)
+	balance.name = "Balance"
+	balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	column.add_child(balance)
+	_panel_close_button(column)
+	_bank_printing = 0
+	_bank_print_left = 0.25
+	if _bank_rows.is_empty():
+		_mark_bank_seen()
+
+
+func _bank_row(number: String, text: String, amount: String, balance: String, tint: Color,
+		size: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	for cell: Array in [[number, 52.0, HORIZONTAL_ALIGNMENT_RIGHT, PAPER_INK],
+			[text, 300.0, HORIZONTAL_ALIGNMENT_LEFT, PAPER_INK],
+			[amount, 140.0, HORIZONTAL_ALIGNMENT_RIGHT, tint],
+			[balance, 140.0, HORIZONTAL_ALIGNMENT_RIGHT, PAPER_INK]]:
+		var label := Label.new()
+		label.text = cell[0]
+		label.custom_minimum_size.x = cell[1]
+		label.horizontal_alignment = cell[2]
+		label.clip_text = true
+		label.add_theme_color_override("font_color", cell[3])
+		label.add_theme_font_size_override("font_size", size)
+		row.add_child(label)
+	return row
+
+
+## 한 줄이 찍힌다: 나타나며 글자가 왼쪽부터 차오른다.
+func _print_bank_row(row: Control) -> void:
+	if not is_instance_valid(row):
+		return
+	row.modulate.a = 1.0
+	for child in row.get_children():
+		var label := child as Label
+		if label == null:
+			continue
+		label.visible_ratio = 0.0
+		label.create_tween().tween_property(label, "visible_ratio", 1.0, 0.25)
+
+
+func _mark_bank_seen() -> void:
+	if _bank_last > bank_seen:
+		bank_seen = _bank_last
+		bank_seen_changed.emit(bank_seen)
 
 
 ## 기록판은 도전과제 판이다: 이룬 것과 진행도, 그리고 축제별 완료 횟수(`TeamAchievements`).

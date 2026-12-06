@@ -589,6 +589,128 @@ func _resolve_part_unlock(peer_id: int, part: int) -> bool:
 	return true
 
 
+# -- 물질전송기(감정) ------------------------------------------------------------
+# 진열장의 물건 하나를 올려 `APPRAISAL_SECONDS` 동안 감정한다(2026-12-06). 한 번에 하나, 방장이
+# 시간을 잰다. 끝나면 기록의 값이 드러나고(state 2, 저장된다), 올린 사람이 팔지(통장 입금)
+# 진열장에 둘지 고른다. 이미 감정한 것은 기다리지 않고 바로 고른다. 감정은 한 번뿐이고 값은
+# 처음 굴린 그대로다(`LuxuryItems.roll_record`). `APPRAISAL_DECIDE_SECONDS` 안에 고르지 않으면 둔다.
+
+signal appraisal_changed
+const APPRAISAL_SECONDS := 10.0
+const APPRAISAL_DECIDE_SECONDS := 30.0
+## 전송기에 올라간 진열장 칸. -1이면 비어 있다.
+var appraisal_index := -1
+var appraisal_peer := 0
+## 남은 감정 시간. 0이면 결과가 나와 고르기를 기다린다(`appraisal_index`가 0 이상일 때).
+var appraisal_left := 0.0
+var _appraisal_wait := 0.0
+
+
+func request_appraisal(index: int) -> bool:
+	if not lobby_flow or session_phase != SessionPhase.TRUCK or appraisal_index >= 0 or not _case_has(index):
+		return false
+	if is_server():
+		return _start_appraisal(local_id(), index)
+	_request_appraisal.rpc_id(1, index)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_appraisal(index: int) -> void:
+	if multiplayer.is_server():
+		_start_appraisal(multiplayer.get_remote_sender_id(), index)
+
+
+func _case_has(index: int) -> bool:
+	return index >= 0 and index < (team.case as Array).size() and not (team.case[index] as Dictionary).is_empty()
+
+
+func _start_appraisal(peer_id: int, index: int) -> bool:
+	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id) \
+			or appraisal_index >= 0 or not _case_has(index):
+		return false
+	appraisal_index = index
+	appraisal_peer = peer_id
+	appraisal_left = 0.0 if int(team.case[index].get("state", 0)) >= 2 else APPRAISAL_SECONDS
+	_appraisal_wait = APPRAISAL_DECIDE_SECONDS
+	_send_appraisal()
+	return true
+
+
+## 결과를 본 올린 사람이 고른다: 팔면 통장에 들어가고 칸이 빈다. 두면 이름표를 단 채 진열장에.
+func request_appraisal_choice(sell: bool) -> bool:
+	if appraisal_index < 0 or appraisal_left > 0.0 or appraisal_peer != local_id():
+		return false
+	if is_server():
+		return _resolve_appraisal_choice(local_id(), sell)
+	_request_appraisal_choice.rpc_id(1, sell)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_appraisal_choice(sell: bool) -> void:
+	if multiplayer.is_server():
+		_resolve_appraisal_choice(multiplayer.get_remote_sender_id(), sell)
+
+
+func _resolve_appraisal_choice(peer_id: int, sell: bool) -> bool:
+	if not is_server() or appraisal_index < 0 or appraisal_left > 0.0 or peer_id != appraisal_peer:
+		return false
+	var index := appraisal_index
+	var sold := sell and _case_has(index)
+	if sold:
+		OfficeEconomy.sell_record(team, team.case[index])
+		team.case[index] = {}
+	_end_appraisal()
+	if sold:
+		_team_changed()
+	return true
+
+
+func _end_appraisal() -> void:
+	appraisal_index = -1
+	appraisal_peer = 0
+	appraisal_left = 0.0
+	_send_appraisal()
+
+
+## 방장의 시계. 팀원은 받은 남은 시간을 줄여 연출만 맞추고, 결과는 방장이 보낼 때 본다.
+func _advance_appraisal(delta: float) -> void:
+	if appraisal_index < 0:
+		return
+	if not is_server():
+		if appraisal_left > 0.0:
+			appraisal_left = maxf(appraisal_left - delta, 0.05)
+		return
+	if session_phase != SessionPhase.TRUCK or not _case_has(appraisal_index):
+		_end_appraisal()
+		return
+	if appraisal_left > 0.0:
+		appraisal_left = maxf(appraisal_left - delta, 0.0)
+		if appraisal_left == 0.0:
+			team.case[appraisal_index].state = 2
+			_team_changed()
+			_send_appraisal()
+		return
+	_appraisal_wait -= delta
+	if _appraisal_wait <= 0.0 or not _slots.has(appraisal_peer):
+		_end_appraisal()
+
+
+func _send_appraisal() -> void:
+	if _online and is_server():
+		_sync_appraisal.rpc(appraisal_index, appraisal_peer, appraisal_left)
+	appraisal_changed.emit()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _sync_appraisal(index: int, peer_id: int, left: float) -> void:
+	appraisal_index = index
+	appraisal_peer = peer_id
+	appraisal_left = left
+	appraisal_changed.emit()
+
+
 ## 방장이 팀 진행(`team`)을 바꾼 뒤: 저장하게 알리고 팀원에게 보낸다.
 func _team_changed() -> void:
 	team_progress_changed.emit()
@@ -1179,6 +1301,9 @@ func join(address: String, port := DEFAULT_PORT) -> bool:
 
 func leave() -> void:
 	office_props = 0
+	appraisal_index = -1
+	appraisal_peer = 0
+	appraisal_left = 0.0
 	if not _online:
 		# A solo room has no peer to close, only the room itself to put away.
 		if lobby_flow:
@@ -1711,6 +1836,7 @@ func _broadcast_lobby() -> void:
 	for peer_id in _slots.keys():
 		if int(peer_id) != 1 and _peer_can_receive(int(peer_id)):
 			_sync_team_progress.rpc_id(int(peer_id), team)
+			_sync_appraisal.rpc_id(int(peer_id), appraisal_index, appraisal_peer, appraisal_left)
 			_sync_office_props.rpc_id(int(peer_id), office_props)
 			_sync_debug_mode.rpc_id(int(peer_id), _debug_here)  # DEBUG
 			_sync_lobby.rpc_id(int(peer_id), packet, ready, selected_stage, session_phase,
@@ -2969,6 +3095,7 @@ func _physics_process(delta: float) -> void:
 		_try_authorize_play()
 	apply_client_input()
 	run_lobby(delta)
+	_advance_appraisal(delta)
 	if lobby_flow and is_server() and session_phase == SessionPhase.LOADING:
 		_load_clock += delta
 		if _load_clock >= LOAD_TIMEOUT:
