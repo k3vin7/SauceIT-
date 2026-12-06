@@ -4,8 +4,8 @@ extends Node3D
 ## 바닥에 놓인 명품과 이네스 물건(2026-12-06, `reports/luxury_economy_plan_2026_12_06.md`).
 ##
 ## 시체에서 찾았는데 칸이 꽉 찼을 때(시체 옆), 물건 칸을 고르고 좌클릭으로 내려놓을 때(발밑),
-## 쓰러져 2~5번 칸을 쏟을 때(쓰러진 자리) 여기에 놓인다. 다가가 E로 줍는다
-## (`TomatinaPlaySupport`의 "floor_item"). 방장이 놓고 치우며, 팀원은 `state`/`apply_state`로
+## 쓰러져 2~5번 칸을 쏟을 때(쓰러진 자리) 여기에 놓인다. 다가가 E로 줍는다(토마티나는
+## `TomatinaPlaySupport`의 "floor_item", 텍사스 축제는 `_fair_floor_item_target`). 방장이 놓고 치우며, 팀원은 `state`/`apply_state`로
 ## 같은 목록을 받는다(`MayoNet._apply_floor_item_state`). 축제를 마칠 때 바닥에 남은 것은 못 가져간다.
 
 const REACH := 2.6

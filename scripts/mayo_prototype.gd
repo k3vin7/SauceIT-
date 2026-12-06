@@ -1723,7 +1723,9 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(_texas_fair):
 		var at := _local.player.global_position
 		var door := _texas_fair.sector_door_near(at)
-		_texas_fair.update_prompt(at, _input_enabled, door < 0 or _fair_party_at_door(door))
+		# 주울 바닥 물건이 있으면 E는 그것부터 줍는다(`_fair_floor_item_target`). 문·목표 안내는 감춘다.
+		_texas_fair.update_prompt(at, _input_enabled and _fair_floor_item_target(true) < 0,
+			door < 0 or _fair_party_at_door(door))
 	var step_started := frame_started
 	_read_local_input()
 	_advance_local_loot_hold(delta)
@@ -3121,6 +3123,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _input_enabled:
 		return
 	if interact and is_instance_valid(_texas_fair):
+		var floor_item := _fair_floor_item_target(true)
+		if floor_item >= 0:
+			if _is_authority():
+				perform_context_action(_local.peer_id, "floor_item", floor_item)
+			else:
+				_net.request_context_action("floor_item", floor_item)
+			get_viewport().set_input_as_handled()
+			return
 		var sector_target := _texas_fair.sector_door_near(_local.player.global_position)
 		if sector_target >= 0:
 			if _is_authority():
@@ -12218,12 +12228,50 @@ func _texas_fair_search_target() -> int:
 	return _victims.in_reach(_local.player.global_position, _fair_body_visible.bind(_local))
 
 
+## 텍사스 축제에서 E로 주울 바닥 물건(`FloorItems`): 손이 닿고 보이는 것 중 가장 가까운 것, 없으면 -1.
+## 토마티나는 `TomatinaPlaySupport`의 "floor_item"이 맡는다. `need_room`이면 2~5번 칸에 빈칸이
+## 있을 때만 고른다: 칸이 꽉 찼으면 E는 구역 문 같은 다른 일에 간다. 빈칸이 있으면 구역 문보다
+## 먼저다(문 옆에 떨어뜨린 물건도 다시 줍게, 2026-12-07).
+func _fair_floor_item_target(need_room: bool) -> int:
+	if not is_instance_valid(_floor_items) or _floor_items.items.is_empty() or _local == null \
+			or _local.player.state != MayoPlayer.State.NORMAL:
+		return -1
+	if need_room and item_slots(_local.peer_id).find(0, 1) < 0:
+		return -1
+	for id: int in _floor_items.in_reach(_local.player.global_position):
+		if _floor_item_visible(_local, id, true):
+			return id
+	return -1
+
+
+## 눈에서 바닥 물건이 보이는가. 토마티나의 줍기 후보(`TomatinaPlaySupport._candidate`)와 같은 기준.
+func _floor_item_visible(shooter: Shooter, id: int, facing: bool) -> bool:
+	var eye := player_eye_position(shooter)
+	var at := _floor_items.position_of(id) + Vector3.UP * 0.2
+	if facing and (-_aim_basis(shooter).z).dot(eye.direction_to(at)) < -0.1:
+		return false
+	var query := PhysicsRayQueryParameters3D.create(eye, at, 1, [shooter.player.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	return hit.is_empty() or (hit.position as Vector3).distance_to(at) <= 0.65
+
+
 func texas_fair_loot_hint() -> String:
-	if not _input_enabled or not _local_loot_hold.is_empty() or _wants_station_refill() \
-			or _texas_fair.near_target(_local.player.global_position) >= 0 or _texas_fair_search_target() < 0:
+	if not _input_enabled or not _local_loot_hold.is_empty():
 		return ""
 	var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
-	return "[%s] 시체 수색 · %d초간 누르기" % [key, TomatinaVictims.LOOT_TIME]
+	var floor_item := _fair_floor_item_target(true)
+	if floor_item >= 0:
+		return "[%s] %s 줍기" % [key, LuxuryItems.name_of(_floor_items.kind_of(floor_item))]
+	var at := _local.player.global_position
+	if _wants_station_refill() or _texas_fair.near_target(at) >= 0:
+		return ""
+	if _texas_fair_search_target() >= 0:
+		return "[%s] 시체 수색 · %d초간 누르기" % [key, TomatinaVictims.LOOT_TIME]
+	var full_item := _fair_floor_item_target(false)
+	if full_item >= 0 and _texas_fair.sector_door_near(at) < 0:
+		return "[%s] %s" % [key, preload("res://scripts/tomatina_play_support.gd").FULL_SLOTS
+			% LuxuryItems.name_of(_floor_items.kind_of(full_item))]
+	return ""
 
 
 func _advance_local_loot_hold(delta: float) -> void:
@@ -14326,6 +14374,13 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 			var hold := _new_loot_hold(shooter, target_id)
 			if _loot_hold_valid(shooter, hold):
 				_loot_attempts[peer] = hold
+		return
+	if kind == "floor_item" and not is_instance_valid(play_support):
+		# 텍사스 축제: 방장이 아는 조준 각도는 늦을 수 있어 손 닿는 거리와 가림만 본다.
+		if shooter.player.state == MayoPlayer.State.NORMAL and is_instance_valid(_floor_items) \
+				and _floor_items.in_reach(shooter.player.global_position).has(target_id) \
+				and _floor_item_visible(shooter, target_id, false):
+			_pick_floor_item(shooter, target_id)
 		return
 	if not is_instance_valid(play_support):
 		return
