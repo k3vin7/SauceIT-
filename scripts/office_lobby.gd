@@ -58,7 +58,7 @@ const MAP_SIZE := Vector2(540.0, 330.0)
 ## 지도에서 사무실이 있는 곳(지도 크기에 대한 비율).
 const OFFICE_PIN := Vector2(0.12, 0.2)
 
-enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER, CASE, TRANSMITTER, SAFE }
+enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER, CASE, TRANSMITTER, SAFE, RECORDS }
 
 const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
 const Controls := preload("res://scripts/game_options.gd")
@@ -107,6 +107,9 @@ const APPRAISAL_MID_LINES: Array[Array] = [
 	["이 냄새는... 아니, 신경 쓰지 말게.", DoctorVoice.CHUCKLE],
 ]
 const APPRAISAL_KNOWN_LINE := ["이건 아까 본 거잖나. 값은 그대로일세.", DoctorVoice.GRUMBLE]
+## 도전과제를 이뤘을 때 박사가 하는 말.
+const ACHIEVEMENT_LINE := ["오호, 기록판에 하나 더 붙여야겠군!", DoctorVoice.CHUCKLE]
+const ACHIEVEMENT_NOTICE_SECONDS := 5.0
 ## 종이 통장: 종이와 잉크 색, 새 줄이 찍히는 간격, 보이는 줄 수(최근 것부터).
 const PAPER := Color("f4ecd8")
 const PAPER_INK := Color("2c2a33")
@@ -123,6 +126,7 @@ var _case_position := Vector3.INF
 var _transmitter: OfficeTransmitter
 var _transmitter_position := Vector3.INF
 var _safe_position := Vector3.INF
+var _records_position := Vector3.INF
 ## 진열장·감정 결과·통장 화면. 한 번에 하나만 뜬다.
 var _panel_layer: CanvasLayer
 var _panel_kind := ""
@@ -265,6 +269,8 @@ func _physics_process(delta: float) -> void:
 			_prompt.text = _transmitter_prompt()
 		elif target == Target.SAFE:
 			_prompt.text = "금고 열기 · 통장 보기"
+		elif target == Target.RECORDS:
+			_prompt.text = "도전과제 보기"
 	if target != Target.NONE and Input.is_action_just_pressed("interact"):
 		if target == Target.MAP:
 			open_map()
@@ -282,6 +288,8 @@ func _physics_process(delta: float) -> void:
 			_use_transmitter()
 		elif target == Target.SAFE:
 			open_bankbook()
+		elif target == Target.RECORDS:
+			open_achievements()
 		else:
 			character_requested.emit()
 
@@ -701,6 +709,7 @@ func _target_position(target: int) -> Vector3:
 		Target.CASE: return _case_position
 		Target.TRANSMITTER: return _transmitter_position
 		Target.SAFE: return _safe_position
+		Target.RECORDS: return _records_position
 	return Vector3.INF
 
 
@@ -719,7 +728,7 @@ func _target() -> int:
 	var best := Target.NONE
 	var best_score := INF
 	for target in [Target.MAP, Target.LOCKER, Target.DOCTOR, Target.WORKBENCH,
-			Target.CURTAIN, Target.SHOWER, Target.CASE, Target.TRANSMITTER, Target.SAFE]:
+			Target.CURTAIN, Target.SHOWER, Target.CASE, Target.TRANSMITTER, Target.SAFE, Target.RECORDS]:
 		var at := _target_position(target)
 		if at == Vector3.INF:
 			continue
@@ -1193,6 +1202,10 @@ func _build_case_and_transmitter() -> void:
 	var door := _room.get_node_or_null("Safe/Door") as Node3D
 	if door != null:
 		_safe_position = door.global_position
+	var board := _room.get_node_or_null("RecordBoard") as Node3D
+	if board != null:
+		_records_position = board.global_transform * Vector3(0.0, 1.7, 0.4)
+		_spans[Target.RECORDS] = [board.global_basis.x.normalized(), 2.0]
 
 
 func _refresh_case() -> void:
@@ -1200,6 +1213,70 @@ func _refresh_case() -> void:
 		_case_view.refresh(session.team.case, session.appraisal_index)
 	if _panel_kind == "case" and is_instance_valid(_panel_column):
 		_fill_case_panel(_panel_column)
+	elif _panel_kind == "achievements" and is_instance_valid(_panel_column):
+		_fill_achievements(_panel_column)
+
+
+## 도전과제 판(기록판 앞에서 E): 조건, 진행도, 보상. 기록판에는 이름과 진행도만 적혀 있다.
+func open_achievements() -> void:
+	if session == null:
+		return
+	_fill_achievements(_open_panel("achievements", 640.0))
+
+
+func _fill_achievements(column: VBoxContainer) -> void:
+	for child in column.get_children():
+		column.remove_child(child)
+		child.queue_free()
+	var team: Dictionary = session.team
+	var achieved: PackedStringArray = team.get("achievements", PackedStringArray())
+	column.add_child(UI.eyebrow("기록판", UI.MINT))
+	column.add_child(_panel_label("도전과제 %d / %d" % [achieved.size(), TeamAchievements.LIST.size()], 30, UI.CREAM))
+	for entry in TeamAchievements.LIST:
+		var id: String = entry[0]
+		var done := achieved.has(id)
+		var row := VBoxContainer.new()
+		row.name = "Achievement_%s" % id
+		row.add_theme_constant_override("separation", 2)
+		column.add_child(row)
+		var head := HBoxContainer.new()
+		row.add_child(head)
+		var title := _panel_label(str(entry[1]), 20, UI.GOLD if done else UI.CREAM)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(title)
+		var at := TeamAchievements.progress(team, id)
+		var status := _panel_label("달성" if done else "%d / %d" % [at.x, at.y], 18, UI.MINT if done else UI.MUTED)
+		status.name = "Status"
+		head.add_child(status)
+		row.add_child(_panel_label(str(entry[2]), 14, UI.MUTED))
+		if at.y > 1 and not done:
+			var bar := ProgressBar.new()
+			bar.max_value = at.y
+			bar.value = at.x
+			bar.show_percentage = false
+			bar.custom_minimum_size.y = 8.0
+			row.add_child(bar)
+		var reward := "보상  %s · %s" % [entry[4], "받음" if done else "아직"]
+		row.add_child(_panel_label(reward, 14, UI.GOLD if done else UI.MUTED))
+	var clears: Array[String] = []
+	for stage_id in StageRegistry.available_ids():
+		clears.push_back("%s %d회" % [StageRegistry.short_name(stage_id),
+			int((team.get("clears", {}) as Dictionary).get(stage_id, 0))])
+	column.add_child(_panel_label("완료한 축제  " + " · ".join(clears), 15, UI.MUTED))
+	_panel_close_button(column)
+
+
+## 물건을 팔아 도전과제를 이뤘다(`AppRoot`이 `MayoNet.achievements_earned`를 넘겨준다).
+## 화면 위쪽 알림과 박사의 한마디. 도전과제 판이 열려 있으면 다시 채운다.
+func announce_achievements(ids: PackedStringArray) -> void:
+	var lines: Array[String] = []
+	for id in ids:
+		lines.push_back("%s\n%s" % [TeamAchievements.earned_line(id), TeamAchievements.reward_place_of(id)])
+	if lines.is_empty():
+		return
+	show_notice("\n".join(lines), ACHIEVEMENT_NOTICE_SECONDS)
+	doctor_say(ACHIEVEMENT_LINE[0], ACHIEVEMENT_LINE[1])
+	_refresh_progress()
 
 
 func _transmitter_prompt() -> String:

@@ -658,12 +658,14 @@ func _resolve_appraisal_choice(peer_id: int, sell: bool) -> bool:
 		return false
 	var index := appraisal_index
 	var sold := sell and _case_has(index)
+	var before := PackedStringArray(team.achievements)
 	if sold:
 		OfficeEconomy.sell_record(team, team.case[index])
 		team.case[index] = {}
 	_end_appraisal()
 	if sold:
 		_team_changed()
+		_announce_new_achievements(before)
 	return true
 
 
@@ -893,8 +895,10 @@ func _resolve_overflow() -> void:
 	overflow_sent = result.sent
 	overflow_tied = result.tied
 	overflow_chosen = result.chosen
+	var before := PackedStringArray(team.achievements)
 	TruckOverflowVote.apply(team, _overflow_records, overflow_sent)
 	team_progress_changed.emit()
+	_announce_new_achievements(before)
 	overflow_stage = 2
 	overflow_left = OVERFLOW_SPIN_SECONDS * overflow_chosen.size() + OVERFLOW_SHOW_SECONDS
 	_send_overflow()
@@ -925,6 +929,33 @@ func _sync_overflow(stage: int, cards: PackedInt32Array, send: int, left: float,
 	overflow_tied = tied
 	overflow_chosen = chosen
 	overflow_changed.emit()
+
+
+## 사무실이나 트럭에서 물건을 팔아 도전과제를 새로 이뤘다. 모두의 화면이 알린다.
+signal achievements_earned(ids: PackedStringArray)
+
+
+## 방장: 팀 진행을 바꾸기 전의 도전과제(`before`)와 비교해 새로 이룬 것을 모두에게 알린다.
+func _announce_new_achievements(before: PackedStringArray) -> void:
+	var fresh := PackedStringArray()
+	for id in team.achievements:
+		if not before.has(id):
+			fresh.push_back(id)
+	if fresh.is_empty():
+		return
+	if _online and is_server():
+		_show_achievements.rpc(fresh)
+	achievements_earned.emit(fresh)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _show_achievements(ids: PackedStringArray) -> void:
+	var known := PackedStringArray()
+	for id in ids:
+		if TeamAchievements.is_known(id) and not known.has(id):
+			known.push_back(id)
+	if not known.is_empty():
+		achievements_earned.emit(known)
 
 
 ## 방장이 팀 진행(`team`)을 바꾼 뒤: 저장하게 알리고 팀원에게 보낸다.

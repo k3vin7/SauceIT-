@@ -53,6 +53,8 @@ var _loading_layer: CanvasLayer
 var _result_layer: CanvasLayer
 ## 진열장이 넘쳤을 때 결과 판 자리에 뜨는 정리 투표(`TruckOverflowPanel`).
 var _overflow_panel: TruckOverflowPanel
+## 사무실 밖(트럭 정리)에서 이룬 도전과제. 사무실에 들어가면 알린다.
+var _achievement_queue := PackedStringArray()
 var _result_continue_button: Button
 var _result_vote_label: Label
 var _result_reveal_tween: Tween
@@ -150,6 +152,7 @@ func _connect_session() -> void:
 	session.result_ready.connect(_on_result_ready)
 	session.result_votes_changed.connect(_on_result_votes_changed)
 	session.overflow_changed.connect(_on_overflow_changed)
+	session.achievements_earned.connect(_on_achievements_earned)
 	session.truck_returned.connect(_show_office)
 	session.session_ended.connect(_on_session_ended)
 	session.intro_skipped.connect(_on_intro_skipped)
@@ -423,6 +426,7 @@ func _show_office() -> void:
 	# 사무실 안의 사격 연습장도 시야각·흔들림 같은 옵션을 따른다.
 	save_store.game_options.apply_world(office)
 	call_deferred("_report_office_ready")
+	call_deferred("_flush_achievements")
 	# Nobody stands around undressed: a player who has not picked yet picks
 	# before they can walk. Coming back from a stage they are still wearing it.
 	if not session.has_character(session.local_id()):
@@ -725,7 +729,7 @@ static func reward_text(reward: Dictionary) -> String:
 	if int(reward.get("overflow", 0)) > 0:
 		lines.push_back("진열장이 %d칸 넘쳐요 · 돌아가는 트럭에서 정리해요" % int(reward.overflow))
 	for id in reward.get("achievements", PackedStringArray()):
-		lines.push_back("도전과제 달성! %s" % TeamAchievements.title_of(str(id)))
+		lines.push_back(TeamAchievements.earned_line(str(id)))
 	return "\n".join(lines)
 
 
@@ -848,6 +852,23 @@ func _vote_result_continue() -> void:
 	if not session.request_result_continue():
 		_result_continue_button.disabled = false
 		_result_continue_button.text = "다음으로 넘어가기 동의"
+
+
+## 물건을 팔아 도전과제를 이뤘다(`MayoNet.achievements_earned`). 사무실에 있으면 바로, 아니면
+## 사무실에 들어갈 때 알린다.
+func _on_achievements_earned(ids: PackedStringArray) -> void:
+	for id in ids:
+		if not _achievement_queue.has(id):
+			_achievement_queue.push_back(id)
+	_flush_achievements()
+
+
+func _flush_achievements() -> void:
+	var office := current_space as OfficeLobby
+	if flow != Flow.OFFICE or office == null or not office.is_inside_tree() or _achievement_queue.is_empty():
+		return
+	office.announce_achievements(_achievement_queue)
+	_achievement_queue = PackedStringArray()
 
 
 ## 모두 결과 화면을 넘겼는데 진열장이 넘쳤다: 결과 판을 치우고 그 자리에 정리 투표를 띄운다.

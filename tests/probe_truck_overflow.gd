@@ -53,7 +53,7 @@ func _full_case() -> Array:
 	return records
 
 
-func _make_app(view_name: String, records: Array = []) -> SauceApp:
+func _make_app(view_name: String, records: Array = [], extra := {}) -> SauceApp:
 	var viewport := SubViewport.new()
 	viewport.name = view_name
 	viewport.own_world_3d = true
@@ -66,6 +66,7 @@ func _make_app(view_name: String, records: Array = []) -> SauceApp:
 		var state := store.team_state()
 		for record in records:
 			OfficeEconomy.put_in_case(state, record)
+		state.merge(extra, true)
 		store.set_team_state(state)
 	set_multiplayer(SceneMultiplayer.new(), NodePath("/root/%s/App" % view_name))
 	viewport.add_child(app)
@@ -155,7 +156,8 @@ func _rules() -> void:
 
 
 func _solo() -> void:
-	var app := _make_app("SoloView", _full_case())
+	# 이네스의 가방과 열쇠는 이미 팔았다: 트럭에서 지갑을 보내면 도전과제를 이룬다.
+	var app := _make_app("SoloView", _full_case(), {"ines_sold": 6})
 	await process_frame
 	app._start_solo()
 	await process_frame
@@ -219,13 +221,15 @@ func _solo() -> void:
 	var expect := LuxuryItems.fake_price(int(_full_case()[0].kind)) + LuxuryItems.fake_price(LuxuryItems.Kind.INES_WALLET)
 	_check((saved.pending as Array).is_empty() and int(saved.case[0].kind) == LuxuryItems.Kind.NECKLACE
 		and int(saved.case[0].state) == 1 and int(saved.money) == money_before + expect
-		and str((saved.ledger as Array).back().text) == "이네스의 지갑 처분(트럭)" and int(saved.ines_sold) == 1,
+		and str((saved.ledger as Array).back().text) == "이네스의 지갑 처분(트럭)" and int(saved.ines_sold) == 7,
 		"the save after the vote: money %d (want %d), case[0] %s" % [int(saved.money), money_before + expect, saved.case[0]])
 	_check(await _until_seconds(func(): return app.flow == SauceApp.Flow.OFFICE, 10.0), "did not reach the office")
 	await process_frame
 	office = app.current_space as OfficeLobby
 	_check(office._case_view.tag_at(0).ends_with("· ???") and office._case_view.tag_at(0).begins_with("목걸이"),
 		"the kept necklace's tag: %s" % office._case_view.tag_at(0))
+	_check(await _until(func(): return office._announce.visible and office._announce.text.contains("이네스 미안해요")),
+		"the achievement from the truck was not announced in the office")
 	print("solo: full case + 2 carried -> vote, send 2 at fake price, necklace in slot 1 OK")
 	await _dispose(app)
 

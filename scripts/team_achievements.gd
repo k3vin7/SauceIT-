@@ -39,6 +39,25 @@ static func reward_name_of(id: String) -> String:
 	return str(entry[4]) if not entry.is_empty() else ""
 
 
+static func description_of(id: String) -> String:
+	var entry := _entry(id)
+	return str(entry[2]) if not entry.is_empty() else ""
+
+
+static func is_known(id: String) -> bool:
+	return not _entry(id).is_empty()
+
+
+## 보상을 어디서 쓰는지. 모자는 락커(캐릭터 꾸미기), 나머지는 꾸미기 창고(사무실 꾸미기).
+static func reward_place_of(id: String) -> String:
+	return "락커에서 써 볼 수 있어요" if reward_of(id).begins_with("hat_") else "꾸미기 창고에 들어갔어요"
+
+
+## 달성을 알리는 한 줄: "도전과제 달성! 이름 · 보상 이름".
+static func earned_line(id: String) -> String:
+	return "도전과제 달성! %s · 보상 %s" % [title_of(id), reward_name_of(id)]
+
+
 ## 지금까지와 목표. 이미 이뤘으면 목표만큼.
 static func progress(state: Dictionary, id: String) -> Vector2i:
 	if TOMATO_GOALS.has(id):

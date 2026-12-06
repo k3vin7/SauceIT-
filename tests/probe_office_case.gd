@@ -6,6 +6,8 @@ extends SceneTree
 #   * 판 돈은 통장 줄로 찍히고, 이미 감정한 것은 기다리지 않는다. 값은 처음 굴린 그대로다
 #   * 통장은 마지막으로 본 뒤 찍힌 줄을 하나씩 인쇄하고, 본 줄을 저장한다(방장만)
 #   * 같이하기: 팀원이 올리면 방장이 시간을 재고, 결과 화면은 올린 팀원에게만 뜬다
+#   * 도전과제: 이네스의 물건 셋째를 팔면 "이네스 미안해요"를 모두의 화면이 알리고, 기록판 앞의
+#     도전과제 판에 조건·진행도·보상이 보인다
 #     godot --headless --path . --script tests/probe_office_case.gd
 
 const PORT := 24871
@@ -31,8 +33,8 @@ func _until(condition: Callable, frames := 1200) -> bool:
 	return false
 
 
-## `records`: 진열장에 미리 넣어 둘 기록들.
-func _make_app(view_name: String, money := 0, records: Array = []) -> SauceApp:
+## `records`: 진열장에 미리 넣어 둘 기록들. `extra`: 팀 진행에 그대로 덮어쓸 값.
+func _make_app(view_name: String, money := 0, records: Array = [], extra := {}) -> SauceApp:
 	var viewport := SubViewport.new()
 	viewport.name = view_name
 	viewport.own_world_3d = true
@@ -40,13 +42,14 @@ func _make_app(view_name: String, money := 0, records: Array = []) -> SauceApp:
 	var app := (load("res://app.tscn") as PackedScene).instantiate() as SauceApp
 	app.name = "App"
 	app.save_path_override = "res://tmp/sauce_it_case_%s_%d.cfg" % [view_name, Time.get_ticks_usec()]
-	if money > 0 or not records.is_empty():
+	if money > 0 or not records.is_empty() or not extra.is_empty():
 		var store := SauceSaveStore.new(app.save_path_override)
 		var state := store.team_state()
 		if money > 0:
 			OfficeEconomy.add_line(state, "검사 시작 돈", money)
 		for record in records:
 			OfficeEconomy.put_in_case(state, record)
+		state.merge(extra, true)
 		store.set_team_state(state)
 	set_multiplayer(SceneMultiplayer.new(), NodePath("/root/%s/App" % view_name))
 	viewport.add_child(app)
@@ -127,7 +130,7 @@ func _solo() -> void:
 		{"kind": LuxuryItems.Kind.BAG, "genuine": true, "value": 3000, "state": 0},
 		{"kind": LuxuryItems.Kind.INES_KEYS, "genuine": false, "value": 10, "state": 0},
 		{"kind": LuxuryItems.Kind.WALLET, "genuine": true, "value": 450, "state": 2},
-	])
+	], {"ines_sold": 3})
 	await process_frame
 	app._start_solo()
 	await process_frame
@@ -204,11 +207,35 @@ func _solo() -> void:
 	_check(office._bank_rows.is_empty(), "lines already seen printed again")
 	office.close_panel()
 	print("solo: bankbook prints the two new lines, saves seen line 3 OK")
+	# 도전과제: 지갑과 가방은 이미 팔았다. 열쇠까지 팔면 "이네스 미안해요".
+	office.open_achievements()
+	var sorry := office._panel_column.find_child("Achievement_sorry_ines", true, false)
+	var tomato := office._panel_column.find_child("Achievement_tomato_vegetable", true, false)
+	_check(office.panel_kind() == "achievements" and sorry != null and tomato != null
+		and (sorry.find_child("Status", true, false) as Label).text == "2 / 3"
+		and tomato.find_children("*", "ProgressBar", true, false).size() == 1,
+		"the achievements panel does not show the progress")
+	office.close_panel()
+	_check(session.request_appraisal(1) and session.request_appraisal_choice(true), "the keys did not sell")
+	await process_frame
+	_check((session.team.achievements as PackedStringArray).has("sorry_ines")
+		and (session.team.owned as PackedStringArray).has("decor_ines_poster"), "selling all three gave no achievement")
+	_check(office._announce.visible and office._announce.text.contains("이네스 미안해요")
+		and office._announce.text.contains("이네스 수배 전단") and office._announce.text.contains("꾸미기 창고")
+		and office.doctor_line() == OfficeLobby.ACHIEVEMENT_LINE[0],
+		"the achievement was not announced: %s" % office._announce.text)
+	office.open_achievements()
+	sorry = office._panel_column.find_child("Achievement_sorry_ines", true, false)
+	_check(sorry != null and (sorry.find_child("Status", true, false) as Label).text == "달성",
+		"the panel does not mark the achievement")
+	office.close_panel()
+	print("solo: selling Inés's keys -> 'sorry Inés' announced, panel marks it OK")
 	await _dispose(app)
 
 
 func _party() -> void:
-	var host := _make_app("HostView", 200, [{"kind": LuxuryItems.Kind.SHOES, "genuine": true, "value": 900, "state": 0}])
+	var host := _make_app("HostView", 200, [{"kind": LuxuryItems.Kind.SHOES, "genuine": true, "value": 900, "state": 0},
+		{"kind": LuxuryItems.Kind.INES_WALLET, "genuine": true, "value": 150, "state": 2}], {"ines_sold": 6})
 	var guest := _make_app("GuestView")
 	await process_frame
 	_check(host.session.begin_host_room(PORT, "", true, SauceApp.DEFAULT_STAGE), "host could not open a room")
@@ -251,6 +278,14 @@ func _party() -> void:
 		"the guest's seen line went to its own save (%d, saved %d)" % [guest._guest_bank_seen, guest.save_store.bank_seen])
 	guest_office.close_panel()
 	print("party: guest appraises and sells the shoes for $900 OK")
+	_check(guest.session.request_appraisal(1), "the guest could not put Inés's wallet up")
+	_check(await _until(func(): return guest_office.panel_kind() == "appraisal"), "the known wallet's choice did not open")
+	guest_office._choose_appraisal(true)
+	_check(await _until(func(): return guest_office._announce.visible and host_office._announce.visible),
+		"the achievement was not announced on both screens")
+	_check(guest_office._announce.text.contains("이네스 미안해요") and host_office._announce.text.contains("이네스 미안해요"),
+		"the announcements read %s / %s" % [guest_office._announce.text, host_office._announce.text])
+	print("party: guest sells the last Inés item -> both screens announce OK")
 	guest.session.leave()
 	host.session.leave()
 	await _dispose(guest)
