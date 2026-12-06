@@ -3870,7 +3870,8 @@ func _create_shooter(peer_id: int, is_local: bool, slot := 0) -> Shooter:
 	# Not seeded to match: see `catch_rng`. It is the host's alone.
 	shooter.catch_rng.randomize()
 	shooter.player = PlayerScript.new()
-	if map_kind == MapKind.TOMATINA and not practice_range:
+	if (map_kind == MapKind.TOMATINA and not practice_range) \
+			or (map_kind == MapKind.TEXAS_FAIR and stream_texas_fair_sectors):
 		shooter.player.collision_mask |= TomatinaMap.BOUNDARY_GUARD_MASK
 	shooter.player.peer_id = peer_id
 	# The name is the address the network state is applied through, so it must

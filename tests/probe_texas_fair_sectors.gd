@@ -2,6 +2,7 @@ extends "res://tests/probe_network.gd"
 
 const Sectors := preload("res://scripts/texas_fair_sectors.gd")
 const Fair := preload("res://scripts/texas_fair.gd")
+const GardenFence := preload("res://scripts/texas_fair_garden_fence.gd")
 const SECTOR_PORT := 24805
 
 
@@ -41,9 +42,11 @@ func _exercise_quests() -> void:
 	player.global_position = Sectors.door(0, 4) + Vector3.UP
 	world.perform_context_action(1, "fair_sector", 4)
 	_check(world._fair_pending_sector < 0 and fair.active_sector == 0, "Cotton Bowl was unlocked too early")
+	await _check_garden_fence(world)
 	for sector in range(1, 4):
 		if not await _travel(world, sector):
 			return
+		await _check_garden_fence(world)
 		var mission := sector - 1
 		_check(fair.target_available(mission), "Mission unavailable in sector %d" % sector)
 		_check(fair.art.find_children("FairGuest_*", "MeshInstance3D").size() < fair.guest_slots,
@@ -77,10 +80,61 @@ func _exercise_quests() -> void:
 	var lock: Node3D = fair._sector_entries.get_node("SectorDoor4/FinalSectorLock")
 	_check(not lock.visible, "Cotton Bowl door remained locked after all three reports")
 	if await _travel(world, 4):
+		await _check_garden_fence(world)
 		_check(fair.target_available(Fair.EXTRACTION) and fair._gate.position.y > 9,
 			"Cotton Bowl extraction or stadium gate did not inherit the reports")
 		await _travel(world, 0)
 	_check(fair.missions == Fair.ALL_MISSIONS, "Final unlock did not survive the return trip")
+
+
+func _check_garden_fence(world) -> void:
+	await physics_frame
+	await physics_frame
+	var fair: Fair = world._texas_fair
+	var region := fair.active_sector
+	var boundary: StaticBody3D = fair._sector_entries.get_node("GardenFenceBoundary")
+	var outline: Array = GardenFence.OUTLINES[region]
+	var space := fair.get_world_3d().direct_space_state
+	var player: MayoPlayer = world._local.player
+	var enemy: MayoEnemy = world._enemies[world._texas_encounters.active_enemies[0]]
+	var jump_rise := player.jump_speed ** 2 / (2.0 * player.fall_gravity)
+	var player_stopped := false
+	var enemy_stopped := false
+	var sauce_crossed := false
+	_check(boundary.get_child_count() == outline.size() and boundary.collision_mask == 0
+		and boundary.collision_layer == GardenFence.ACTOR_MASK, "Incorrect fence collision geometry")
+	for index in outline.size():
+		var a: Vector2 = outline[index]
+		var b: Vector2 = outline[(index + 1) % outline.size()]
+		var center := (a + b) * 0.5
+		var normal := (b - a).orthogonal().normalized()
+		var origin := Vector3(center.x + normal.x * 3.5, jump_rise, center.y + normal.y * 3.5)
+		var travel := Vector3(-normal.x, 0, -normal.y) * 7.0
+		if not GardenFence.contains(region, origin):
+			origin += travel
+			travel = -travel
+		var eye := origin + Vector3.UP
+		var wall_ray := PhysicsRayQueryParameters3D.create(eye, eye + travel, GardenFence.ACTOR_MASK)
+		_check(space.intersect_ray(wall_ray).get("collider") == boundary,
+			"Fence segment %d in region %d left a gap" % [index, region])
+		var sauce_ray := PhysicsRayQueryParameters3D.create(eye, eye + travel, world.GAMEPLAY_RAY_MASK)
+		var shot: Dictionary = world.cast_sauce_ray(space, sauce_ray)
+		_check(shot.get("collider") != boundary, "A sauce ray struck the garden fence")
+		if not shot.is_empty():
+			continue
+		sauce_crossed = true
+		player_stopped = player_stopped or _actor_hits_fence(player, origin, travel,
+			MayoPlayer.CAPSULE_HEIGHT * .5, boundary)
+		enemy_stopped = enemy_stopped or _actor_hits_fence(enemy, origin, travel, enemy.stand_height(), boundary)
+	_check(player_stopped and enemy_stopped and sauce_crossed,
+		"Region %d must block jumping actors while still allowing sauce casts" % region)
+
+
+func _actor_hits_fence(actor: CharacterBody3D, origin: Vector3, travel: Vector3, height: float,
+		boundary: StaticBody3D) -> bool:
+	var hit := KinematicCollision3D.new()
+	var from := Transform3D(actor.global_basis, origin + Vector3.UP * height)
+	return actor.test_move(from, travel, hit) and hit.get_collider() == boundary
 
 
 func _interact(world, target: int) -> void:

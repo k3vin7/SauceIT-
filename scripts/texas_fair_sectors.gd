@@ -10,8 +10,6 @@ const FIELD_DOORS := [Vector3.ZERO, Vector3(-75, 0, 127), Vector3(-44, 0, 39),
 	Vector3(74, 0, 131), Vector3(61, 0, 58)]
 const FIELD_INSIDE := [Vector3.ZERO, Vector3.LEFT, Vector3(-0.45, 0, -0.89),
 	Vector3.RIGHT, Vector3(0.71, 0, -0.71)]
-const BOUNDS := [Rect2(-98, 25, 196, 463), Rect2(-720, -170, 655, 550),
-	Rect2(-560, -509, 552, 564), Rect2(63, 28, 771, 411), Rect2(35, -481, 642, 552)]
 const REACH := 5.0
 const PARTY_REACH := 20.0
 

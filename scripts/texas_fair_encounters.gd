@@ -235,6 +235,8 @@ func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 	if not _shapes.has(key):
 		_shapes[key] = mesh.create_convex_shape(true, true)
 	var enemy := Enemy.new()
+	if fair.stream_sectors:
+		enemy.collision_mask |= fair.GARDEN_FENCE.ACTOR_MASK
 	enemy.name = "Fair_%s_%d" % [key, world._enemies.size()]
 	enemy.role = role
 	enemy.set_meta(&"fair_sector", fair.active_sector)
@@ -705,10 +707,12 @@ func _clear_spawn(seed: Vector3, player: Vector3, role: int, spread := 4.6, play
 	capsule.radius = 1.68 if role in [R.BRISKET, R.GRILLER] else 1.0
 	capsule.height = 2.0
 	query.shape = capsule
-	query.collision_mask = 1
+	query.collision_mask = 1 | fair.GARDEN_FENCE.ACTOR_MASK
 	for i in 13:
 		var offset := Vector3(sin(i*2.4), 0.0, cos(i*2.4)) * spread * (0.0 if i == 0 else .7 + .05 * i)
 		var test := seed + offset
+		if fair.stream_sectors and not fair.GARDEN_FENCE.contains(fair.active_sector, fair.to_local(test)):
+			continue
 		if test.distance_squared_to(player) < player_gap ** 2:
 			continue
 		var down := PhysicsRayQueryParameters3D.create(test + Vector3.UP * 7.0, test - Vector3.UP * 6.0, 1)

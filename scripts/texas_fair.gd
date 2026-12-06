@@ -14,6 +14,7 @@ const MEADOW_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_meado
 const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
 const MISSION_ROUTES := preload("res://scripts/texas_fair_routes.gd")
 const SECTORS := preload("res://scripts/texas_fair_sectors.gd")
+const GARDEN_FENCE := preload("res://scripts/texas_fair_garden_fence.gd")
 const WOODLAND_TINT := Color("#667950")
 const WORLD_SIZE := Vector2(1880.0, 1340.0)
 const WORLD_CENTER := Vector3(20.0, 0.12, 0.0)
@@ -299,14 +300,7 @@ func _build_sector_entries() -> void:
 		label.reparent(_sector_entries)
 		_portal_labels.append(label)
 	_refresh_sector_lock()
-	var bounds: Rect2 = SECTORS.BOUNDS[active_sector]
-	var boundary := StaticBody3D.new()
-	_sector_entries.add_child(boundary)
-	for sign_value in [-1.0, 1.0]:
-		_box(boundary, Vector3(bounds.get_center().x + bounds.size.x * .5 * sign_value, 9, bounds.get_center().y),
-			Vector3(1, 18, bounds.size.y + 1), Color.TRANSPARENT, true)
-		_box(boundary, Vector3(bounds.get_center().x, 9, bounds.get_center().y + bounds.size.y * .5 * sign_value),
-			Vector3(bounds.size.x + 1, 18, 1), Color.TRANSPARENT, true)
+	GARDEN_FENCE.build(_sector_entries, active_sector)
 
 
 func _refresh_sector_lock() -> void:
