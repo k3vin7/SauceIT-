@@ -68,8 +68,13 @@ func _exercise_quests() -> void:
 			_check(guest_slot >= 0, "No paintable guest was available in sector 1")
 		await _interact(world, mission)
 		_check(fair.pending_mission == mission, "Mission completion did not survive the normal interaction")
+		var field_art := weakref(fair._sector_art) as WeakRef
+		var field_fence := weakref(fair._sector_entries.get_node("GardenFenceBoundary")) as WeakRef
+		var field_curb_body := weakref(fair._sector_entries.get_node("PlantingCurbs").get_child(0)) as WeakRef
 		if not await _travel(world, 0):
 			return
+		_check(field_art.get_ref() == null and field_fence.get_ref() == null and field_curb_body.get_ref() == null,
+			"Returning to the shelter left the previous sector art or collision in the world")
 		_check(fair.pending_mission == mission, "Mission completion was lost on return")
 		var revisited_curbs := fair._sector_entries.get_node("PlantingCurbs") as MeshInstance3D
 		_check(revisited_curbs.mesh == original_mesh and _curb_shape(revisited_curbs) == original_shape,

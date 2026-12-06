@@ -41,7 +41,7 @@ static func _generate(sector: int) -> SectorCurbs:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_smooth_group(-1)
-	var playable := PackedVector2Array(FENCE.OUTLINES[sector])
+	var playable := FENCE.playable_outline(sector)
 	var collision := PackedVector3Array()
 	for line: PackedVector3Array in CURB_PATHS.get_meta("paths"):
 		var closed := line[0] == line[-1]
