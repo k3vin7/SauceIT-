@@ -237,7 +237,12 @@ func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 		return null
 	var mesh: Mesh = _models[key]
 	if not _shapes.has(key):
-		_shapes[key] = mesh.create_convex_shape(true, true)
+		var bounds := mesh.get_aabb()
+		var shape := BoxShape3D.new()
+		# Keep the height and most of the footprint. The inset keeps corners
+		# of narrow food shapes from catching on adjacent enemies as they turn.
+		shape.size = bounds.size * Vector3(0.87, 1.0, 0.87)
+		_shapes[key] = shape
 	var enemy := Enemy.new()
 	if fair.stream_sectors:
 		enemy.collision_mask |= fair.GARDEN_FENCE.ACTOR_MASK

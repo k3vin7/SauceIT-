@@ -58,8 +58,8 @@ func run() -> void:
 		if index < 0:
 			continue
 		var enemy: MayoEnemy = world._enemies[index]
-		ok = check(enemy.contamination != null and enemy.get_node("Body").shape != null,
-			"Enemy has no sauce chart or hull: %s" % enemy.name) and ok
+		ok = check(enemy.contamination != null and enemy.get_node("Body").shape is BoxShape3D,
+			"Enemy has no sauce chart or primitive collider: %s" % enemy.name) and ok
 		var piece := enemy.get("_piece") as MeshInstance3D
 		ok = check(piece.mesh.get_surface_count() == 1 and piece.get_surface_override_material(0) is ShaderMaterial,
 			"Missing batched toon mesh: %s" % enemy.name) and ok
