@@ -532,6 +532,15 @@ enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA, TEXAS_FAIR }
 
 const TexasFair := preload("res://scripts/texas_fair.gd")
 const TexasFairEncounters := preload("res://scripts/texas_fair_encounters.gd")
+const FairSectors := preload("res://scripts/texas_fair_sectors.gd")
+@export var stream_texas_fair_sectors := false
+var _fair_guest_wall_start := 0
+var _fair_guest_paint: Dictionary[int, PackedByteArray] = {}
+var _fair_sector_ticket := 0
+var _fair_pending_sector := -1
+var _fair_sector_ready: Dictionary[int, bool] = {}
+var _fair_sector_scene: PackedScene
+var _fair_sector_cover: ColorRect
 var _texas_fair: TexasFair
 var _texas_encounters: TexasFairEncounters
 ## The combat/player implementation is shared. Only this small map profile changes
@@ -1670,7 +1679,8 @@ func _ready() -> void:
 	if is_instance_valid(_texas_fair):
 		await _texas_fair.seed_floor_stains(_floor)
 	for wall in _walls:
-		wall.configure(grid_cell_size, contamination_brush_radius)
+		if is_instance_valid(wall):
+			wall.configure(grid_cell_size, contamination_brush_radius)
 	_update_camera()
 	if embedded:
 		set_embedded_active(false)
@@ -1704,7 +1714,9 @@ func _physics_process(delta: float) -> void:
 		return
 	var frame_started := Time.get_ticks_usec() if debug_profile_enabled else 0
 	if is_instance_valid(_texas_fair):
-		_texas_fair.update_prompt(_local.player.global_position, _input_enabled)
+		var at := _local.player.global_position
+		var door := _texas_fair.sector_door_near(at)
+		_texas_fair.update_prompt(at, _input_enabled, door < 0 or _fair_party_at_door(door))
 	var step_started := frame_started
 	_read_local_input()
 	_advance_local_loot_hold(delta)
@@ -3102,6 +3114,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _input_enabled:
 		return
 	if interact and is_instance_valid(_texas_fair):
+		var sector_target := _texas_fair.sector_door_near(_local.player.global_position)
+		if sector_target >= 0:
+			if _is_authority():
+				perform_context_action(_local.peer_id, "fair_sector", sector_target)
+			else:
+				_net.request_context_action("fair_sector", sector_target)
+			get_viewport().set_input_as_handled()
+			return
 		if _wants_station_refill():
 			_request_refill(STATION_SAUCE_HERE)
 			get_viewport().set_input_as_handled()
@@ -3393,6 +3413,7 @@ func _build_world() -> void:
 		_texas_fair.paint_cell_size = grid_cell_size
 		_texas_fair.paint_brush_radius = contamination_brush_radius
 		_texas_fair.staged_loading = staged_loading
+		_texas_fair.stream_sectors = stream_texas_fair_sectors
 	_floor = FloorScript.new()
 	_floor.name = "FloorContamination"
 	# 연습장의 바닥은 사무실 바닥 위에 소스 자국만 얹는다.
@@ -3441,13 +3462,18 @@ func _build_world() -> void:
 			await _texas_fair.prepare_art()
 			await _texas_fair.build()
 		_walls.append_array(_texas_fair.paint_targets)
-		_refill_stations.append_array(_texas_fair.refill_stations)
+		_refresh_fair_stations()
 		_victims = TomatinaVictims.new()
 		_victims.name = "FairVictimSearches"
 		_victims.world = self
 		_victims.empty_chance = TomatinaVictims.TEXAS_FAIR_EMPTY_CHANCE
 		add_child(_victims)
-		var guests := _texas_fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false)
+		if stream_texas_fair_sectors:
+			_fair_guest_wall_start = _walls.size()
+			_walls.resize(_fair_guest_wall_start + _texas_fair.guest_slots)
+			_victims.reserve_fair_bodies(_texas_fair.guest_slots)
+			_attach_fair_guests()
+		var guests := [] if stream_texas_fair_sectors else _texas_fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false)
 		# Exported names have zero-padded IDs. Use them for the same ordering on every peer.
 		guests.sort_custom(func(a: Node, b: Node) -> bool: return String(a.name) < String(b.name))
 		var shapes: Dictionary[Mesh, ConcavePolygonShape3D] = {}
@@ -3637,6 +3663,7 @@ func reset_for_join() -> void:
 	if is_instance_valid(_texas_encounters):
 		_texas_encounters.reset()
 		_texas_encounters.build_standing()
+		_texas_encounters.refresh_sector()
 	if _tutorial != null:
 		_tutorial.reset_session()
 	_refresh_enemy_authority()
@@ -10047,7 +10074,7 @@ func apply_splats(data: PackedInt32Array) -> void:
 			continue
 		if kind == SPLAT_WALL_CLEAR:
 			var cleared_wall := target / FACES_PER_WALL
-			if cleared_wall >= 0 and cleared_wall < _walls.size():
+			if cleared_wall >= 0 and cleared_wall < _walls.size() and is_instance_valid(_walls[cleared_wall]):
 				_walls[cleared_wall].wash_cell(target % FACES_PER_WALL, cell, HOSE_WALL_WASH_RADIUS)
 			continue
 		if kind == SPLAT_ROOF or kind == SPLAT_ROOF_CLEAR:
@@ -10076,7 +10103,7 @@ func apply_splats(data: PackedInt32Array) -> void:
 			continue
 		var wall_index := target / FACES_PER_WALL
 		var face := target % FACES_PER_WALL
-		if wall_index >= 0 and wall_index < _walls.size():
+		if wall_index >= 0 and wall_index < _walls.size() and is_instance_valid(_walls[wall_index]):
 			_walls[wall_index].paint_mayo_cell(face, cell, sauce, brush)
 
 
@@ -10495,9 +10522,12 @@ func _finish_wipes() -> void:
 ## already on the floor rather than from clean.
 func grid_snapshot() -> Array:
 	var snapshot := [_floor.snapshot_cells()]
-	for wall in _walls:
-		for face in wall.face_count():
-			snapshot.push_back(wall.snapshot_cells(face))
+	for wall_index in _walls.size():
+		var wall := _walls[wall_index]
+		for face in FACES_PER_WALL:
+			var address := wall_index * FACES_PER_WALL + face + 1
+			snapshot.push_back(wall.snapshot_cells(face) if is_instance_valid(wall)
+				else _fair_guest_paint.get(address, PackedByteArray()))
 	return snapshot
 
 
@@ -10508,12 +10538,14 @@ func painted_grid_snapshot() -> Array:
 	var snapshot: Array = []
 	if _floor.grid.painted_count > 0:
 		snapshot.push_back([0, _floor.snapshot_cells()])
-	var index := 1
-	for wall in _walls:
-		for face in wall.face_count():
-			if wall.painted_face_cell_count(face) > 0:
-				snapshot.push_back([index, wall.snapshot_cells(face)])
-			index += 1
+	for wall_index in _walls.size():
+		var wall := _walls[wall_index]
+		for face in FACES_PER_WALL:
+			var address := wall_index * FACES_PER_WALL + face + 1
+			if is_instance_valid(wall) and wall.painted_face_cell_count(face) > 0:
+				snapshot.push_back([address, wall.snapshot_cells(face)])
+			elif not is_instance_valid(wall) and _fair_guest_paint.has(address):
+				snapshot.push_back([address, _fair_guest_paint[address]])
 	return snapshot
 
 
@@ -10526,7 +10558,14 @@ func apply_grid_snapshot_part(index: int, cells: PackedByteArray) -> bool:
 		return false
 	var address := index - 1
 	var wall_index := address / FACES_PER_WALL
-	return wall_index < _walls.size() and _walls[wall_index].restore_cells(address % FACES_PER_WALL, cells)
+	if wall_index >= _walls.size():
+		return false
+	if not is_instance_valid(_walls[wall_index]):
+		if not stream_texas_fair_sectors:
+			return false
+		_fair_guest_paint[index] = cells
+		return true
+	return _walls[wall_index].restore_cells(address % FACES_PER_WALL, cells)
 
 
 func _wall_index(wall: ContaminableObject) -> int:
@@ -10589,7 +10628,7 @@ func body_md5(peer_id: int) -> String:
 func grid_md5() -> String:
 	var parts := PackedStringArray([_floor.cells_md5()])
 	for wall in _walls:
-		parts.push_back(wall.cells_md5())
+		parts.push_back(wall.cells_md5() if is_instance_valid(wall) else "")
 	return "|".join(parts)
 
 
@@ -11741,7 +11780,8 @@ func debug_reset_profile() -> void:
 	if is_instance_valid(_floor):
 		_floor.reset_debug_counters()
 	for wall in _walls:
-		wall.reset_debug_counters()
+		if is_instance_valid(wall):
+			wall.reset_debug_counters()
 
 
 # Server owns rolls and consumption; clients receive the full active set.
@@ -12653,7 +12693,7 @@ func _hose_contact(points: PackedVector3Array, centre: Vector3,
 func _wash_office_surfaces_near(at: Vector3, normal: Vector3, struck: Node) -> void:
 	for index in _walls.size():
 		var wall := _walls[index]
-		if wall.painted_cell_count() == 0:
+		if not is_instance_valid(wall) or wall.painted_cell_count() == 0:
 			continue
 		var local := wall.to_local(at)
 		var half := wall.size * 0.5
@@ -13985,6 +14025,157 @@ func receive_refuge_gift(survivor_id: int, count: int) -> void:
 	_refuge_survivors.show_gift(survivor_id, count)
 
 
+func _refresh_fair_stations() -> void:
+	_refill_stations.clear()
+	for station in _texas_fair.refill_stations:
+		if not stream_texas_fair_sectors or FairSectors.at_position(station.position) == _texas_fair.active_sector:
+			_refill_stations.append(station)
+
+
+func _attach_fair_guests() -> void:
+	var shapes: Dictionary[Mesh, ConcavePolygonShape3D] = {}
+	for view: MeshInstance3D in _texas_fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false):
+		var slot := String(view.name).get_slice("_", 1).to_int() - 1
+		var index := _fair_guest_wall_start + slot
+		var body := _victims.add_fair_guest(view, shapes, slot)
+		_walls[index] = body
+		for face in FACES_PER_WALL:
+			var address := index * FACES_PER_WALL + face + 1
+			if _fair_guest_paint.has(address):
+				body.restore_cells(face, _fair_guest_paint[address])
+				_fair_guest_paint.erase(address)
+
+
+func _detach_fair_guests() -> void:
+	for slot in _texas_fair.guest_slots:
+		var index := _fair_guest_wall_start + slot
+		var body := _walls[index]
+		if not is_instance_valid(body):
+			continue
+		for face in FACES_PER_WALL:
+			if body.painted_face_cell_count(face) > 0:
+				_fair_guest_paint[index * FACES_PER_WALL + face + 1] = body.snapshot_cells(face)
+		_wall_indices.erase(body.get_instance_id())
+		_walls[index] = null
+	_victims.unload_fair_bodies()
+
+
+func _request_fair_sector(peer: int, sector: int) -> void:
+	if not _is_authority() or not _stage_input_enabled or not stream_texas_fair_sectors \
+			or not is_instance_valid(_texas_fair) or _fair_pending_sector >= 0:
+		return
+	var shooter: Shooter = _shooters.get(peer)
+	if shooter == null or shooter.player.state != MayoPlayer.State.NORMAL \
+			or _texas_fair.sector_door_near(shooter.player.global_position) != sector or sector < 0:
+		return
+	if sector == 4 and _texas_fair.missions != TexasFair.ALL_MISSIONS:
+		return
+	if not _fair_party_at_door(sector):
+		return
+	_fair_sector_ready.clear()
+	var ticket := _fair_sector_ticket + 1
+	_net.broadcast_fair_sector_begin(ticket, sector)
+	receive_fair_sector_begin(ticket, sector)
+
+
+func _fair_party_at_door(sector: int) -> bool:
+	var at := FairSectors.door(_texas_fair.active_sector, sector)
+	for teammate: Shooter in _shooters.values():
+		if teammate.player.state != MayoPlayer.State.DEAD \
+				and teammate.player.global_position.distance_to(at) > FairSectors.PARTY_REACH:
+			return false
+	return true
+
+
+func receive_fair_sector_begin(ticket: int, sector: int) -> void:
+	if not stream_texas_fair_sectors or not is_instance_valid(_texas_fair) \
+			or ticket <= _fair_sector_ticket or sector < 0 or sector >= FairSectors.NAMES.size():
+		return
+	_fair_sector_ticket = ticket
+	_fair_pending_sector = sector
+	set_gameplay_input_enabled(false)
+	if DisplayServer.get_name() != "headless":
+		var layer := CanvasLayer.new()
+		layer.layer = 90
+		add_child(layer)
+		_fair_sector_cover = ColorRect.new()
+		_fair_sector_cover.color = Color.BLACK
+		_fair_sector_cover.modulate.a = 0.0
+		_fair_sector_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fair_sector_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		layer.add_child(_fair_sector_cover)
+		var fade := create_tween()
+		fade.tween_property(_fair_sector_cover, "modulate:a", 1.0, .22)
+		await fade.finished
+	await get_tree().process_frame
+	var packed := await _texas_fair.prepare_sector(sector)
+	if _fair_pending_sector != sector or ticket != _fair_sector_ticket:
+		return
+	_fair_sector_scene = packed
+	if _is_authority():
+		note_fair_sector_ready(_local.peer_id, ticket, packed != null)
+		var deadline := Time.get_ticks_msec() + 30000
+		while _fair_pending_sector == sector and ticket == _fair_sector_ticket:
+			if _fair_sector_result(ticket, Time.get_ticks_msec() >= deadline):
+				break
+			await get_tree().process_frame
+	else:
+		_net.report_fair_sector_ready(ticket, packed != null)
+
+
+func note_fair_sector_ready(peer: int, ticket: int, loaded: bool) -> void:
+	if _is_authority() and ticket == _fair_sector_ticket and _fair_pending_sector >= 0 and _shooters.has(peer):
+		_fair_sector_ready[peer] = loaded
+
+
+func _fair_sector_result(ticket: int, timed_out: bool) -> bool:
+	var success := not timed_out
+	var waiting := false
+	for peer: int in _shooters:
+		if _fair_sector_ready.has(peer):
+			success = success and _fair_sector_ready[peer]
+		else:
+			waiting = true
+	if success and waiting:
+		return false
+	_net.broadcast_fair_sector_finish(ticket, success)
+	receive_fair_sector_finish(ticket, success)
+	return true
+
+
+func receive_fair_sector_finish(ticket: int, loaded: bool) -> void:
+	if ticket != _fair_sector_ticket or _fair_pending_sector < 0:
+		return
+	var target := _fair_pending_sector
+	if loaded and _fair_sector_scene != null:
+		var previous := _texas_fair.active_sector
+		_texas_encounters.finish_sector_motion()
+		_detach_fair_guests()
+		_texas_fair.change_sector(target, _fair_sector_scene)
+		_attach_fair_guests()
+		_refresh_fair_stations()
+		_texas_encounters.refresh_sector()
+		for shooter: Shooter in _shooters.values():
+			var player := shooter.player
+			player.global_position = FairSectors.arrival(target, previous, shooter.spawn_slot)
+			player.velocity = Vector3.ZERO
+			player.reset_physics_interpolation()
+			var inward := FairSectors.inside(target, previous)
+			shooter.aim_yaw = atan2(-inward.x, -inward.z)
+			player.rotation.y = shooter.aim_yaw
+		_update_camera()
+		_update_stage_objective()
+	_fair_sector_scene = null
+	if is_instance_valid(_fair_sector_cover):
+		var fade := create_tween()
+		fade.tween_property(_fair_sector_cover, "modulate:a", 0.0, .24)
+		await fade.finished
+		_fair_sector_cover.get_parent().queue_free()
+		_fair_sector_cover = null
+	_fair_pending_sector = -1
+	set_gameplay_input_enabled(true)
+
+
 func texas_fair_state() -> Vector2i:
 	if not is_instance_valid(_texas_fair):
 		return Vector2i.ZERO
@@ -14049,6 +14240,9 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 
 
 func perform_context_action(peer: int, kind: String, target_id: int) -> void:
+	if kind == "fair_sector":
+		_request_fair_sector(peer, target_id)
+		return
 	if kind == "texas_fair":
 		_perform_texas_fair_action(peer, target_id)
 		return

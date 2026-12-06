@@ -143,6 +143,7 @@ static func _build_stand(fair: Node3D, stand: Node3D, sauce: int) -> void:
 	var sign: Label3D = fair._add_sign(SAUCE_SIGNS[sauce], stand.to_global(Vector3(0, 2.77, 1.155)),
 		.29, stand.global_rotation_degrees.y)
 	sign.visibility_range_end = 85.0
+	sign.reparent(stand)
 	for i in 3:
 		var at := Vector3(.65 + i * .31, 1.43, .62 + (i % 2) * .22)
 		var bottle_color := canvas.lerp(Color("#fff6df"), i * .16)

@@ -4,6 +4,7 @@ import json
 import math
 from bisect import bisect_right
 import random
+import runpy
 import struct
 import sys
 import zlib
@@ -4452,6 +4453,7 @@ def refresh_guest_export():
 
 if __name__=="__main__" and "--refresh-guests" in sys.argv:
     refresh_guest_export()
+    runpy.run_path(str(ROOT/"export_sectors.py"), run_name="__main__")
 elif __name__=="__main__":
     landscape()
     entrance_and_hub()
@@ -4478,3 +4480,7 @@ elif __name__=="__main__":
         split_render_batches(base_batches)
         merge_local_render_batches(base_batches)
         save(base_batches)
+        runpy.run_path(str(ROOT/"export_sectors.py"), run_name="__main__")
+    else:
+        export_meadows = runpy.run_path(str(ROOT/"export_sectors.py"))["export_meadows"]
+        export_meadows(str(ROOT/"Sectors"))
