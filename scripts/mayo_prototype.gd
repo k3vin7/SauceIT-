@@ -4209,7 +4209,7 @@ func apply_embedded_peer(peer: int, slot: int, data: PackedFloat32Array) -> void
 		_close_fire_hose(held, shooter)
 
 
-## 움직이는 물건에 얹힌 면들: [면, 따라갈 노드의 경로(품은 쪽의 방 씬 기준)].
+## 움직이는 물건에 얹힌 면들: [면, 따라갈 노드의 경로(품은 쪽의 방 씬 기준), 그 노드에서 면까지].
 var _embedded_followers: Array = []
 
 
@@ -6009,7 +6009,8 @@ func _build_tomatina() -> void:
 			_walls[-1].basis = box["basis"]
 		# 움직이는 물건: 품은 쪽이 이 이름의 노드를 따라가게 한다(`embedded_followers`).
 		if box.get("follow", "") != "":
-			_embedded_followers.push_back([_walls[-1], str(box["follow"])])
+			_embedded_followers.push_back([_walls[-1], str(box["follow"]),
+				box.get("offset", Transform3D.IDENTITY)])
 		# 사무실의 몸은 방 씬의 실물 충돌을 사용한다. 더 넓은 자국 면에는 소스와 물만 닿는다.
 		if practice_range or not box.get("solid", true):
 			_walls[-1].collision_layer = CORPSE_LAYER

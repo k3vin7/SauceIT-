@@ -2144,7 +2144,7 @@ size = Vector3(0.1, 0.06, 0.04)
 material = SubResource("Mat_gold")
 
 [node name="DecorSlot1" type="Node3D" parent="Decor/Sideboard"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.4, 0.86, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.88, 0.86, 0)
 
 [node name="Vase" type="CSGCylinder3D" parent="Decor/Sideboard/DecorSlot1"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.17, 0)
@@ -2191,6 +2191,48 @@ transform = Transform3D(0.951057, -0.309017, 0, 0.309017, 0.951057, 0, 0, 0, 1, 
 size = Vector3(0.02, 0.36, 0.02)
 material = SubResource("Mat_metal")
 
+[node name="StorageTerminal" type="Node3D" parent="Decor/Sideboard"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.52, 0.86, 0)
+
+[node name="Foot" type="CSGBox3D" parent="Decor/Sideboard/StorageTerminal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.015, -0.02)
+size = Vector3(0.4, 0.03, 0.26)
+material = SubResource("Mat_metal_dark")
+
+[node name="Stand" type="CSGBox3D" parent="Decor/Sideboard/StorageTerminal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.14, -0.06)
+size = Vector3(0.1, 0.24, 0.08)
+material = SubResource("Mat_metal_dark")
+
+[node name="Housing" type="CSGBox3D" parent="Decor/Sideboard/StorageTerminal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.54, -0.04)
+size = Vector3(0.86, 0.6, 0.08)
+material = SubResource("Mat_housing")
+
+[node name="Screen" type="CSGBox3D" parent="Decor/Sideboard/StorageTerminal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.54, 0.005)
+size = Vector3(0.76, 0.49, 0.02)
+material = SubResource("Mat_screen_glow")
+
+[node name="Keyboard" type="CSGBox3D" parent="Decor/Sideboard/StorageTerminal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0.16)
+size = Vector3(0.56, 0.03, 0.16)
+material = SubResource("Mat_black")
+
+[node name="Label" type="Label3D" parent="Decor/Sideboard/StorageTerminal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0.02)
+pixel_size = 0.0032
+modulate = Color(0.85, 1, 0.9, 1)
+text = "꾸미기 창고"
+font_size = 40
+
+[node name="Hint" type="Label3D" parent="Decor/Sideboard/StorageTerminal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.44, 0.02)
+pixel_size = 0.0022
+modulate = Color(0.85, 1, 0.9, 0.8)
+text = "꺼내기 · 옮기기 · 사기"
+font_size = 32
+
 [node name="SignPlate" type="CSGBox3D" parent="Decor"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, 0.03)
 size = Vector3(2, 0.42, 0.06)
@@ -2200,7 +2242,7 @@ material = SubResource("Mat_plate")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, 0.07)
 pixel_size = 0.012
 modulate = Color(1, 0.96, 0.86, 1)
-text = "꾸미기 자리"
+text = "꾸미기 창고"
 font_size = 28
 
 [node name="PlantCorner" type="Node3D" parent="Decor"]

@@ -1010,6 +1010,120 @@ func _wear(peer_id: int, slot: String, id: String) -> bool:
 	return true
 
 
+# -- 사무실 꾸미기(`OfficeDecor`) ------------------------------------------------------
+# 팀 진행의 `layout`을 방장만 바꾸고 모두에게 보낸다(`_team_changed`). 화면마다 그 배치대로 세운다.
+
+## 방장의 사무실이 알려 주는, 지금 사람들이 선 바닥(Vector2 x, z). 그 위에는 놓지 않는다.
+var office_bodies := Callable()
+
+
+## 꾸미기 창고에서 꾸미기를 산다. 산 것은 창고에 들어간다(놓는 것은 따로).
+func request_decor_buy(id: String) -> bool:
+	if not lobby_flow or session_phase != SessionPhase.TRUCK or OfficeDecor.price_of(id) <= 0:
+		return false
+	if is_server():
+		return _buy_decor(local_id(), id)
+	_request_decor_buy.rpc_id(1, id)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_decor_buy(id: String) -> void:
+	if multiplayer.is_server():
+		_buy_decor(multiplayer.get_remote_sender_id(), id)
+
+
+func _buy_decor(peer_id: int, id: String) -> bool:
+	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id):
+		return false
+	var price := OfficeDecor.price_of(id)
+	var owned: PackedStringArray = team.owned
+	if price <= 0 or owned.has(id):
+		return false
+	if not OfficeEconomy.spend(team, "%s 구입" % OfficeDecor.name_of(id), price):
+		return false
+	owned.push_back(id)
+	team.owned = owned
+	_team_changed()
+	return true
+
+
+## 꾸미기를 놓거나, 놓인 것이나 기본 가구를 옮긴다(원점 x, z와 90도씩 돌린 횟수).
+func request_decor_place(id: String, x: float, z: float, rot: int) -> bool:
+	if not lobby_flow or session_phase != SessionPhase.TRUCK:
+		return false
+	if is_server():
+		return _place_decor(local_id(), id, x, z, rot)
+	_request_decor_place.rpc_id(1, id, x, z, rot)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_decor_place(id: String, x: float, z: float, rot: int) -> void:
+	if multiplayer.is_server():
+		_place_decor(multiplayer.get_remote_sender_id(), id, x, z, rot)
+
+
+func _place_decor(peer_id: int, id: String, x: float, z: float, rot: int) -> bool:
+	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id):
+		return false
+	var bodies: Array = office_bodies.call() if office_bodies.is_valid() else []
+	if not OfficeDecor.place(team, id, x, z, rot, bodies):
+		return false
+	_team_changed()
+	return true
+
+
+## 놓인 꾸미기를 창고에 넣는다.
+func request_decor_store(id: String) -> bool:
+	if not lobby_flow or session_phase != SessionPhase.TRUCK or not OfficeDecor.is_item(id):
+		return false
+	if is_server():
+		return _store_decor(local_id(), id)
+	_request_decor_store.rpc_id(1, id)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_decor_store(id: String) -> void:
+	if multiplayer.is_server():
+		_store_decor(multiplayer.get_remote_sender_id(), id)
+
+
+func _store_decor(peer_id: int, id: String) -> bool:
+	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id):
+		return false
+	if not OfficeDecor.store(team, id):
+		return false
+	_team_changed()
+	return true
+
+
+## 기본 배치로 되돌린다: 가구는 처음 자리로, 놓은 꾸미기는 창고로.
+func request_layout_reset() -> bool:
+	if not lobby_flow or session_phase != SessionPhase.TRUCK:
+		return false
+	if is_server():
+		return _reset_layout(local_id())
+	_request_layout_reset.rpc_id(1)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_layout_reset() -> void:
+	if multiplayer.is_server():
+		_reset_layout(multiplayer.get_remote_sender_id())
+
+
+func _reset_layout(peer_id: int) -> bool:
+	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id):
+		return false
+	if not OfficeDecor.reset(team):
+		return false
+	_team_changed()
+	return true
+
+
 ## 사무실이나 트럭에서 물건을 팔아 도전과제를 새로 이뤘다. 모두의 화면이 알린다.
 signal achievements_earned(ids: PackedStringArray)
 

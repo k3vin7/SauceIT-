@@ -25,6 +25,18 @@ const SAUCE_NEVER := ["DoctorHologram/Doctor", "DoctorHologram/Beam"]
 const SAUCE_MOVING := ["ShowerBooth/Curtain", "ShowerBooth/ShowerHead", "DoctorHologram", "Locker/Door",
 	"Locker/Body",
 	"MapScreen/Screen"]
+## Furniture the team can move around the office after the bake (`OfficeDecor`,
+## `reports/luxury_economy_plan_2026_12_06.md`). Their other boxes ride on the
+## furniture's own node, offset as they were baked (a fifth entry), so the sauce on
+## a moved locker goes with it. Where each starts and the floor it covers in its
+## own space are listed under `FURNITURE_META`: [path, place, floor rect, top].
+const FURNITURE := ["Locker", "PartsWorkbench", "TrophyShelf", "Transmitter", "Safe", "DoctorHologram",
+	"Rug", "Decor/PlantCorner", "Decor/PlantDoor"]
+const FURNITURE_META := "furniture"
+## Things that stay put and nothing may be set down on: their floor rects, in the
+## room's space, under `FIXED_META`. The storage terminal stands on the sideboard.
+const FIXED := ["MapScreen", "Decor/Sideboard"]
+const FIXED_META := "fixed_floor"
 
 
 func _initialize() -> void:
@@ -36,6 +48,8 @@ func _bake() -> void:
 	root.add_child(office)
 	await process_frame
 	office.set_meta(SAUCE_BOXES, _sauce_boxes(office))
+	office.set_meta(FURNITURE_META, _furniture(office))
+	office.set_meta(FIXED_META, _fixed_floor(office))
 	var groups := {}
 	for node in office.find_children("*", "CSGShape3D", true, false):
 		var shape := node as CSGShape3D
@@ -120,10 +134,62 @@ func _sauce_boxes(office: Node3D) -> Array:
 		if _moves(path):
 			# Laid on the node itself, scale and all, every time it moves.
 			boxes.append([place, size, shape.use_collision, path])
+			continue
+		var level := Transform3D(place.basis.orthonormalized(), place.origin)
+		var carrier := _carrier_of(path)
+		if carrier.is_empty():
+			boxes.append([level, scaled, shape.use_collision, ""])
 		else:
-			boxes.append([Transform3D(place.basis.orthonormalized(), place.origin), scaled,
-				shape.use_collision, ""])
+			var root := office.global_transform.affine_inverse() * (office.get_node(carrier) as Node3D).global_transform
+			boxes.append([level, scaled, shape.use_collision, carrier, root.affine_inverse() * level])
 	return boxes
+
+
+func _carrier_of(path: String) -> String:
+	for furniture: String in FURNITURE:
+		if path == furniture or path.begins_with(furniture + "/"):
+			return furniture
+	return ""
+
+
+func _furniture(office: Node3D) -> Array:
+	var out: Array = []
+	for path: String in FURNITURE:
+		var node := office.get_node_or_null(path) as Node3D
+		if node == null:
+			push_error("The office has no furniture %s" % path)
+			continue
+		var bounds := _bounds(node, node.global_transform.affine_inverse())
+		out.append([path, office.global_transform.affine_inverse() * node.global_transform,
+			Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z), bounds.end.y])
+	return out
+
+
+func _fixed_floor(office: Node3D) -> Array:
+	var out: Array = []
+	for path: String in FIXED:
+		var node := office.get_node_or_null(path) as Node3D
+		if node == null:
+			push_error("The office has no %s" % path)
+			continue
+		var bounds := _bounds(node, office.global_transform.affine_inverse())
+		out.append(Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z))
+	return out
+
+
+## What `node` shows, in the space `to_space` takes the world to. Writing is left out.
+func _bounds(node: Node3D, to_space: Transform3D) -> AABB:
+	var bounds := AABB()
+	var first := true
+	for child in node.find_children("*", "GeometryInstance3D", true, false):
+		var geometry := child as GeometryInstance3D
+		if not geometry.is_visible_in_tree() or geometry is Label3D \
+				or (geometry is CSGShape3D and not (geometry as CSGShape3D).is_root_shape()):
+			continue
+		var box := (to_space * geometry.global_transform) * geometry.get_aabb()
+		bounds = box if first else bounds.merge(box)
+		first = false
+	return bounds
 
 
 func _moves(path: String) -> bool:

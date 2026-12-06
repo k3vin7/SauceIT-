@@ -17,7 +17,7 @@ extends RefCounted
 ##   owned        가진 꾸미기·의상 id(도전과제 보상, 산 것)
 ##   outfits      캐릭터 번호 -> 쓰는 꾸미기 {hat, bottle}(`Cosmetics`). 가진 것만
 ##   ines_sold    판 이네스 물건(비트: 지갑 1, 가방 2, 열쇠 4)
-##   layout       사무실 꾸미기 배치
+##   layout       사무실 꾸미기 배치 [{id, x, z, rot}](`OfficeDecor`): 옮긴 기본 가구와 놓은 꾸미기
 
 const CASE_SIZE := 10
 const LEDGER_KEEP := 80
@@ -75,8 +75,7 @@ static func normalized(source: Dictionary) -> Dictionary:
 	state.owned = PackedStringArray(source.get("owned", PackedStringArray()))
 	state.outfits = Cosmetics.clean_outfits(source.get("outfits", {}), state.owned)
 	state.ines_sold = int(source.get("ines_sold", 0)) & 7
-	var layout = source.get("layout", [])
-	state.layout = (layout as Array).duplicate(true) if layout is Array else []
+	state.layout = OfficeDecor.clean_layout(source.get("layout", []), state.owned)
 	return state
 
 

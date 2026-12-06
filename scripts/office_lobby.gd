@@ -13,6 +13,8 @@ extends TruckLobby
 ##   * 물질전송기(홀로그램 옆, `OfficeTransmitter`) -- 진열장 물건을 올려 10초 동안 감정하고,
 ##     올린 사람이 팔지(통장 입금) 진열장에 둘지 고른다. 방장이 시간을 잰다(`MayoNet.appraisal_*`).
 ##   * 금고 -- 종이 통장. 마지막으로 본 뒤 찍힌 줄이 열 때 하나씩 인쇄된다.
+##   * 꾸미기 창고(앞벽 찬장의 단말, `OfficeDecor`) -- 꾸미기를 꺼내 놓고, 놓인 것과 기본 가구를
+##     옮기고(0.5 m 칸, 90도씩), 꾸미기를 사고, 기본 배치로 되돌린다. 배치는 팀 진행에 남는다.
 ##   * 출발 구역 -- 트럭 짐칸 안이다. 전원이 타면 잠깐 센 뒤 떠난다. 지도에는 출발 버튼이 없다.
 ##     사무실 앞벽의 문을 지나 중앙 홀을 곧장 가로지르면 나오는 트럭 탑승장에 있다.
 ##     홀의 왼쪽은 사격 연습장, 오른쪽은 샤워실이다.
@@ -58,7 +60,8 @@ const MAP_SIZE := Vector2(540.0, 330.0)
 ## 지도에서 사무실이 있는 곳(지도 크기에 대한 비율).
 const OFFICE_PIN := Vector2(0.12, 0.2)
 
-enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER, CASE, TRANSMITTER, SAFE, RECORDS }
+enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER, CASE, TRANSMITTER, SAFE, RECORDS,
+	STORAGE, PIECE }
 
 const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
 const Controls := preload("res://scripts/game_options.gd")
@@ -137,6 +140,35 @@ var _bank_rows: Array[Control] = []
 var _bank_print_left := 0.0
 var _bank_printing := 0
 var _bank_last := 0
+## 꾸미기(`OfficeDecor`): 옮길 수 있는 기본 가구(경로 -> 방의 노드)와 놓인 꾸미기(id -> 노드).
+var _furniture: Dictionary = {}
+var _pieces: Dictionary = {}
+var _pieces_root: Node3D
+var _storage_position := Vector3.INF
+## 바라보고 있는 놓인 꾸미기(`Target.PIECE`).
+var _aimed_piece := ""
+## 들고 있는 것(놓을 자리를 고르는 중). 없으면 "".
+var _carry_id := ""
+var _carry_rot := 0
+var _carry_spot := Vector2.INF
+var _carry_reason := ""
+## 길을 막는지는 바닥을 다 훑어 본다: 자리나 배치가 바뀌었을 때, 아니면 0.25초마다 한 번만.
+var _path_key := ""
+var _path_next := 0
+var _path_cut := false
+var _carry_ok_shown := true
+var _carry_ghost: Node3D
+var _carry_grid: MeshInstance3D
+var _ghost_ok: StandardMaterial3D
+var _ghost_bad: StandardMaterial3D
+## 놓거나 그만둔 바로 그 E가 다른 물건을 쓰지 않게 막는 때(밀리초).
+var _interact_block_until := 0
+## "기본 배치로 되돌리기"를 한 번 눌러 확인을 기다린다.
+var _reset_armed := false
+var _storage_scroll: ScrollContainer
+## 들고 있을 때 놓을 자리는 몸에서 이만큼 안팎(바닥 거리)이다.
+const CARRY_MIN := 1.2
+const CARRY_MAX := 6.0
 
 var _room: Node3D
 var _screen_position := SCREEN_POSITION
@@ -227,6 +259,8 @@ func _ready() -> void:
 	_apply_props(false)
 	_refresh_case()
 	_on_appraisal_changed()
+	if session != null and session.is_server():
+		session.office_bodies = _body_spots
 
 
 func _exit_tree() -> void:
@@ -235,6 +269,8 @@ func _exit_tree() -> void:
 		session.team_state_changed.disconnect(_on_team_state_changed)
 		session.office_props_changed.disconnect(_on_props_changed)
 		session.appraisal_changed.disconnect(_on_appraisal_changed)
+	if session != null and session.office_bodies == Callable(self, "_body_spots"):
+		session.office_bodies = Callable()
 	super._exit_tree()
 
 
@@ -246,8 +282,8 @@ func _physics_process(delta: float) -> void:
 	_update_range(delta)
 	super._physics_process(delta)
 	_update_departure(delta)
-	var target := _target() if not _busy() else Target.NONE
-	if _prompt != null:
+	var target := _target() if not _busy() and not is_carrying() else Target.NONE
+	if _prompt != null and not is_carrying():
 		# 스테이지와 같은 안내: 키 칸과 글자가 든 판이 그 물건 옆에 붙어 뜬다.
 		_prompt.visible = target != Target.NONE
 		_prompt.show_key = true
@@ -273,7 +309,12 @@ func _physics_process(delta: float) -> void:
 			_prompt.text = "금고 열기 · 통장 보기"
 		elif target == Target.RECORDS:
 			_prompt.text = "도전과제 보기"
-	if target != Target.NONE and Input.is_action_just_pressed("interact"):
+		elif target == Target.STORAGE:
+			_prompt.text = "꾸미기 창고 열기"
+		elif target == Target.PIECE:
+			_prompt.text = "%s 옮기기" % OfficeDecor.name_of(_aimed_piece)
+	if target != Target.NONE and Input.is_action_just_pressed("interact") \
+			and Time.get_ticks_msec() >= _interact_block_until:
 		if target == Target.MAP:
 			open_map()
 		elif target == Target.DOCTOR:
@@ -294,6 +335,10 @@ func _physics_process(delta: float) -> void:
 			open_achievements()
 		elif target == Target.LOCKER:
 			open_locker()
+		elif target == Target.STORAGE:
+			open_storage()
+		elif target == Target.PIECE:
+			start_carry(_aimed_piece)
 		else:
 			character_requested.emit()
 
@@ -587,6 +632,7 @@ func _layout_doctor_dialogue() -> void:
 
 
 func _process(delta: float) -> void:
+	_update_carry()
 	if _announce_left > 0.0:
 		_announce_left -= delta
 		if _announce_left <= 0.0 and _announce != null:
@@ -738,6 +784,10 @@ func _target_position(target: int) -> Vector3:
 		Target.TRANSMITTER: return _transmitter_position
 		Target.SAFE: return _safe_position
 		Target.RECORDS: return _records_position
+		Target.STORAGE: return _storage_position
+		Target.PIECE:
+			var piece: Node3D = _pieces.get(_aimed_piece)
+			return piece.global_position + Vector3.UP * 0.7 if piece != null else Vector3.INF
 	return Vector3.INF
 
 
@@ -755,8 +805,25 @@ func _target() -> int:
 	var facing := -camera.global_basis.z
 	var best := Target.NONE
 	var best_score := INF
+	_aimed_piece = ""
+	# 놓인 꾸미기: 다가가 바라보면 E로 들어 옮긴다.
+	for id: String in _pieces:
+		var piece := _pieces[id] as Node3D
+		var mark := piece.global_position + Vector3.UP * 0.7
+		if Vector2(mark.x - stand.x, mark.z - stand.z).length() > OFFICE_REACH:
+			continue
+		var to_piece := mark - camera.global_position
+		var facing_piece := facing.dot(to_piece.normalized()) if to_piece.length() > 0.01 else 1.0
+		if facing_piece < 0.55:
+			continue
+		var piece_score := Vector2(mark.x - stand.x, mark.z - stand.z).length() * 0.15 + (1.0 - facing_piece)
+		if piece_score < best_score:
+			best_score = piece_score
+			best = Target.PIECE
+			_aimed_piece = id
 	for target in [Target.MAP, Target.LOCKER, Target.DOCTOR, Target.WORKBENCH,
-			Target.CURTAIN, Target.SHOWER, Target.CASE, Target.TRANSMITTER, Target.SAFE, Target.RECORDS]:
+			Target.CURTAIN, Target.SHOWER, Target.CASE, Target.TRANSMITTER, Target.SAFE, Target.RECORDS,
+			Target.STORAGE]:
 		var at := _target_position(target)
 		if at == Vector3.INF:
 			continue
@@ -778,6 +845,8 @@ func _target() -> int:
 		if score < best_score:
 			best_score = score
 			best = target
+	if best != Target.PIECE:
+		_aimed_piece = ""
 	return best
 
 
@@ -945,8 +1014,8 @@ func _enter_range(body: CharacterBody3D) -> void:
 		session.request_range_snapshot()
 
 
-## 움직이는 물건(커튼, 사물함 문, 슬롯머신 릴 등)에 얹힌 소스 면을 그 물건에 붙여 둔다:
-## [면, 방 씬의 노드, 마지막으로 맞춘 자리]. 물건이 움직인 틱에만 옮긴다.
+## 움직이는 물건(커튼, 사물함 문, 옮긴 가구 등)에 얹힌 소스 면을 그 물건에 붙여 둔다:
+## [면, 방 씬의 노드, 마지막으로 맞춘 자리, 노드에서 면까지]. 물건이 움직인 틱에만 옮긴다.
 var _range_followers: Array = []
 var _range_followers_built := false
 
@@ -957,7 +1026,8 @@ func _follow_moving_props() -> void:
 		for entry: Array in _range_world.embedded_followers():
 			var prop := _room.get_node_or_null(str(entry[1])) as Node3D
 			if prop != null and is_instance_valid(entry[0]):
-				_range_followers.push_back([entry[0], prop, Transform3D()])
+				_range_followers.push_back([entry[0], prop, Transform3D(),
+					entry[2] if entry.size() > 2 else Transform3D.IDENTITY])
 	for entry: Array in _range_followers:
 		var prop: Node3D = entry[1]
 		if not is_instance_valid(prop) or not is_instance_valid(entry[0]):
@@ -965,7 +1035,7 @@ func _follow_moving_props() -> void:
 		var place := prop.global_transform
 		if place != entry[2]:
 			entry[2] = place
-			(entry[0] as Node3D).global_transform = place
+			(entry[0] as Node3D).global_transform = place * (entry[3] as Transform3D)
 			(entry[0] as Node3D).visible = prop.is_visible_in_tree()
 
 
@@ -1056,9 +1126,6 @@ func _build_truck() -> void:
 		_screen_position = screen.global_position
 		_spans[Target.MAP] = [screen.global_basis.x.normalized(), 3.4]
 	_screen_label = _room.get_node_or_null("MapScreen/Label") as Label3D
-	var locker := _room.get_node_or_null("Locker/Body") as Node3D
-	if locker != null:
-		_locker_position = locker.global_position
 	var spawn_root := _room.get_node_or_null("Spawns")
 	if spawn_root != null:
 		var spawns: Array = []
@@ -1069,15 +1136,9 @@ func _build_truck() -> void:
 					"yaw": marker.global_rotation.y})
 		if not spawns.is_empty():
 			_spawns = spawns
-	var bench := _room.get_node_or_null("PartsWorkbench/Top") as Node3D
-	if bench != null:
-		_workbench_position = bench.global_position + Vector3.UP * 0.6
-		_spans[Target.WORKBENCH] = [bench.global_basis.x.normalized(), 1.6]
 	_build_shower()
 	_build_case_and_transmitter()
-	var doctor := _room.get_node_or_null("DoctorHologram") as Node3D
-	if doctor != null:
-		_doctor_position = doctor.global_position + Vector3.UP * 1.5
+	_build_decor()
 	_depart_area = _room.get_node_or_null("Departure/DepartArea") as Area3D
 	_depart_sign = _room.get_node_or_null("Departure/Label") as Label3D
 	if _depart_area != null:
@@ -1211,6 +1272,9 @@ func _on_team_state_changed() -> void:
 		_range_world.refresh_outfits()
 	if _panel_kind == "locker" and is_instance_valid(_panel_column):
 		_fill_locker(_panel_column)
+	_apply_layout()
+	if _panel_kind == "storage" and is_instance_valid(_panel_column):
+		_fill_storage(_panel_column)
 
 
 # -- 락커(캐릭터·모자)와 꾸미기 상점 ---------------------------------------------------
@@ -1319,6 +1383,420 @@ static func _bottle_swatch(id: String) -> ImageTexture:
 	return ImageTexture.create_from_image(image)
 
 
+# -- 꾸미기: 배치, 꾸미기 창고, 들고 놓기 ---------------------------------------------
+# 배치는 팀 진행의 `layout`이다(`OfficeDecor`). 방장이 바꾸면 화면마다 `_apply_layout`으로 세운다.
+# 놓는 사람의 화면에서는 들고 있는 물건이 반투명 모형으로 바라보는 바닥에 0.5 m 칸에 맞춰
+# 붙어 다니고(놓을 수 없으면 붉다), E로 놓으면 방장에게 부탁한다. 실제 가구는 그때 옮겨진다.
+
+## 검사용: 놓을 자리를 화면 대신 이 바닥(x, z)으로 고른다. INF면 바라보는 곳.
+var carry_aim := Vector2.INF
+
+
+func _build_decor() -> void:
+	for id in OfficeDecor.furniture_ids():
+		var node := _room.get_node_or_null(id) as Node3D
+		if node != null:
+			_furniture[id] = node
+	_pieces_root = Node3D.new()
+	_pieces_root.name = "DecorPieces"
+	_room.add_child(_pieces_root)
+	var terminal := _room.get_node_or_null("Decor/Sideboard/StorageTerminal") as Node3D
+	if terminal != null:
+		_storage_position = terminal.global_transform * Vector3(0.0, 0.55, 0.05)
+		_spans[Target.STORAGE] = [terminal.global_basis.x.normalized(), 1.0]
+	_ghost_ok = OfficeDecor.ghost_material(Color(0.45, 1.0, 0.62, 0.4))
+	_ghost_bad = OfficeDecor.ghost_material(Color(1.0, 0.32, 0.28, 0.42))
+	_apply_layout()
+
+
+## 팀 진행의 배치대로 가구를 옮기고 꾸미기를 세운다. 처음과 배치가 바뀔 때마다.
+func _apply_layout() -> void:
+	if _room == null or _pieces_root == null:
+		return
+	var state: Dictionary = session.team if session != null else OfficeEconomy.empty_state()
+	var spots := OfficeDecor.placements(state)
+	for id: String in _furniture:
+		var at: Array = spots.get(id, [])
+		var place := OfficeDecor.home_of(id) if at.is_empty() \
+			else OfficeDecor.transform_of(id, float(at[0]), float(at[1]), int(at[2]))
+		(_furniture[id] as Node3D).global_transform = _room.global_transform * place
+	for id: String in _pieces.keys():
+		if not spots.has(id):
+			(_pieces[id] as Node3D).queue_free()
+			_pieces.erase(id)
+	for id in OfficeDecor.placed_items(state):
+		var piece: Node3D = _pieces.get(id)
+		if piece == null:
+			piece = OfficeDecor.build(id)
+			_pieces_root.add_child(piece)
+			_pieces[id] = piece
+		var at: Array = spots[id]
+		piece.global_transform = _room.global_transform \
+			* OfficeDecor.transform_of(id, float(at[0]), float(at[1]), int(at[2]))
+	_read_targets()
+	_push_out_local()
+
+
+## 옮길 수 있는 가구에 붙은 안내 자리. 배치가 바뀔 때마다 다시 읽는다.
+func _read_targets() -> void:
+	var locker := _room.get_node_or_null("Locker/Body") as Node3D
+	if locker != null:
+		_locker_position = locker.global_position
+	var bench := _room.get_node_or_null("PartsWorkbench/Top") as Node3D
+	if bench != null:
+		_workbench_position = bench.global_position + Vector3.UP * 0.6
+		_spans[Target.WORKBENCH] = [bench.global_basis.x.normalized(), 1.6]
+	var doctor := _room.get_node_or_null("DoctorHologram") as Node3D
+	if doctor != null:
+		_doctor_position = doctor.global_position + Vector3.UP * 1.5
+	var shelf := _room.get_node_or_null("TrophyShelf") as Node3D
+	if shelf != null and _case_view != null:
+		_case_position = shelf.global_transform * Vector3(0.0, 1.5, 0.75)
+		_spans[Target.CASE] = [shelf.global_basis.x.normalized(), 2.2]
+	var pad := _room.get_node_or_null("Transmitter/PadTop") as Node3D
+	if pad != null and _transmitter != null:
+		_transmitter_position = pad.global_position + Vector3.UP * 0.8
+	var door := _room.get_node_or_null("Safe/Door") as Node3D
+	if door != null:
+		_safe_position = door.global_position
+
+
+## 사람들이 선 바닥(x, z). 방장은 이 위에 놓지 않는다(`MayoNet.office_bodies`).
+func _body_spots() -> Array:
+	var out: Array = []
+	for peer_id in _occupants:
+		var body := _occupants[peer_id] as Node3D
+		if is_instance_valid(body):
+			out.push_back(Vector2(body.global_position.x, body.global_position.z))
+	return out
+
+
+## 몸을 막는 것이 덮는 바닥: 놓인 가구와 꾸미기(납작한 러그는 빼고), 붙박이.
+func _solid_rects() -> Array[Rect2]:
+	if session == null:
+		return []
+	return OfficeDecor.solid_rects(OfficeDecor.placements(session.team))
+
+
+## 배치가 바뀌어 내 몸이 가구 안에 들어갔으면 가장 가까운 빈 바닥으로 옮긴다. 방장이 사람 선 곳에는
+## 놓지 않지만, 부탁이 가는 사이에 걸어 들어온 사람이 있을 수 있다.
+func _push_out_local() -> void:
+	if not _in_range or not is_instance_valid(_range_world) or not _range_world.load_complete:
+		return
+	var pose: Array = _range_world.embedded_pose()
+	var feet: Vector3 = pose[0]
+	var rects := _solid_rects()
+	if _free_for_body(Vector2(feet.x, feet.z), rects):
+		return
+	for ring in range(1, 16):
+		for step in 12:
+			var angle := TAU * step / 12.0
+			var spot := Vector2(feet.x, feet.z) + Vector2(cos(angle), sin(angle)) * 0.4 * ring
+			if OfficeDecor.ROOM.grow(-OfficeDecor.BODY_RADIUS).has_point(spot) and _free_for_body(spot, rects):
+				_range_world.embedded_enter(Vector3(spot.x, feet.y, spot.y), float(pose[1]), float(pose[2]))
+				return
+
+
+func _free_for_body(spot: Vector2, rects: Array[Rect2]) -> bool:
+	for rect in rects:
+		if rect.grow(OfficeDecor.BODY_RADIUS * 0.8).has_point(spot):
+			return false
+	return true
+
+
+## 꾸미기 창고: 창고에 있는 꾸미기를 꺼내고, 놓인 것과 기본 가구를 옮기고, 꾸미기를 산다.
+func open_storage() -> void:
+	if session == null:
+		return
+	_reset_armed = false
+	_fill_storage(_open_panel("storage", 760.0))
+
+
+func _fill_storage(column: VBoxContainer) -> void:
+	var keep := _storage_scroll.scroll_vertical if is_instance_valid(_storage_scroll) else 0
+	for child in column.get_children():
+		column.remove_child(child)
+		child.queue_free()
+	var state: Dictionary = session.team
+	column.add_child(UI.eyebrow("꾸미기 창고", UI.MINT))
+	column.add_child(_panel_label("사무실 꾸미기", 30, UI.CREAM))
+	column.add_child(_panel_label(("고른 물건은 바라보는 바닥에 나타나요. %s 놓기 · 휠이나 Q 돌리기 · Esc 그만두기. "
+		+ "바닥의 0.5 m 칸에 맞춰 놓이고, 놓인 꾸미기는 다가가서 %s로 다시 들 수 있어요.") % [
+		Controls.key_label("interact", "E"), Controls.key_label("interact", "E")], 14, UI.MUTED))
+	_storage_scroll = ScrollContainer.new()
+	_storage_scroll.name = "StorageScroll"
+	_storage_scroll.custom_minimum_size = Vector2(0.0, 430.0)
+	_storage_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	column.add_child(_storage_scroll)
+	var list := VBoxContainer.new()
+	list.name = "StorageList"
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	_storage_scroll.add_child(list)
+	list.add_child(UI.eyebrow("창고에 있는 것", UI.GOLD))
+	var stored := OfficeDecor.stored_ids(state)
+	if stored.is_empty():
+		list.add_child(_panel_label("비어 있어요. 도전과제 보상과 산 꾸미기가 여기에 들어와요.", 14, UI.MUTED))
+	var stored_grid := _storage_grid(list, "Stored")
+	for id in stored:
+		stored_grid.add_child(_storage_button("Take_" + id, "%s  ·  꺼내 놓기" % OfficeDecor.name_of(id),
+			start_carry.bind(id)))
+	var placed := OfficeDecor.placed_items(state)
+	if not placed.is_empty():
+		list.add_child(UI.eyebrow("놓인 꾸미기", UI.GOLD))
+		var placed_grid := _storage_grid(list, "Placed")
+		for id in placed:
+			placed_grid.add_child(_storage_button("Move_" + id, "%s  ·  옮기기" % OfficeDecor.name_of(id),
+				start_carry.bind(id)))
+			placed_grid.add_child(_storage_button("Store_" + id, "%s  ·  창고에 넣기" % OfficeDecor.name_of(id),
+				_store_piece.bind(id)))
+	list.add_child(UI.eyebrow("기본 가구", UI.GOLD))
+	var furniture_grid := _storage_grid(list, "Furniture")
+	for id in OfficeDecor.furniture_ids():
+		furniture_grid.add_child(_storage_button("Move_" + id.replace("/", "_"),
+			"%s  ·  옮기기" % OfficeDecor.name_of(id), start_carry.bind(id)))
+	list.add_child(UI.eyebrow("꾸미기 가게", UI.GOLD))
+	list.add_child(_panel_label("정가예요. 값은 통장에서 나가고, 산 꾸미기는 창고에 들어가요.", 14, UI.MUTED))
+	var shop_grid := _storage_grid(list, "Shop")
+	var owned := PackedStringArray(state.get("owned", PackedStringArray()))
+	for id in OfficeDecor.shop_ids():
+		var price := OfficeDecor.price_of(id)
+		var text := "%s  ·  사기  %s" % [OfficeDecor.name_of(id), LuxuryItems.money_text(price)]
+		if owned.has(id):
+			text = "%s  ·  가지고 있음" % OfficeDecor.name_of(id)
+		elif session.team_money < price:
+			text = "%s  ·  %s · 잔액 부족" % [OfficeDecor.name_of(id), LuxuryItems.money_text(price)]
+		var buy := _storage_button("Buy_" + id, text, _buy_decor.bind(id))
+		buy.disabled = owned.has(id) or session.team_money < price
+		shop_grid.add_child(buy)
+	for id in OfficeDecor.reward_ids():
+		if not owned.has(id):
+			var reward := _storage_button("Reward_" + id, "%s  ·  도전과제 보상" % OfficeDecor.name_of(id), Callable())
+			reward.disabled = true
+			shop_grid.add_child(reward)
+	var reset := Button.new()
+	reset.name = "ResetLayout"
+	reset.text = "정말 되돌릴까요? 한 번 더 누르세요" if _reset_armed else "기본 배치로 되돌리기"
+	reset.focus_mode = Control.FOCUS_NONE
+	reset.custom_minimum_size.y = 46.0
+	reset.disabled = (state.get("layout", []) as Array).is_empty()
+	reset.pressed.connect(_press_reset)
+	column.add_child(reset)
+	column.add_child(_panel_label("가구를 처음 자리로 돌려놓고, 놓인 꾸미기는 모두 창고에 넣어요.", 13, UI.MUTED))
+	_panel_close_button(column)
+	_storage_scroll.set_deferred("scroll_vertical", keep)
+
+
+func _storage_grid(list: VBoxContainer, grid_name: String) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.name = grid_name
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
+	list.add_child(grid)
+	return grid
+
+
+func _storage_button(button_name: String, text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.name = button_name
+	button.text = text
+	button.custom_minimum_size = Vector2(0.0, 46.0)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.focus_mode = Control.FOCUS_NONE
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if action.is_valid():
+		button.pressed.connect(action)
+	return button
+
+
+func _buy_decor(id: String) -> void:
+	if session != null:
+		session.request_decor_buy(id)
+
+
+func _store_piece(id: String) -> void:
+	if session != null:
+		session.request_decor_store(id)
+
+
+func _press_reset() -> void:
+	if not _reset_armed:
+		_reset_armed = true
+		if _panel_kind == "storage" and is_instance_valid(_panel_column):
+			_fill_storage(_panel_column)
+		return
+	_reset_armed = false
+	if session != null:
+		session.request_layout_reset()
+
+
+func is_carrying() -> bool:
+	return _carry_id != ""
+
+
+## 들고 있는 것과, 지금 고른 자리(원점 x, z)와 돌림, 놓을 수 없는 까닭(놓을 수 있으면 "").
+func carry_state() -> Dictionary:
+	return {"id": _carry_id, "spot": _carry_spot, "rot": _carry_rot, "reason": _carry_reason}
+
+
+## 물건 하나를 든다: 창고의 꾸미기, 놓인 꾸미기, 기본 가구. 놓을 자리를 고르는 동안 반투명 모형이
+## 바라보는 바닥을 따라다닌다. 새로 꺼낸 꾸미기는 나를 보게, 놓여 있던 것은 그 방향 그대로 든다.
+func start_carry(id: String) -> void:
+	if session == null or not OfficeDecor.owns(session.team, id):
+		return
+	close_panel()
+	cancel_carry()
+	var spots := OfficeDecor.placements(session.team)
+	var source: Node3D = _furniture.get(id, _pieces.get(id))
+	var model: Node3D = null
+	if source == null:
+		model = OfficeDecor.build(id, false)
+		source = model
+	_carry_ghost = OfficeDecor.ghost_of(source)
+	if model != null:
+		model.free()
+	_carry_ghost.name = "CarryGhost"
+	add_child(_carry_ghost)
+	OfficeDecor.tint_ghost(_carry_ghost, _ghost_ok)
+	_carry_grid = MeshInstance3D.new()
+	_carry_grid.name = "CarryGrid"
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(6.0, 6.0)
+	_carry_grid.mesh = plane
+	_carry_grid.material_override = OfficeDecor.grid_material()
+	_carry_grid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_carry_grid)
+	_carry_id = id
+	_carry_rot = int(spots[id][2]) if spots.has(id) else _facing_rot(id)
+	_carry_ok_shown = true
+	_carry_spot = Vector2.INF
+	_update_carry()
+
+
+## 들고 있던 것을 내려놓지 않고 그만둔다. 아무것도 바뀌지 않는다.
+func cancel_carry() -> void:
+	if is_instance_valid(_carry_ghost):
+		_carry_ghost.queue_free()
+	if is_instance_valid(_carry_grid):
+		_carry_grid.queue_free()
+	_carry_ghost = null
+	_carry_grid = null
+	if _carry_id != "":
+		_interact_block_until = Time.get_ticks_msec() + 250
+	_carry_id = ""
+	_carry_reason = ""
+	_carry_spot = Vector2.INF
+	if _prompt != null:
+		_prompt.visible = false
+
+
+func rotate_carry(step: int) -> void:
+	if _carry_id == "":
+		return
+	_carry_rot = posmod(_carry_rot + step, 4)
+	_update_carry()
+
+
+## 고른 자리에 놓아 달라고 방장에게 부탁한다. 놓을 수 없는 자리면 까닭을 띄우고 계속 든다.
+func place_carry() -> bool:
+	if _carry_id == "" or session == null:
+		return false
+	_update_carry()
+	if not _carry_reason.is_empty():
+		show_notice(_carry_reason, 1.6)
+		return false
+	var sent := session.request_decor_place(_carry_id, _carry_spot.x, _carry_spot.y, _carry_rot)
+	cancel_carry()
+	return sent
+
+
+## 새로 꺼낸 꾸미기의 앞(+Z)이 나를 보게 하는 돌림.
+func _facing_rot(id: String) -> int:
+	var camera := _view_camera()
+	if camera == null:
+		return 0
+	var back := camera.global_basis.z
+	var yaw := atan2(back.x, back.z) - atan2(OfficeDecor.home_of(id).basis.z.x, OfficeDecor.home_of(id).basis.z.z)
+	return posmod(roundi(yaw / (PI * 0.5)), 4)
+
+
+## 놓을 자리로 볼 바닥(x, z): 바라보는 쪽 바닥, 몸에서 `CARRY_MIN`~`CARRY_MAX` 안.
+func _aim_floor() -> Vector2:
+	if carry_aim.is_finite():
+		return carry_aim
+	var camera := _view_camera()
+	var body: Node3D = _occupants.get(_local_id())
+	if camera == null:
+		return Vector2.ZERO
+	var stand := body.global_position if body != null else camera.global_position
+	var forward := -camera.global_basis.z
+	var flat := Vector2(forward.x, forward.z)
+	flat = flat.normalized() if flat.length() > 0.01 else Vector2(0.0, -1.0)
+	var reach := CARRY_MAX
+	if forward.y < -0.02:
+		var hit := camera.global_position + forward * (-camera.global_position.y / forward.y)
+		reach = Vector2(hit.x - stand.x, hit.z - stand.z).length()
+	return Vector2(stand.x, stand.z) + flat * clampf(reach, CARRY_MIN, CARRY_MAX)
+
+
+func _update_carry() -> void:
+	if _carry_id == "":
+		return
+	if session == null or not OfficeDecor.owns(session.team, _carry_id) or _busy():
+		cancel_carry()
+		return
+	var spot := OfficeDecor.snap(_carry_id, _aim_floor(), _carry_rot)
+	_carry_spot = spot
+	var bodies := _body_spots()
+	_carry_reason = OfficeDecor.blocked(session.team, _carry_id, spot.x, spot.y, _carry_rot, bodies, false)
+	if _carry_reason.is_empty():
+		var key := "%s %s %d %d" % [_carry_id, spot, _carry_rot, str(session.team.layout).hash()]
+		var now := Time.get_ticks_msec()
+		if key != _path_key or now >= _path_next:
+			_path_key = key
+			_path_next = now + 250
+			_path_cut = OfficeDecor.cuts_path(session.team, _carry_id, spot.x, spot.y, _carry_rot, bodies)
+		if _path_cut:
+			_carry_reason = OfficeDecor.PATH_REASON
+	var place := _room.global_transform * OfficeDecor.transform_of(_carry_id, spot.x, spot.y, _carry_rot)
+	if is_instance_valid(_carry_ghost):
+		_carry_ghost.global_transform = place
+		var ok := _carry_reason.is_empty()
+		if ok != _carry_ok_shown:
+			_carry_ok_shown = ok
+			OfficeDecor.tint_ghost(_carry_ghost, _ghost_ok if ok else _ghost_bad)
+	var rect := OfficeDecor.rect_at(_carry_id, spot.x, spot.y, _carry_rot)
+	if is_instance_valid(_carry_grid):
+		_carry_grid.global_position = _room.global_transform * Vector3(rect.get_center().x, 0.07, rect.get_center().y)
+	if _prompt != null:
+		_prompt.visible = true
+		_prompt.show_key = _carry_reason.is_empty()
+		_prompt.camera = _view_camera()
+		_prompt.anchor = place.origin + Vector3.UP * (OfficeDecor.height_of(_carry_id) + 0.35)
+		_prompt.text = "%s 놓기 · 휠/Q 돌리기 · Esc 그만두기" % OfficeDecor.name_of(_carry_id) \
+			if _carry_reason.is_empty() else _carry_reason
+
+
+## 드는 동안의 키: E 놓기, 휠/Q 돌리기, Esc 그만두기. 연습장의 월드보다 먼저 받아 거기로 가지 않게 한다
+## (휠은 그 월드에서 지닌물건 칸을 고르는 키다).
+func _input(event: InputEvent) -> void:
+	if _carry_id == "" or input_locked:
+		return
+	if event.is_action_pressed("interact") and not event.is_echo():
+		place_carry()
+	elif event.is_action_pressed("ui_cancel"):
+		cancel_carry()
+	elif event is InputEventMouseButton and event.pressed \
+			and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+		rotate_carry(1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_Q:
+		rotate_carry(1)
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
 # -- 진열장 · 물질전송기 · 통장 --------------------------------------------------
 
 func _build_case_and_transmitter() -> void:
@@ -1333,17 +1811,11 @@ func _build_case_and_transmitter() -> void:
 		_case_view.name = "DisplayCaseView"
 		shelf.add_child(_case_view)
 		_case_view.setup(markers)
-		_case_position = shelf.global_transform * Vector3(0.0, 1.5, 0.75)
-		_spans[Target.CASE] = [shelf.global_basis.x.normalized(), 2.2]
 	var pad := _room.get_node_or_null("Transmitter/PadTop") as Node3D
 	if pad != null:
 		_transmitter = OfficeTransmitter.new()
 		_transmitter.name = "TransmitterView"
 		pad.add_child(_transmitter)
-		_transmitter_position = pad.global_position + Vector3.UP * 0.8
-	var door := _room.get_node_or_null("Safe/Door") as Node3D
-	if door != null:
-		_safe_position = door.global_position
 	var board := _room.get_node_or_null("RecordBoard") as Node3D
 	if board != null:
 		_records_position = board.global_transform * Vector3(0.0, 1.7, 0.4)
