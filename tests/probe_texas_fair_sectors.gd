@@ -35,6 +35,10 @@ func _exercise_quests() -> void:
 	_check(fair != null and fair.active_sector == 0 and fair._portal_labels.size() == 4,
 		"Expected four exits inside the shelter")
 	_check(not ResourceLoader.has_cached(Fair.ART_PATH), "The full fair asset was loaded in sector mode")
+	_check_overview(fair)
+	var overview := fair.get_node("FairOverview")
+	_check(overview.find_children("*", "CollisionObject3D").is_empty(),
+		"Overview scenery added live physics to an unloaded district")
 	var old_art: WeakRef = weakref(fair._sector_art)
 	var original_curbs := fair._sector_entries.get_node("PlantingCurbs") as MeshInstance3D
 	var original_mesh := original_curbs.mesh
@@ -192,7 +196,17 @@ func _travel(world, sector: int) -> bool:
 	world.perform_context_action(1, "fair_sector", sector)
 	var arrived := await _until(func(): return fair.active_sector == sector and world._fair_pending_sector < 0, 240)
 	_check(arrived, "Did not arrive in sector %d" % sector)
+	if arrived:
+		_check_overview(fair)
 	return arrived
+
+
+func _check_overview(fair: Fair) -> void:
+	_check(fair._overview_districts.size() == Sectors.NAMES.size(), "Missing baked district scenery")
+	for sector in fair._overview_districts.size():
+		var district := fair._overview_districts[sector]
+		_check(district.visible == (sector != fair.active_sector) and district.get_child_count() > 0,
+			"District %d has missing or overlapping overview scenery" % sector)
 
 
 func _exercise_network() -> void:

@@ -9,6 +9,7 @@ const FAIR_PAINT_MESH := preload("res://scripts/texas_fair_paint_mesh.gd")
 const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
 const GROUND_COLORS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_color.png")
 const GROUND_WEIGHTS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_weights.png")
+const FAIR_SUN_DEPTH := preload("res://assets/props/Stage3_TexasFair/Sectors/FairSunDepth.png")
 const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
 const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
 const FAIR_MEADOW := preload("res://scripts/texas_fair_meadow.gd")
@@ -16,6 +17,7 @@ const MEADOW_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_meado
 const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
 const MISSION_ROUTES := preload("res://scripts/texas_fair_routes.gd")
 const SECTORS := preload("res://scripts/texas_fair_sectors.gd")
+const OVERVIEW_PATH := SECTORS.SCENES + "FairOverview.glb"
 const GARDEN_FENCE := preload("res://scripts/texas_fair_garden_fence.gd")
 const CURBS := preload("res://scripts/texas_fair_curbs.gd")
 const WOODLAND_TINT := Color("#667950")
@@ -67,13 +69,14 @@ var stream_sectors := false
 var active_sector := 0
 var guest_slots := 0
 var _sector_art: Node3D
+var _overview_districts: Array[Node3D] = []
 var _sector_entries: Node3D
 var _livestock: Node3D
 var _meadow_root: Node3D
 var _curbs := CURBS.new()
 var _portal_labels: Array[Label3D] = []
 var _vendor_labels: Array[Label3D] = []
-var _district_signs: Array[Label3D] = []
+var _stadium_vendor_signs: Array[Label3D] = []
 var _stands: Node3D
 
 
@@ -84,7 +87,7 @@ func prepare_art() -> void:
 		return
 	var paths := [ART_PATH, DRESSING_PATH, SIDE_SPACES_PATH, AFTERMATH_PATH]
 	if stream_sectors:
-		paths = [SECTORS.SCENES + "Shared.glb", SECTORS.asset(0)]
+		paths = [SECTORS.SCENES + "Shared.glb", SECTORS.asset(0), OVERVIEW_PATH]
 	for path: String in paths:
 		if ResourceLoader.has_cached(path):
 			_art_resources[path] = load(path) as PackedScene
@@ -126,12 +129,14 @@ func build() -> void:
 			art.add_child(section_root)
 			if path == AFTERMATH_PATH:
 				aftermath = section_root
-	_art_resources.clear()
 	var pieces := art.find_children("*", "MeshInstance3D", true, false)
 	for index in pieces.size():
 		if staged_loading and index > 0 and index % LOAD_BATCH_SIZE == 0:
 			await get_tree().process_frame
 		_setup_mesh(pieces[index] as MeshInstance3D, aftermath)
+	if stream_sectors:
+		_attach_overview(_art_scene(OVERVIEW_PATH))
+	_art_resources.clear()
 	_ground_buckets = _index_paint_faces(_ground_faces)
 	_raised_buckets = _index_paint_faces(_raised_faces)
 	await _build_authored_surfaces()
@@ -149,12 +154,12 @@ func build() -> void:
 	_add_sign("FAIR FOOD", _marker("FoodRowSign").global_position, 0.69)
 	_add_sign("FOOD TRUCK COURT", _marker("TruckCourtSign").global_position, 0.54)
 	_add_sign("SHELTER", _marker("HubSign").global_position, 1.55)
-	_district_signs.append(_add_sign("COTTON BOWL", _marker("StadiumSign").global_position, 2.05, -27.6))
-	_district_signs.append(_add_sign("HOT DOGS", _marker("HotDogSign").global_position, 0.64))
-	_district_signs.append(_add_sign("COLD BEER", _marker("BeerSign").global_position, 0.48))
-	_district_signs.append(_add_sign("ESPLANADE", Vector3(-311, 3.35, 112), 0.76, 90.0))
-	_district_signs.append(_add_sign("LIVESTOCK", _marker("LivestockSign").global_position, 0.78))
-	_district_signs.append(_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0))
+	_add_sign("COTTON BOWL", _marker("StadiumSign").global_position, 2.05, -27.6)
+	_stadium_vendor_signs.append(_add_sign("HOT DOGS", _marker("HotDogSign").global_position, 0.64))
+	_stadium_vendor_signs.append(_add_sign("COLD BEER", _marker("BeerSign").global_position, 0.48))
+	_add_sign("ESPLANADE", Vector3(-311, 3.35, 112), 0.76, 90.0)
+	_add_sign("LIVESTOCK", _marker("LivestockSign").global_position, 0.78)
+	_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0)
 	_build_gate()
 	if stream_sectors:
 		_activate_sector()
@@ -202,6 +207,18 @@ func _attach_sector(packed: PackedScene) -> void:
 	art.add_child(_sector_art)
 
 
+func _attach_overview(packed: PackedScene) -> void:
+	var overview := packed.instantiate() as Node3D
+	overview.name = "FairOverview"
+	add_child(overview)
+	for sector in SECTORS.NAMES.size():
+		var district := overview.get_node("District%d" % sector) as Node3D
+		_overview_districts.append(district)
+		for piece: MeshInstance3D in district.find_children("*", "MeshInstance3D", true, false):
+			_style_surfaces(piece, false)
+			piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func prepare_sector(sector: int) -> PackedScene:
 	var path := SECTORS.asset(sector)
 	if DisplayServer.get_name() == "headless" or ResourceLoader.has_cached(path):
@@ -238,6 +255,8 @@ func _build_livestock() -> void:
 
 
 func _activate_sector() -> void:
+	for sector in _overview_districts.size():
+		_overview_districts[sector].visible = sector != active_sector
 	for target in paint_targets:
 		var sector := int(target.get_meta(&"fair_sector"))
 		if target.get_parent() == _gate:
@@ -247,8 +266,10 @@ func _activate_sector() -> void:
 		_set_scene_piece_active(stand, SECTORS.at_position(stand.position) == active_sector)
 	for label in _vendor_labels:
 		label.visible = SECTORS.at_position(label.position) == active_sector
-	for i in _district_signs.size():
-		_district_signs[i].visible = active_sector == [4, 4, 4, 1, 2, 3][i]
+	# District names also identify the distant buildings. The two vendor
+	# signs belong to the detailed Cotton Bowl interior.
+	for sign in _stadium_vendor_signs:
+		sign.visible = active_sector == 4
 	_set_scene_piece_active(_gate, active_sector == 4)
 	if active_sector == 2:
 		_build_livestock()
@@ -585,6 +606,7 @@ func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
 			material.set_shader_parameter("balloon_breeze", balloon_breeze)
 			material.set_shader_parameter("ground_colors", GROUND_COLORS)
 			material.set_shader_parameter("ground_weights", GROUND_WEIGHTS)
+			material.set_shader_parameter("fair_sun_depth", FAIR_SUN_DEPTH)
 			material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
 			_paint[key] = material
 		piece.set_surface_override_material(surface, _paint[key])
