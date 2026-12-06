@@ -1,0 +1,192 @@
+"""Bake the five sector exports into one render-only GLB and a static sun depth map.
+
+Run after export_sectors.py with a Python installation that provides NumPy.
+"""
+
+import os
+import struct
+import zlib
+
+import numpy as np
+
+from export_sectors import ROOT, Sector, source_scene
+
+
+DIRECTORY = os.path.join(ROOT, "Sectors")
+CELL_SIZE = 128.0
+SHADOW_ORIGIN = np.array([-960.0, -672.0])
+SHADOW_SIZE = (1920, 1344)
+# XZ projection onto the ground along the Stage 3 sun (-52°, -28°, 0°).
+SUN_PROJECTION = np.array([0.367, -0.690])
+HEIGHT_SCALE = 0.4
+TRUNK_SWATCH = np.array([0x63, 0x4A, 0x3C], dtype=np.uint8)
+COMPONENTS = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
+WIDTHS = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}
+
+
+def read_accessor(model, binary, index):
+    accessor = model["accessors"][index]
+    view = model["bufferViews"][accessor["bufferView"]]
+    dtype = np.dtype(COMPONENTS[accessor["componentType"]])
+    columns = WIDTHS[accessor["type"]]
+    return np.ndarray(
+        (accessor["count"], columns), dtype, buffer=binary,
+        offset=view.get("byteOffset", 0) + accessor.get("byteOffset", 0),
+        strides=(view.get("byteStride", columns * dtype.itemsize), dtype.itemsize),
+    )
+
+
+def world_vertices(node, vertices):
+    points = vertices * np.array(node.get("scale", [1, 1, 1]), dtype=np.float32)
+    quaternion = np.array(node.get("rotation", [0, 0, 0, 1]), dtype=np.float32)
+    axis, w = quaternion[:3], quaternion[3]
+    twice_cross = 2 * np.cross(axis, points)
+    return points + w * twice_cross + np.cross(axis, twice_cross) + node.get("translation", [0, 0, 0])
+
+
+def simplify(points, triangles, step):
+    # Weld source seams before simplifying so adjacent swatches share the same
+    # silhouette. Leave the swatch itself attached to the original triangle.
+    keys = np.rint(points / step).astype(np.int32)
+    _, first, mapping = np.unique(keys, axis=0, return_index=True, return_inverse=True)
+    welded = mapping[triangles]
+    valid = (welded[:, 0] != welded[:, 1]) & (welded[:, 1] != welded[:, 2]) & (welded[:, 2] != welded[:, 0])
+    selected = np.flatnonzero(valid)
+    _, unique = np.unique(np.sort(welded[selected], axis=1), axis=0, return_index=True)
+    selected = selected[np.sort(unique)]
+    return points[first][welded[selected]], selected
+
+
+def district_geometry(sector):
+    model, binary = source_scene(os.path.join(DIRECTORY, f"Sector{sector}.glb"))
+    for node in model["nodes"]:
+        name = node["name"]
+        if "mesh" not in node or name.startswith(("Walk_", "Solid_", "Paint", "GrassBlades_", "FairGuest_")):
+            continue
+        if "Aftermath" in name:
+            continue
+        landmark = name.startswith(("BigTex", "Refuge", "Livestock", "CottonBowlBowl", "CottonBowlExterior", "MidwayRides"))
+        for primitive in model["meshes"][node["mesh"]]["primitives"]:
+            attributes = primitive["attributes"]
+            if "COLOR_0" not in attributes:
+                continue
+            points = world_vertices(node, read_accessor(model, binary, attributes["POSITION"]))
+            triangles = read_accessor(model, binary, primitive["indices"]).reshape(-1, 3)
+            colors = read_accessor(model, binary, attributes["COLOR_0"])[triangles[:, 0]]
+            # Keep trunks and tall, narrow support poles. Their crowns and
+            # roofs would otherwise appear detached near a sector boundary.
+            timber = (colors[:, :3] == TRUNK_SWATCH).all(axis=1)
+            spans = np.ptp(points[triangles], axis=1)
+            pole = np.maximum(spans[:, 0], spans[:, 2]) < 0.45
+            keep = (timber | pole) & (spans[:, 1] > 1.1)
+            faces, selected = simplify(points, triangles[~keep], 0.75 if landmark else 1.6)
+            yield faces, colors[~keep][selected]
+            if keep.any():
+                yield points[triangles[keep]], colors[keep]
+
+
+def accessor(asset, data, kind, component, bounds=False):
+    asset.binary.extend(b"\0" * (-len(asset.binary) % 4))
+    blob = np.ascontiguousarray(data).tobytes()
+    views = asset.document["bufferViews"]
+    view = len(views)
+    views.append({"buffer": 0, "byteOffset": len(asset.binary), "byteLength": len(blob)})
+    asset.binary.extend(blob)
+    entry = {"bufferView": view, "componentType": component, "count": len(data), "type": kind}
+    if bounds:
+        entry.update(min=data.min(axis=0).tolist(), max=data.max(axis=0).tolist())
+    if component == 5121:
+        entry["normalized"] = True
+    entries = asset.document["accessors"]
+    entries.append(entry)
+    return len(entries) - 1
+
+
+def add_batch(asset, name, faces, colors):
+    normals = np.cross(faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0])
+    lengths = np.linalg.norm(normals, axis=1)
+    valid = lengths > 0.0001
+    vertices = faces[valid].reshape(-1, 3).astype("<f4")
+    vertex_normals = np.repeat(normals[valid] / lengths[valid, None], 3, axis=0).astype("<f4")
+    if not len(vertices):
+        return None
+    # Reuse vertices on planar faces with the same normal and swatch.
+    swatches = colors[valid].repeat(3, axis=0)
+    vertex_keys = np.column_stack((vertices, np.round(vertex_normals, 4), swatches))
+    _, first, indices = np.unique(vertex_keys, axis=0, return_index=True, return_inverse=True)
+    attributes = {
+        "POSITION": accessor(asset, vertices[first], "VEC3", 5126, bounds=True),
+        "NORMAL": accessor(asset, vertex_normals[first], "VEC3", 5126),
+        "COLOR_0": accessor(asset, swatches[first], "VEC4", 5121),
+    }
+    part = {"attributes": attributes, "indices": accessor(asset, indices.astype("<u4"), "SCALAR", 5125), "material": 0}
+    meshes = asset.document["meshes"]
+    meshes.append({"name": name, "primitives": [part]})
+    nodes = asset.document["nodes"]
+    nodes.append({"name": name, "mesh": len(meshes) - 1})
+    return len(nodes) - 1
+
+
+def bake_depth(depth, faces):
+    casters = faces[(faces[:, :, 1].max(axis=1) >= 1.5)]
+    projected = casters[:, :, [0, 2]] + casters[:, :, 1, None] * SUN_PROJECTION - SHADOW_ORIGIN - 0.5
+    width, height = SHADOW_SIZE
+    low = np.maximum(np.ceil(projected.min(axis=1)).astype(int), 0)
+    high = np.minimum(np.floor(projected.max(axis=1)).astype(int), (width - 1, height - 1))
+    for index in np.flatnonzero((high >= low).all(axis=1)):
+        a, b, c = projected[index]
+        ab, ac = b - a, c - a
+        determinant = ab[0] * ac[1] - ab[1] * ac[0]
+        if abs(determinant) <= 0.00001:
+            continue
+        x0, z0 = low[index]
+        x1, z1 = high[index] + 1
+        x = np.arange(x0, x1)[None, :] - a[0]
+        z = np.arange(z0, z1)[:, None] - a[1]
+        u = (x * ac[1] - z * ac[0]) / determinant
+        v = (ab[0] * z - ab[1] * x) / determinant
+        y0, y1, y2 = casters[index, :, 1]
+        result = y0 + u * (y1 - y0) + v * (y2 - y0)
+        sample = depth[z0:z1, x0:x1]
+        np.maximum(sample, result, out=sample, where=(u >= 0) & (v >= 0) & (u + v <= 1))
+
+
+def write_depth(path, depth):
+    def chunk(tag, payload):
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload))
+
+    pixels = np.clip(np.rint(depth / HEIGHT_SCALE), 0, 255).astype(np.uint8)
+    with open(path, "wb") as stream:
+        stream.write(b"\x89PNG\r\n\x1a\n")
+        stream.write(chunk(b"IHDR", struct.pack(">IIBBBBB", *SHADOW_SIZE, 8, 0, 0, 0, 0)))
+        stream.write(chunk(b"IDAT", zlib.compress(b"".join(b"\0" + row.tobytes() for row in pixels), 9)))
+        stream.write(chunk(b"IEND", b""))
+
+
+def bake():
+    asset = Sector("FairOverview")
+    asset.document["materials"].append({"name": "FairOverviewPalette"})
+    depth = np.zeros(SHADOW_SIZE[::-1], dtype=np.float32)
+    roots = []
+    for sector in range(5):
+        parts = list(district_geometry(sector))
+        faces = np.concatenate([part[0] for part in parts])
+        colors = np.concatenate([part[1] for part in parts])
+        bake_depth(depth, faces)
+        cells = np.floor(faces.mean(axis=1)[:, [0, 2]] / CELL_SIZE).astype(np.int32)
+        regions, mapping = np.unique(cells, axis=0, return_inverse=True)
+        children = []
+        for index, (x, z) in enumerate(regions):
+            selected = mapping == index
+            child = add_batch(asset, f"District{sector}Cell{x:+d}_{z:+d}", faces[selected], colors[selected])
+            if child is not None:
+                children.append(child)
+        roots.append(len(asset.document["nodes"]))
+        asset.document["nodes"].append({"name": f"District{sector}", "children": children})
+        print(f"District {sector}: {len(faces):,} faces in {len(children)} batches", flush=True)
+    asset.write(DIRECTORY, roots)
+    write_depth(os.path.join(DIRECTORY, "FairSunDepth.png"), depth)
+
+
+if __name__ == "__main__":
+    bake()

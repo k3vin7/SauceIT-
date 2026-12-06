@@ -105,13 +105,14 @@ class Sector:
         for index in nodes:
             copy("nodes", index)
 
-    def write(self, directory):
+    def write(self, directory, roots=None):
         self.binary.extend(b"\0" * (-len(self.binary) % 4))
         document = {
             **self.document,
             "asset": {"version": "2.0"},
             "scene": 0,
-            "scenes": [{"name": self.name, "nodes": list(range(len(self.document["nodes"])))}],
+            "scenes": [{"name": self.name, "nodes": (
+                roots if roots is not None else list(range(len(self.document["nodes"]))))}],
             "buffers": [{"byteLength": len(self.binary)}],
         }
         metadata = json.dumps(document, separators=(",", ":")).encode()
