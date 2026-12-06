@@ -29,12 +29,11 @@ const RETIRE_DISTANCE := 170.0
 const STALL_ANCHORS := [
 	Vector2(9, 382), Vector2(-9, 356), Vector2(10, 293), Vector2(-11, 258), Vector2(22, 240),
 	Vector2(-109, 148), Vector2(-300, 152), Vector2(-468, 93), Vector2(-534, 89),
-	Vector2(-649, -16), Vector2(-488, -10), Vector2(-425, -119), Vector2(-160, 206),
-	Vector2(-98, -82), Vector2(-119, -169), Vector2(-220, -308), Vector2(-176, -337), Vector2(-158, -501),
-	Vector2(83, 237), Vector2(184, 148), Vector2(380, 173), Vector2(461, 112),
+	Vector2(-649, -16), Vector2(-488, -10),
+	Vector2(-108, -35), Vector2(-142, -93), Vector2(-220, -183), Vector2(-176, -212), Vector2(-158, -376),
+	Vector2(184, 148), Vector2(380, 173), Vector2(461, 112),
 	Vector2(561, 216), Vector2(608, 147), Vector2(677, 128), Vector2(710, 178),
-	Vector2(406, -53), Vector2(256, -164), Vector2(31, -213), Vector2(-180, -247),
-	Vector2(346, -246), Vector2(397, -323), Vector2(451, -296), Vector2(476, -381),
+	Vector2(211, -79), Vector2(313, -108), Vector2(396, -151), Vector2(421, -236),
 ]
 const STADIUM_STALLS := 4
 const STALL_ROSTERS := [
@@ -69,18 +68,16 @@ const ROUTES := [
 	[[Vector2(0, 345), Vector2(0, 290), Vector2(0, 230), Vector2(0, 170)],
 		[R.CHURRO, R.PICKLE_CHIP, R.CORNDOG, R.COOKIE, R.CHURRO, R.PICKLE_CHIP]],
 	[[Vector2(-105, 143), Vector2(-181, 146), Vector2(-262, 116), Vector2(-333, 107),
-		Vector2(-427, 50), Vector2(-489, -61), Vector2(-535, -93), Vector2(-624, -100), Vector2(-143, 234)],
+		Vector2(-427, 50), Vector2(-489, -61), Vector2(-535, -93), Vector2(-624, -100)],
 		[R.COOKIE, R.CHURRO, R.PICKLE_CHIP, R.PICKLE, R.CORNDOG, R.CHURRO]],
-	[[Vector2(-55, 5), Vector2(-125, -99), Vector2(-145, -181), Vector2(-221, -269),
-		Vector2(-232, -360), Vector2(-249, -432), Vector2(-223, -486), Vector2(-127, -469), Vector2(-344, -175),
-		Vector2(-79, -219), Vector2(30, -227), Vector2(146, -216)],
+	[[Vector2(-54, 16), Vector2(-100, -47), Vector2(-163, -79), Vector2(-222, -146),
+		Vector2(-232, -235), Vector2(-249, -307), Vector2(-223, -361), Vector2(-127, -344)],
 		[R.CORNDOG, R.COOKIE, R.PICKLE_CHIP, R.TURKEY, R.COOKIE, R.CHURRO]],
 	[[Vector2(99, 139), Vector2(174, 156), Vector2(252, 128), Vector2(333, 136), Vector2(428, 147),
-		Vector2(523, 153), Vector2(623, 153), Vector2(694, 134), Vector2(731, 192), Vector2(422, 65), Vector2(389, -69),
-		Vector2(319, -142), Vector2(113, 247)],
+		Vector2(523, 153), Vector2(623, 153), Vector2(694, 134), Vector2(731, 192)],
 		[R.PICKLE_CHIP, R.CHURRO, R.LEMONADE, R.POPCORN, R.CHURRO, R.COOKIE]],
-	[[Vector2(91, 21), Vector2(163, -73), Vector2(246, -171), Vector2(321, -262),
-		Vector2(413, -306), Vector2(474, -377), Vector2(557, -431)],
+	[[Vector2(91, 27), Vector2(156, -24), Vector2(221, -62), Vector2(276, -95),
+		Vector2(315, -137), Vector2(337, -183), Vector2(502, -286)],
 		[R.CORNDOG, R.FOAM, R.CHURRO, R.POPCORN, R.CORNDOG, R.PICKLE_CHIP]],
 ]
 const RETURN_ROSTERS := [

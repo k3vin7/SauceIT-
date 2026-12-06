@@ -141,6 +141,7 @@ func build() -> void:
 		_build_meadow()
 	var livestock := FAIR_LIVESTOCK.new()
 	livestock.name = "LivestockAnimals"
+	livestock.position = to_local(_marker("LivestockOrigin").global_position)
 	add_child(livestock)
 
 	for entry in TARGETS:
@@ -154,13 +155,8 @@ func build() -> void:
 	_add_sign("HOT DOGS", _marker("HotDogSign").global_position, 0.64)
 	_add_sign("COLD BEER", _marker("BeerSign").global_position, 0.48)
 	_add_sign("ESPLANADE", Vector3(-311, 3.35, 112), 0.76, 90.0)
-	_add_sign("LIVESTOCK", Vector3(-232, 4.0, -286), 0.78)
+	_add_sign("LIVESTOCK", _marker("LivestockSign").global_position, 0.78)
 	_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0)
-	_add_sign("LIVESTOCK  /  SERVICE WALK", Vector3(-490, 2.75, -79), 0.54, 90.0)
-	_add_sign("COTTON BOWL  /  SERVICE WALK", Vector3(-169, 2.75, -217), 0.54, 70.0)
-	_add_sign("MIDWAY  /  SERVICE WALK", Vector3(315, 2.75, -162), 0.54, 143.0)
-	_add_sign("EXHIBITS  /  PICNIC WALK", Vector3(-60, 2.75, 224), 0.54, 80.0)
-	_add_sign("MIDWAY  /  PICNIC WALK", Vector3(61, 2.75, 221), 0.54, -80.0)
 	_build_gate()
 	_build_boundary()
 	_prompt = _add_sign("", Vector3.ZERO, 0.34)
