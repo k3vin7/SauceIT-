@@ -538,6 +538,7 @@ var _fair_guest_wall_start := 0
 var _fair_guest_paint: Dictionary[int, PackedByteArray] = {}
 var _fair_sector_ticket := 0
 var _fair_pending_sector := -1
+var _fair_door_votes: Dictionary[int, int] = {}
 var _fair_sector_ready: Dictionary[int, bool] = {}
 var _fair_sector_scene: PackedScene
 var _fair_sector_cover: ColorRect
@@ -1716,7 +1717,10 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(_texas_fair):
 		var at := _local.player.global_position
 		var door := _texas_fair.sector_door_near(at)
-		_texas_fair.update_prompt(at, _input_enabled, door < 0 or _fair_party_at_door(door))
+		if _is_authority() and not _fair_door_votes.is_empty():
+			_prune_fair_door_votes()
+		_texas_fair.update_prompt(at, _input_enabled, _shooters.size() > 1,
+			door >= 0 and _fair_door_votes.get(_local.peer_id, -1) == door)
 	var step_started := frame_started
 	_read_local_input()
 	_advance_local_loot_hold(delta)
@@ -14091,21 +14095,34 @@ func _request_fair_sector(peer: int, sector: int) -> void:
 		return
 	if sector == 4 and _texas_fair.missions != TexasFair.ALL_MISSIONS:
 		return
-	if not _fair_party_at_door(sector):
-		return
+	_prune_fair_door_votes()
+	if _fair_door_votes.get(peer, -1) != sector:
+		_fair_door_votes[peer] = sector
+		_net.broadcast_fair_door_votes(_fair_sector_ticket, _fair_door_votes)
+	for teammate: Shooter in _shooters.values():
+		if teammate.player.state != MayoPlayer.State.DEAD \
+				and _fair_door_votes.get(teammate.peer_id, -1) != sector:
+			return
 	_fair_sector_ready.clear()
 	var ticket := _fair_sector_ticket + 1
 	_net.broadcast_fair_sector_begin(ticket, sector)
 	receive_fair_sector_begin(ticket, sector)
 
 
-func _fair_party_at_door(sector: int) -> bool:
-	var at := FairSectors.door(_texas_fair.active_sector, sector)
-	for teammate: Shooter in _shooters.values():
-		if teammate.player.state != MayoPlayer.State.DEAD \
-				and teammate.player.global_position.distance_to(at) > FairSectors.PARTY_REACH:
-			return false
-	return true
+func _prune_fair_door_votes() -> void:
+	var previous_size := _fair_door_votes.size()
+	for peer in _fair_door_votes.keys():
+		var shooter: Shooter = _shooters.get(peer)
+		if shooter == null or shooter.player.state != MayoPlayer.State.NORMAL \
+				or _texas_fair.sector_door_near(shooter.player.global_position) != _fair_door_votes[peer]:
+			_fair_door_votes.erase(peer)
+	if _fair_door_votes.size() != previous_size:
+		_net.broadcast_fair_door_votes(_fair_sector_ticket, _fair_door_votes)
+
+
+func receive_fair_door_votes(ticket: int, votes: Dictionary) -> void:
+	if ticket == _fair_sector_ticket and _fair_pending_sector < 0:
+		_fair_door_votes.assign(votes)
 
 
 func receive_fair_sector_begin(ticket: int, sector: int) -> void:
@@ -14113,6 +14130,7 @@ func receive_fair_sector_begin(ticket: int, sector: int) -> void:
 			or ticket <= _fair_sector_ticket or sector < 0 or sector >= FairSectors.NAMES.size():
 		return
 	_fair_sector_ticket = ticket
+	_fair_door_votes.clear()
 	_fair_pending_sector = sector
 	set_gameplay_input_enabled(false)
 	if DisplayServer.get_name() != "headless":

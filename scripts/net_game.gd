@@ -121,7 +121,7 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## stands there, its keys arriving at a method that throws them away. The tag
 ## rides in the handshake payload so the mismatch is turned away with a reason
 ## before it can become a player.
-const PROTOCOL_VERSION := 51
+const PROTOCOL_VERSION := 52
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -3180,6 +3180,17 @@ func request_context_action(kind: String, target: int) -> void:
 func broadcast_fair_sector_begin(ticket: int, sector: int) -> void:
 	if _online and is_server() and _world_ready():
 		_begin_fair_sector.rpc(_transition_id, ticket, sector)
+
+
+func broadcast_fair_door_votes(ticket: int, votes: Dictionary) -> void:
+	if _online and is_server() and _world_ready():
+		_fair_door_votes.rpc(_transition_id, ticket, votes)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _fair_door_votes(transition: int, ticket: int, votes: Dictionary) -> void:
+	if transition == _transition_id and _world_ready():
+		world.receive_fair_door_votes(ticket, votes)
 
 
 func report_fair_sector_ready(ticket: int, loaded: bool) -> void:

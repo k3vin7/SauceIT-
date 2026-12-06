@@ -13,7 +13,6 @@ const HUB_INSIDE := [Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT, Ve
 const FRAME_WIDTH := 4.4
 const ARRIVAL_DEPTH := 2.6
 const REACH := 5.0
-const PARTY_REACH := 20.0
 
 
 static func asset(sector: int) -> String:

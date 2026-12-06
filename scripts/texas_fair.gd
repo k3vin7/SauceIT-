@@ -733,15 +733,17 @@ func target_available(index: int) -> bool:
 	return index != EXTRACTION or missions == ALL_MISSIONS
 
 
-func update_prompt(at: Vector3, enabled: bool, party_ready := true) -> void:
+func update_prompt(at: Vector3, enabled: bool, co_op := false, confirmed := false) -> void:
 	var index := near_target(at) if enabled else -1
 	var door := sector_door_near(at) if enabled and index < 0 else -1
 	_prompt.visible = index >= 0 or door >= 0
 	if door >= 0:
 		if door == 4 and missions != ALL_MISSIONS:
 			_prompt.text = "잠김 · 1~3구역 완료 보고 필요"
-		elif not party_ready:
-			_prompt.text = "팀원이 출입구에 모이면 이동할 수 있어요"
+		elif confirmed:
+			_prompt.text = "이동 확인 완료 · 팀원 확인 대기 중"
+		elif co_op:
+			_prompt.text = "[E]  이동 확인 · 팀원 모두 이곳에서 확인"
 		else:
 			_prompt.text = "[E]  " + SECTORS.NAMES[door]
 		_prompt.global_position = SECTORS.door(active_sector, door) + Vector3.UP * 2.0

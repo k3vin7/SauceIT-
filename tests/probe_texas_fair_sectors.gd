@@ -255,10 +255,38 @@ func _exercise_network() -> void:
 			and client_world._net.debug_state_packets > 0, 720):
 		_check(false, "Peers did not join")
 		return
-	for id in server_world._shooters:
-		var player: MayoPlayer = server_world._shooters[id].player
-		player.global_position = Sectors.arrival(0, 2, int(id != 1))
+	var guest_id: int = client_world._local.peer_id
+	var host: MayoPlayer = server_world._shooters[1].player
+	var guest: MayoPlayer = server_world._shooters[guest_id].player
+	host.set_physics_process(false)
+	guest.set_physics_process(false)
+	var host_at := Sectors.arrival(0, 2, 0)
+	var guest_at := Sectors.arrival(0, 2, 1)
+	host.global_position = host_at
+	guest.global_position = guest_at + Vector3.BACK * 9.0
 	await physics_frame
+	server_world.perform_context_action(1, "fair_sector", 2)
+	var host_confirmed := await _until(func(): return client_world._fair_door_votes.get(1, -1) == 2, 480)
+	_check(host_confirmed, "Host confirmation did not reach the guest (host %s, guest %s)"
+		% [server_world._fair_door_votes, client_world._fair_door_votes])
+	if not host_confirmed:
+		return
+	server_world.perform_context_action(guest_id, "fair_sector", 2)
+	_check(not server_world._fair_door_votes.has(guest_id) and server_world._fair_pending_sector < 0,
+		"A player outside interaction range confirmed the gate")
+	guest.global_position = guest_at
+	await physics_frame
+	_check(server_world._fair_pending_sector < 0, "Standing together moved the party without both confirmations")
+	host.global_position = host_at + Vector3.BACK * 9.0
+	_check(await _until(func(): return not server_world._fair_door_votes.has(1) \
+		and not client_world._fair_door_votes.has(1), 240),
+		"Walking away did not clear the host confirmation")
+	host.global_position = host_at
+	client_world._net.request_context_action("fair_sector", 2)
+	_check(await _until(func(): return client_world._fair_door_votes.get(guest_id, -1) == 2, 240),
+		"Guest confirmation did not reach the party")
+	_check(server_world._fair_pending_sector < 0 and client_world._fair_pending_sector < 0,
+		"The guest moved the party using the host's expired confirmation")
 	server_world.perform_context_action(1, "fair_sector", 2)
 	var arrived := await _until(func(): return server_world._texas_fair.active_sector == 2 \
 		and client_world._texas_fair.active_sector == 2 and server_world._fair_pending_sector < 0 \
@@ -273,6 +301,10 @@ func _exercise_network() -> void:
 		player.global_position = Sectors.arrival(2, 0, int(id != 1))
 	await physics_frame
 	client_world._net.request_context_action("fair_sector", 0)
+	_check(await _until(func(): return client_world._fair_door_votes.get(guest_id, -1) == 0, 240),
+		"The guest could not confirm the return gate")
+	_check(server_world._fair_pending_sector < 0, "The return gate accepted a single player")
+	server_world.perform_context_action(1, "fair_sector", 0)
 	_check(await _until(func(): return server_world._texas_fair.active_sector == 0 \
 		and client_world._texas_fair.active_sector == 0 and server_world._fair_pending_sector < 0 \
 		and client_world._fair_pending_sector < 0, 480), "Client-requested return did not synchronize")
