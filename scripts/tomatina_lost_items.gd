@@ -15,8 +15,13 @@ extends Node3D
 ##
 ## Hand them to her in the market refuge and the whole team is paid.
 ##
-## Optional: nothing waits on it. What has been picked up is the team's, so it
-## does not matter who carries what, and nothing is lost when somebody goes down.
+## Optional: nothing waits on it. Since 2026-12-06 each one picked up takes a
+## slot (2~5번 칸) of whoever picked it up, as `LuxuryItems.INES` -- a full set of
+## slots picks nothing up -- and whoever talks to her hands over what they carry
+## themselves. A player who goes down drops it where they fell (`FloorItems`).
+## Carried out of the festival instead, it goes to the office case and sells:
+## the wallet is real ($150), the bag and the keys are fakes ($20, $10), a little
+## less than she pays ($250). See `reports/luxury_economy_plan_2026_12_06.md`.
 ##
 ## **The authority decides** (the ask and the wallet's body, a drop, a pick-up,
 ## a hand-over). Each step is a combat cue, so every peer moves the same three
@@ -39,10 +44,8 @@ const ALL := (1 << 3) - 1
 const COINS_EACH := 50
 const BONUS := 100
 const PICK_REACH := 2.6
-const ITEM_SCALE := 1.8
-## 화면 크기로 고정한 반짝임(`fixed_size`): 1m 앞에 놓인 이만한 판과 같게 보인다.
-const GLINT_SIZE := 0.12
-const GLINT_HEIGHT := 0.9
+## 모형, 바닥 크기, 반짝임은 `LuxuryItemViews`가 정한다: 칸에 든 물건과 바닥에 놓인 물건이 같은 모양이다.
+const GLINT_HEIGHT := LuxuryItemViews.GLINT_HEIGHT
 const LEG := 1
 ## 2구간에서 쓰러진 토마토가 들고 있던 물건을 떨어뜨릴 확률. 떨어뜨리지 않은 채
 ## `DROP_PITY`마리째가 되면 반드시 떨어뜨린다.
@@ -148,14 +151,32 @@ static func count(bits: int) -> int:
 	return total
 
 
-## Picked up and not yet given back.
+## Picked up and not yet given back: in somebody's slots or on the ground.
 func pending() -> int:
 	return picked & ~returned
 
 
-## Inés has something to be given back.
-func wants_return(survivor: int) -> bool:
-	return is_enabled() and survivor == owner_index and pending() != 0
+## The slot code of item `index`.
+static func code_of(index: int) -> int:
+	return LuxuryItems.INES[index]
+
+
+## Her things in this peer's slots, as bits.
+func carried_by(peer: int) -> int:
+	if world == null or not world._shooters.has(peer):
+		return 0
+	var bits := 0
+	var slots: Array = world.item_slots(peer)
+	for slot in range(1, slots.size()):
+		var index := LuxuryItems.INES.find(int(slots[slot]))
+		if index >= 0:
+			bits |= 1 << index
+	return bits & ~returned
+
+
+## Inés has something to be given back by this peer.
+func wants_return(survivor: int, peer: int) -> bool:
+	return is_enabled() and survivor == owner_index and carried_by(peer) != 0
 
 
 ## Lying in the street: dropped and not picked up.
@@ -199,18 +220,18 @@ func objective_suffix() -> String:
 	return " · 이네스의 물건 %d/%d" % [count(picked), ITEMS.size()]
 
 
-## What Inés says as it is handed over: the count after this hand-over, and
+## What Inés says as `given` is handed over: the count after this hand-over, and
 ## whether some came back before.
-func return_line() -> String:
+func return_line(given: int) -> String:
 	var before := count(returned)
-	var after := count(returned | picked)
+	var after := count(returned | given)
 	if after == ITEMS.size():
 		if before == 0:
 			return "어머, 셋 다 찾아왔네요? 관리자는 안 불러도 되겠어요. 이건 수고비예요."
 		return "나머지도 찾아왔어요? 이번엔 관리자를 칭찬하라고 부를게요. 받아요."
 	var names: Array[String] = []
 	for index in ITEMS.size():
-		if (returned | picked) & (1 << index):
+		if (returned | given) & (1 << index):
 			names.push_back(ITEMS[index])
 	if after == 1:
 		return "%s만요? 나머지는 아직 토마토가 들고 다니나 보죠. 그래도 이건 받아요." % names[0]
@@ -254,8 +275,9 @@ func queue_kill(at: Vector3, body := RID()) -> void:
 		_kills.push_back([at, body])
 
 
-## Authority: a body was searched. The wallet is found on its own body.
-func searched(body: int) -> void:
+## Authority: a body was searched by `peer`. The wallet is found on its own
+## body, into the finder's slots, or beside the body when theirs are full.
+func searched(body: int, peer: int) -> void:
 	if not is_enabled() or not state_asked or body < 0 or body != wallet_body:
 		return
 	if picked & (1 << WALLET):
@@ -263,22 +285,31 @@ func searched(body: int) -> void:
 	var at := Vector3.ZERO
 	if is_instance_valid(world._victims):
 		at = world._victims.positions[body]
+	world.give_found_item(peer, code_of(WALLET), at)
 	_send(PICK_CUE, at, float(WALLET))
 
 
-## Authority: picked up. The caller has checked the reach.
-func pick(index: int) -> void:
+## Authority: picked up off the street into `peer`'s first free slot. The
+## caller has checked the reach; with every slot full nothing is picked up.
+func pick(index: int, peer: int) -> void:
 	if index < 0 or index >= ITEMS.size() or picked & (1 << index):
+		return
+	if not world.put_in_free_slot(peer, code_of(index)):
 		return
 	_send(PICK_CUE, drop_at[index], float(index))
 
 
-## Authority: whatever the team carries goes back to Inés. Returns the coins
-## each player was paid, 0 for nothing handed over.
-func hand_over() -> int:
-	var given := pending()
+## Authority: what `peer` carries of hers goes back to Inés, out of their
+## slots. Returns the dollars each player was paid, 0 for nothing handed over.
+func hand_over(peer: int) -> int:
+	var given := carried_by(peer)
 	if given == 0:
 		return 0
+	var slots: Array = world.item_slots(peer)
+	for slot in range(1, slots.size()):
+		var index := LuxuryItems.INES.find(int(slots[slot]))
+		if index >= 0 and given & (1 << index):
+			slots[slot] = 0
 	var coins := COINS_EACH * count(given) + (BONUS if (returned | given) == ALL else 0)
 	_send(RETURN_CUE, Vector3.ZERO, float((returned | given) + 8 * coins))
 	return coins
@@ -472,104 +503,14 @@ func _refresh_views() -> void:
 
 
 func _make_view(index: int) -> Node3D:
-	var view := Node3D.new()
+	var view := LuxuryItemViews.build(LuxuryItems.INES[index])
 	view.name = "LostItem%d" % index
-	match index:
-		0: # 지갑: 반으로 접힌 검은 가죽 지갑, 지폐가 삐져나왔다. 빨간 주스 위에서도 보이게 어둡다.
-			_part(view, Vector3(0.36, 0.06, 0.24), Vector3(0.0, 0.03, 0.0), Color("2b211c"))
-			_part(view, Vector3(0.34, 0.012, 0.22), Vector3(0.0, 0.066, 0.0), Color("4a3a30"))
-			_part(view, Vector3(0.2, 0.01, 0.12), Vector3(0.12, 0.05, 0.07), Color("8fbf78"))
-		1: # 가방: 옆으로 쓰러진 하늘색 배낭.
-			_part(view, Vector3(0.62, 0.3, 0.46), Vector3(0.0, 0.15, 0.0), Color("3f7896"))
-			_part(view, Vector3(0.64, 0.12, 0.3), Vector3(0.0, 0.33, -0.05), Color("2f5d75"))
-			_part(view, Vector3(0.3, 0.2, 0.06), Vector3(0.0, 0.14, 0.25), Color("e0b84a"))
-			_part(view, Vector3(0.07, 0.05, 0.5), Vector3(-0.2, 0.32, 0.05), Color("1f3c4c"))
-			_part(view, Vector3(0.07, 0.05, 0.5), Vector3(0.2, 0.32, 0.05), Color("1f3c4c"))
-		2: # 열쇠: 고리에 열쇠 둘과 빨간 토마토 열쇠고리.
-			var ring := MeshInstance3D.new()
-			var torus := TorusMesh.new()
-			torus.inner_radius = 0.05
-			torus.outer_radius = 0.075
-			torus.material = _material(Color("d8b445"))
-			ring.mesh = torus
-			ring.position = Vector3(0.0, 0.015, 0.0)
-			view.add_child(ring)
-			_part(view, Vector3(0.24, 0.02, 0.04), Vector3(0.18, 0.015, 0.02), Color("d8b445"))
-			_part(view, Vector3(0.04, 0.02, 0.06), Vector3(0.27, 0.015, 0.05), Color("d8b445"))
-			_part(view, Vector3(0.2, 0.02, 0.035), Vector3(-0.06, 0.015, 0.16), Color("c9c9c9"))
-			var tag := MeshInstance3D.new()
-			var ball := SphereMesh.new()
-			ball.radius = 0.07
-			ball.height = 0.12
-			ball.material = _material(Color("d0362b"))
-			tag.mesh = ball
-			tag.position = Vector3(-0.1, 0.06, -0.1)
-			view.add_child(tag)
 	# Bigger than life, like everything else on this street (the players are
-	# 2.56 m tall).
-	for part in view.get_children():
-		(part as Node3D).position *= ITEM_SCALE
-		(part as Node3D).scale = Vector3.ONE * ITEM_SCALE
-	# A glint above it, the same size on screen near or far, so a small thing on
-	# a wide street is seen from up the road.
-	var glint := MeshInstance3D.new()
-	glint.name = "Glint"
-	var quad := QuadMesh.new()
-	quad.size = Vector2(GLINT_SIZE, GLINT_SIZE)
-	var shine := StandardMaterial3D.new()
-	shine.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	shine.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	shine.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	shine.albedo_texture = _glint_texture()
-	shine.albedo_color = Color(1.0, 0.93, 0.6, 0.9)
-	shine.fixed_size = true
-	shine.no_depth_test = false
-	quad.material = shine
-	glint.mesh = quad
-	glint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	glint.position = Vector3(0.0, GLINT_HEIGHT, 0.0)
-	view.add_child(glint)
-	_glints.push_back(glint)
+	# 2.56 m tall). A glint above it, the same size on screen near or far, so a
+	# small thing on a wide street is seen from up the road.
+	LuxuryItemViews.scale_for_floor(view)
+	_glints.push_back(LuxuryItemViews.add_glint(view))
 	return view
-
-
-func _part(view: Node3D, size: Vector3, at: Vector3, color: Color) -> void:
-	var part := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	box.material = _material(color)
-	part.mesh = box
-	part.position = at
-	view.add_child(part)
-
-
-func _material(color: Color) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.8
-	return material
-
-
-static var _glint_cache: ImageTexture
-
-
-## A soft four-pointed star.
-static func _glint_texture() -> ImageTexture:
-	if _glint_cache != null:
-		return _glint_cache
-	var size := 64
-	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	for y in size:
-		for x in size:
-			var u := (float(x) + 0.5) / size * 2.0 - 1.0
-			var v := (float(y) + 0.5) / size * 2.0 - 1.0
-			var core := clampf(1.0 - Vector2(u, v).length() * 2.2, 0.0, 1.0)
-			var arms := maxf(clampf(1.0 - absf(u) * 9.0, 0.0, 1.0) * clampf(1.0 - absf(v), 0.0, 1.0),
-				clampf(1.0 - absf(v) * 9.0, 0.0, 1.0) * clampf(1.0 - absf(u), 0.0, 1.0))
-			var alpha := clampf(maxf(core, arms * 0.9), 0.0, 1.0)
-			image.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
-	_glint_cache = ImageTexture.create_from_image(image)
-	return _glint_cache
 
 
 ## Inés's ask, on this screen: when this screen's player is in her refuge, as

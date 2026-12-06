@@ -3,6 +3,8 @@ extends Node3D
 ## Authority remains in the world; this node never decides hits on a client.
 
 var world: Node3D
+## 줍는 것이 들어갈 2~5번 칸이 꽉 찼을 때의 안내.
+const FULL_SLOTS := "%s · 칸이 꽉 찼어요"
 var elapsed := 0.0
 var rows := {}
 var counted := {}
@@ -163,7 +165,7 @@ func context_candidates(shooter) -> Array:
 			var survivor = survivors.people[index]
 			if survivor.in_reach(at):
 				var point: Vector3 = survivor.talk_point()
-				_candidate(out, shooter, "survivor", index, point, survivors.prompt(index), 0.0, point)
+				_candidate(out, shooter, "survivor", index, point, survivors.prompt(index, shooter.peer_id), 0.0, point)
 	if is_instance_valid(world._truck_arrival) and is_instance_valid(world._press_king) \
 			and not world._press_king.is_alive() and world._truck_arrival.in_reach(player) \
 			and TomatinaMap.in_rect(world._fire_truck_zone, at):
@@ -240,13 +242,23 @@ func context_candidates(shooter) -> Array:
 			var cargo: Vector3 = world._street_breakouts[truck].global_position
 			_candidate(out, shooter, "ambush_truck", truck, cargo, "짐칸 열어 보기", 0.5,
 				cargo + Vector3.UP * 1.2)
-	# 이네스가 흘린 물건: 바닥에 놓여 있으니 내려다봐야 보인다.
+	# 이네스가 흘린 물건과 바닥에 놓인 명품: 바닥에 있으니 내려다봐야 보인다. 줍는 것은 2~5번 칸에
+	# 들어가므로 칸이 꽉 차 있으면 줍지 못한다고 알리고, 다른 할 일에 E를 양보한다.
+	var room_in_slots: bool = world.item_slots(shooter.peer_id).find(0, 1) >= 0
 	if is_instance_valid(world._lost_items):
 		var item: int = world._lost_items.item_in_reach(player)
 		if item >= 0:
 			var lying: Vector3 = world._lost_items.item_at(item)
 			_candidate(out, shooter, "lost_item", item, lying + Vector3.UP * 0.2,
-				world._lost_items.prompt(item), -0.5, lying + Vector3.UP * 0.9)
+				world._lost_items.prompt(item) if room_in_slots else FULL_SLOTS % ("이네스의 " + TomatinaLostItems.ITEMS[item]),
+				-0.5 if room_in_slots else 1.0, lying + Vector3.UP * 0.9)
+	if is_instance_valid(world._floor_items):
+		for id: int in world._floor_items.in_reach(at):
+			var lying: Vector3 = world._floor_items.position_of(id)
+			var name := LuxuryItems.name_of(world._floor_items.kind_of(id))
+			_candidate(out, shooter, "floor_item", id, lying + Vector3.UP * 0.2,
+				"%s 줍기" % name if room_in_slots else FULL_SLOTS % name,
+				-0.5 if room_in_slots else 1.0, lying + Vector3.UP * 0.9)
 	return out
 
 
@@ -270,7 +282,7 @@ func _candidate(out: Array, shooter, kind: String, id: int, at: Vector3, text: S
 	var distance := offset.length()
 	var facing: Vector3 = -world._aim_basis(shooter).z
 	var alignment := facing.dot(offset.normalized()) if distance > 0.01 else 1.0
-	if kind in ["pickup", "shop", "shower", "loot", "refuge_door", "survivor", "lost_item"]:
+	if kind in ["pickup", "shop", "shower", "loot", "refuge_door", "survivor", "lost_item", "floor_item"]:
 		if alignment < (0.35 if kind == "survivor" else -0.1):
 			return
 		var query := PhysicsRayQueryParameters3D.create(eye, at, 1)

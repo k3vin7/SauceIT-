@@ -293,6 +293,9 @@ func _draw() -> void:
 	if world.map_kind == world.MapKind.TOMATINA:
 		var options := preload("res://scripts/game_options.gd")
 		controls = "%s 고글 닦기 · %s 밀치기 · F4 조작표" % [options.key_label("wipe_screen", "R"), options.key_label("shove", "V")]
+	if world.local_holds_item():
+		var held: int = world.item_slots(world._local.peer_id)[world.selected_item_slot(world._local.peer_id)]
+		controls = "%s   ·   좌클릭: 발밑에 내려놓기   ·   1: 소스통" % LuxuryItems.name_of(held)
 	if world.local_holds_tomato():
 		controls = "좌클릭 꾹: 힘 모으기 · 놓기: 던지기   /   우클릭: 먹기"
 		if world._tomato_charge_started.has(world._local.peer_id):
@@ -354,9 +357,100 @@ func _draw_slots() -> void:
 			_draw_bottle_icon(rect.get_center() + Vector2(5.0, 0.0))
 		elif slots[slot] == 1:
 			_draw_tomato_icon(rect.get_center() + Vector2(5.0, 2.0))
+		elif LuxuryItems.is_item(int(slots[slot])):
+			_draw_item_icon(rect.get_center() + Vector2(5.0, 2.0), int(slots[slot]))
 		else:
 			draw_line(rect.get_center() + Vector2(-3.0, 1.0), rect.get_center() + Vector2(7.0, 1.0),
 				UI.EDGE, 1.0, true)
+	_draw_case_room(Vector2(left + width * 5.0 + gap * 4.0 + 12.0, frame.end.y - 163.0))
+
+
+## 다섯 칸 오른쪽: 사무실 진열장에 빈칸이 몇 개인지. 팀이 든 물건이 그보다 많으면 넘치는 수를
+## 함께 보여 준다(넘친 것은 돌아가는 트럭에서 정리한다). 스테이지 2·3에서만.
+func _draw_case_room(at: Vector2) -> void:
+	if world.map_kind != world.MapKind.TOMATINA and world.map_kind != world.MapKind.TEXAS_FAIR:
+		return
+	var free: int = world.case_free_slots
+	if free < 0:
+		return
+	var carried: int = world.carried_item_codes().size()
+	var font := ThemeDB.fallback_font
+	draw_string(font, at + Vector2(0.0, 20.0), "진열장 빈칸 %d" % free, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12,
+		UI.CREAM if carried <= free else UI.GOLD)
+	if carried > 0:
+		var line := "팀이 든 물건 %d" % carried if carried <= free else "넘침 %d · 트럭에서 정리" % (carried - free)
+		draw_string(font, at + Vector2(0.0, 37.0), line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11,
+			UI.MUTED if carried <= free else UI.ACCENT)
+
+
+## 명품과 이네스 물건의 칸 그림. 3D 모형(`LuxuryItemViews`)과 같은 모양을 간단히 그린다.
+func _draw_item_icon(at: Vector2, kind: int) -> void:
+	var main := LuxuryItems.color_of(kind)
+	var dark := main.darkened(0.4)
+	var gold := Color("e3c25a")
+	var outline := Color(1.0, 0.95, 0.85, 0.75)
+	match kind:
+		LuxuryItems.Kind.BAG:
+			draw_arc(at + Vector2(0.0, -4.0), 7.0, PI, TAU, 14, dark, 3.0, true)
+			var body := PackedVector2Array([at + Vector2(-12, -3), at + Vector2(12, -3),
+				at + Vector2(14, 11), at + Vector2(-14, 11)])
+			draw_colored_polygon(body, main)
+			draw_rect(Rect2(at + Vector2(-12, -3), Vector2(24, 6)), dark)
+			draw_rect(Rect2(at + Vector2(-2.5, 1), Vector2(5, 4)), gold)
+			draw_polyline(_closed(body), outline, 1.0, true)
+		LuxuryItems.Kind.NECKLACE:
+			draw_arc(at + Vector2(0.0, -8.0), 11.0, 0.1, PI - 0.1, 18, main, 2.5, true)
+			draw_circle(at + Vector2(0.0, 6.0), 4.5, Color("2fa36b"))
+			draw_arc(at + Vector2(0.0, 6.0), 4.5, 0.0, TAU, 14, outline, 1.0, true)
+		LuxuryItems.Kind.EARRINGS:
+			for side in [-1.0, 1.0]:
+				var x: float = side * 7.0
+				draw_arc(at + Vector2(x, -8.0), 3.5, PI, TAU, 8, gold, 2.0, true)
+				draw_line(at + Vector2(x + 3.5, -8.0), at + Vector2(x, 0.0), gold, 1.5, true)
+				draw_circle(at + Vector2(x, 4.0), 4.5, main)
+				draw_arc(at + Vector2(x, 4.0), 4.5, 0.0, TAU, 12, outline, 1.0, true)
+		LuxuryItems.Kind.SHOES:
+			var shoe := PackedVector2Array([at + Vector2(-13, -6), at + Vector2(-7, -6), at + Vector2(-2, 0),
+				at + Vector2(10, 2), at + Vector2(14, 5), at + Vector2(14, 8), at + Vector2(-8, 8),
+				at + Vector2(-10, 2), at + Vector2(-13, 2)])
+			draw_colored_polygon(shoe, main)
+			draw_line(at + Vector2(-8, 9), at + Vector2(14, 9), Color("1d1b1c"), 2.0)
+			draw_rect(Rect2(at + Vector2(-13, 2), Vector2(3, 10)), Color("1d1b1c"))
+			draw_polyline(_closed(shoe), outline, 1.0, true)
+		LuxuryItems.Kind.CLOTHES:
+			var shirt := PackedVector2Array([at + Vector2(-5, -10), at + Vector2(5, -10), at + Vector2(13, -5),
+				at + Vector2(10, 1), at + Vector2(7, -1), at + Vector2(7, 11), at + Vector2(-7, 11),
+				at + Vector2(-7, -1), at + Vector2(-10, 1), at + Vector2(-13, -5)])
+			draw_colored_polygon(shirt, main)
+			draw_arc(at + Vector2(0.0, -10.0), 4.0, 0.0, PI, 8, main.lightened(0.4), 2.0, true)
+			draw_polyline(_closed(shirt), outline, 1.0, true)
+		LuxuryItems.Kind.INES_BAG:
+			draw_rect(Rect2(at + Vector2(-10, -9), Vector2(20, 21)), main)
+			draw_rect(Rect2(at + Vector2(-10, -9), Vector2(20, 7)), dark)
+			draw_rect(Rect2(at + Vector2(-5, 3), Vector2(10, 7)), Color("e0b84a"))
+			draw_arc(at + Vector2(0.0, -9.0), 5.0, PI, TAU, 10, dark, 2.0, true)
+			draw_rect(Rect2(at + Vector2(-10, -9), Vector2(20, 21)), outline, false, 1.0)
+		LuxuryItems.Kind.INES_KEYS:
+			draw_arc(at + Vector2(-5.0, -4.0), 5.0, 0.0, TAU, 14, gold, 2.0, true)
+			draw_line(at + Vector2(-1, -1), at + Vector2(11, 9), gold, 3.0, true)
+			draw_line(at + Vector2(7, 6), at + Vector2(4, 9), gold, 2.0, true)
+			draw_line(at + Vector2(-5, 1), at + Vector2(-4, 12), Color("c9c9c9"), 3.0, true)
+			draw_circle(at + Vector2(-11.0, 2.0), 3.5, Color("d0362b"))
+		_:
+			# 지갑 둘(명품 지갑, 이네스의 지갑): 반으로 접힌 장지갑.
+			draw_rect(Rect2(at + Vector2(-12, -7), Vector2(24, 14)), main)
+			draw_line(at + Vector2(-12, -1), at + Vector2(12, -1), dark, 2.0)
+			if kind == LuxuryItems.Kind.WALLET:
+				draw_rect(Rect2(at + Vector2(-2.5, -5), Vector2(5, 3)), gold)
+			else:
+				draw_rect(Rect2(at + Vector2(3, -10), Vector2(8, 4)), Color("8fbf78"))
+			draw_rect(Rect2(at + Vector2(-12, -7), Vector2(24, 14)), outline, false, 1.0)
+
+
+static func _closed(points: PackedVector2Array) -> PackedVector2Array:
+	var loop := points.duplicate()
+	loop.push_back(points[0])
+	return loop
 
 
 func _draw_player() -> void:

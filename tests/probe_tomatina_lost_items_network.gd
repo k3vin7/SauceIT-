@@ -1,8 +1,8 @@
 extends "res://tests/probe_network.gd"
 
 ## 2구간 분실물(`TomatinaLostItems`)의 협동: 호스트가 정한 부탁, 지갑이 든 시체, 토마토가
-## 떨어뜨린 자리가 손님 화면에서도 같고, 손님이 주운 것은 둘 다에서 주운 것이며, 손님이
-## 상태 묶음만 받아도 같은 것을 같은 자리에서 본다.
+## 떨어뜨린 자리가 손님 화면에서도 같고, 손님이 주운 것은 둘 다에서 주운 것이며 손님의
+## 칸에 들어가고, 손님이 상태 묶음만 받아도 같은 것을 같은 자리에서 본다.
 
 const LOST_PORT := 24799
 
@@ -87,6 +87,19 @@ func _run() -> void:
 		return host_lost.picked & (1 << item) and guest_lost.picked & (1 << item), 240),
 		"the guest's pick-up reached host %s, guest %s" % [host_lost.picked, guest_lost.picked])
 	_check(not guest_lost._views[item].visible, "the guest still draws the item it picked up")
+	var code := TomatinaLostItems.code_of(item)
+	_check(server_world.item_slots(peer).has(code) and not server_world.item_slots(server_world._local.peer_id).has(code),
+		"the host did not put item %d into the guest's slots: %s" % [item, server_world.item_slots(peer)])
+	var synced := false
+	for frame in 240:
+		server_world._net.end_of_frame(PackedInt32Array())
+		await physics_frame
+		if client_world.item_slots(peer).has(code):
+			synced = true
+			break
+	_check(synced, "the guest's own slots never showed item %d: %s" % [item, client_world.item_slots(peer)])
+	_check(guest_lost.carried_by(peer) == 1 << item and host_lost.carried_by(server_world._local.peer_id) == 0,
+		"who carries it: guest %d, host %d" % [guest_lost.carried_by(peer), host_lost.carried_by(server_world._local.peer_id)])
 
 	# 상태 묶음만 받은 손님: 지운 뒤 호스트의 묶음으로 되살린다.
 	host_lost._dry_kills = TomatinaLostItems.DROP_PITY - 1

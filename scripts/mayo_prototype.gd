@@ -1301,6 +1301,8 @@ var _press_king_hideout: Node3D
 var _finale_remaining := 0
 const ESCAPE_SHOVE_ACTION := 6
 const CANCEL_TOMATO_CHARGE_ACTION := 8
+## 고른 칸의 명품·이네스 물건을 발밑에 내려놓는다(좌클릭).
+const PUT_DOWN_ITEM_ACTION := 9
 const ESCAPE_SHOVE_COOLDOWN_MS := 2000
 const TOMATINA_RESCUE_WINDOW := 20.0
 const TOMATINA_RESCUE_TIME := 1.0
@@ -1404,6 +1406,8 @@ var _truck_rescue: TomatinaTruckRescue
 var _rubble_gate: TomatinaRubbleGate
 ## 2구간: 이네스가 흘린 지갑·가방·열쇠를 주워 시장 피난처에서 돌려준다.
 var _lost_items: TomatinaLostItems
+## 바닥에 놓인 명품과 이네스 물건(스테이지 2·3).
+var _floor_items: FloorItems
 ## Bodies of the horde still to be built, and how many have been: the edge a
 ## body comes in from is decided by its number, so the stagger changes when
 ## each arrives and nothing about where.
@@ -3130,9 +3134,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif target.kind == "loot":
 				_start_local_loot_hold(int(target.id))
 			elif target.kind == "survivor" and is_instance_valid(_lost_items) \
-					and _lost_items.wants_return(int(target.id)):
+					and _lost_items.wants_return(int(target.id), _local.peer_id):
 				var owner_id := int(target.id)
-				_refuge_survivors.say(owner_id, _lost_items.return_line(), TomatinaLostItems.DoctorDialogue.VoiceCue.AFFIRM)
+				_refuge_survivors.say(owner_id, _lost_items.return_line(_lost_items.carried_by(_local.peer_id)),
+					TomatinaLostItems.DoctorDialogue.VoiceCue.AFFIRM)
 				if _is_authority():
 					perform_context_action(_local.peer_id, "lost_return", owner_id)
 				else:
@@ -3196,6 +3201,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_request_tomato_action(2)
 			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventMouseButton and local_holds_item() and event.button_index == MOUSE_BUTTON_LEFT:
+		_tomato_fire_block = true
+		if event.pressed:
+			_request_tomato_action(PUT_DOWN_ITEM_ACTION)
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("wipe_screen"):
 		_request_wipe()
 		return
@@ -3449,6 +3460,7 @@ func _build_world() -> void:
 		_victims.texas_fair = true
 		_victims.luxury_chance = LuxuryItems.CHANCE_TEXAS_FAIR
 		add_child(_victims)
+		_ensure_floor_items()
 		var guests := _texas_fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false)
 		# Exported names have zero-padded IDs. Use them for the same ordering on every peer.
 		guests.sort_custom(func(a: Node, b: Node) -> bool: return String(a.name) < String(b.name))
@@ -3619,6 +3631,8 @@ func reset_for_join() -> void:
 	_loot_attempts.clear()
 	_local_loot_hold.clear()
 	_hose_users.clear()
+	if is_instance_valid(_floor_items):
+		_floor_items.clear()
 	if map_kind == MapKind.TOMATINA:
 		_reset_tomatina_finale()
 		_reset_tomatina_charge_props()
@@ -3803,7 +3817,7 @@ func _free_shooter(shooter: Shooter) -> void:
 	if is_instance_valid(shooter.first_person_arms) and shooter.first_person_arms.get_parent() == _camera:
 		shooter.first_person_arms.queue_free()
 	var peer := shooter.peer_id
-	for book in [_held_tomatoes, _item_hands]:
+	for book in [_held_tomatoes, _item_hands, _held_item_views]:
 		if book.has(peer):
 			if is_instance_valid(book[peer]):
 				book[peer].queue_free()
@@ -4432,6 +4446,8 @@ func _build_sauce_part_rack(at: Vector3, faces_back_wall: bool) -> void:
 ## 피난처 상점이 팔 수 있는 파츠(비트마다 하나). 사무실 작업대에서 해금한 것으로, 세션이
 ## 스테이지를 띄울 때 넣는다. -1은 전부(사무실 없이 띄운 월드).
 var unlocked_parts := -1
+## 사무실 진열장의 빈칸 수. 스테이지에서 HUD에 보여 준다(`AppRoot`가 넣는다). -1이면 모름.
+var case_free_slots := -1
 
 
 func _refresh_refuge_shop() -> void:
@@ -6022,6 +6038,7 @@ func _build_tomatina() -> void:
 	add_child(_victims)
 	_victims.build(_tomatina_art if has_art else null)
 	_tomatina_art.aftermath_nodes.append(_victims)
+	_ensure_floor_items()
 	if not TomatinaMap.safe_rooms().is_empty():
 		_refuge_survivors = RefugeSurvivors.new()
 		_refuge_survivors.name = "RefugeSurvivors"
@@ -8883,6 +8900,11 @@ func _damage_player(player: MayoPlayer, amount: float) -> void:
 	if not died:
 		return
 	player.begin_death()
+	# 쓰러지면 2~5번 칸에 든 것(토마토, 명품, 이네스 물건)을 그 자리에 쏟는다(2026-12-06).
+	if stage_mode:
+		var fallen := _shooter_of(player)
+		if fallen != null:
+			_drop_carried_items(fallen)
 	# Where a teammate can pick them up they can also drag themselves toward
 	# one, at a fraction of a walk, once the clip has played out.
 	player.crawl_allowed = map_kind == MapKind.TOMATINA and stage_mode
@@ -12165,18 +12187,34 @@ func _advance_body_loot(delta: float) -> void:
 		if attempt.left == 0.0 and attempt.finished:
 			_loot_attempts.erase(peer)
 			if _victims.loot(int(attempt.body), int(peer)) == 0:
-				if int(peer) == _local.peer_id:
-					receive_empty_body_search()
-				else:
-					_net.send_empty_body_search(int(peer))
+				_send_body_search_result(int(peer), 0)
 			# Inés's wallet is on one of the second leg's bodies.
 			if is_instance_valid(_lost_items):
-				_lost_items.searched(int(attempt.body))
+				_lost_items.searched(int(attempt.body), int(peer))
 
 
-func receive_empty_body_search() -> void:
-	if is_instance_valid(_texas_fair) and is_instance_valid(_health_hud):
-		_health_hud.notify_action("꽝 · 아무것도 없음", UI.MUTED)
+## Authority: tells the searcher what the body had. 0 for nothing, an item code
+## for an item that went into their slots, minus the code for one left beside
+## the body because their slots were full.
+func _send_body_search_result(peer: int, code: int) -> void:
+	if _local != null and peer == _local.peer_id:
+		receive_body_search_result(code)
+	elif is_instance_valid(_net):
+		_net.send_body_search_result(peer, code)
+
+
+func receive_body_search_result(code: int) -> void:
+	if not is_instance_valid(_health_hud):
+		return
+	if code == 0:
+		if is_instance_valid(_texas_fair):
+			_health_hud.notify_action("꽝 · 아무것도 없음", UI.MUTED)
+		return
+	var found := LuxuryItems.name_of(absi(code))
+	if code > 0:
+		_health_hud.notify_action("%s 발견! · 빈 칸에 넣었어요" % found, UI.GOLD)
+	else:
+		_health_hud.notify_action("%s 발견! · 칸이 꽉 차 옆에 두었어요" % found, UI.GOLD)
 
 
 ## How many hose reels this map has, and where each one stands. Tomatina's ring
@@ -14077,14 +14115,14 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 		return
 	if kind == "lost_return":
 		if not is_instance_valid(_refuge_survivors) or not is_instance_valid(_lost_items) \
-				or not _lost_items.wants_return(target_id) or shooter.player.state != MayoPlayer.State.NORMAL:
+				or not _lost_items.wants_return(target_id, peer) or shooter.player.state != MayoPlayer.State.NORMAL:
 			return
 		var lost_owner := _refuge_survivors.people[target_id]
 		var owner_at := lost_owner.talk_point()
 		if not lost_owner.in_reach(shooter.player.global_position) \
 				or not _tomatina_static_hit(player_eye_position(shooter), owner_at).is_empty():
 			return
-		_sauce_parts.grant_coins(_lost_items.hand_over(), owner_at)
+		_sauce_parts.grant_coins(_lost_items.hand_over(peer), owner_at)
 		return
 	if kind == "survivor":
 		if not is_instance_valid(_refuge_survivors) or not _refuge_survivors.offers_gift(target_id) \
@@ -14119,7 +14157,9 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 			_spring_ambush_truck(target_id, shooter.player)
 		"lost_item":
 			if is_instance_valid(_lost_items):
-				_lost_items.pick(target_id)
+				_lost_items.pick(target_id, peer)
+		"floor_item":
+			_pick_floor_item(shooter, target_id)
 		"rescue":
 			if not _rescue_attempts.has(peer):
 				_rescue_attempts[peer] = {"peer": target_id, "left": TOMATINA_RESCUE_TIME,
@@ -14249,6 +14289,18 @@ func tomato_action(peer: int, action: int) -> void:
 		_item_selected[peer] = action - 10
 		shooter.firing = false
 		shooter.fire_hold = 0.0
+		return
+	if action == PUT_DOWN_ITEM_ACTION:
+		var held_slot := selected_item_slot(peer)
+		if held_slot > 0 and LuxuryItems.is_item(int(slots[held_slot])) and is_instance_valid(_floor_items):
+			var forward := -_aim_basis(shooter).z
+			forward.y = 0.0
+			var spot := _clear_spot(player, forward.normalized() * 0.9 if forward.length_squared() > 0.0001 else Vector3.ZERO)
+			_floor_items.drop(int(slots[held_slot]), spot, [player.get_rid()])
+			slots[held_slot] = 0
+			_record_motion_event(peer, 1, spot)
+			if is_instance_valid(shooter.procedural_motion):
+				shooter.procedural_motion.reach_for(spot)
 		return
 	if action == 0:
 		var empty := slots.find(0, 1)
@@ -14573,6 +14625,193 @@ func item_slots(peer: int) -> Array:
 
 ## 팀 전원의 지닌물건에 지금 담겨 있는 토마토 수(1번 칸은 병이라 세지 않는다).
 ## 축제를 마칠 때 사무실로 가져가는 양이다 -- `FestivalRewards.settle`.
+## 2~5번 칸 중 첫 빈칸에 넣는다. 빈칸이 없거나 그런 사람이 없으면 false.
+func put_in_free_slot(peer: int, code: int) -> bool:
+	if not _shooters.has(peer):
+		return false
+	var slots := item_slots(peer)
+	var free := slots.find(0, 1)
+	if free < 0:
+		return false
+	slots[free] = code
+	return true
+
+
+## 방장: 시체를 수색해 나온 물건(`TomatinaVictims.loot`, 이네스의 지갑). 찾은 사람의 빈칸에
+## 넣고, 칸이 꽉 찼으면 시체 옆 바닥, 찾은 사람 쪽에 둔다. 손에 쥐여 주지는 않는다: 싸우던
+## 손이 소스통을 놓으면 안 된다.
+func give_found_item(peer: int, kind: int, at: Vector3) -> void:
+	if put_in_free_slot(peer, kind):
+		_send_body_search_result(peer, kind)
+		return
+	var beside := at
+	var exclude: Array[RID] = []
+	if _shooters.has(peer):
+		var finder: MayoPlayer = _shooters[peer].player
+		var toward := finder.global_position - at
+		toward.y = 0.0
+		if toward.length_squared() > 0.0001:
+			beside += toward.normalized() * minf(1.0, toward.length())
+		exclude.push_back(finder.get_rid())
+	if is_instance_valid(_floor_items):
+		_floor_items.drop(kind, beside, exclude)
+	_send_body_search_result(peer, -kind)
+
+
+## 방장: 바닥의 물건을 줍는다. 빈칸에 들어가고, 이것도 손에 쥐여 주지는 않는다.
+func _pick_floor_item(shooter: Shooter, id: int) -> void:
+	if not is_instance_valid(_floor_items) or _floor_items.kind_of(id) == 0:
+		return
+	var peer := shooter.peer_id
+	if item_slots(peer).find(0, 1) < 0:
+		return
+	var at := _floor_items.position_of(id)
+	put_in_free_slot(peer, _floor_items.take(id))
+	_record_motion_event(peer, 1, at)
+	if is_instance_valid(shooter.procedural_motion):
+		shooter.procedural_motion.reach_for(at)
+
+
+## `player` 앞 `offset` 자리. 벽 너머면 벽 앞으로 당긴다: 물건을 놓을 바닥을 찾기 전에 쓴다.
+func _clear_spot(player: MayoPlayer, offset: Vector3) -> Vector3:
+	var origin := player.global_position
+	if offset.length_squared() < 0.0001:
+		return origin
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + offset, 1)
+	query.exclude = [player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return origin + offset
+	return origin + offset.normalized() * maxf(0.0, origin.distance_to(hit.position) - 0.35)
+
+
+## 방장: 쓰러진 사람의 2~5번 칸을 그 자리에 쏟는다. 토마토는 주울 수 있는 토마토로, 물건은
+## `FloorItems`로, 서로 겹치지 않게 둘레에 벌려 놓는다.
+func _drop_carried_items(shooter: Shooter) -> void:
+	var peer := shooter.peer_id
+	var player := shooter.player
+	var slots := item_slots(peer)
+	var spilled := 0
+	for slot in range(1, slots.size()):
+		var code := int(slots[slot])
+		if code == 0:
+			continue
+		var angle := 0.6 + TAU * float(spilled) / float(slots.size() - 1)
+		var spot := _clear_spot(player, Vector3(cos(angle), 0.0, sin(angle)) * 0.9)
+		if code == 1:
+			_drop_floor_tomato(spot, player)
+		elif LuxuryItems.is_item(code) and is_instance_valid(_floor_items):
+			_floor_items.drop(code, spot, [player.get_rid()])
+		slots[slot] = 0
+		spilled += 1
+	_tomato_charge_started.erase(peer)
+
+
+## 쓰러진 사람이 떨군 토마토의 id. 적의 번호(적이 떨군 토마토)와 던진 토마토 사이에 둔다.
+const DROPPED_TOMATO_ID_START := 500000
+var _next_dropped_tomato := DROPPED_TOMATO_ID_START
+
+
+## 적이 떨군 토마토처럼 줍고, 오래 두면 사라진다.
+func _drop_floor_tomato(at: Vector3, player: MayoPlayer) -> void:
+	var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.6, at - Vector3.UP * 30.0, 1)
+	query.exclude = [player.get_rid()]
+	var ground := get_world_3d().direct_space_state.intersect_ray(query)
+	if not ground.is_empty():
+		at = ground.position
+	at.y += 0.4
+	var tomato := _make_healing_tomato(at)
+	set_tomatina_tomato_pickup_visual(tomato, true)
+	while _healing_tomatoes.has(_next_dropped_tomato):
+		_next_dropped_tomato += 1
+	_healing_tomatoes[_next_dropped_tomato] = {"node": tomato, "age": 0.0}
+	_next_dropped_tomato += 1
+
+
+func _ensure_floor_items() -> void:
+	if is_instance_valid(_floor_items):
+		return
+	_floor_items = FloorItems.new()
+	_floor_items.name = "FloorItems"
+	_floor_items.world = self
+	add_child(_floor_items)
+
+
+func floor_item_state() -> PackedFloat64Array:
+	return _floor_items.state() if is_instance_valid(_floor_items) else PackedFloat64Array()
+
+
+func apply_floor_item_state(data: PackedFloat64Array) -> void:
+	if not _is_authority() and is_instance_valid(_floor_items):
+		_floor_items.apply_state(data)
+
+
+## 축제를 마칠 때 팀이 가지고 나가는 물건(`FestivalRewards.settle`): 남아 있는 모두의 2~5번 칸에
+## 든 명품과 이네스 물건. 바닥에 놓인 것은 두고 간다.
+func carried_item_codes() -> Array:
+	var codes: Array = []
+	for shooter: Shooter in _shooters.values():
+		var slots := item_slots(shooter.peer_id)
+		for slot in range(1, slots.size()):
+			if LuxuryItems.is_item(int(slots[slot])):
+				codes.push_back(int(slots[slot]))
+	return codes
+
+
+## 이네스의 물건 셋을 모두 돌려주었다(도전과제 "정직한 배달부").
+func ines_all_returned() -> bool:
+	return is_instance_valid(_lost_items) and _lost_items.is_enabled() \
+		and _lost_items.returned == TomatinaLostItems.ALL
+
+
+func local_holds_item() -> bool:
+	if _local == null:
+		return false
+	var slot := selected_item_slot(_local.peer_id)
+	return slot > 0 and LuxuryItems.is_item(int(item_slots(_local.peer_id)[slot]))
+
+
+## 왼손이 내밀고 있는 것: 물건 칸을 고르고 있으면 그 물건의 모형, 아니면 토마토.
+func held_object(peer: int) -> Node3D:
+	var view = _held_item_views.get(peer)
+	if is_instance_valid(view) and view.visible:
+		return view
+	var held = _held_tomatoes.get(peer)
+	if not is_instance_valid(held) and _healing_tomatoes.has(-peer):
+		held = _healing_tomatoes[-peer].node
+	return held if is_instance_valid(held) else null
+
+
+## 물건 칸을 고르고 있는 동안 손에 든 물건의 모형. 토마토를 드는 자리에 든다.
+var _held_item_views: Dictionary = {}
+
+
+func _update_held_item_view(peer: int, shooter: Shooter) -> void:
+	var slot := selected_item_slot(peer)
+	var code := int(item_slots(peer)[slot]) if slot > 0 else 0
+	var view = _held_item_views.get(peer)
+	if not LuxuryItems.is_item(code) or shooter.player.state == MayoPlayer.State.DEAD:
+		if is_instance_valid(view):
+			view.hide()
+		return
+	if not is_instance_valid(view) or int(view.get_meta("kind", 0)) != code:
+		if is_instance_valid(view):
+			view.queue_free()
+		view = LuxuryItemViews.build(code)
+		view.set_meta("kind", code)
+		add_child(view)
+		_held_item_views[peer] = view
+	view.show()
+	var basis: Basis = _aim_basis(shooter)
+	var origin: Vector3 = shooter.player.global_position + Vector3.UP * 0.6
+	if shooter.is_local and _first_person and is_instance_valid(_camera):
+		basis = _camera.global_basis
+		origin = _camera.global_position
+	var size_scale := viewmodel_scale if shooter.is_local and map_kind == MapKind.TOMATINA else 1.0
+	(view as Node3D).global_transform = Transform3D(basis.scaled(Vector3.ONE * 0.8 * size_scale),
+		origin + basis * (held_tomato_offset(0.0) + Vector3(0.0, -0.1, 0.0)))
+
+
 func carried_tomato_count() -> int:
 	var total := 0
 	for shooter: Shooter in _shooters.values():
@@ -14647,6 +14886,7 @@ func _update_item_views() -> void:
 				shooter.part_tip = SauceParts.build_tip(shooter.sauce_part,
 					shooter.weapon_sway, shooter.viewmodel_muzzle.position)
 		_update_character_part_tip(shooter)
+		_update_held_item_view(peer, shooter)
 		var selected := selected_item_slot(peer)
 		var equipped: bool = selected > 0 and item_slots(peer)[selected] == 1
 		# A hand on the hose is not a hand on the bottle: the nozzle viewmodel

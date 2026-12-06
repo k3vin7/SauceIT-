@@ -103,9 +103,7 @@ func refresh_pose(hose_nozzle: Node3D) -> void:
 		elbow += (hand - Vector3(sign_x * 0.07, -0.035, -0.12)) * 0.35
 		var motion = shooter.procedural_motion
 		if side == 1 and is_instance_valid(motion):
-			var held = world._held_tomatoes.get(shooter.peer_id)
-			if not is_instance_valid(held) and world._healing_tomatoes.has(-shooter.peer_id):
-				held = world._healing_tomatoes[-shooter.peer_id].node
+			var held = world.held_object(shooter.peer_id)
 			if world.selected_item_slot(shooter.peer_id) > 0 and is_instance_valid(held):
 				hand = to_local(held.global_position) + Vector3(0.0, -0.08, 0.1)
 			if motion.reach_left > 0.0:

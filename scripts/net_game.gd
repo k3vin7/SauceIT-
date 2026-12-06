@@ -138,6 +138,8 @@ var _motion_refresh_at := 0.0
 var _snapshot_peers := PackedInt32Array()
 var _healing_sent := PackedFloat64Array()
 var _healing_refresh_at := 0.0
+var _floor_items_sent := PackedFloat64Array()
+var _floor_items_refresh_at := 0.0
 var _enemy_snapshots_by_peer := {}
 var _enemy_snapshot_batches: Dictionary[int, PackedFloat32Array] = {}
 var _enemy_snapshot_scratch := PackedFloat32Array()
@@ -2017,6 +2019,13 @@ func end_of_frame(splats: PackedInt32Array) -> void:
 			state_bytes_sent += healing.size() * 8 * guests
 			_healing_sent = healing
 			_healing_refresh_at = now + HEALING_REFRESH_SECONDS
+	# 바닥에 놓인 명품·이네스 물건. 토마토처럼 바뀔 때와 가끔 다시 보낸다.
+	var floor_items: PackedFloat64Array = world.floor_item_state()
+	if snapshot_peers_changed or floor_items != _floor_items_sent or now >= _floor_items_refresh_at:
+		if rpc(&"_apply_floor_item_state", floor_items) == OK:
+			state_bytes_sent += floor_items.size() * 8 * guests
+			_floor_items_sent = floor_items
+			_floor_items_refresh_at = now + HEALING_REFRESH_SECONDS
 	var motion: PackedFloat64Array = world.player_motion_state()
 	if snapshot_peers_changed or motion != _motion_sent or now >= _motion_refresh_at:
 		if rpc(&"_apply_player_motion_state", motion) == OK:
@@ -2046,6 +2055,8 @@ func _reset_inventory_and_motion() -> void:
 	_snapshot_peers.clear()
 	_healing_sent.clear()
 	_healing_refresh_at = 0.0
+	_floor_items_sent.clear()
+	_floor_items_refresh_at = 0.0
 
 
 func _send_enemy_snapshots(peer_ids: PackedInt32Array, smooth: bool) -> void:
@@ -2994,6 +3005,12 @@ func _apply_healing_tomato_state(data: PackedFloat64Array) -> void:
 		world.apply_healing_tomato_state(data)
 
 
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _apply_floor_item_state(data: PackedFloat64Array) -> void:
+	if _world_ready():
+		world.apply_floor_item_state(data)
+
+
 func broadcast_shove_clearance(peer: int, indices: PackedInt32Array) -> void:
 	if _online and multiplayer.is_server():
 		_apply_shove_clearance.rpc(peer, indices)
@@ -3038,15 +3055,16 @@ func broadcast_texas_fair_state(state: Vector2i) -> void:
 		_apply_texas_fair_state.rpc(_transition_id, state)
 
 
-func send_empty_body_search(peer: int) -> void:
+## What a body search found, for the searcher: see `MayoPrototype._send_body_search_result`.
+func send_body_search_result(peer: int, code: int) -> void:
 	if _online and is_server() and _peer_can_receive(peer):
-		_receive_empty_body_search.rpc_id(peer, _transition_id)
+		_receive_body_search_result.rpc_id(peer, _transition_id, code)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _receive_empty_body_search(transition: int) -> void:
+func _receive_body_search_result(transition: int, code: int) -> void:
 	if _world_ready() and transition == _transition_id:
-		world.receive_empty_body_search()
+		world.receive_body_search_result(code)
 
 
 @rpc("authority", "call_remote", "reliable")

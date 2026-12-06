@@ -2,7 +2,8 @@ extends SceneTree
 
 ## 2구간 분실물(`TomatinaLostItems`): 시장 피난처에 들어서면 이네스가 부탁하고, 그 뒤로
 ## 2구간의 안 뒤진 시체 하나에서 지갑이, 2구간에서 쓰러진 토마토에게서 가방과 열쇠가
-## 나온다. 이네스에게 돌려주면 하나에 $50과 셋째에 보너스 $100.
+## 나온다. 이네스에게 돌려주면 하나에 $50과 셋째에 보너스 $100. 주운 것은 주운 사람의
+## 2~5번 칸에 들어가고(칸이 꽉 차면 못 줍는다), 돌려주면 그 칸에서 빠진다(2026-12-06).
 var failures: Array[String] = []
 
 
@@ -29,6 +30,8 @@ func run() -> void:
 	_check(survivors.people[lost.owner_index].person.name == "이네스", "the owner is not Inés")
 	_check(lost.owner_room == 1, "Inés is not in the market refuge (%d)" % lost.owner_room)
 	var victims: TomatinaVictims = world._victims
+	# 명품은 `probe_luxury_items`가 본다. 여기서는 시체에서 명품이 나와 칸을 차지하지 않게 한다.
+	victims.luxury_chance = 0.0
 	var leg_bodies: Array[int] = []
 	for index in victims.positions.size():
 		if TomatinaMap.encounter_at(StreetMap.cell_at(victims.positions[index])) == TomatinaLostItems.LEG:
@@ -86,17 +89,22 @@ func run() -> void:
 	var coins_before: int = world._local.coins
 	_check(_search(world, player, lost.wallet_body), "could not search the wallet's body %d" % lost.wallet_body)
 	_check(lost.picked == 1, "the wallet did not come off its body")
+	var slots: Array = world.item_slots(player.peer_id)
+	_check(slots.has(LuxuryItems.Kind.INES_WALLET) and lost.carried_by(player.peer_id) == 1,
+		"the wallet did not go into the finder's slots: %s" % [slots])
 	_check(not victims._held.has(lost.wallet_body), "the wallet's body is still held once the wallet is off it")
 	_check(world._stage_objective.text.contains("이네스의 물건 1/3"), "mission card after the wallet: %s" % world._stage_objective.text)
-	_check(lost.return_line().begins_with("지갑만요"), "one-item line: %s" % lost.return_line())
+	_check(_line(lost, player).begins_with("지갑만요"), "one-item line: %s" % _line(lost, player))
 	coins_before = world._local.coins
 
-	# 하나만 돌려준다.
+	# 하나만 돌려준다. 든 사람만 돌려줄 수 있다: 빈손인 다른 사람에게는 이네스가 묻지 않는다.
 	_stand_by_owner(world, lost, player)
-	_check(survivors.prompt(lost.owner_index).contains("물건 돌려주기"), "Inés does not offer the hand-over")
+	_check(survivors.prompt(lost.owner_index, player.peer_id).contains("물건 돌려주기"), "Inés does not offer the hand-over")
+	_check(not lost.wants_return(lost.owner_index, player.peer_id + 1000), "Inés asks somebody who carries nothing of hers")
 	world.perform_context_action(player.peer_id, "lost_return", lost.owner_index)
 	_check(lost.returned == 1 and world._local.coins == coins_before + 50,
 		"one item paid %d, not $50" % (world._local.coins - coins_before))
+	_check(not world.item_slots(player.peer_id).has(LuxuryItems.Kind.INES_WALLET), "the wallet stayed in the slot after the hand-over")
 
 	# 가방과 열쇠: 2구간 밖에서 쓰러진 토마토는 떨어뜨리지 않는다.
 	var third_leg := TomatinaMap.at_cell(Vector2(10.9, 102.6))
@@ -147,16 +155,34 @@ func run() -> void:
 		_check(lost.is_lying(index) and lost._views[index].visible, "restore lost item %d" % index)
 		_check(lost.drop_at[index].distance_to(was) < 0.2, "item %d came back at %s, not %s" % [index, lost.drop_at[index], was])
 
+	# 칸이 꽉 차 있으면 줍지 못하고, 안내가 그렇게 말한다.
+	world.item_slots(player.peer_id).assign([2, 1, 1, 1, 1])
+	var full_at := lost.item_at(1)
+	_place(player, full_at + Vector3(1.2, 0.0, 0.4))
+	_aim_at(world, player, full_at)
+	var full_prompt := ""
+	for candidate in world.play_support.context_candidates(world._local):
+		if candidate.kind == "lost_item" and int(candidate.id) == 1:
+			full_prompt = candidate.text
+	_check(full_prompt.contains("칸이 꽉 찼어요"), "with every slot full the prompt says: %s" % full_prompt)
+	world.perform_context_action(player.peer_id, "lost_item", 1)
+	_check(not (lost.picked & 2) and lost.is_lying(1), "picked up into a full set of slots")
+	world.item_slots(player.peer_id).assign([2, 0, 0, 0, 0])
+
 	# 주워서 나머지 둘과 보너스.
 	_pick(world, lost, player, 1)
 	_pick(world, lost, player, 2)
 	_check(lost.picked == TomatinaLostItems.ALL and not lost._views[1].visible, "not all three picked up")
-	_check(lost.return_line().begins_with("나머지도"), "the late line: %s" % lost.return_line())
+	_check(world.item_slots(player.peer_id).has(LuxuryItems.Kind.INES_BAG)
+		and world.item_slots(player.peer_id).has(LuxuryItems.Kind.INES_KEYS), "the bag and the keys are not in the slots")
+	_check(_line(lost, player).begins_with("나머지도"), "the late line: %s" % _line(lost, player))
 	_stand_by_owner(world, lost, player)
 	world.perform_context_action(player.peer_id, "lost_return", lost.owner_index)
 	_check(world._local.coins == coins_before + 50 + 100 + 100,
 		"all three paid %d, not $250" % (world._local.coins - coins_before))
 	_check(lost.returned == TomatinaLostItems.ALL, "not all three handed over")
+	_check(world.ines_all_returned(), "the honest courier's flag is not up after all three")
+	_check(world.carried_item_codes().is_empty(), "something of hers stayed in the slots: %s" % [world.carried_item_codes()])
 	_check(not world._stage_objective.text.contains("이네스"), "mission card still counts: %s" % world._stage_objective.text)
 
 	# 다시: 멀리서는 줍지 못하고, 둘을 함께 돌려주면 그 대사.
@@ -177,10 +203,15 @@ func run() -> void:
 	_check(not (lost.picked & (1 << first)), "picked up from six metres")
 	_pick(world, lost, player, first)
 	_check(_search(world, player, lost.wallet_body), "could not search the wallet's body again")
-	_check(lost.return_line().begins_with("지갑이랑 %s!" % TomatinaLostItems.ITEMS[first]), "two-item line: %s" % lost.return_line())
+	_check(_line(lost, player).begins_with("지갑이랑 %s!" % TomatinaLostItems.ITEMS[first]), "two-item line: %s" % _line(lost, player))
+	# 돌려주지 않고 가져가면 진열장으로 간다: 축제를 마칠 때 팀이 든 물건으로 센다.
+	var kept: Array = world.carried_item_codes()
+	_check(kept.size() == 2 and kept.has(LuxuryItems.Kind.INES_WALLET) and not world.ines_all_returned(),
+		"kept, her things are not counted as carried out: %s" % [kept])
 
 	# 2구간 시체를 이미 다 뒤졌다면: 뒤진 시체 하나에 지갑이 있고, 그 시체만 다시 뒤질 수 있다.
 	world._reset_tomatina_finale()
+	world.item_slots(player.peer_id).assign([2, 0, 0, 0, 0])
 	for index in leg_bodies:
 		victims.loot(index)
 	_place(player, refuge)
@@ -208,6 +239,11 @@ func run() -> void:
 		lost.advance(1.0 / 60.0)
 		_check(lost.dropped != 0, "a grunt put down on the second leg dropped nothing at the pity count")
 	_finish(world)
+
+
+## What Inés says as this player hands over what they carry.
+func _line(lost: TomatinaLostItems, player: MayoPlayer) -> String:
+	return lost.return_line(lost.carried_by(player.peer_id))
 
 
 func _place(player: MayoPlayer, at: Vector3) -> void:

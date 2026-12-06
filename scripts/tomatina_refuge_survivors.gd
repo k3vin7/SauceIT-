@@ -426,10 +426,11 @@ func build_dialogue(layer: CanvasLayer) -> void:
 	_panel.hide()
 
 
-func prompt(index: int) -> String:
+## `peer` is who would talk: Inés takes back only what they carry themselves.
+func prompt(index: int, peer: int) -> String:
 	var person := people[index].person
 	var lost = world.get("_lost_items")
-	if lost != null and is_instance_valid(lost) and lost.wants_return(index):
+	if lost != null and is_instance_valid(lost) and lost.wants_return(index, peer):
 		return "%s · 물건 돌려주기" % person.name
 	var more: bool = _active == index and _page + 1 < person.lines.size()
 	return "%s · %s" % [person.name, "이어서 듣기" if more else "말 걸기"]

@@ -515,6 +515,9 @@ func _on_transition_requested(stage_id: String, transition: int) -> void:
 	# 사무실 작업대에서 해금한 파츠만 피난처 상점에 나온다.
 	if "unlocked_parts" in world:
 		world.unlocked_parts = session.team_parts
+	# 가져갈 물건이 진열장에 들어갈지 HUD가 보여 준다.
+	if "case_free_slots" in world:
+		world.case_free_slots = OfficeEconomy.case_free(session.team)
 	world.menu_requested.connect(_open_pause)
 	current_space = world
 	space_root.add_child(world)
