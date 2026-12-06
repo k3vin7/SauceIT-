@@ -1107,6 +1107,9 @@ var _local: Shooter
 ## peer id -> Shooter. Offline this holds the local player alone under id 1.
 var _shooters: Dictionary = {}
 var _net: MayoNet
+## 캐릭터마다 고른 꾸미기(`Cosmetics`, 팀 진행의 `outfits`: 캐릭터 번호 -> {hat, bottle}).
+## 축제는 `AppRoot`이, 사무실 연습장은 `OfficeLobby`가 넣는다.
+var outfits: Dictionary = {}
 ## Assigned before this node enters the tree by AppRoot. Keeping it outside the
 ## replaceable world preserves ENet and the RPC path through truck/stage swaps.
 var external_net: MayoNet
@@ -4753,6 +4756,7 @@ func _build_player_visual(shooter: Shooter) -> void:
 	shooter.player.add_child(visual)
 	shooter.player_visual = visual
 	visual.visible = not shooter.is_local or not _first_person or embedded
+	Cosmetics.dress(visual, outfit_for(index))
 
 	var players := visual.find_children("*", "AnimationPlayer", true, false)
 	if players.is_empty():
@@ -4806,6 +4810,30 @@ func _build_player_visual(shooter: Shooter) -> void:
 			shooter.character_gauge_material = source_material.duplicate() as StandardMaterial3D
 			shooter.character_gauge.material_override = shooter.character_gauge_material
 	_set_embedded_mirror_layer(shooter)
+	_paint_viewmodel_bottle(shooter)
+
+
+## 캐릭터 `index`의 꾸미기.
+func outfit_for(index: int) -> Dictionary:
+	var outfit = outfits.get(index, {})
+	return outfit if outfit is Dictionary else {}
+
+
+## 꾸미기가 바뀌었다(사무실 연습장): 모든 캐릭터와 1인칭 소스통을 다시 입힌다.
+func refresh_outfits() -> void:
+	for shooter: Shooter in _shooters.values():
+		if is_instance_valid(shooter.player_visual):
+			Cosmetics.dress(shooter.player_visual, outfit_for(shooter.character_index))
+		_paint_viewmodel_bottle(shooter)
+
+
+## 1인칭 소스통. 화면 가까이에서 너무 밝아 보이지 않게 어둡게 칠하고, 꾸미기 색이 있으면 그 색으로.
+func _paint_viewmodel_bottle(shooter: Shooter) -> void:
+	if shooter.weapon_sway == null or not is_instance_valid(shooter.weapon_sway):
+		return
+	var shell := shooter.weapon_sway.find_child("*SauceTube_Bottle*", true, false) as MeshInstance3D
+	if shell != null:
+		Cosmetics.paint_bottle(shell, str(outfit_for(shooter.character_index).get(Cosmetics.SLOT_BOTTLE, "")), 0.42)
 
 
 func _set_embedded_mirror_layer(shooter: Shooter, visual: Node3D = null) -> void:
@@ -5215,15 +5243,7 @@ func _build_weapon(shooter: Shooter) -> void:
 	# weapon axis; at this length the visible tip offset stays inside the strand.
 	tube.rotate_object_local(Vector3.UP, deg_to_rad(7.0))
 	sway.add_child(tube)
-	var shell := tube.find_child("*SauceTube_Bottle*", true, false) as MeshInstance3D
-	if shell != null:
-		for surface in shell.mesh.get_surface_count():
-			var source := shell.get_active_material(surface) as StandardMaterial3D
-			if source != null:
-				var material := source.duplicate() as StandardMaterial3D
-				material.albedo_color = source.albedo_color.darkened(0.42)
-				material.emission_energy_multiplier *= 0.30
-				shell.set_surface_override_material(surface, material)
+	_paint_viewmodel_bottle(shooter)
 	var contents_node := tube.find_child("*SauceFill*", true, false)
 	if contents_node is MeshInstance3D:
 		shooter.bottle_contents = contents_node as MeshInstance3D

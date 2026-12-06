@@ -15,6 +15,7 @@ extends RefCounted
 ##   tomatoes     지금까지 지닌물건 칸에 담아 온 토마토 총합(도전과제)
 ##   achievements 이룬 도전과제 id
 ##   owned        가진 꾸미기·의상 id(도전과제 보상, 산 것)
+##   outfits      캐릭터 번호 -> 쓰는 꾸미기 {hat, bottle}(`Cosmetics`). 가진 것만
 ##   ines_sold    판 이네스 물건(비트: 지갑 1, 가방 2, 열쇠 4)
 ##   layout       사무실 꾸미기 배치
 
@@ -31,7 +32,7 @@ static func empty_state() -> Dictionary:
 		"money": 0, "ledger": [], "ledger_seq": 0, "clears": {}, "parts": 1,
 		"case": _empty_case(), "pending": [], "tomatoes": 0,
 		"achievements": PackedStringArray(), "owned": PackedStringArray(), "ines_sold": 0,
-		"layout": [],
+		"layout": [], "outfits": {},
 	}
 
 
@@ -72,6 +73,7 @@ static func normalized(source: Dictionary) -> Dictionary:
 	state.tomatoes = maxi(int(source.get("tomatoes", 0)), 0)
 	state.achievements = PackedStringArray(source.get("achievements", PackedStringArray()))
 	state.owned = PackedStringArray(source.get("owned", PackedStringArray()))
+	state.outfits = Cosmetics.clean_outfits(source.get("outfits", {}), state.owned)
 	state.ines_sold = int(source.get("ines_sold", 0)) & 7
 	var layout = source.get("layout", [])
 	state.layout = (layout as Array).duplicate(true) if layout is Array else []

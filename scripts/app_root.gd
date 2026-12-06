@@ -543,6 +543,9 @@ func _on_transition_requested(stage_id: String, transition: int) -> void:
 	# 가져갈 물건이 진열장에 들어갈지 HUD가 보여 준다.
 	if "case_free_slots" in world:
 		world.case_free_slots = OfficeEconomy.case_free(session.team)
+	# 캐릭터마다 고른 꾸미기(모자·소스통 색, `Cosmetics`).
+	if "outfits" in world:
+		world.outfits = (session.team.get("outfits", {}) as Dictionary).duplicate(true)
 	world.menu_requested.connect(_open_pause)
 	current_space = world
 	space_root.add_child(world)

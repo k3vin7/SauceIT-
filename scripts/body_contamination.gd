@@ -174,6 +174,9 @@ func add_visual_overlay(visual_root: Node, only_when_painted := false) -> void:
 	var into_body := _body.global_transform.affine_inverse()
 	for child in visual_root.find_children("*", "MeshInstance3D", true, false):
 		var mesh_instance := child as MeshInstance3D
+		# 머리 뼈에 매단 꾸미기 모자(`Cosmetics`)는 몸의 쉬는 자세에 맞춰진 이 덧칠을 받지 않는다.
+		if mesh_instance.has_meta("cosmetic"):
+			continue
 		var own := _visual_overlay.duplicate() as ShaderMaterial
 		own.set_shader_parameter("rest_to_body",
 			into_body * mesh_instance.global_transform)

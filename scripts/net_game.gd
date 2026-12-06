@@ -931,6 +931,85 @@ func _sync_overflow(stage: int, cards: PackedInt32Array, send: int, left: float,
 	overflow_changed.emit()
 
 
+# -- 꾸미기 상점: 락커의 모자, 작업대의 소스통 (`Cosmetics`) ---------------------------
+
+## 꾸미기를 정가로 산다. 사무실에서 누구나, 통장 돈으로. 산 사람의 캐릭터가 바로 쓴다.
+func request_cosmetic_buy(id: String) -> bool:
+	if not lobby_flow or session_phase != SessionPhase.TRUCK or Cosmetics.price_of(id) <= 0:
+		return false
+	if is_server():
+		return _buy_cosmetic(local_id(), id)
+	_request_cosmetic_buy.rpc_id(1, id)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_cosmetic_buy(id: String) -> void:
+	if multiplayer.is_server():
+		_buy_cosmetic(multiplayer.get_remote_sender_id(), id)
+
+
+func _buy_cosmetic(peer_id: int, id: String) -> bool:
+	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id):
+		return false
+	var price := Cosmetics.price_of(id)
+	var owned: PackedStringArray = team.owned
+	if price <= 0 or owned.has(id):
+		return false
+	if not OfficeEconomy.spend(team, "%s 구입" % Cosmetics.name_of(id), price):
+		return false
+	owned.push_back(id)
+	team.owned = owned
+	_wear(peer_id, Cosmetics.slot_of(id), id)
+	_team_changed()
+	return true
+
+
+## 내 캐릭터가 쓸 꾸미기를 바꾼다. `id`가 ""이면 그 자리를 비운다(기본 모습). 가진 것만.
+func request_outfit(slot: String, id: String) -> bool:
+	if not lobby_flow or session_phase != SessionPhase.TRUCK or not slot in Cosmetics.SLOTS:
+		return false
+	if is_server():
+		return _set_outfit(local_id(), slot, id)
+	_request_outfit.rpc_id(1, slot, id)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_outfit(slot: String, id: String) -> void:
+	if multiplayer.is_server():
+		_set_outfit(multiplayer.get_remote_sender_id(), slot, id)
+
+
+func _set_outfit(peer_id: int, slot: String, id: String) -> bool:
+	if not is_server() or session_phase != SessionPhase.TRUCK or not _slots.has(peer_id):
+		return false
+	if not _wear(peer_id, slot, id):
+		return false
+	_team_changed()
+	return true
+
+
+## 그 사람이 고른 캐릭터의 `slot`에 `id`를 씌운다(팀 진행만 바꾼다).
+func _wear(peer_id: int, slot: String, id: String) -> bool:
+	if not has_character(peer_id) or not slot in Cosmetics.SLOTS:
+		return false
+	if id != "" and (Cosmetics.slot_of(id) != slot or not (team.owned as PackedStringArray).has(id)):
+		return false
+	var index := character_of(peer_id)
+	var outfits: Dictionary = team.outfits
+	var outfit: Dictionary = (outfits.get(index, {}) as Dictionary).duplicate()
+	if id.is_empty():
+		outfit.erase(slot)
+	else:
+		outfit[slot] = id
+	if outfit.is_empty():
+		outfits.erase(index)
+	else:
+		outfits[index] = outfit
+	return true
+
+
 ## 사무실이나 트럭에서 물건을 팔아 도전과제를 새로 이뤘다. 모두의 화면이 알린다.
 signal achievements_earned(ids: PackedStringArray)
 

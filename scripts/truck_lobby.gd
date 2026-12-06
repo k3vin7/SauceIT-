@@ -626,8 +626,25 @@ func _dress_occupant(peer_id: int, body: CharacterBody3D, index: int) -> void:
 	# peer is looking at a remote occupant and sees it.
 	visual.visible = peer_id != _local_id()
 	body.add_child(visual)
+	# 캐릭터마다 고른 꾸미기(`Cosmetics`): 모자와 소스통 색.
+	Cosmetics.dress(visual, _outfit(index))
 	_bind_animator(peer_id, visual, index)
 	_worn[peer_id] = index
+
+
+func _outfit(index: int) -> Dictionary:
+	return Cosmetics.outfit_of(session.team, index) if session != null else {}
+
+
+## 팀 진행의 꾸미기가 바뀌었다: 모두를 지금 고른 대로 다시 입힌다.
+func refresh_outfits() -> void:
+	for peer_id in _occupants:
+		var body := _occupants[peer_id] as Node3D
+		if body == null or not _worn.has(peer_id):
+			continue
+		var visual := body.get_node_or_null("Character") as Node3D
+		if visual != null:
+			Cosmetics.dress(visual, _outfit(int(_worn[peer_id])))
 
 
 func _bind_animator(peer_id: int, visual: Node3D, index: int) -> void:

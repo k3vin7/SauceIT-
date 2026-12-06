@@ -156,6 +156,8 @@ var _workbench_position := Vector3.INF
 var _bench_layer: CanvasLayer
 var _bench_money: Label
 var _bench_buttons: Array[Button] = []
+## 작업대 오른쪽의 소스통 꾸미기 칸(`Cosmetics`).
+var _bench_skins: GridContainer
 var _curtain: Node3D
 var _curtain_open := Transform3D.IDENTITY
 var _curtain_closed := Transform3D.IDENTITY
@@ -254,7 +256,7 @@ func _physics_process(delta: float) -> void:
 		if target == Target.MAP:
 			_prompt.text = "축제 지도 보기"
 		elif target == Target.LOCKER:
-			_prompt.text = "캐릭터 바꾸기"
+			_prompt.text = "락커 열기 · 캐릭터 · 모자"
 		elif target == Target.DOCTOR:
 			_prompt.text = "박사에게 말 걸기"
 		elif target == Target.WORKBENCH:
@@ -290,6 +292,8 @@ func _physics_process(delta: float) -> void:
 			open_bankbook()
 		elif target == Target.RECORDS:
 			open_achievements()
+		elif target == Target.LOCKER:
+			open_locker()
 		else:
 			character_requested.emit()
 
@@ -457,6 +461,15 @@ func open_bench() -> void:
 	_bench_money.add_theme_color_override("font_color", UI.MINT)
 	_bench_money.add_theme_font_size_override("font_size", 22)
 	column.add_child(_bench_money)
+	# 왼쪽은 파츠 해금, 오른쪽은 소스통 꾸미기.
+	column.custom_minimum_size.x = 1040.0
+	var halves := HBoxContainer.new()
+	halves.add_theme_constant_override("separation", 22)
+	column.add_child(halves)
+	var parts := VBoxContainer.new()
+	parts.custom_minimum_size.x = 560.0
+	parts.add_theme_constant_override("separation", 8)
+	halves.add_child(parts)
 	_bench_buttons.clear()
 	for part in range(1, Parts.CATALOG.size()):
 		var choice := Button.new()
@@ -464,8 +477,20 @@ func open_bench() -> void:
 		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		choice.focus_mode = Control.FOCUS_NONE
 		choice.pressed.connect(unlock_part.bind(part))
-		column.add_child(choice)
+		parts.add_child(choice)
 		_bench_buttons.push_back(choice)
+	var skins := VBoxContainer.new()
+	skins.name = "BottleSkins"
+	skins.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	skins.add_theme_constant_override("separation", 8)
+	halves.add_child(skins)
+	skins.add_child(UI.eyebrow("소스통 꾸미기", UI.GOLD))
+	skins.add_child(_panel_label("통의 색만 바뀌고 안의 소스는 그대로 보입니다. 캐릭터마다 따로 끼우고, 산 것은 팀 모두가 씁니다.",
+		14, UI.MUTED))
+	_bench_skins = GridContainer.new()
+	_bench_skins.columns = 1
+	_bench_skins.add_theme_constant_override("v_separation", 6)
+	skins.add_child(_bench_skins)
 	var close := Button.new()
 	close.text = "닫기"
 	close.focus_mode = Control.FOCUS_NONE
@@ -482,6 +507,7 @@ func close_bench() -> void:
 	_bench_layer.queue_free()
 	_bench_layer = null
 	_bench_buttons.clear()
+	_bench_skins = null
 	_cursor_free = false
 	_apply_mouse_mode()
 
@@ -509,6 +535,8 @@ func _refresh_bench() -> void:
 			choice.add_theme_color_override("font_disabled_color", UI.MINT)
 		else:
 			choice.remove_theme_color_override("font_disabled_color")
+	if _bench_skins != null and is_instance_valid(_bench_skins):
+		_fill_cosmetics(_bench_skins, Cosmetics.SLOT_BOTTLE)
 
 
 # -- 박사 ----------------------------------------------------------------------
@@ -778,6 +806,8 @@ func _build_range() -> void:
 	_range_world = scene.instantiate() as Node3D
 	_range_world.name = "RangeWorld"
 	_range_world.mouse_sensitivity = mouse_sensitivity
+	if session != null:
+		_range_world.outfits = (session.team.get("outfits", {}) as Dictionary).duplicate(true)
 	add_child(_range_world)
 	_range_world.embedded_body_splats.connect(_send_range_body_splats)
 
@@ -1175,6 +1205,118 @@ func _on_team_state_changed() -> void:
 	_refresh_progress()
 	_refresh_bench()
 	_refresh_case()
+	refresh_outfits()
+	if is_instance_valid(_range_world) and session != null:
+		_range_world.outfits = (session.team.get("outfits", {}) as Dictionary).duplicate(true)
+		_range_world.refresh_outfits()
+	if _panel_kind == "locker" and is_instance_valid(_panel_column):
+		_fill_locker(_panel_column)
+
+
+# -- 락커(캐릭터·모자)와 꾸미기 상점 ---------------------------------------------------
+
+## 락커: 캐릭터 바꾸기와 모자(`Cosmetics`). 모자는 캐릭터마다 따로 쓰고 샤워실 거울로 본다.
+func open_locker() -> void:
+	if session == null:
+		return
+	_fill_locker(_open_panel("locker", 640.0))
+
+
+func _fill_locker(column: VBoxContainer) -> void:
+	for child in column.get_children():
+		column.remove_child(child)
+		child.queue_free()
+	column.add_child(UI.eyebrow("락커", UI.MINT))
+	column.add_child(_panel_label("옷장", 30, UI.CREAM))
+	var change := Button.new()
+	change.name = "ChangeCharacter"
+	change.text = "캐릭터 바꾸기"
+	change.focus_mode = Control.FOCUS_NONE
+	change.custom_minimum_size.y = 50.0
+	UI.primary(change)
+	change.pressed.connect(_change_character)
+	column.add_child(change)
+	column.add_child(UI.eyebrow("모자", UI.GOLD))
+	column.add_child(_panel_label("모자는 캐릭터마다 따로 씁니다. 산 모자는 팀 모두가 쓸 수 있고, 값은 통장에서 나갑니다. "
+		+ "쓴 모습은 샤워실 거울에서 확인하세요.", 14, UI.MUTED))
+	var grid := GridContainer.new()
+	grid.name = "Hats"
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
+	column.add_child(grid)
+	_fill_cosmetics(grid, Cosmetics.SLOT_HAT)
+	_panel_close_button(column)
+
+
+func _change_character() -> void:
+	close_panel()
+	character_requested.emit()
+
+
+## 꾸미기 칸을 채운다: 기본 모습 하나와 그 자리의 꾸미기 전부. 가진 것은 쓰기, 아닌 것은 사기.
+func _fill_cosmetics(grid: GridContainer, slot: String) -> void:
+	for child in grid.get_children():
+		grid.remove_child(child)
+		child.queue_free()
+	var mine := session.character_of(session.local_id()) if session.has_character(session.local_id()) else -1
+	grid.add_child(_cosmetic_button(slot, "", mine))
+	for id in Cosmetics.ids(slot):
+		grid.add_child(_cosmetic_button(slot, id, mine))
+
+
+func _cosmetic_button(slot: String, id: String, character: int) -> Button:
+	var button := Button.new()
+	button.name = "Cosmetic_%s" % (id if not id.is_empty() else slot + "_none")
+	button.custom_minimum_size = Vector2(0.0, 50.0)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.focus_mode = Control.FOCUS_NONE
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var owned: bool = id.is_empty() or (session.team.owned as PackedStringArray).has(id)
+	var worn: bool = character >= 0 and str(Cosmetics.outfit_of(session.team, character).get(slot, "")) == id
+	var price := Cosmetics.price_of(id)
+	var label := Cosmetics.name_of(id) if not id.is_empty() else ("모자 없음" if slot == Cosmetics.SLOT_HAT else "기본 병")
+	var state := ""
+	if worn:
+		state = "지금 모습"
+	elif owned:
+		state = "쓰기" if slot == Cosmetics.SLOT_HAT else "끼우기"
+	elif price <= 0:
+		state = "도전과제 보상"
+	elif session.team_money >= price:
+		state = "사기  %s" % LuxuryItems.money_text(price)
+	else:
+		state = "%s · 잔액 부족" % LuxuryItems.money_text(price)
+	button.text = "%s  ·  %s" % [label, state]
+	button.disabled = worn or character < 0 or (not owned and (price <= 0 or session.team_money < price))
+	if worn:
+		button.add_theme_color_override("font_disabled_color", UI.MINT)
+	if slot == Cosmetics.SLOT_BOTTLE:
+		button.icon = _bottle_swatch(id)
+	button.pressed.connect(_use_cosmetic.bind(slot, id, owned))
+	return button
+
+
+## 가진 것은 쓰고, 아닌 것은 산다(산 사람의 캐릭터가 바로 쓴다).
+func _use_cosmetic(slot: String, id: String, owned: bool) -> void:
+	if session == null:
+		return
+	if owned:
+		session.request_outfit(slot, id)
+	else:
+		session.request_cosmetic_buy(id)
+
+
+static func _bottle_swatch(id: String) -> ImageTexture:
+	var entry: Array = Cosmetics.BOTTLES.get(id, [])
+	var tube: Color = entry[2] if not entry.is_empty() else Color("e5e7e5")
+	var cap: Color = entry[3] if not entry.is_empty() else Color("ffc821")
+	var image := Image.create(24, 36, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	image.fill_rect(Rect2i(3, 11, 18, 25), tube)
+	image.fill_rect(Rect2i(5, 4, 14, 7), cap)
+	image.fill_rect(Rect2i(10, 0, 4, 4), cap.darkened(0.3))
+	return ImageTexture.create_from_image(image)
 
 
 # -- 진열장 · 물질전송기 · 통장 --------------------------------------------------
