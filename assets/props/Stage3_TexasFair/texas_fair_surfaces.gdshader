@@ -43,6 +43,9 @@ float joint_mask(vec2 grid, vec2 metre_size, vec2 footprint, float half_width) {
 }
 
 float painted_floor_shade(vec2 plan, float footprint) {
+	if (footprint >= 0.57) {
+		return 1.0;
+	}
 	// One restrained set of flat paint shapes across every ground material.
 	vec2 angled = mat2(vec2(0.91, 0.41), vec2(-0.41, 0.91)) * plan;
 	vec2 patch = angled * 0.82;
@@ -76,9 +79,13 @@ float packed_soil_shade(vec2 plan, float footprint) {
 	float contour = smoothstep(0.34 - edge, 0.34 + edge, packed)
 		+ smoothstep(0.61 - edge, 0.61 + edge, packed);
 	float scuff_detail = 1.0 - smoothstep(0.035, 0.19, footprint);
-	float scuff = grain(mix(plan, warped, 0.20) * vec2(6.8, 2.8));
-	float worn = smoothstep(0.65, 0.74, scuff) - smoothstep(0.68, 0.80, 1.0 - scuff);
-	return 1.0 + (contour - 1.0) * 0.048 + worn * scuff_detail * 0.034;
+	float shade = 1.0 + (contour - 1.0) * 0.048;
+	if (scuff_detail > 0.0) {
+		float scuff = grain(mix(plan, warped, 0.20) * vec2(6.8, 2.8));
+		float worn = smoothstep(0.65, 0.74, scuff) - smoothstep(0.68, 0.80, 1.0 - scuff);
+		shade += worn * scuff_detail * 0.034;
+	}
+	return shade;
 }
 
 float paver_shade(vec2 plan, vec2 footprint) {

@@ -53,10 +53,17 @@ const OUTLINES := [
 ]
 
 static var _panel_mesh: Mesh
+static var _polygons: Dictionary[int, PackedVector2Array] = {}
+
+
+static func playable_outline(sector: int) -> PackedVector2Array:
+	if not _polygons.has(sector):
+		_polygons[sector] = PackedVector2Array(OUTLINES[sector])
+	return _polygons[sector]
 
 
 static func contains(sector: int, position: Vector3) -> bool:
-	return Geometry2D.is_point_in_polygon(Vector2(position.x, position.z), PackedVector2Array(OUTLINES[sector]))
+	return Geometry2D.is_point_in_polygon(Vector2(position.x, position.z), playable_outline(sector))
 
 
 static func build(parent: Node3D, sector: int) -> void:
@@ -65,7 +72,7 @@ static func build(parent: Node3D, sector: int) -> void:
 	boundary.collision_layer = ACTOR_MASK
 	boundary.collision_mask = 0
 	parent.add_child(boundary)
-	var outline: Array = OUTLINES[sector]
+	var outline := playable_outline(sector)
 	var mesh := _get_panel_mesh()
 	for index in outline.size():
 		var start: Vector2 = outline[index]
