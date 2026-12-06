@@ -301,7 +301,7 @@ func _build_refuge_doors() -> void:
 	_refuge_doors.name = "RefugeDoors"
 	add_child(_refuge_doors)
 	var wall_color := Color("#a89472")
-	var rear := 67.0
+	var rear := SECTORS.REAR_WALL_Z
 	# Close the rear arcade while leaving the main entrance arcade open.
 	_box(_refuge_doors, Vector3(0, 5.45, rear), Vector3(13, 10.9, .82), wall_color, true)
 	for id in range(1, SECTORS.NAMES.size()):
@@ -319,6 +319,78 @@ func _build_refuge_doors() -> void:
 			lock.name = "FinalSectorLock"
 			frame.add_child(lock)
 			_box(lock, Vector3(0, 1.52, 0), Vector3(3.58, 3.04, 1.12), Color("#5d443e"))
+		_build_refuge_passage(id, frame.position, wall_color)
+
+
+func _build_refuge_passage(sector: int, start: Vector3, stone: Color) -> void:
+	var passage := StaticBody3D.new()
+	passage.name = "CoveredPassage%d" % sector
+	_refuge_doors.add_child(passage)
+	var route := PackedVector3Array([start])
+	for point: Vector3 in SECTORS.PASSAGE_POINTS[sector]:
+		route.append(point)
+	_build_passage_deck(passage, route)
+	var roof_color := Color("#5b6667")
+	for section in range(1, route.size()):
+		var finish := route[section]
+		var run := finish - start
+		var length := run.length()
+		var direction := run / length
+		var heading := atan2(direction.x, direction.z)
+		var roof_level := 4.25 + section * .018
+		var awning := _box(passage, (start + finish) * .5 + Vector3.UP * roof_level,
+			Vector3(8.4, .42, length + 1.55), roof_color)
+		awning.rotation.y = heading
+		var fascia := _box(passage, (start + finish) * .5 + Vector3.UP * (roof_level - .23),
+			Vector3(8.0, .15, length + 1.2), stone)
+		fascia.rotation.y = heading
+		var tangent := direction.cross(Vector3.UP)
+		var bays := maxi(1, ceili(length / 8.0))
+		for bay in bays:
+			var center := start.lerp(finish, (float(bay) + .5) / bays)
+			for side in [-1.0, 1.0]:
+				_box(passage, center + tangent * side * 3.92 + Vector3.UP * 2.0,
+					Vector3(.32, 4.0, .32), stone, true)
+		start = finish
+
+
+func _build_passage_deck(passage: StaticBody3D, route: PackedVector3Array) -> void:
+	route = route.duplicate()
+	var entry_ramp := route[0].move_toward(route[1], 1.1)
+	var last := route.size() - 1
+	var exit_ramp := route[last].move_toward(route[last - 1], 2.2)
+	route.insert(last, exit_ramp)
+	route.insert(1, entry_ramp)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var edges := PackedVector3Array()
+	for index in route.size():
+		var before := route[maxi(0, index - 1)]
+		var after := route[mini(route.size() - 1, index + 1)]
+		var at := route[index]
+		var incoming := (at - before).normalized() if before != at else (after - at).normalized()
+		var outgoing := (after - at).normalized() if after != at else incoming
+		var across := (incoming + outgoing).normalized().cross(Vector3.UP)
+		var width := 2.75 / across.dot(incoming.cross(Vector3.UP))
+		at.y = .035 if index == 0 or index == route.size() - 1 else SECTORS.PASSAGE_DECK_HEIGHT
+		edges.append(at - across * width)
+		edges.append(at + across * width)
+	for index in route.size() - 1:
+		var a := 2 * index
+		for corner: int in [a, a + 2, a + 1, a + 1, a + 2, a + 3]:
+			surface.set_normal(Vector3.UP)
+			surface.set_color(Color(.78, .64, .52, 2.0 / 255.0))
+			surface.add_vertex(edges[corner])
+	var deck := MeshInstance3D.new()
+	deck.mesh = surface.commit()
+	deck.material_override = _paint["fair_palette"]
+	passage.add_child(deck)
+	var floor_body := StaticBody3D.new()
+	floor_body.add_to_group("mayo_floor")
+	deck.add_child(floor_body)
+	var collider := CollisionShape3D.new()
+	collider.shape = deck.mesh.create_trimesh_shape()
+	floor_body.add_child(collider)
 
 
 func _build_sector_entries() -> void:
