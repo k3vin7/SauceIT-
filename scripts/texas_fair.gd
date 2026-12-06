@@ -7,6 +7,8 @@ const AFTERMATH_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Af
 const PAINT_DATA_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_paint.tres"
 const FAIR_PAINT_MESH := preload("res://scripts/texas_fair_paint_mesh.gd")
 const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
+const GROUND_COLORS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_color.png")
+const GROUND_WEIGHTS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_weights.png")
 const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
 const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
 const FAIR_MEADOW := preload("res://scripts/texas_fair_meadow.gd")
@@ -15,6 +17,7 @@ const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
 const MISSION_ROUTES := preload("res://scripts/texas_fair_routes.gd")
 const SECTORS := preload("res://scripts/texas_fair_sectors.gd")
 const GARDEN_FENCE := preload("res://scripts/texas_fair_garden_fence.gd")
+const CURBS := preload("res://scripts/texas_fair_curbs.gd")
 const WOODLAND_TINT := Color("#667950")
 const WORLD_SIZE := Vector2(1880.0, 1340.0)
 const WORLD_CENTER := Vector3(20.0, 0.12, 0.0)
@@ -301,6 +304,7 @@ func _build_sector_entries() -> void:
 		_portal_labels.append(label)
 	_refresh_sector_lock()
 	GARDEN_FENCE.build(_sector_entries, active_sector)
+	CURBS.build(_sector_entries, active_sector)
 
 
 func _refresh_sector_lock() -> void:
@@ -560,6 +564,7 @@ func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
 		if not _paint.has(grass_key):
 			var grass_material := ShaderMaterial.new()
 			grass_material.shader = GRASS_WIND
+			grass_material.set_shader_parameter("ground_weights", GROUND_WEIGHTS)
 			grass_material.set_shader_parameter("wind_strength", 0.67 if compact_grass else 1.0)
 			grass_material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
 			grass_material.set_shader_parameter("woodland_blend", 0.74 if compact_grass else 0.54)
@@ -577,6 +582,8 @@ func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
 			var material := ShaderMaterial.new()
 			material.shader = FAIR_SURFACE
 			material.set_shader_parameter("balloon_breeze", balloon_breeze)
+			material.set_shader_parameter("ground_colors", GROUND_COLORS)
+			material.set_shader_parameter("ground_weights", GROUND_WEIGHTS)
 			material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
 			_paint[key] = material
 		piece.set_surface_override_material(surface, _paint[key])

@@ -4186,8 +4186,16 @@ def build_fallen_guests(art,materials):
 def fair_surface_type(name):
     if name.startswith(("grass","lawn")):
         return 8
-    if name=="dust":
+    if name in ("dust","dirt"):
         return 1
+    if name=="asphalt":
+        return 9
+    if name=="maroon":
+        return 10
+    if name in ("seat","seat_light"):
+        return 11
+    if name in ("wood","wood_dark"):
+        return 12
     if name.startswith("paving"):
         return 2
     if name=="water":
@@ -4363,6 +4371,8 @@ def save(base_batches):
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/"Stage3_TexasFair.blend"))
     proxy.hide_viewport=False
     proxy.hide_render=False
+    export_ground_blend = runpy.run_path(str(ROOT/"export_ground_blend.py"))["export_ground_blend"]
+    export_ground_blend(art.objects, PALETTE)
     bake_runtime_palette(art.objects)
     # Keep the editable scene together and export the side streets separately
     # from the core buildings and the main festival dressing.

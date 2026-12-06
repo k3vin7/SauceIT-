@@ -4,6 +4,7 @@ const TILE_SIZE := 24.0
 const TILE_RADIUS := 2
 const FADE_END := 34.0
 const WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
+const GROUND_WEIGHTS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_weights.png")
 const TINTS := [Color("#687951"), Color("#748457"), Color("#8b825c"), Color("#93a060")]
 
 var sites: PackedFloat32Array
@@ -26,6 +27,7 @@ func _ready() -> void:
 	_tuft = _make_tuft()
 	_material = ShaderMaterial.new()
 	_material.shader = WIND
+	_material.set_shader_parameter("ground_weights", GROUND_WEIGHTS)
 	_material.set_shader_parameter("wind_strength", 0.67)
 	_material.set_shader_parameter("coverage_distance", FADE_END)
 

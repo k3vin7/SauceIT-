@@ -5,6 +5,8 @@ uniform vec4 woodland_tint : source_color = vec4(0.40, 0.47, 0.31, 1.0);
 uniform float woodland_blend = 0.0;
 uniform float wind_strength = 1.0;
 uniform float coverage_distance = 0.0;
+uniform sampler2D ground_weights : filter_linear, repeat_disable;
+varying vec3 bent_world_position;
 varying float blade_height;
 varying float blade_gust;
 
@@ -23,9 +25,17 @@ void vertex() {
 	blade_gust = 0.17 + wave * 0.20 + flutter * 0.071;
 	VERTEX.xz += bend * vec2(blade_gust, blade_gust * 0.48 + flutter * 0.047);
 	VERTEX.y -= bend * abs(blade_gust) * 0.19;
+	bent_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
+	// The alpha channel stores distance to the curb as [24,255] over 1.8 m.
+	// Sample the wind-bent location so a blade cannot sway through the stone.
+	vec2 uv = (bent_world_position.xz + vec2(960.0, 672.0)) / vec2(1920.0, 1344.0);
+	if (bent_world_position.y < 1.4 && all(greaterThanEqual(uv, vec2(0.0)))
+			&& all(lessThan(uv, vec2(1.0))) && texture(ground_weights, uv).a < 109.0 / 255.0) {
+		discard;
+	}
 	float tip = smoothstep(0.0, 1.0, blade_height);
 	vec3 tint = COLOR.rgb;
 	if (!OUTPUT_IS_SRGB) {
