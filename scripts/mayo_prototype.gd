@@ -225,6 +225,9 @@ class NozzleRibbonEnd:
 ## them. Only the strand's landings are authoritative, and only on the server.
 class Shooter:
 	var peer_id := 1
+	var debug_player_options := 0
+	var debug_infinite_sauce: bool:
+		get: return (debug_player_options & (1 << SauceDebug.PlayerOption.INFINITE_SAUCE)) != 0
 	var is_local := false
 	var player: MayoPlayer
 	var nozzle_ribbon_ends: Array[NozzleRibbonEnd] = []
@@ -2094,7 +2097,8 @@ func _advance_part_trigger(shooter: Shooter, delta: float) -> void:
 	match shooter.sauce_part:
 		SauceParts.Part.BURST:
 			if pressed and shooter.part_shots_left == 0 and shooter.sauce >= cost:
-				shooter.sauce -= cost
+				if not shooter.debug_infinite_sauce:
+					shooter.sauce -= cost
 				# 흔들어 쏘면 한 발 더 나간다.
 				shooter.part_shots_left = SauceParts.BURST_SHAKEN_SHOTS \
 					if shooter.bottle_charge >= SauceParts.SHAKE_THRESHOLD else SauceParts.BURST_SHOTS
@@ -2104,7 +2108,8 @@ func _advance_part_trigger(shooter: Shooter, delta: float) -> void:
 				_fire_part_volley(shooter)
 		SauceParts.Part.SNIPER, SauceParts.Part.ARC, SauceParts.Part.CANNON:
 			if pressed and shooter.sauce >= cost:
-				shooter.sauce -= cost
+				if not shooter.debug_infinite_sauce:
+					shooter.sauce -= cost
 				shooter.part_cooldown = cooldown
 				_fire_part_volley(shooter)
 
@@ -2654,8 +2659,9 @@ func sauce_seconds_left(level: float) -> float:
 func _advance_sauce(shooter: Shooter, delta: float, spending: bool) -> void:
 	if spending:
 		shooter.burst_time += delta
-		shooter.sauce = SauceTank.after_spending(shooter.sauce, delta,
-			sauce_flow_per_second * (SauceParts.THREE_WAY_FLOW if _is_three_way(shooter) else 1.0))
+		if not shooter.debug_infinite_sauce:
+			shooter.sauce = SauceTank.after_spending(shooter.sauce, delta,
+				sauce_flow_per_second * (SauceParts.THREE_WAY_FLOW if _is_three_way(shooter) else 1.0))
 		return
 	if sauce_refill_per_second > 0.0:
 		shooter.sauce = SauceTank.after_idle(shooter.sauce, delta,
@@ -3499,6 +3505,7 @@ func _build_world() -> void:
 		add_child(_net)
 		_net.bind(self)
 
+	_net.debug_mode_changed.connect(_clear_disabled_debug_player_options)
 	if is_instance_valid(_texas_fair):
 		_net.debug_mode_changed.connect(_sync_texas_fair_debug_access)
 		_sync_texas_fair_debug_access()
@@ -4556,6 +4563,32 @@ func debug_equip_part(peer: int, part: int) -> bool:
 	shooter.owned_parts |= 1 << part
 	_equip_sauce_part(shooter, part)
 	return true
+
+
+func debug_player_options(peer: int) -> int:
+	var shooter: Shooter = _shooters.get(peer)
+	return shooter.debug_player_options if shooter != null else 0
+
+
+func apply_debug_player_options(peer: int, options: int) -> bool:
+	var shooter: Shooter = _shooters.get(peer)
+	if shooter == null or (options != 0 and not _net.debug_active()):
+		return false
+	var had_infinite := shooter.debug_infinite_sauce
+	shooter.debug_player_options = options
+	shooter.player.debug_invincible = (options & (1 << SauceDebug.PlayerOption.INVINCIBLE)) != 0
+	shooter.player.debug_speed_multiplier = 2.0 if (options & (1 << SauceDebug.PlayerOption.DOUBLE_SPEED)) != 0 else 1.0
+	if _is_authority() and not had_infinite and shooter.debug_infinite_sauce and has_sauce_bottle(peer):
+		shooter.sauce = 1.0
+	return true
+
+
+func _clear_disabled_debug_player_options() -> void:
+	if _net.debug_active():
+		return
+	for peer in _shooters:
+		if debug_player_options(peer) != 0:
+			apply_debug_player_options(peer, 0)
 
 
 func sauce_shop_state() -> PackedInt32Array:

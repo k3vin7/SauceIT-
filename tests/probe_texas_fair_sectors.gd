@@ -36,8 +36,10 @@ func _exercise_quests() -> void:
 	_check(fair != null and fair.active_sector == 0 and fair._portal_labels.size() == 4,
 		"Expected four exits inside the shelter")
 	for first in range(1, Sectors.NAMES.size()):
-		_check(not Fair.REFUGE_INTERIOR.grow(12).has_point(Sectors.door(0, first)),
-			"District gate is attached to the shelter")
+		_check(fair.contains_refuge_player(Sectors.arrival(0, first, 0)),
+			"The shelter-side approach must be inside the building")
+		_check(fair._refuge_doors.has_node("CoveredPassage%d" % first),
+			"The district gate must connect to its covered passage")
 		for second in range(first + 1, Sectors.NAMES.size()):
 			_check(Sectors.door(0, first).distance_to(Sectors.door(0, second)) > 12.0,
 				"District doors share the same entrance bay")
@@ -54,6 +56,7 @@ func _exercise_quests() -> void:
 	var guest_slot := -1
 	var player: MayoPlayer = world._local.player
 	player.set_physics_process(false)
+	_check_debug_player(world)
 	player.global_position = Sectors.arrival(0, 4, 0)
 	world.perform_context_action(1, "fair_sector", 4)
 	_check(world._fair_pending_sector < 0 and fair.active_sector == 0, "Cotton Bowl was unlocked too early")
@@ -226,7 +229,21 @@ func _travel(world, sector: int) -> bool:
 		_check(arrival.dot(facing) > 0.0
 			and (-player.global_basis.z).dot(facing) > .99,
 			"The player did not arrive facing away from the same threshold")
+		if sector != 0:
+			await physics_frame
+			_check_passage_route(player, sector)
 	return arrived
+
+
+func _check_passage_route(player: MayoPlayer, sector: int) -> void:
+	var point := Sectors.door(sector, 0) + Sectors.inside(sector, 0) * Sectors.ARRIVAL_DEPTH
+	var clearance := Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5 + Sectors.PASSAGE_DECK_HEIGHT + .08)
+	for finish: Vector3 in Sectors.PASSAGE_POINTS[sector]:
+		var hit := KinematicCollision3D.new()
+		var motion := finish - point
+		if player.test_move(Transform3D(Basis.IDENTITY, point + clearance), motion, hit, .001, false):
+			_check(false, "Passage %d blocked near %s by %s" % [sector, hit.get_position(), hit.get_collider()])
+		point = finish
 
 
 func _check_overview(fair: Fair) -> void:
@@ -241,6 +258,33 @@ func _check_overview(fair: Fair) -> void:
 		var district := fair._overview_districts[sector]
 		_check(district.visible == (sector != fair.active_sector) and district.get_child_count() > 0,
 			"District %d has missing or overlapping overview scenery" % sector)
+
+
+func _check_debug_player(world) -> void:
+	var net: MayoNet = world._net
+	var shooter = world._local
+	var player: MayoPlayer = shooter.player
+	var health := player.health
+	var sauce: float = shooter.sauce
+	var option := SauceDebug.PlayerOption
+	_check(not net.request_debug_player_option(option.INVINCIBLE, true),
+		"Player options worked with debug mode disabled")
+	net.set_debug_mode(true)
+	for id in SauceDebug.PLAYER_OPTIONS.size():
+		_check(net.request_debug_player_option(id, true), "Could not enable debug option %d" % id)
+	player.take_damage(10)
+	_check(player.health == health and player.debug_speed_multiplier == 2.0,
+		"Invincibility or movement multiplier was not applied")
+	shooter.sauce = 1.0
+	world._advance_sauce(shooter, .5, true)
+	_check(shooter.sauce == 1.0, "Debug sauce drained during a stream")
+	net.set_debug_mode(false)
+	player.take_damage(10)
+	world._advance_sauce(shooter, .5, true)
+	_check(player.health < health and player.debug_speed_multiplier == 1.0 and shooter.sauce < 1.0,
+		"Disabling debug mode did not restore regular player rules")
+	player.health = health
+	shooter.sauce = sauce
 
 
 func _exercise_network() -> void:
@@ -308,3 +352,18 @@ func _exercise_network() -> void:
 	_check(await _until(func(): return server_world._texas_fair.active_sector == 0 \
 		and client_world._texas_fair.active_sector == 0 and server_world._fair_pending_sector < 0 \
 		and client_world._fair_pending_sector < 0, 480), "Client-requested return did not synchronize")
+	server_world._net.set_debug_mode(true)
+	if not await _until(func(): return client_world._net.debug_active(), 240):
+		_check(false, "The guest did not receive debug access")
+		return
+	var speed_option := SauceDebug.PlayerOption.DOUBLE_SPEED
+	_check(client_world._net.request_debug_player_option(speed_option, true),
+		"The guest could not request double movement speed")
+	_check(await _until(func(): return guest.debug_speed_multiplier == 2.0 \
+		and client_world._local.player.debug_speed_multiplier == 2.0, 240),
+		"The host and local prediction did not agree on the guest speed")
+	_check(host.debug_speed_multiplier == 1.0, "Guest debug option changed the host player")
+	server_world._net.set_debug_mode(false)
+	_check(await _until(func(): return guest.debug_speed_multiplier == 1.0 \
+		and client_world._local.player.debug_speed_multiplier == 1.0, 240),
+		"Turning off debug mode left the guest speed modifier active")
