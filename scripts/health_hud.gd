@@ -8,11 +8,8 @@ const PressKingScript := preload("res://scripts/tomatina_press_king.gd")
 ## The two health bars: the player's own, pinned to the bottom of the view, and
 ## one floating over each living enemy.
 ##
-## Both are drawn here rather than as 3D sprites over the enemies, because a
-## sprite in the world takes sauce, gets occluded by a stall and turns edge-on
-## with the body -- all of which are right for a monster and wrong for its
-## health bar. Projecting the world position onto the screen keeps the bar
-## legible and keeps it honest about where the enemy actually is.
+## Screen-space projection keeps bars legible as enemies turn. A budgeted
+## line-of-sight check hides them behind scenery in the larger maps.
 ##
 ## It draws off the view frame, not the window, so the bars sit inside the
 ## letterbox rather than under it.
@@ -25,6 +22,7 @@ const ENEMY_LIFT := 0.9
 ## Past this the bar would be a smear a few pixels wide, and a cluster of them
 ## reads as noise on the horizon.
 const ENEMY_DRAW_RANGE := 20.0
+const ENEMY_SIGHT_REFRESH_TICKS := 8
 
 const BACKING := Color(0.04, 0.05, 0.06, 0.78)
 const EDGE := Color(0.86, 0.90, 0.94, 0.5)
@@ -606,17 +604,21 @@ func enemy_bar_rect(enemy: MayoEnemy, camera: Camera3D) -> Rect2:
 	var at: Vector2 = camera.unproject_position(head)
 	if not frame.has_point(at):
 		return Rect2()
-	if world.map_kind == world.MapKind.TOMATINA:
+	var fair: bool = world.map_kind == world.MapKind.TEXAS_FAIR
+	if fair or world.map_kind == world.MapKind.TOMATINA:
 		var tick := Engine.get_physics_frames()
 		if _occlusion_frame != tick:
 			_occlusion_frame = tick
 			_occlusion_budget = 4
 		var key := enemy.get_instance_id()
 		var cached: Dictionary = _occlusion_cache.get(key, {})
-		if _occlusion_budget > 0 and (cached.is_empty() or tick - int(cached.tick) >= 8):
+		if _occlusion_budget > 0 and (cached.is_empty() or tick - int(cached.tick) >= ENEMY_SIGHT_REFRESH_TICKS):
 			_occlusion_budget -= 1
+			# Fair roadblocks share the actor boundary. The sauce ray mask
+			# intentionally omits it, but HUD visibility must account for it.
+			var mask := 1 | TomatinaMap.BOUNDARY_GUARD_MASK if fair else 1
 			var query := PhysicsRayQueryParameters3D.create(camera.global_position,
-				enemy.global_position, 1)
+				enemy.global_position, mask)
 			query.exclude = [player.get_rid()]
 			var hit := world.get_world_3d().direct_space_state.intersect_ray(query)
 			cached = {"tick": tick, "visible": hit.is_empty() or hit.collider == enemy}
