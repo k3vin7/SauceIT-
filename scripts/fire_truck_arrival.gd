@@ -51,7 +51,6 @@ func configure(owner_world) -> void:
 	_build_facade()
 	facade.rotation.y = -PI*.5
 	_build_physical_wall()
-	world._register_paint_surfaces(facade)
 	_build_titles()
 	title.text = "소방차 도착"
 	subtitle.text = "생존 팀원과 집결한 뒤 [E] 탑승"
@@ -121,18 +120,22 @@ func _build_facade() -> void:
 			Vector3(-WALL_RETURN_DEPTH*.5,3.4,float(side)*width*.5),
 			Vector3(WALL_RETURN_DEPTH,6.8,WALL_RETURN_THICKNESS),dark_stone)
 		wall_return.name = "ExtractionWallReturn%s" % ("Left" if side < 0 else "Right")
+	world._register_paint_surfaces(facade)
 	var facing := Basis(Vector3.UP, PI * .5)
 	for piece in FESTIVAL_BARRICADE.pile(width, true, 71):
 		var at := facing * piece.position
-		var chunk := _box(facade, at, piece.size, null)
-		chunk.mesh = null
+		var chunk := MeshInstance3D.new()
+		chunk.position = at
 		chunk.rotation = (facing * Basis.from_euler(piece.rotation)).get_euler()
+		chunk.set_meta(&"body_size", piece.size)
+		facade.add_child(chunk)
 		var visual := MeshInstance3D.new()
 		visual.name = "Wreckage"
 		visual.mesh = piece.mesh
 		visual.material_override = FESTIVAL_BARRICADE.material()
 		visual.transform = piece.visual_transform()
 		chunk.add_child(visual)
+		world._add_mesh_paint(chunk)
 		chunks.append(chunk)
 		chunk_rests.append(at)
 		chunk_rest_rotations.append(chunk.rotation)
@@ -572,12 +575,11 @@ func _build_physical_wall() -> void:
 		mesh.transform = Transform3D.IDENTITY
 		var collider := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		var stain := mesh.get_node("FacadeSauce") as ContaminableObject
-		shape.size = stain.size
+		shape.size = mesh.get_meta(&"body_size")
 		collider.shape = shape
 		body.add_child(collider)
-		# A ray that hits moving debris transfers the splat to its paint proxy.
-		body.set_meta(&"sauce_paint_proxy", stain)
+		# Keep the truck's box collision while sauce meets the actual mesh.
+		body.set_meta(&"sauce_pass_through", true)
 		wall_bodies.append(body)
 
 func _physics_process(delta: float) -> void:

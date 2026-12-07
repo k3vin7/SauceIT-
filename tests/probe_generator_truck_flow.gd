@@ -98,6 +98,20 @@ func run() -> void:
 	assert(is_instance_valid(scene._truck_arrival),"arrival script failed")
 	scene.set_physics_process(false)
 	var arrival = scene._truck_arrival
+	var painted_rubble: ContaminableObject
+	var space := (scene as Node3D).get_world_3d().direct_space_state
+	for offset in range(-8, 9):
+		var at: Vector3 = arrival.wall_at + Vector3(offset, 2.4, 0)
+		var query := PhysicsRayQueryParameters3D.create(at + Vector3.BACK * 8,
+			at + Vector3.FORWARD * 7, scene.GAMEPLAY_RAY_MASK)
+		var hit: Dictionary = scene.cast_sauce_ray(space, query)
+		var surface := hit.get("collider") as ContaminableObject
+		if is_instance_valid(surface) and surface.name == &"MeshSauce" and arrival.facade.is_ancestor_of(surface):
+			var mark := surface.paint_mayo(hit.position, hit.normal, ContaminationGrid.KIND_KETCHUP)
+			if mark.x >= 0 and surface.painted_cell_count() > 0:
+				painted_rubble = surface
+				break
+	check(is_instance_valid(painted_rubble), "Sauce did not stain the truck barricade's visible mesh")
 	check(not arrival.arrived and not is_instance_valid(arrival.actor),"fire truck exists before boss death")
 	check(arrival.barrier.collision_layer == 1,"bay is not physically blocked")
 	var barrier_collider := arrival.barrier.get_child(0) as CollisionShape3D
@@ -221,6 +235,10 @@ func run() -> void:
 	# the real contact.
 	check(not arrival.breached, "wall broke without the truck reaching it")
 	arrival._break_wall(Vector3(0, 0, 10), false)
+	if is_instance_valid(painted_rubble):
+		var chunk := painted_rubble.get_parent().get_parent() as RigidBody3D
+		check(not chunk.freeze and painted_rubble.painted_cell_count() > 0,
+			"The stain did not stay on the released rubble")
 	arrival.finish()
 	check(arrival.arrived and arrival.barrier.collision_layer == 0,"barricade was not opened")
 	check(arrival.truck_body.collision_layer == 1 and is_instance_valid(arrival.actor),"truck did not remain after cinematic")
