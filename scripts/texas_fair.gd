@@ -4,18 +4,23 @@ const ART_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair.glb"
 const DRESSING_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Dressing.glb"
 const SIDE_SPACES_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_SideSpaces.glb"
 const AFTERMATH_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Aftermath.glb"
+const MIDWAY_FESTIVAL_PATH := "res://assets/props/Stage3_TexasFair/MidwayFestival/Stage3_MidwayFestival.glb"
 const PAINT_DATA_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_paint.tres"
 const FAIR_PAINT_MESH := preload("res://scripts/texas_fair_paint_mesh.gd")
 const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
 const GROUND_COLORS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_color.png")
 const GROUND_WEIGHTS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_weights.png")
+const FAIR_SUN_DEPTH := preload("res://assets/props/Stage3_TexasFair/Sectors/FairSunDepth.png")
 const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
 const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
 const FAIR_MEADOW := preload("res://scripts/texas_fair_meadow.gd")
+const FAIR_WOODLAND := preload("res://scripts/texas_fair_woodland.gd")
+const FAIR_REFUGE := preload("res://scripts/texas_fair_refuge.gd")
 const MEADOW_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_meadow.tres"
 const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
 const MISSION_ROUTES := preload("res://scripts/texas_fair_routes.gd")
 const SECTORS := preload("res://scripts/texas_fair_sectors.gd")
+const OVERVIEW_PATH := SECTORS.SCENES + "FairOverview.glb"
 const GARDEN_FENCE := preload("res://scripts/texas_fair_garden_fence.gd")
 const CURBS := preload("res://scripts/texas_fair_curbs.gd")
 const WOODLAND_TINT := Color("#667950")
@@ -65,15 +70,20 @@ var _art_resources: Dictionary[String, PackedScene] = {}
 var staged_loading := false
 var stream_sectors := false
 var active_sector := 0
+var _midway_festival_details: Node3D
+var _woodland: Node3D
+var _refuge_interior: Node3D
 var guest_slots := 0
 var _sector_art: Node3D
+var _overview_districts: Array[Node3D] = []
 var _sector_entries: Node3D
+var _refuge_doors: StaticBody3D
 var _livestock: Node3D
 var _meadow_root: Node3D
 var _curbs := CURBS.new()
 var _portal_labels: Array[Label3D] = []
 var _vendor_labels: Array[Label3D] = []
-var _district_signs: Array[Label3D] = []
+var _stadium_vendor_signs: Array[Label3D] = []
 var _stands: Node3D
 
 
@@ -84,7 +94,7 @@ func prepare_art() -> void:
 		return
 	var paths := [ART_PATH, DRESSING_PATH, SIDE_SPACES_PATH, AFTERMATH_PATH]
 	if stream_sectors:
-		paths = [SECTORS.SCENES + "Shared.glb", SECTORS.asset(0)]
+		paths = [SECTORS.SCENES + "Shared.glb", SECTORS.asset(0), OVERVIEW_PATH]
 	for path: String in paths:
 		if ResourceLoader.has_cached(path):
 			_art_resources[path] = load(path) as PackedScene
@@ -126,12 +136,19 @@ func build() -> void:
 			art.add_child(section_root)
 			if path == AFTERMATH_PATH:
 				aftermath = section_root
-	_art_resources.clear()
 	var pieces := art.find_children("*", "MeshInstance3D", true, false)
 	for index in pieces.size():
 		if staged_loading and index > 0 and index % LOAD_BATCH_SIZE == 0:
 			await get_tree().process_frame
 		_setup_mesh(pieces[index] as MeshInstance3D, aftermath)
+	_build_midway_festival()
+	_woodland = FAIR_WOODLAND.new()
+	_woodland.name = "FairWoodland"
+	add_child(_woodland)
+	_woodland.build(_paint["fair_palette"], FAIR_SUN_DEPTH)
+	if stream_sectors:
+		_attach_overview(_art_scene(OVERVIEW_PATH))
+	_art_resources.clear()
 	_ground_buckets = _index_paint_faces(_ground_faces)
 	_raised_buckets = _index_paint_faces(_raised_faces)
 	await _build_authored_surfaces()
@@ -149,14 +166,20 @@ func build() -> void:
 	_add_sign("FAIR FOOD", _marker("FoodRowSign").global_position, 0.69)
 	_add_sign("FOOD TRUCK COURT", _marker("TruckCourtSign").global_position, 0.54)
 	_add_sign("SHELTER", _marker("HubSign").global_position, 1.55)
-	_district_signs.append(_add_sign("COTTON BOWL", _marker("StadiumSign").global_position, 2.05, -27.6))
-	_district_signs.append(_add_sign("HOT DOGS", _marker("HotDogSign").global_position, 0.64))
-	_district_signs.append(_add_sign("COLD BEER", _marker("BeerSign").global_position, 0.48))
-	_district_signs.append(_add_sign("ESPLANADE", Vector3(-311, 3.35, 112), 0.76, 90.0))
-	_district_signs.append(_add_sign("LIVESTOCK", _marker("LivestockSign").global_position, 0.78))
-	_district_signs.append(_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0))
+	_add_sign("COTTON BOWL", _marker("StadiumSign").global_position, 2.05, -27.6)
+	_stadium_vendor_signs.append(_add_sign("HOT DOGS", _marker("HotDogSign").global_position, 0.64))
+	_stadium_vendor_signs.append(_add_sign("COLD BEER", _marker("BeerSign").global_position, 0.48))
+	_add_sign("ESPLANADE", Vector3(-311, 3.35, 112), 0.76, 90.0)
+	_add_sign("LIVESTOCK", _marker("LivestockSign").global_position, 0.78)
+	_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0)
 	_build_gate()
+	_refuge_interior = FAIR_REFUGE.new()
+	_refuge_interior.name = "CentralRefugeInterior"
+	add_child(_refuge_interior)
+	_refuge_interior.build(self)
 	if stream_sectors:
+		_build_refuge_doors()
+		_build_barricade_paint()
 		_activate_sector()
 	else:
 		_build_boundary()
@@ -167,6 +190,11 @@ func build() -> void:
 
 
 func _setup_mesh(piece: MeshInstance3D, aftermath: Node3D = null) -> void:
+	# The source course still carries the authored trunks for paint collision.
+	# Only the shared MultiMeshes draw their tree canopies.
+	if piece.name.begins_with("ParkGround__") and piece.name != &"ParkGround__Wide":
+		piece.queue_free()
+		return
 	if piece.name == &"PaintGroundSurface":
 		for vertex in piece.mesh.get_faces():
 			_ground_faces.push_back(piece.to_global(vertex))
@@ -200,6 +228,32 @@ func _setup_mesh(piece: MeshInstance3D, aftermath: Node3D = null) -> void:
 func _attach_sector(packed: PackedScene) -> void:
 	_sector_art = packed.instantiate() as Node3D
 	art.add_child(_sector_art)
+
+
+func _build_midway_festival() -> void:
+	var festival := _art_scene(MIDWAY_FESTIVAL_PATH).instantiate() as Node3D
+	festival.name = "MidwayFestival"
+	art.add_child(festival)
+	_midway_festival_details = Node3D.new()
+	_midway_festival_details.name = "LocalDressing"
+	festival.add_child(_midway_festival_details)
+	for piece: MeshInstance3D in festival.find_children("*", "MeshInstance3D", true, false):
+		# The two ride silhouettes can still be seen from the surrounding districts.
+		if piece.name not in [&"MidwayRideSwing", &"MidwayRideShip"]:
+			piece.reparent(_midway_festival_details, false)
+		_setup_mesh(piece)
+
+
+func _attach_overview(packed: PackedScene) -> void:
+	var overview := packed.instantiate() as Node3D
+	overview.name = "FairOverview"
+	add_child(overview)
+	for sector in SECTORS.NAMES.size():
+		var district := overview.get_node("District%d" % sector) as Node3D
+		_overview_districts.append(district)
+		for piece: MeshInstance3D in district.find_children("*", "MeshInstance3D", true, false):
+			_style_surfaces(piece, false)
+			piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func prepare_sector(sector: int) -> PackedScene:
@@ -238,6 +292,11 @@ func _build_livestock() -> void:
 
 
 func _activate_sector() -> void:
+	_set_scene_piece_active(_midway_festival_details, active_sector == 3)
+	_woodland.set_midway_active(active_sector == 3)
+	_set_scene_piece_active(_refuge_interior, active_sector == 0)
+	for sector in _overview_districts.size():
+		_overview_districts[sector].visible = sector != active_sector
 	for target in paint_targets:
 		var sector := int(target.get_meta(&"fair_sector"))
 		if target.get_parent() == _gate:
@@ -247,8 +306,10 @@ func _activate_sector() -> void:
 		_set_scene_piece_active(stand, SECTORS.at_position(stand.position) == active_sector)
 	for label in _vendor_labels:
 		label.visible = SECTORS.at_position(label.position) == active_sector
-	for i in _district_signs.size():
-		_district_signs[i].visible = active_sector == [4, 4, 4, 1, 2, 3][i]
+	# District names also identify the distant buildings. The two vendor
+	# signs belong to the detailed Cotton Bowl interior.
+	for sign in _stadium_vendor_signs:
+		sign.visible = active_sector == 4
 	_set_scene_piece_active(_gate, active_sector == 4)
 	if active_sector == 2:
 		_build_livestock()
@@ -266,11 +327,36 @@ func sector_door_near(at: Vector3) -> int:
 	if not stream_sectors:
 		return -1
 	if active_sector > 0:
-		return 0 if at.distance_to(SECTORS.door(active_sector, 0)) < SECTORS.REACH else -1
+		return 0 if SECTORS.can_use_door(active_sector, 0, at) else -1
 	for id in range(1, SECTORS.NAMES.size()):
-		if at.distance_to(SECTORS.door(0, id)) < SECTORS.REACH:
+		if SECTORS.can_use_door(0, id, at):
 			return id
 	return -1
+
+
+func _build_refuge_doors() -> void:
+	_refuge_doors = StaticBody3D.new()
+	_refuge_doors.name = "RefugeDoors"
+	add_child(_refuge_doors)
+	var wall_color := Color("#a89472")
+	var rear := SECTORS.REAR_WALL_Z
+	# Close the rear arcade while leaving the main entrance arcade open.
+	_box(_refuge_doors, Vector3(0, 5.45, rear), Vector3(13, 10.9, .82), wall_color, true)
+	for id in range(1, SECTORS.NAMES.size()):
+		var frame := Node3D.new()
+		_refuge_doors.add_child(frame)
+		frame.position = SECTORS.door(0, id)
+		var inward := SECTORS.inside(0, id)
+		frame.rotation.y = atan2(inward.x, inward.z)
+		for x in [-1.99, 1.99]:
+			_box(frame, Vector3(x, 1.89, 0), Vector3(.42, 3.78, 1.22), wall_color)
+		_box(frame, Vector3(0, 3.56, 0), Vector3(SECTORS.FRAME_WIDTH, .44, 1.22), wall_color)
+		_box(frame, Vector3(0, 1.67, 0), Vector3(3.56, 3.34, 1.04), Color("#444038"))
+		if id == 4:
+			var lock := Node3D.new()
+			lock.name = "FinalSectorLock"
+			frame.add_child(lock)
+			_box(lock, Vector3(0, 1.52, 0), Vector3(3.58, 3.04, 1.12), Color("#5d443e"))
 
 
 func _build_sector_entries() -> void:
@@ -278,28 +364,10 @@ func _build_sector_entries() -> void:
 	_sector_entries.name = "SectorEntrances"
 	add_child(_sector_entries)
 	_portal_labels.clear()
-	if active_sector == 0:
-		var rear_wall := StaticBody3D.new()
-		rear_wall.name = "ClosedRearPassage"
-		_sector_entries.add_child(rear_wall)
-		_box(rear_wall, Vector3(0, 5.45, 67), Vector3(13, 10.9, .8), Color("#a89472"), true)
 	for id: int in [1, 2, 3, 4] if active_sector == 0 else [0]:
-		var portal := StaticBody3D.new()
-		portal.name = "SectorDoor%d" % id
-		portal.position = SECTORS.door(active_sector, id)
 		var inward := SECTORS.inside(active_sector, id)
-		portal.rotation.y = atan2(inward.x, inward.z)
-		_sector_entries.add_child(portal)
-		for x in [-2.5, 2.5]:
-			_box(portal, Vector3(x, 1.8, 0), Vector3(.44, 3.6, .66), Color("#706b58"), true)
-		_box(portal, Vector3(0, 3.56, 0), Vector3(5.45, .45, .72), Color("#706b58"), true)
-		_box(portal, Vector3(0, 1.68, -.31), Vector3(4.62, 3.35, .08), Color("#252724"))
-		if id == 4:
-			var barrier := StaticBody3D.new()
-			barrier.name = "FinalSectorLock"
-			portal.add_child(barrier)
-			_box(barrier, Vector3(0, 1.52, 0), Vector3(4.65, 3.04, .34), Color("#5d443e"), true)
-		var label := _add_sign(SECTORS.NAMES[id], portal.to_global(Vector3(0, 4.5, .52)), .94, portal.rotation_degrees.y)
+		var at := to_global(SECTORS.door(active_sector, id) + inward * .72 + Vector3.UP * 4.25)
+		var label := _add_sign(SECTORS.NAMES[id], at, .62, rad_to_deg(atan2(inward.x, inward.z)))
 		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		label.reparent(_sector_entries)
 		_portal_labels.append(label)
@@ -309,11 +377,13 @@ func _build_sector_entries() -> void:
 
 
 func _refresh_sector_lock() -> void:
-	if not stream_sectors or active_sector != 0 or _portal_labels.size() != 4:
+	if not is_instance_valid(_refuge_doors):
 		return
 	var unlocked := missions == ALL_MISSIONS
-	var barrier := _sector_entries.get_node("SectorDoor4/FinalSectorLock") as Node3D
-	_set_scene_piece_active(barrier, not unlocked)
+	var lock := _refuge_doors.find_child("FinalSectorLock", true, false) as Node3D
+	lock.visible = not unlocked
+	if active_sector != 0 or _portal_labels.size() != 4:
+		return
 	_portal_labels[3].text = SECTORS.NAMES[4] + ("" if unlocked else "\n잠김 · 1~3구역 완료 보고 필요")
 	_portal_labels[3].modulate = Color("#e5edba") if unlocked else Color("#ffbf99")
 
@@ -402,12 +472,18 @@ func _build_authored_surfaces() -> void:
 		var at := Vector3(vendors[offset], vendors[offset + 1], vendors[offset + 2])
 		var yaw := vendors[offset + 3]
 		var sign_at := Vector3(vendors[offset + 7], vendors[offset + 8], vendors[offset + 9])
+		var facing := global_basis * Vector3.BACK.rotated(Vector3.UP, yaw)
+		var kiosk := sign_at.y - at.y > 2.4
+		var truck := vendors[offset + 4] > 2.1
 		refill_stations.append({
 			"position": to_global(at),
-			"facing": global_basis * Vector3.BACK.rotated(Vector3.UP, yaw),
+			"facing": facing,
 			"service_half_width": vendors[offset + 4],
 			"sauce": int(vendors[offset + 5]),
-			"kiosk": sign_at.y - at.y > 2.4,
+			"kiosk": kiosk,
+			"vendor_type": &"truck" if truck else (&"stall" if kiosk else &"cart"),
+			"spawn_window": to_global(at) - facing * (.20 if truck else .43)
+				+ Vector3.UP * (-.05 if truck else .18),
 		})
 		var sign := _add_sign(menu_names[int(vendors[offset + 6])], to_global(sign_at),
 			vendors[offset + 10], rad_to_deg(yaw))
@@ -438,6 +514,28 @@ func _add_paint_target(parent: Node3D, at: Vector3, dimensions: Vector3, yaw: fl
 	target.position = at
 	target.rotation.y = yaw
 	_register_paint_target(parent, target, solid)
+
+
+func _build_barricade_paint() -> void:
+	var root := Node3D.new()
+	root.name = "BarricadePaint"
+	add_child(root)
+	# Keep the wall indices fixed across district transitions and reconnects.
+	for sector in SECTORS.NAMES.size():
+		var batches := GARDEN_FENCE.rubble_placements(sector)
+		for mesh: Mesh in batches:
+			var faces := mesh.get_faces()
+			for pose: Transform3D in batches[mesh]:
+				var target := FAIR_PAINT_MESH.new()
+				target.position = pose * mesh.get_aabb().get_center()
+				var bounds := AABB()
+				for point in faces:
+					var local := pose * point - target.position
+					target.triangles.append(local)
+					bounds = bounds.expand(local)
+				target.size = (bounds.position.abs().max(bounds.end.abs()) * 2.0).max(Vector3.ONE * .05) + Vector3.ONE * .002
+				_register_paint_target(root, target, false)
+				target.set_meta(&"fair_sector", sector)
 
 
 func _register_paint_target(parent: Node3D, target: ContaminableObject, solid: bool) -> void:
@@ -547,7 +645,8 @@ func _paint_tile(region: Rect2, origin: Vector3, faces: PackedVector3Array,
 
 
 func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
-	var balloon_breeze := piece.name.begins_with("EntranceBalloons")
+	var balloon_breeze := piece.name.begins_with("EntranceBalloons") \
+		or piece.name.begins_with("MidwayFloatingBalloons")
 	var grass_blades := piece.name.begins_with("GrassBlades_")
 	var compact_grass := piece.name.begins_with("GrassBlades_EntranceUnderstory")
 	if aftermath or grass_blades:
@@ -585,6 +684,7 @@ func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
 			material.set_shader_parameter("balloon_breeze", balloon_breeze)
 			material.set_shader_parameter("ground_colors", GROUND_COLORS)
 			material.set_shader_parameter("ground_weights", GROUND_WEIGHTS)
+			material.set_shader_parameter("fair_sun_depth", FAIR_SUN_DEPTH)
 			material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
 			_paint[key] = material
 		piece.set_surface_override_material(surface, _paint[key])
@@ -700,18 +800,26 @@ func target_available(index: int) -> bool:
 	return index != EXTRACTION or missions == ALL_MISSIONS
 
 
-func update_prompt(at: Vector3, enabled: bool, party_ready := true) -> void:
+func update_prompt(at: Vector3, enabled: bool, co_op := false, confirmed := false) -> void:
 	var index := near_target(at) if enabled else -1
 	var door := sector_door_near(at) if enabled and index < 0 else -1
-	_prompt.visible = index >= 0 or door >= 0
+	var shop := enabled and refuge_shop_in_reach(at)
+	var survivor := refuge_survivor_near(at) if enabled and index < 0 and not shop else -1
+	_prompt.visible = index >= 0 or door >= 0 or shop \
+		or (survivor >= 0 and not _refuge_interior.is_talking_to(survivor))
 	if door >= 0:
 		if door == 4 and missions != ALL_MISSIONS:
 			_prompt.text = "잠김 · 1~3구역 완료 보고 필요"
-		elif not party_ready:
-			_prompt.text = "팀원이 출입구에 모이면 이동할 수 있어요"
+		elif confirmed:
+			_prompt.text = "이동 확인 완료 · 팀원 확인 대기 중"
+		elif co_op:
+			_prompt.text = "[E]  이동 확인 · 팀원 모두 이곳에서 확인"
 		else:
 			_prompt.text = "[E]  " + SECTORS.NAMES[door]
 		_prompt.global_position = SECTORS.door(active_sector, door) + Vector3.UP * 2.0
+	elif shop:
+		_prompt.text = "[E]  소스 파츠 바꾸기"
+		_prompt.global_position = to_global(FAIR_REFUGE.SHOP_FRONT + Vector3.UP * .92)
 	elif index >= 0:
 		_prompt.text = "[E]  %s" % TARGETS[index][1]
 		if index == HUB_SUPPLY and pending_mission >= 0:
@@ -719,6 +827,25 @@ func update_prompt(at: Vector3, enabled: bool, party_ready := true) -> void:
 		elif index == EXTRACTION and not extraction_guard_down:
 			_prompt.text = "하프타임 그릴러를 먼저 쓰러뜨리세요"
 		_prompt.global_position = points[index] + Vector3.UP * 0.85
+	elif survivor >= 0:
+		_prompt.text = "[E]  대화 · %s" % FAIR_REFUGE.PEOPLE[survivor][0]
+		_prompt.global_position = to_global(FAIR_REFUGE.PEOPLE[survivor][3] + Vector3.UP * 2.65)
+
+
+func refuge_shop_in_reach(at: Vector3) -> bool:
+	if active_sector != 0 or not contains_refuge_player(at):
+		return false
+	return to_local(at).distance_squared_to(FAIR_REFUGE.SHOP_FRONT) <= FAIR_REFUGE.SHOP_REACH ** 2
+
+
+func refuge_survivor_near(at: Vector3) -> int:
+	if active_sector != 0 or not contains_refuge_player(at):
+		return -1
+	return _refuge_interior.nearby_survivor(to_local(at))
+
+
+func talk_to_refuge_survivor(index: int) -> void:
+	_refuge_interior.talk(index)
 
 
 func contains_refuge_player(at: Vector3) -> bool:

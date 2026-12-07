@@ -98,7 +98,9 @@ var _stirs: Array[Node3D] = []
 var _poofs: Array[CPUParticles3D] = []
 var _poof_cursor := 0
 var _tomato_material: StandardMaterial3D
-var _smoke_material: StandardMaterial3D
+var _smoke_mesh: SphereMesh
+var _smoke_grow: Curve
+var _smoke_fade: Gradient
 
 
 func build() -> void:
@@ -552,7 +554,15 @@ func show_poof(at: Vector3) -> void:
 		world._play_contact_accent(world._tomato_blast_sound, at, 2.1, -9.0)
 
 
-func _make_poof() -> CPUParticles3D:
+func warm_poofs(parent: Node) -> void:
+	while _poofs.size() < POOF_POOL:
+		_poofs.append(_make_poof())
+	var sample := _make_poof(parent)
+	sample.position = Vector3(.75, .1, 0.0)
+	sample.emitting = true
+
+
+func _make_poof(parent: Node = null) -> CPUParticles3D:
 	var poof := CPUParticles3D.new()
 	poof.name = "SpawnPoof"
 	poof.emitting = false
@@ -571,27 +581,27 @@ func _make_poof() -> CPUParticles3D:
 	poof.damping_max = 3.5
 	poof.scale_amount_min = 0.7
 	poof.scale_amount_max = 1.3
-	var grow := Curve.new()
-	grow.add_point(Vector2(0.0, 0.45))
-	grow.add_point(Vector2(0.35, 1.0))
-	grow.add_point(Vector2(1.0, 0.7))
-	poof.scale_amount_curve = grow
-	var fade := Gradient.new()
-	fade.set_color(0, Color(1.0, 0.97, 0.93, 0.6))
-	fade.set_color(1, Color(1.0, 0.97, 0.93, 0.0))
-	poof.color_ramp = fade
-	if _smoke_material == null:
-		_smoke_material = StandardMaterial3D.new()
-		_smoke_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_smoke_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_smoke_material.vertex_color_use_as_albedo = true
-	var puff := SphereMesh.new()
-	puff.radius = 0.4
-	puff.height = 0.8
-	puff.radial_segments = 8
-	puff.rings = 4
-	puff.material = _smoke_material
-	poof.mesh = puff
+	if _smoke_mesh == null:
+		_smoke_grow = Curve.new()
+		_smoke_grow.add_point(Vector2(0.0, 0.45))
+		_smoke_grow.add_point(Vector2(0.35, 1.0))
+		_smoke_grow.add_point(Vector2(1.0, 0.7))
+		_smoke_fade = Gradient.new()
+		_smoke_fade.set_color(0, Color(1.0, 0.97, 0.93, 0.6))
+		_smoke_fade.set_color(1, Color(1.0, 0.97, 0.93, 0.0))
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.vertex_color_use_as_albedo = true
+		_smoke_mesh = SphereMesh.new()
+		_smoke_mesh.radius = 0.4
+		_smoke_mesh.height = 0.8
+		_smoke_mesh.radial_segments = 8
+		_smoke_mesh.rings = 4
+		_smoke_mesh.material = material
+	poof.scale_amount_curve = _smoke_grow
+	poof.color_ramp = _smoke_fade
+	poof.mesh = _smoke_mesh
 	poof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(poof)
+	(parent if parent != null else self).add_child(poof)
 	return poof

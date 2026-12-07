@@ -121,7 +121,7 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## stands there, its keys arriving at a method that throws them away. The tag
 ## rides in the handshake payload so the mismatch is turned away with a reason
 ## before it can become a player.
-const PROTOCOL_VERSION := 51
+const PROTOCOL_VERSION := 54
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -1263,6 +1263,51 @@ func _debug_part(part: int) -> void:
 	if multiplayer.is_server() and debug_active() and _world_ready() \
 			and world.has_method("debug_equip_part"):
 		world.debug_equip_part(multiplayer.get_remote_sender_id(), part)
+
+
+func local_debug_player_options() -> int:
+	if debug_active() and _world_ready() and world.has_method("debug_player_options"):
+		return world.debug_player_options(local_id())
+	return 0
+
+
+func request_debug_player_option(option: int, on: bool) -> bool:
+	if not debug_active() or not _world_ready() or not world.has_method("apply_debug_player_options"):
+		return false
+	if is_server():
+		return _set_debug_player_option(local_id(), option, on)
+	_request_debug_player_option.rpc_id(1, _transition_id, option, on)
+	return true
+
+
+func _set_debug_player_option(peer: int, option: int, on: bool) -> bool:
+	if not debug_active() or not _world_ready() or not world.has_method("apply_debug_player_options") \
+			or option < 0 or option >= SauceDebug.PLAYER_OPTIONS.size():
+		return false
+	var bit := 1 << option
+	var previous: int = world.debug_player_options(peer)
+	var options := (previous | bit) if on else (previous & ~bit)
+	if not world.apply_debug_player_options(peer, options):
+		return false
+	if peer == local_id():
+		debug_mode_changed.emit()
+	else:
+		_sync_debug_player_options.rpc_id(peer, _transition_id, options)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_debug_player_option(transition: int, option: int, on: bool) -> void:
+	if is_server() and transition == _transition_id:
+		_set_debug_player_option(multiplayer.get_remote_sender_id(), option, on)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _sync_debug_player_options(transition: int, options: int) -> void:
+	if transition == _transition_id and debug_active() and _world_ready() \
+			and world.has_method("apply_debug_player_options"):
+		world.apply_debug_player_options(local_id(), options)
+		debug_mode_changed.emit()
 
 # -- /DEBUG ------------------------------------------------------------------
 
@@ -3627,6 +3672,17 @@ func request_context_action(kind: String, target: int) -> void:
 func broadcast_fair_sector_begin(ticket: int, sector: int) -> void:
 	if _online and is_server() and _world_ready():
 		_begin_fair_sector.rpc(_transition_id, ticket, sector)
+
+
+func broadcast_fair_door_votes(ticket: int, votes: Dictionary) -> void:
+	if _online and is_server() and _world_ready():
+		_fair_door_votes.rpc(_transition_id, ticket, votes)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _fair_door_votes(transition: int, ticket: int, votes: Dictionary) -> void:
+	if transition == _transition_id and _world_ready():
+		world.receive_fair_door_votes(ticket, votes)
 
 
 func report_fair_sector_ready(ticket: int, loaded: bool) -> void:

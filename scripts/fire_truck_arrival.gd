@@ -1,4 +1,6 @@
 extends "res://scripts/press_king_entrance.gd"
+
+const FESTIVAL_BARRICADE := preload("res://scripts/festival_barricade.gd")
 ## The whole bay is locked until the post-boss arrival, not just a visual gate.
 const ESCAPE_DURATION := 12.0
 const ESCAPE_SPEED := 22.0
@@ -49,7 +51,6 @@ func configure(owner_world) -> void:
 	_build_facade()
 	facade.rotation.y = -PI*.5
 	_build_physical_wall()
-	world._register_paint_surfaces(facade)
 	_build_titles()
 	title.text = "소방차 도착"
 	subtitle.text = "생존 팀원과 집결한 뒤 [E] 탑승"
@@ -108,8 +109,6 @@ func _build_facade() -> void:
 	wall_span = bay.size.x + 4.0
 	sealed_wall_span = wall_span + WALL_RETURN_THICKNESS
 	var width := wall_span
-	var plaster := _material(Color("bfaa8e"))
-	var brick := _material(Color("986b50"))
 	var dark_stone := _material(Color("6f6257"))
 	for side in [-1,1]:
 		var z := float(side) * (width*.5-.35)
@@ -121,32 +120,25 @@ func _build_facade() -> void:
 			Vector3(-WALL_RETURN_DEPTH*.5,3.4,float(side)*width*.5),
 			Vector3(WALL_RETURN_DEPTH,6.8,WALL_RETURN_THICKNESS),dark_stone)
 		wall_return.name = "ExtractionWallReturn%s" % ("Left" if side < 0 else "Right")
-	var columns := 16
-	var course_width := width/float(columns)
-	for row in 4:
-		for column in columns:
-			# Overlapping courses are deliberately irregular in depth and colour,
-			# but never separated along the span: this is a real barricade, not a
-			# row of decorative panels with cracks between them.
-			var jitter := float(posmod(row*13+column*7,5)-2)*.025
-			var at := Vector3(.04+float(posmod(row*5+column*3,4))*.055,
-				.84+row*1.67,-width*.5+(column+.5)*course_width+jitter)
-			var finish := brick if row==0 or (row+column)%7==0 else plaster
-			chunks.append(_box(facade,at,Vector3(.78,1.74,course_width+.16),finish))
-			chunk_rests.append(at)
-			chunk_rest_rotations.append(Vector3.ZERO)
-	# A deep rubble apron makes the closure read as a hurriedly reinforced
-	# collapse.  These pieces join the breakable rigid bodies, so the truck must
-	# physically throw them aside with the wall rather than ghosting through art.
-	for i in 15:
-		var z := -width*.46+float(i)*width*.92/14.0
-		var at := Vector3(.62+float(i%3)*.18,.32+float(i%2)*.08,z)
-		var rock := _box(facade,at,Vector3(1.35+float(i%2)*.25,.72,course_width*1.45),
-			brick if i%3 else dark_stone)
-		rock.rotation = Vector3(.08*float(i%2),.07*float((i%5)-2),.04*float((i%3)-1))
-		chunks.append(rock)
+	world._register_paint_surfaces(facade)
+	var facing := Basis(Vector3.UP, PI * .5)
+	for piece in FESTIVAL_BARRICADE.pile(width, true, 71):
+		var at := facing * piece.position
+		var chunk := MeshInstance3D.new()
+		chunk.position = at
+		chunk.rotation = (facing * Basis.from_euler(piece.rotation)).get_euler()
+		chunk.set_meta(&"body_size", piece.size)
+		facade.add_child(chunk)
+		var visual := MeshInstance3D.new()
+		visual.name = "Wreckage"
+		visual.mesh = piece.mesh
+		visual.material_override = FESTIVAL_BARRICADE.material()
+		visual.transform = piece.visual_transform()
+		chunk.add_child(visual)
+		world._add_mesh_paint(chunk)
+		chunks.append(chunk)
 		chunk_rests.append(at)
-		chunk_rest_rotations.append(rock.rotation)
+		chunk_rest_rotations.append(chunk.rotation)
 	dust = CPUParticles3D.new()
 	dust.emitting = false
 	dust.one_shot = true
@@ -569,7 +561,7 @@ func _build_physical_wall() -> void:
 	for i in chunks.size():
 		var mesh := chunks[i]
 		var body := RigidBody3D.new()
-		body.name = "RescueWallBrick%d" % i
+		body.name = "RescueWallDebris%d" % i
 		body.mass = 5.0
 		body.freeze = true
 		body.collision_layer = 32
@@ -583,13 +575,11 @@ func _build_physical_wall() -> void:
 		mesh.transform = Transform3D.IDENTITY
 		var collider := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = (mesh.mesh as BoxMesh).size
+		shape.size = mesh.get_meta(&"body_size")
 		collider.shape = shape
 		body.add_child(collider)
-		# A rigid body cannot carry the wall grids itself. The brick's mesh came
-		# with a stain box of the same size (`_box`), which falls with it; a ray
-		# that meets the brick first hands the splat to that box.
-		body.set_meta(&"sauce_paint_proxy", mesh.get_node("FacadeSauce"))
+		# Keep the truck's box collision while sauce meets the actual mesh.
+		body.set_meta(&"sauce_pass_through", true)
 		wall_bodies.append(body)
 
 func _physics_process(delta: float) -> void:

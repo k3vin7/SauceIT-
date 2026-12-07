@@ -32,6 +32,9 @@ var drive_origin := Vector3.ZERO
 var drive_footprint := Vector3.ZERO
 var _last_wall_side := 1.0
 var _wall_left := 0.0
+var _steer_left := 0.0
+var _steer_forward := Vector3.ZERO
+var _steer_direction := Vector3.ZERO
 var _stride := 0.0
 var _gait_amount := 0.0
 var _piece: MeshInstance3D
@@ -58,10 +61,11 @@ func build_fair(mesh: Mesh, shape: Shape3D, cell_size: float, brush_radius: floa
 	contact_damage = 0.0
 	shove_needs_party = grade == Grade.HEAVY
 	floor_snap_length = 0.38
+	skip_idle_ground_motion = true
 	var collider := CollisionShape3D.new()
 	collider.name = "Body"
 	collider.shape = shape
-	collider.position.y = -stand_height()
+	collider.position = bounds.get_center() - Vector3.UP * stand_height()
 	add_child(collider)
 	var visual := Node3D.new()
 	visual.position.y = -stand_height()
@@ -111,12 +115,20 @@ func _step_toward(goal: Vector3, delta: float) -> Vector3:
 		return global_position
 	var forward := step.normalized()
 	_wall_left = maxf(0.0, _wall_left - delta)
+	_steer_left -= delta
+	if _steer_left > 0.0 and forward.dot(_steer_forward) > 0.94:
+		return global_position + _steer_direction * 2.0
+	_steer_left = 0.10
+	_steer_forward = forward
+	_steer_direction = Vector3.ZERO
 	if not test_move(global_transform, forward * 0.72):
+		_steer_direction = forward
 		return goal
 	for side: float in [_last_wall_side, -_last_wall_side]:
 		for angle: float in [0.85, 1.45, 2.10]:
 			var bypass := forward.rotated(Vector3.UP, angle * side)
 			if not test_move(global_transform, bypass * 0.72):
+				_steer_direction = bypass
 				if _wall_left <= 0.0:
 					_last_wall_side = side
 					_wall_left = 0.65

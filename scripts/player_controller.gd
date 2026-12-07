@@ -101,6 +101,8 @@ var cheese_snag_left := 0.0
 ## False on a client for every player including their own: the body is placed
 ## by the server. Aim stays local -- see MayoPrototype._read_local_input.
 var authority := true
+var debug_invincible := false
+var debug_speed_multiplier := 1.0
 ## Which player this body belongs to. The splat batch addresses a body by it.
 var peer_id := 1
 ## The server plays a remote player's keys back through these. Offline and for
@@ -174,7 +176,7 @@ func _ready() -> void:
 ## the next state packet. Returns true when this was the hit that emptied the
 ## bar, so whoever dealt it can respond once rather than poll.
 func take_damage(amount: float) -> bool:
-	if health <= 0.0:
+	if debug_invincible or health <= 0.0:
 		return false
 	if recovery_protection and damage_grace > 0.0:
 		return false
@@ -407,7 +409,8 @@ func _simulate_movement(delta: float) -> void:
 		# the pace it allowed on every frame it is stood on, and a hop pushed off
 		# at a walk is held to a walk however fast the body arrived.
 		var grounded := is_on_floor()
-		var top := run_speed if (run_held() and grounded) else walk_speed
+		var walk_top := walk_speed * debug_speed_multiplier
+		var top := run_speed * debug_speed_multiplier if (run_held() and grounded) else walk_top
 		if crawling:
 			top = walk_speed * crawl_speed_scale
 		elif grounded:
@@ -569,7 +572,7 @@ func _trace_run_tick(delta: float) -> void:
 	var key_down := run_key_down()
 	var speed := Vector2(velocity.x, velocity.z).length()
 	if state == State.NORMAL and is_on_floor() and not key_down and external_drift.is_zero_approx() \
-			and speed > walk_speed * 1.15:
+			and speed > walk_speed * debug_speed_multiplier * 1.15:
 		_running_unheld += delta
 	else:
 		_running_unheld = 0.0

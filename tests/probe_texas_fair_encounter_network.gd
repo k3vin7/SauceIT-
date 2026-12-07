@@ -85,6 +85,9 @@ func _run() -> void:
 				var role: int = (int(expected[expected.size() - 1 - i].kind) - Encounters.FIRST_KIND) % Encounters.KIND_STRIDE
 				_check(client_world._enemies[start + i].get("role") == role,
 					"Route pack enemy order differs between peers")
+				var from_vendor: int = server_world._enemies[start + i].get_meta(&"fair_spawn_vendor", -1)
+				_check(from_vendor >= 0 and from_vendor == client_world._enemies[start + i].get_meta(&"fair_spawn_vendor", -1),
+					"The two peers selected different food service windows")
 		for i in encounters._stalls.size():
 			var stall: Dictionary = encounters._stalls[i]
 			if stall.is_empty() or not stall.heavy:

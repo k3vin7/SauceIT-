@@ -7,7 +7,10 @@ extends SceneTree
 ## - 칸이 꽉 찼으면 E는 문으로 가고, 물건은 바닥에 남는다.
 ## - 방장은 손이 닿지 않는 줍기 요청을 거절한다.
 ## 실제 게임과 같이 구역을 나눠 불러오는 텍사스 씬(`stage_3_texas_fair.tscn`)으로 본다.
+## 문 자리에는 바리케이드가 서 있다(2026-12-07 병합): 물건은 그 앞, 사람이 설 수 있는 쪽에 놓는다.
 const Sectors := preload("res://scripts/texas_fair_sectors.gd")
+## 문에서 안쪽으로 이만큼 떨어진 바닥에 물건을 놓는다.
+const BESIDE_DOOR := 1.0
 
 var failures: Array[String] = []
 
@@ -86,7 +89,7 @@ func _run() -> void:
 	# 1. 빈칸이 있으면 문 바로 옆(1구역 문)에 떨어진 물건을 문보다 먼저 줍는다.
 	var door: Vector3 = Sectors.door(0, 1)
 	var inside: Vector3 = Sectors.inside(0, 1)
-	var necklace := floor_items.drop(LuxuryItems.Kind.NECKLACE, door + Vector3.UP * 0.5, [player.get_rid()])
+	var necklace := floor_items.drop(LuxuryItems.Kind.NECKLACE, door + inside * BESIDE_DOOR + Vector3.UP * 0.5, [player.get_rid()])
 	var lying := floor_items.position_of(necklace)
 	await _stand_facing(world, lying, inside, 1.2)
 	_check(fair.sector_door_near(player.global_position) == 1, "The probe is not standing at the sector 1 door")
@@ -111,7 +114,8 @@ func _run() -> void:
 		world.put_in_free_slot(peer, kind)
 	_check(slots.find(0, 1) < 0, "The slots are not full: %s" % [slots])
 	var back_door: Vector3 = Sectors.door(1, 0)
-	var earrings := floor_items.drop(LuxuryItems.Kind.EARRINGS, back_door + Vector3.UP * 0.5, [player.get_rid()])
+	var earrings := floor_items.drop(LuxuryItems.Kind.EARRINGS,
+		back_door + Sectors.inside(1, 0) * BESIDE_DOOR + Vector3.UP * 0.5, [player.get_rid()])
 	await _stand_facing(world, floor_items.position_of(earrings), Sectors.inside(1, 0), 1.2)
 	_check(fair.sector_door_near(player.global_position) == 0, "The probe is not standing at the sector 1 exit")
 	_check(world._fair_floor_item_target(true) < 0 and world._fair_floor_item_target(false) == earrings,
@@ -124,7 +128,8 @@ func _run() -> void:
 
 	# 4. 방장은 손이 닿지 않는 요청을 거절하고, 닿으면 받아 준다(팀원 요청이 지나는 길).
 	slots[4] = 0
-	var clothes := floor_items.drop(LuxuryItems.Kind.CLOTHES, Sectors.door(0, 2) + Vector3.UP * 0.5, [player.get_rid()])
+	var clothes := floor_items.drop(LuxuryItems.Kind.CLOTHES,
+		Sectors.door(0, 2) + Sectors.inside(0, 2) * BESIDE_DOOR + Vector3.UP * 0.5, [player.get_rid()])
 	var clothes_at := floor_items.position_of(clothes)
 	player.global_position = clothes_at + Vector3(0, MayoPlayer.CAPSULE_HEIGHT * 0.5, 0) \
 		+ Sectors.inside(0, 2) * (FloorItems.REACH + 1.5)

@@ -7,8 +7,10 @@ import os
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SOURCE_SECTIONS = ("", "_Dressing", "_SideSpaces", "_Aftermath")
+SHARED_LANDMARKS = {"Refuge", "Entrance", "BigTex", "BigTexPlaza", "EntranceFlagSupports",
+                    "EntrancePennants", "FoodStreetArch", "FoodStreetLights"}
 SHARED = {"ParkHorizon", "ParkGround__Wide", "Walk_ParkGround", "PaintGroundSurface",
-          "PaintWalk_CottonBowlBowl"}
+          "PaintWalk_CottonBowlBowl"} | SHARED_LANDMARKS
 PREFIXES = (
     ("Entrance", "MainGate", "BigTex", "Refuge", "FoodStreet", "EntryLoading"),
     ("Esplanade", "Water", "Exhibit", "WestApproach", "WestPromenade"),
@@ -26,6 +28,10 @@ def region_at(x, z):
     if x < 0:
         return 2
     return 3 if z > 38 else 4
+
+
+def is_park_tree(name):
+    return name.startswith("ParkGround__") and name != "ParkGround__Wide"
 
 
 def source_scene(path):
@@ -105,13 +111,14 @@ class Sector:
         for index in nodes:
             copy("nodes", index)
 
-    def write(self, directory):
+    def write(self, directory, roots=None):
         self.binary.extend(b"\0" * (-len(self.binary) % 4))
         document = {
             **self.document,
             "asset": {"version": "2.0"},
             "scene": 0,
-            "scenes": [{"name": self.name, "nodes": list(range(len(self.document["nodes"])))}],
+            "scenes": [{"name": self.name, "nodes": (
+                roots if roots is not None else list(range(len(self.document["nodes"]))))}],
             "buffers": [{"byteLength": len(self.binary)}],
         }
         metadata = json.dumps(document, separators=(",", ":")).encode()
@@ -157,6 +164,8 @@ def export_sectors():
         groups = {index: [] for index in sectors}
         for index in model["scenes"][model["scene"]]["nodes"]:
             node = model["nodes"][index]
+            if is_park_tree(node["name"]):
+                continue
             groups[mesh_region(node, model)].append(index)
             if node["name"].startswith("FairGuest_"):
                 guests.add(int(node["name"].split("_")[1]))

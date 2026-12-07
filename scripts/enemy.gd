@@ -464,6 +464,7 @@ var _escape_collision_left := 0.0
 signal special_warning(enemy: MayoEnemy, direction: Vector3, duration: float)
 
 var staged_senses := false
+var skip_idle_ground_motion := false
 var horde_alert := false:
 	set(value):
 		horde_alert = value
@@ -2739,7 +2740,8 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 	var stood_at := global_position
 	# Off-encounter bodies at rest already have floor contact. Falling,
 	# pushed and charging bodies still resolve their collisions every tick.
-	if not (staged_senses and grounded and targets.is_empty() and velocity == Vector3.ZERO and not brute_charge_step):
+	var idle_on_floor := grounded and velocity == Vector3.ZERO and not brute_charge_step
+	if not (idle_on_floor and (skip_idle_ground_motion or (staged_senses and targets.is_empty()))):
 		var measuring := nav != null and nav.measure_enemy_work
 		var movement_started := Time.get_ticks_usec() if measuring else 0
 		if brute_charge_step:

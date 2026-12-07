@@ -225,6 +225,9 @@ class NozzleRibbonEnd:
 ## them. Only the strand's landings are authoritative, and only on the server.
 class Shooter:
 	var peer_id := 1
+	var debug_player_options := 0
+	var debug_infinite_sauce: bool:
+		get: return (debug_player_options & (1 << SauceDebug.PlayerOption.INFINITE_SAUCE)) != 0
 	var is_local := false
 	var player: MayoPlayer
 	var nozzle_ribbon_ends: Array[NozzleRibbonEnd] = []
@@ -538,6 +541,7 @@ var _fair_guest_wall_start := 0
 var _fair_guest_paint: Dictionary[int, PackedByteArray] = {}
 var _fair_sector_ticket := 0
 var _fair_pending_sector := -1
+var _fair_door_votes: Dictionary[int, int] = {}
 var _fair_sector_ready: Dictionary[int, bool] = {}
 var _fair_sector_scene: PackedScene
 var _fair_sector_cover: ColorRect
@@ -1723,9 +1727,11 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(_texas_fair):
 		var at := _local.player.global_position
 		var door := _texas_fair.sector_door_near(at)
+		if _is_authority() and not _fair_door_votes.is_empty():
+			_prune_fair_door_votes()
 		# 주울 바닥 물건이 있으면 E는 그것부터 줍는다(`_fair_floor_item_target`). 문·목표 안내는 감춘다.
 		_texas_fair.update_prompt(at, _input_enabled and _fair_floor_item_target(true) < 0,
-			door < 0 or _fair_party_at_door(door))
+			_shooters.size() > 1, door >= 0 and _fair_door_votes.get(_local.peer_id, -1) == door)
 	var step_started := frame_started
 	_read_local_input()
 	_advance_local_loot_hold(delta)
@@ -2099,7 +2105,8 @@ func _advance_part_trigger(shooter: Shooter, delta: float) -> void:
 	match shooter.sauce_part:
 		SauceParts.Part.BURST:
 			if pressed and shooter.part_shots_left == 0 and shooter.sauce >= cost:
-				shooter.sauce -= cost
+				if not shooter.debug_infinite_sauce:
+					shooter.sauce -= cost
 				# 흔들어 쏘면 한 발 더 나간다.
 				shooter.part_shots_left = SauceParts.BURST_SHAKEN_SHOTS \
 					if shooter.bottle_charge >= SauceParts.SHAKE_THRESHOLD else SauceParts.BURST_SHOTS
@@ -2109,7 +2116,8 @@ func _advance_part_trigger(shooter: Shooter, delta: float) -> void:
 				_fire_part_volley(shooter)
 		SauceParts.Part.SNIPER, SauceParts.Part.ARC, SauceParts.Part.CANNON:
 			if pressed and shooter.sauce >= cost:
-				shooter.sauce -= cost
+				if not shooter.debug_infinite_sauce:
+					shooter.sauce -= cost
 				shooter.part_cooldown = cooldown
 				_fire_part_volley(shooter)
 
@@ -2659,8 +2667,9 @@ func sauce_seconds_left(level: float) -> float:
 func _advance_sauce(shooter: Shooter, delta: float, spending: bool) -> void:
 	if spending:
 		shooter.burst_time += delta
-		shooter.sauce = SauceTank.after_spending(shooter.sauce, delta,
-			sauce_flow_per_second * (SauceParts.THREE_WAY_FLOW if _is_three_way(shooter) else 1.0))
+		if not shooter.debug_infinite_sauce:
+			shooter.sauce = SauceTank.after_spending(shooter.sauce, delta,
+				sauce_flow_per_second * (SauceParts.THREE_WAY_FLOW if _is_three_way(shooter) else 1.0))
 		return
 	if sauce_refill_per_second > 0.0:
 		shooter.sauce = SauceTank.after_idle(shooter.sauce, delta,
@@ -3139,6 +3148,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				_net.request_context_action("fair_sector", sector_target)
 			get_viewport().set_input_as_handled()
 			return
+		if _try_open_refuge_shop():
+			get_viewport().set_input_as_handled()
+			return
 		if _wants_station_refill():
 			_request_refill(STATION_SAUCE_HERE)
 			get_viewport().set_input_as_handled()
@@ -3156,6 +3168,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_start_local_loot_hold(body)
 			get_viewport().set_input_as_handled()
 			return
+		if _local.player.state == MayoPlayer.State.NORMAL:
+			var survivor := _texas_fair.refuge_survivor_near(_local.player.global_position)
+			if survivor >= 0:
+				_texas_fair.talk_to_refuge_survivor(survivor)
+				get_viewport().set_input_as_handled()
+				return
 	if interact and map_kind == MapKind.TOMATINA and _local.player.state == MayoPlayer.State.DEAD:
 		_request_tomato_action(7)
 		return
@@ -3205,8 +3223,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			# **E at a supply point takes its bottle.** Each one hands out a
 			# single sauce, so there is nothing to choose and no second key:
-			# this replaced Shift+1..3. A bottle that is already full of it
-			# leaves the key to whatever else is in reach.
+			# this replaced Shift+1..3. An unneeded refill leaves the key
+			# to whatever else is in reach.
 			if _wants_station_refill():
 				_request_refill(STATION_SAUCE_HERE)
 				get_viewport().set_input_as_handled()
@@ -3522,6 +3540,7 @@ func _build_world() -> void:
 		add_child(_net)
 		_net.bind(self)
 
+	_net.debug_mode_changed.connect(_clear_disabled_debug_player_options)
 	if is_instance_valid(_texas_fair):
 		_net.debug_mode_changed.connect(_sync_texas_fair_debug_access)
 		_sync_texas_fair_debug_access()
@@ -4009,7 +4028,7 @@ func _build_crosshair() -> void:
 		_refuge_status_label = UI.eyebrow("", UI.GOLD)
 		_refuge_status_label.hide()
 		objective_content.add_child(_refuge_status_label)
-		if map_kind == MapKind.TOMATINA:
+		if map_kind in [MapKind.TOMATINA, MapKind.TEXAS_FAIR]:
 			_build_refuge_shop_panel()
 
 
@@ -4075,6 +4094,10 @@ func _build_refuge_shop_panel() -> void:
 
 
 func _refuge_shop_in_reach(at: Vector3) -> int:
+	if is_instance_valid(_texas_fair):
+		# One permanent workbench carries the full catalog, with the same
+		# unlock, purchase and equip rules as Tomatina.
+		return 1 if _texas_fair.refuge_shop_in_reach(at) else -1
 	if map_kind != MapKind.TOMATINA or practice_range:
 		return -1
 	var room := TomatinaMap.safe_room_at(StreetMap.cell_at(at))
@@ -4095,7 +4118,8 @@ func _try_open_refuge_shop() -> bool:
 			return false
 	_cancel_local_tomato_charge()
 	_refuge_shop_room = room
-	_refuge_shop_title.text = "%s 상점" % TomatinaMap.safe_room_names()[room]
+	_refuge_shop_title.text = "중앙 대피소 작업대" if is_instance_valid(_texas_fair) \
+		else "%s 상점" % TomatinaMap.safe_room_names()[room]
 	_refresh_refuge_shop()
 	_refuge_shop.show()
 	_local.player.frozen = true
@@ -4583,6 +4607,32 @@ func debug_equip_part(peer: int, part: int) -> bool:
 	shooter.owned_parts |= 1 << part
 	_equip_sauce_part(shooter, part)
 	return true
+
+
+func debug_player_options(peer: int) -> int:
+	var shooter: Shooter = _shooters.get(peer)
+	return shooter.debug_player_options if shooter != null else 0
+
+
+func apply_debug_player_options(peer: int, options: int) -> bool:
+	var shooter: Shooter = _shooters.get(peer)
+	if shooter == null or (options != 0 and not _net.debug_active()):
+		return false
+	var had_infinite := shooter.debug_infinite_sauce
+	shooter.debug_player_options = options
+	shooter.player.debug_invincible = (options & (1 << SauceDebug.PlayerOption.INVINCIBLE)) != 0
+	shooter.player.debug_speed_multiplier = 2.0 if (options & (1 << SauceDebug.PlayerOption.DOUBLE_SPEED)) != 0 else 1.0
+	if _is_authority() and not had_infinite and shooter.debug_infinite_sauce and has_sauce_bottle(peer):
+		shooter.sauce = 1.0
+	return true
+
+
+func _clear_disabled_debug_player_options() -> void:
+	if _net.debug_active():
+		return
+	for peer in _shooters:
+		if debug_player_options(peer) != 0:
+			apply_debug_player_options(peer, 0)
 
 
 func sauce_shop_state() -> PackedInt32Array:
@@ -5650,8 +5700,13 @@ func warm_stage_materials() -> void:
 		materials.append(_blast_material)
 	# A wall's face is the same shader set up differently (`wall_face`, and
 	# paint only in the office): its first splat should not be the first draw.
-	if not _walls.is_empty() and not _walls[0].grids.is_empty():
-		materials.append(_walls[0].grids[0].material)
+	for wall in _walls:
+		if not is_instance_valid(wall):
+			continue
+		var face := wall.grids.find_custom(func(grid): return grid != null and grid.material != null)
+		if face >= 0:
+			materials.append(wall.grids[face].material)
+			break
 	var sample_mesh := SphereMesh.new()
 	sample_mesh.radius = 0.18
 	sample_mesh.height = 0.36
@@ -5681,7 +5736,9 @@ func warm_stage_materials() -> void:
 		sample.material_overlay = _enemies[0].contamination._visual_overlay
 		sample.position = Vector3(0.5, -0.51, 0.0)
 		warmup.add_child(sample)
-	if not practice_range:
+	if is_instance_valid(_texas_encounters):
+		_texas_encounters.add_spawn_warmup(warmup)
+	elif not practice_range:
 		var boss := PressKing.make_visual()
 		if boss != null:
 			boss.scale *= 0.12
@@ -5690,6 +5747,11 @@ func warm_stage_materials() -> void:
 	if map_kind == MapKind.TOMATINA:
 		_warm_hose_materials(warmup)
 		warmup.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		await RenderingServer.frame_post_draw
+	elif is_instance_valid(_texas_encounters):
+		warmup.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		# The emitter needs one update before its first visible particles.
+		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 	else:
 		warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -7123,7 +7185,9 @@ func tutorial_add_enemy(kind: int, at: Vector3) -> int:
 			return -1
 		_register_enemy(fair_enemy)
 		fair_enemy.show_sight_rings = show_enemy_sight
-		rescale_enemies()
+		if _is_authority() and fair_enemy.grade == MayoEnemy.Grade.HEAVY:
+			fair_enemy.max_health = heavy_health_for(fair_enemy.solo_health, party_size())
+			fair_enemy.health = fair_enemy.max_health
 		return _enemies.size() - 1
 	if TexasFairEncounters.is_fair_kind(kind):
 		return -1
@@ -9291,6 +9355,12 @@ func _update_mustard_field() -> void:
 			if map_kind == MapKind.TEXAS_FAIR:
 				contact.y -= MayoPlayer.CAPSULE_HEIGHT * 0.5
 			player.in_mustard = _floor.is_slowing_at(contact)
+	if is_instance_valid(_texas_encounters):
+		for index in _texas_encounters.active_enemies:
+			var enemy := _enemies[index]
+			if enemy.is_alive():
+				enemy.in_mustard = _floor.is_slowing_at(enemy.global_position)
+		return
 	if map_kind == MapKind.TOMATINA:
 		# Query enemy footing when it is about to move. Resting grunts have
 		# no movement to slow, and recheck the surface on their first tick back.
@@ -10432,13 +10502,14 @@ func local_station_sauce() -> int:
 	return -1 if _local == null else station_sauce_for(_local.player)
 
 
-## Whether E should be a refill: at a station, and not already holding a full
-## bottle of what it hands out.
+## Whether E should refill the bottle or restore missing health at a fair stall.
 func _wants_station_refill() -> bool:
 	var sauce := local_station_sauce()
 	if sauce < 0 or not can_select_refill_sauce(sauce):
 		return false
-	return _local.sauce < 0.999 or _local.sauce_kind != STATION_SAUCES[sauce]
+	return _local.sauce < 0.999 or _local.sauce_kind != STATION_SAUCES[sauce] \
+		or (map_kind == MapKind.TEXAS_FAIR and _local.player.state == MayoPlayer.State.NORMAL
+			and _local.player.health < _local.player.max_health)
 
 
 ## E takes the station's bottle. The server checks the stall's reach, and it
@@ -10488,6 +10559,8 @@ func refill_for(peer_id: int, sauce: int) -> bool:
 			return false
 		_consume_tomatina_supply_drop(source)
 	apply_refill(peer_id, sauce)
+	if map_kind == MapKind.TEXAS_FAIR and shooter.player.state == MayoPlayer.State.NORMAL:
+		shooter.player.heal_to_full()
 	# The tutorial counts this one. Read off the top-up the game already did
 	# rather than from a request a client made, so a client cannot declare itself
 	# supplied -- and a full bottle still counts, because standing at the machine
@@ -14180,21 +14253,34 @@ func _request_fair_sector(peer: int, sector: int) -> void:
 		return
 	if sector == 4 and _texas_fair.missions != TexasFair.ALL_MISSIONS:
 		return
-	if not _fair_party_at_door(sector):
-		return
+	_prune_fair_door_votes()
+	if _fair_door_votes.get(peer, -1) != sector:
+		_fair_door_votes[peer] = sector
+		_net.broadcast_fair_door_votes(_fair_sector_ticket, _fair_door_votes)
+	for teammate: Shooter in _shooters.values():
+		if teammate.player.state != MayoPlayer.State.DEAD \
+				and _fair_door_votes.get(teammate.peer_id, -1) != sector:
+			return
 	_fair_sector_ready.clear()
 	var ticket := _fair_sector_ticket + 1
 	_net.broadcast_fair_sector_begin(ticket, sector)
 	receive_fair_sector_begin(ticket, sector)
 
 
-func _fair_party_at_door(sector: int) -> bool:
-	var at := FairSectors.door(_texas_fair.active_sector, sector)
-	for teammate: Shooter in _shooters.values():
-		if teammate.player.state != MayoPlayer.State.DEAD \
-				and teammate.player.global_position.distance_to(at) > FairSectors.PARTY_REACH:
-			return false
-	return true
+func _prune_fair_door_votes() -> void:
+	var previous_size := _fair_door_votes.size()
+	for peer in _fair_door_votes.keys():
+		var shooter: Shooter = _shooters.get(peer)
+		if shooter == null or shooter.player.state != MayoPlayer.State.NORMAL \
+				or _texas_fair.sector_door_near(shooter.player.global_position) != _fair_door_votes[peer]:
+			_fair_door_votes.erase(peer)
+	if _fair_door_votes.size() != previous_size:
+		_net.broadcast_fair_door_votes(_fair_sector_ticket, _fair_door_votes)
+
+
+func receive_fair_door_votes(ticket: int, votes: Dictionary) -> void:
+	if ticket == _fair_sector_ticket and _fair_pending_sector < 0:
+		_fair_door_votes.assign(votes)
 
 
 func receive_fair_sector_begin(ticket: int, sector: int) -> void:
@@ -14202,6 +14288,7 @@ func receive_fair_sector_begin(ticket: int, sector: int) -> void:
 			or ticket <= _fair_sector_ticket or sector < 0 or sector >= FairSectors.NAMES.size():
 		return
 	_fair_sector_ticket = ticket
+	_fair_door_votes.clear()
 	_fair_pending_sector = sector
 	set_gameplay_input_enabled(false)
 	if DisplayServer.get_name() != "headless":
@@ -14272,6 +14359,7 @@ func receive_fair_sector_finish(ticket: int, loaded: bool) -> void:
 			player.reset_physics_interpolation()
 			var inward := FairSectors.inside(target, previous)
 			shooter.aim_yaw = atan2(-inward.x, -inward.z)
+			shooter.aim_pitch = 0.0
 			player.rotation.y = shooter.aim_yaw
 		_update_camera()
 		_update_stage_objective()
@@ -14337,9 +14425,12 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 	else:
 		# The refuge supply can be used again. Concessions are shared loot.
 		var sauce := int([2, 0, 1, 0][target - 3])
-		if shooter.sauce >= 0.999 and shooter.sauce_kind == STATION_SAUCES[sauce]:
+		var heal_at_refuge := target == TexasFair.HUB_SUPPLY and shooter.player.health < shooter.player.max_health
+		if not heal_at_refuge and shooter.sauce >= 0.999 and shooter.sauce_kind == STATION_SAUCES[sauce]:
 			return
 		apply_refill(peer, sauce)
+		if target == TexasFair.HUB_SUPPLY:
+			shooter.player.heal_to_full()
 		if _net.is_online():
 			_net.broadcast_refill(peer, sauce)
 		if target < TexasFair.HUB_SUPPLY:

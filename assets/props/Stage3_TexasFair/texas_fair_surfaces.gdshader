@@ -5,6 +5,7 @@ uniform vec4 woodland_tint : source_color = vec4(0.40, 0.47, 0.31, 1.0);
 uniform bool balloon_breeze = false;
 uniform sampler2D ground_colors : filter_linear, repeat_disable;
 uniform sampler2D ground_weights : filter_linear, repeat_disable;
+uniform sampler2D fair_sun_depth : filter_nearest, repeat_disable;
 
 // Matches the one-metre raster baked by export_ground_blend.py.
 const vec2 GROUND_ORIGIN = vec2(-960.0, -672.0);
@@ -231,6 +232,14 @@ void fragment() {
 			float mottling = grain(leaves) * 0.72 + grain(leaves * 3.05) * 0.28;
 			paint *= mix(1.0, mix(0.80, 1.17, mottling), detail);
 		}
+	}
+	// Precomputed from the complete fair, so shading remains consistent when
+	// a district is displayed only through its simplified scenery.
+	vec2 shadow_plan = plan + world_pos.y * vec2(0.367, -0.690);
+	vec2 shadow_uv = (shadow_plan - GROUND_ORIGIN) / GROUND_SIZE;
+	if (all(greaterThanEqual(shadow_uv, vec2(0.0))) && all(lessThan(shadow_uv, vec2(1.0)))) {
+		float caster_height = texture(fair_sun_depth, shadow_uv).r * 102.0;
+		paint *= 1.0 - 0.31 * smoothstep(0.65, 1.35, caster_height - world_pos.y);
 	}
 	ALBEDO = paint;
 	ROUGHNESS = 1.0;

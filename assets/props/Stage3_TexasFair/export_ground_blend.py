@@ -1,5 +1,6 @@
 """Bake the Texas Fair ground colors and material weights in world XZ."""
 from pathlib import Path
+import json
 import struct
 import zlib
 
@@ -69,6 +70,26 @@ def soften(data):
         y = np.pad(y, ((1, 1), (0, 0), (0, 0)), mode="edge")
         data = (y[:-2] + 2*y[1:-1] + y[2:]) * .25
     return data
+
+
+def refuge_approaches():
+    """Rasterize the flat connections from the four shelter doors."""
+    layout = json.loads((ROOT/"RefugeApproaches.json").read_text(encoding="utf-8"))
+    radius = layout["width"] / 2
+    width, height = SIZE
+    footprint = np.zeros((height, width), dtype=bool)
+    for route in layout["paths"]:
+        for (ax, az), (bx, bz) in zip(route, route[1:]):
+            dx, dz = bx - ax, bz - az
+            left = max(0, int(np.floor(min(ax, bx) - ORIGIN[0] - radius)))
+            right = min(width, int(np.ceil(max(ax, bx) - ORIGIN[0] + radius)))
+            top = max(0, int(np.floor(min(az, bz) - ORIGIN[1] - radius)))
+            bottom = min(height, int(np.ceil(max(az, bz) - ORIGIN[1] + radius)))
+            x = np.arange(left, right)[None, :] + ORIGIN[0] + .5 - ax
+            z = np.arange(top, bottom)[:, None] + ORIGIN[1] + .5 - az
+            t = np.clip((x*dx + z*dz)/(dx*dx + dz*dz), 0, 1)
+            footprint[top:bottom, left:right] |= (x-t*dx)**2 + (z-t*dz)**2 <= radius**2
+    return footprint
 
 
 EDGE_POINTS = ((1, 0), (2, 1), (1, 2), (0, 1))
@@ -177,12 +198,16 @@ def write_png(path, data):
                      + chunk(b"IDAT", zlib.compress(pixels, 6)) + chunk(b"IEND", b""))
 
 
-def export_ground_blend(objects, palette):
+def export_ground_blend(objects, palette, output_dir=ROOT):
     names, labels, depths = rasterize(objects)
     found = {names[index] for index in np.unique(labels)}
     assert len(found) > 1, "The bake must contain more than the background material"
     colors = np.array([[int(palette[name][i:i+2], 16) for i in (0, 2, 4)] for name in names], dtype=np.uint8)
-    grass = np.array([name in GRASS for name in names])[labels]
+    is_grass = np.array([name in GRASS for name in names])
+    approach = refuge_approaches()
+    cleared = approach & is_grass[labels]
+    labels[cleared] = names.index("paving")
+    grass = is_grass[labels]
     hard = ~grass
     weights = np.array([[255 * (name in PAVERS), 255 * (name in SOIL), 0]
                         for name in names], dtype=np.uint8)[labels]
@@ -193,11 +218,14 @@ def export_ground_blend(objects, palette):
     ground_weights = np.clip(np.rint(soften(weights) / coverage), 0, 255).astype(np.uint8)
     ground_weights[:, :, 2] = grass * 255
     lines = curb_lines(grass, depths)
-    write_png(ROOT/"Stage3_TexasFair_ground_color.png", ground_colors.astype(np.uint8))
-    write_png(ROOT/"Stage3_TexasFair_ground_weights.png", np.dstack((ground_weights, curb_clearance(lines))))
+    clearance = curb_clearance(lines)
+    # Keep original wind meshes from growing back through the newly paved footprint.
+    clearance[cleared] = 24
+    write_png(output_dir/"Stage3_TexasFair_ground_color.png", ground_colors.astype(np.uint8))
+    write_png(output_dir/"Stage3_TexasFair_ground_weights.png", np.dstack((ground_weights, clearance)))
     serialized = ",\n".join("PackedVector3Array(" + ", ".join(str(value) for value in line) + ")"
                                  for line in lines)
-    (ROOT/"Stage3_TexasFair_curbs.tres").write_text(
+    (output_dir/"Stage3_TexasFair_curbs.tres").write_text(
         '[gd_resource type="Resource" format=3]\n\n[resource]\nmetadata/paths = [\n'
         + serialized + "\n]\n", encoding="utf-8")
     print(f"Texas Fair ground blend: {SIZE[0]} by {SIZE[1]}, {len(found)} swatches, {len(lines)} curb paths")

@@ -6,17 +6,19 @@ extends RefCounted
 ##   * 개발용 실행에서만 보인다(`available`). 출시용으로 내보낸 빌드에는 분류 자체가 없다.
 ##   * 게임을 켤 때마다 꺼진 상태로 시작한다(저장하지 않는다).
 ##   * 같이하기에서는 방장이 켠 방에서만, 그 방의 전원이 쓸 수 있다.
-##   * 팀 돈 +100: 사무실에서. 파츠 바꾸기: 스테이지에서(코인·피난처와 무관하게 바로 낀다).
+##   * 팀 돈 +100: 사무실에서. 내 플레이어 옵션과 파츠 바꾸기: 스테이지에서.
 ##
 ## 나중에 통째로 걷어낼 때 지울 것:
 ##   1. 이 파일 `scripts/debug_tools.gd`
 ##   2. `scripts/app_root.gd`의 `_open_options`에서 "DEBUG" 표시가 붙은 블록
 ##   3. `scripts/net_game.gd`에서 "# -- DEBUG" 와 "# -- /DEBUG" 사이
-##   4. `scripts/mayo_prototype.gd`의 `debug_equip_part`
-##   5. `tests/probe_festival_rewards.gd`, `tests/probe_tomatina.gd`의 디버그 확인 부분
+##   4. `scripts/mayo_prototype.gd`와 `scripts/player_controller.gd`의 플레이어 디버그 처리
+##   5. 디버그 옵션과 파츠를 확인하는 회귀 검사
 ## 지운 뒤에는 `MayoNet.PROTOCOL_VERSION`을 올린다(통신 함수가 줄어든다).
 
 const MONEY_STEP := 100
+enum PlayerOption { INVINCIBLE, DOUBLE_SPEED, INFINITE_SAUCE }
+const PLAYER_OPTIONS := ["플레이어 무적", "플레이어 이동 속도 2배", "소스 무한"]
 # 앱 본체(`SauceApp`)나 세션(`MayoNet`)을 이름으로 가리키지 않는다: 세션이 이 파일을 쓰고 앱이
 # 스테이지를 미리 읽어 두기 때문에, 이름으로 가리키면 서로를 물고 도는 로딩이 된다.
 const UI := preload("res://scripts/sauce_ui.gd")
@@ -50,6 +52,14 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 	money.text = "팀 돈 +%d  (사무실에서)" % MONEY_STEP
 	money.custom_minimum_size.y = 40.0
 	page.add_child(money)
+	page.add_child(UI.eyebrow("내 플레이어  (스테이지에서)"))
+	var player_options: Array[CheckButton] = []
+	for option in PLAYER_OPTIONS.size():
+		var choice := CheckButton.new()
+		choice.name = "DebugPlayerOption%d" % option
+		choice.text = PLAYER_OPTIONS[option]
+		page.add_child(choice)
+		player_options.append(choice)
 	page.add_child(UI.eyebrow("파츠 바로 끼기  (스테이지에서)"))
 	var parts := GridContainer.new()
 	parts.name = "DebugParts"
@@ -76,6 +86,10 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 		toggle.set_pressed_no_signal(active)
 		toggle.disabled = guest
 		money.disabled = not (active and in_office)
+		var options: int = session.local_debug_player_options()
+		for option in player_options.size():
+			player_options[option].disabled = not (active and in_stage)
+			player_options[option].set_pressed_no_signal((options & (1 << option)) != 0)
 		for choice in part_buttons:
 			choice.disabled = not (active and in_stage)
 		if guest:
@@ -87,13 +101,17 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 		elif in_stage:
 			status.text = "켜짐 · 스테이지"
 		else:
-			status.text = "켜짐 · 돈은 사무실에서, 파츠는 스테이지에서 쓸 수 있습니다."
+			status.text = "켜짐 · 플레이어 옵션과 파츠는 스테이지에서 쓸 수 있습니다."
 	toggle.toggled.connect(func(on: bool) -> void:
 		session.set_debug_mode(on)
 		refresh.call())
 	money.pressed.connect(func() -> void:
 		session.request_debug_money(MONEY_STEP)
 		refresh.call())
+	for option in player_options.size():
+		player_options[option].toggled.connect(func(on: bool) -> void:
+			if not session.request_debug_player_option(option, on):
+				refresh.call())
 	for part in part_buttons.size():
 		part_buttons[part].pressed.connect(func() -> void:
 			session.request_debug_part(part)

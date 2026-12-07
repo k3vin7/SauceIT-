@@ -47,6 +47,8 @@ func run() -> void:
 	ok = density_ok and ok
 	var stalls_ok := await check_stall_ambushes(world, fair, encounters, player)
 	ok = stalls_ok and ok
+	var queue_ok := await check_spawn_budget(world, encounters)
+	ok = queue_ok and ok
 	var roster_indices: Array[int] = []
 	for role in Encounters.Enemy.ROSTER.size():
 		var index: int = world.tutorial_spawn_enemy(Encounters.FIRST_KIND + role,
@@ -56,8 +58,8 @@ func run() -> void:
 		if index < 0:
 			continue
 		var enemy: MayoEnemy = world._enemies[index]
-		ok = check(enemy.contamination != null and enemy.get_node("Body").shape != null,
-			"Enemy has no sauce chart or hull: %s" % enemy.name) and ok
+		ok = check(enemy.contamination != null and enemy.get_node("Body").shape is BoxShape3D,
+			"Enemy has no sauce chart or primitive collider: %s" % enemy.name) and ok
 		var piece := enemy.get("_piece") as MeshInstance3D
 		ok = check(piece.mesh.get_surface_count() == 1 and piece.get_surface_override_material(0) is ShaderMaterial,
 			"Missing batched toon mesh: %s" % enemy.name) and ok
@@ -83,6 +85,31 @@ func run() -> void:
 	print("Texas Fair encounter smoke test: ", "PASS" if ok else "FAIL")
 	world.free()
 	quit(0 if ok else 1)
+
+
+func check_spawn_budget(world, encounters) -> bool:
+	var saved_queue: Array = encounters._queued.duplicate()
+	var saved_check: float = encounters._check_at
+	encounters._queued.clear()
+	encounters._check_at = INF
+	await process_frame
+	var count: int = world.enemy_count()
+	var budget := Encounters.SPAWNS_PER_FRAME
+	for i in budget + 1:
+		encounters._queue_spawn(Encounters.R.PICKLE_CHIP, Vector3(i * 4.0, .04, 398.0), 0.0)
+	encounters.advance(0.0, [])
+	encounters.advance(0.0, [])
+	var ok := check(world.enemy_count() == count + budget and encounters._queued.size() == 1,
+		"Catch-up physics ticks used more than one frame's spawn budget")
+	await process_frame
+	encounters.advance(0.0, [])
+	ok = check(world.enemy_count() == count + budget + 1 and encounters._queued.is_empty(),
+		"The following frame did not drain the remaining spawn") and ok
+	for index in range(count, world.enemy_count()):
+		world.retire_tomatina_enemy(index)
+	encounters._queued.assign(saved_queue)
+	encounters._check_at = saved_check
+	return ok
 
 
 func check_defeats(world, encounters, indices: Array[int]) -> bool:
@@ -255,9 +282,19 @@ func check_encounter_density(fair, encounters, player: MayoPlayer) -> bool:
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 			if encounters._queued.size() == Encounters.ROUTES[route][1].size():
 				full_packs += 1
+			var vendor_types := {}
 			for order: Dictionary in encounters._queued:
+				var index := int((int(order.kind) - Encounters.FIRST_KIND) / Encounters.KIND_STRIDE) \
+					- 1 - Encounters.vendor_site_base()
+				ok = check(index >= 0 and index < encounters._vendor_spawns.size(),
+					"Route wave did not use a vendor window") and ok
+				if index >= 0 and index < encounters._vendor_spawns.size():
+					vendor_types[encounters._vendor_spawns[index].vendor_type] = true
 				ok = check(not fair.contains_refuge_player(order.at + Vector3.UP),
 					"Route spawn entered the refuge") and ok
+			if route == 0 and i == 1:
+				ok = check(vendor_types.has(&"truck") and vendor_types.has(&"cart") and vendor_types.has(&"stall"),
+					"The food court wave did not use its stalls, trucks and carts") and ok
 			encounters._queued.clear()
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 			ok = check(encounters._queued.is_empty(), "Revisiting the same route duplicated a pack") and ok

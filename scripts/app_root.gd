@@ -567,6 +567,7 @@ func _on_transition_requested(stage_id: String, transition: int) -> void:
 		await world.prepare_stage_intro()
 		if not is_instance_valid(world) or current_space != world or _active_transition != transition:
 			return
+	if stage_id in ["stage_2", "stage_3"]:
 		await world.warm_stage_materials()
 		if not is_instance_valid(world) or current_space != world or _active_transition != transition:
 			return
