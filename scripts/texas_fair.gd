@@ -319,42 +319,20 @@ func _build_refuge_doors() -> void:
 			lock.name = "FinalSectorLock"
 			frame.add_child(lock)
 			_box(lock, Vector3(0, 1.52, 0), Vector3(3.58, 3.04, 1.12), Color("#5d443e"))
-		_build_refuge_passage(id, frame.position, wall_color)
+		_build_refuge_approach(id, frame.position)
 
 
-func _build_refuge_passage(sector: int, start: Vector3, stone: Color) -> void:
-	var passage := StaticBody3D.new()
-	passage.name = "CoveredPassage%d" % sector
+func _build_refuge_approach(sector: int, start: Vector3) -> void:
+	var passage := Node3D.new()
+	passage.name = "RefugeApproach%d" % sector
 	_refuge_doors.add_child(passage)
 	var route := PackedVector3Array([start])
 	for point: Vector3 in SECTORS.PASSAGE_POINTS[sector]:
 		route.append(point)
 	_build_passage_deck(passage, route)
-	var roof_color := Color("#5b6667")
-	for section in range(1, route.size()):
-		var finish := route[section]
-		var run := finish - start
-		var length := run.length()
-		var direction := run / length
-		var heading := atan2(direction.x, direction.z)
-		var roof_level := 4.25 + section * .018
-		var awning := _box(passage, (start + finish) * .5 + Vector3.UP * roof_level,
-			Vector3(8.4, .42, length + 1.55), roof_color)
-		awning.rotation.y = heading
-		var fascia := _box(passage, (start + finish) * .5 + Vector3.UP * (roof_level - .23),
-			Vector3(8.0, .15, length + 1.2), stone)
-		fascia.rotation.y = heading
-		var tangent := direction.cross(Vector3.UP)
-		var bays := maxi(1, ceili(length / 8.0))
-		for bay in bays:
-			var center := start.lerp(finish, (float(bay) + .5) / bays)
-			for side in [-1.0, 1.0]:
-				_box(passage, center + tangent * side * 3.92 + Vector3.UP * 2.0,
-					Vector3(.32, 4.0, .32), stone, true)
-		start = finish
 
 
-func _build_passage_deck(passage: StaticBody3D, route: PackedVector3Array) -> void:
+func _build_passage_deck(passage: Node3D, route: PackedVector3Array) -> void:
 	route = route.duplicate()
 	var entry_ramp := route[0].move_toward(route[1], 1.1)
 	var last := route.size() - 1

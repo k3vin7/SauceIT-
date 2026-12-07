@@ -7,6 +7,7 @@ const PANEL_LENGTH := 3.0
 const MAX_PANELS_PER_BATCH := 24
 const MODEL := "res://assets/props/Stage3_GardenFence/Stage3_GardenFence.glb"
 const SECTORS := preload("res://scripts/texas_fair_sectors.gd")
+const BARRICADE := preload("res://scripts/festival_barricade.gd")
 
 # Closed outlines follow the outer playable edge of each loaded scene.
 # Coordinates are XZ in order: entrance/shelter, exhibits, livestock, midway, stadium.
@@ -83,6 +84,7 @@ static func build(parent: Node3D, sector: int) -> void:
 	parent.add_child(boundary)
 	var outline := playable_outline(sector)
 	var mesh := _get_panel_mesh()
+	var rubble_batches := {}
 	for index in outline.size():
 		var start: Vector2 = outline[index]
 		var finish: Vector2 = outline[(index + 1) % outline.size()]
@@ -108,18 +110,72 @@ static func build(parent: Node3D, sector: int) -> void:
 		var panels := maxi(1, roundi(length / PANEL_LENGTH))
 		var spacing := length / panels
 		var panel_basis := Basis(Vector3.UP, angle).scaled_local(Vector3(spacing / PANEL_LENGTH, 1, 1))
-		for first in range(0, panels, MAX_PANELS_PER_BATCH):
-			var batch := MultiMesh.new()
-			batch.transform_format = MultiMesh.TRANSFORM_3D
-			batch.mesh = mesh
-			batch.instance_count = mini(MAX_PANELS_PER_BATCH, panels - first)
-			for index_in_batch in batch.instance_count:
-				var progress := (first + index_in_batch + 0.5) / panels
-				var point := start + direction * progress
-				batch.set_instance_transform(index_in_batch, Transform3D(panel_basis, Vector3(point.x, 0, point.y)))
-			var visible_fence := MultiMeshInstance3D.new()
-			visible_fence.multimesh = batch
-			parent.add_child(visible_fence)
+		var road_cut := _road_cut(sector, start, finish)
+		var first_rubble := panels
+		var after_rubble := panels
+		if road_cut != Vector2.ZERO:
+			var center_distance := start.distance_to(road_cut)
+			first_rubble = clampi(floori((center_distance - 11.0) / spacing), 0, panels)
+			after_rubble = clampi(ceili((center_distance + 11.0) / spacing), 0, panels)
+			var pile_center := start + direction * ((first_rubble + after_rubble) * .5 / panels)
+			var anchor := Transform3D(Basis(Vector3.UP, angle), Vector3(pile_center.x, .08, pile_center.y))
+			for piece in BARRICADE.pile((after_rubble - first_rubble) * spacing, false, index + sector * 29):
+				if not rubble_batches.has(piece.mesh):
+					rubble_batches[piece.mesh] = []
+				rubble_batches[piece.mesh].append(anchor * Transform3D(Basis.from_euler(piece.rotation),
+					piece.position) * piece.visual_transform())
+		_add_fence_panels(parent, mesh, panel_basis, start, direction, panels, 0, first_rubble)
+		_add_fence_panels(parent, mesh, panel_basis, start, direction, panels, after_rubble, panels)
+	_add_rubble_batches(parent, rubble_batches)
+
+
+# The former plaza shortcuts still have pavement. Exchange those fence panels
+# for piled wreckage while following the same continuous actor boundary.
+static func _road_cut(sector: int, start: Vector2, finish: Vector2) -> Vector2:
+	var crossing_z := 0.0
+	if sector == 0 and (start == Vector2(-93, 154) or start == Vector2(76, 86)):
+		crossing_z = 138.0
+	elif sector == 1 and start == Vector2(-54, 151):
+		crossing_z = 139.0
+	elif sector == 3 and start == Vector2(53, 146):
+		crossing_z = 134.0
+	return start.lerp(finish, (crossing_z - start.y) / (finish.y - start.y)) if crossing_z > 0.0 else Vector2.ZERO
+
+
+static func _add_fence_panels(parent: Node3D, mesh: Mesh, panel_basis: Basis, start: Vector2,
+		direction: Vector2, panels: int, start_panel: int, end_panel: int) -> void:
+	for first in range(start_panel, end_panel, MAX_PANELS_PER_BATCH):
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.mesh = mesh
+		batch.instance_count = mini(MAX_PANELS_PER_BATCH, end_panel - first)
+		for index_in_batch in batch.instance_count:
+			var progress := (first + index_in_batch + 0.5) / panels
+			var point := start + direction * progress
+			batch.set_instance_transform(index_in_batch, Transform3D(panel_basis, Vector3(point.x, 0, point.y)))
+		var visible_fence := MultiMeshInstance3D.new()
+		visible_fence.multimesh = batch
+		parent.add_child(visible_fence)
+
+
+static func _add_rubble_batches(parent: Node3D, batches: Dictionary) -> void:
+	if batches.is_empty():
+		return
+	var barricade := Node3D.new()
+	barricade.name = "SurvivorBarricade"
+	parent.add_child(barricade)
+	for mesh: Mesh in batches:
+		var transforms: Array = batches[mesh]
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.mesh = mesh
+		batch.instance_count = transforms.size()
+		for index in transforms.size():
+			batch.set_instance_transform(index, transforms[index])
+		var visual := MultiMeshInstance3D.new()
+		visual.multimesh = batch
+		visual.material_override = BARRICADE.material()
+		barricade.add_child(visual)
 
 
 static func _get_panel_mesh() -> Mesh:

@@ -38,8 +38,9 @@ func _exercise_quests() -> void:
 	for first in range(1, Sectors.NAMES.size()):
 		_check(fair.contains_refuge_player(Sectors.arrival(0, first, 0)),
 			"The shelter-side approach must be inside the building")
-		_check(fair._refuge_doors.has_node("CoveredPassage%d" % first),
-			"The district gate must connect to its covered passage")
+		var approach := fair._refuge_doors.get_node_or_null("RefugeApproach%d" % first)
+		_check(approach != null and approach.get_child_count() == 1,
+			"The district gate must connect to its open paved approach")
 		for second in range(first + 1, Sectors.NAMES.size()):
 			_check(Sectors.door(0, first).distance_to(Sectors.door(0, second)) > 12.0,
 				"District doors share the same entrance bay")
@@ -143,6 +144,11 @@ func _check_garden_fence(world) -> void:
 	var region := fair.active_sector
 	var boundary: StaticBody3D = fair._sector_entries.get_node("GardenFenceBoundary")
 	var outline: Array = GardenFence.OUTLINES[region]
+	var barricade := fair._sector_entries.get_node_or_null("SurvivorBarricade")
+	if region in [0, 1, 3]:
+		_check(barricade != null and barricade.get_child_count() >= 4
+			and barricade.find_children("*", "CollisionObject3D", true, false).is_empty(),
+			"Plaza roadblock should batch wreckage over the existing actor boundary")
 	var space := fair.get_world_3d().direct_space_state
 	var player: MayoPlayer = world._local.player
 	var enemy: MayoEnemy = world._enemies[world._texas_encounters.active_enemies[0]]
