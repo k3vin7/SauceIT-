@@ -3310,6 +3310,8 @@ func set_first_person(enabled: bool) -> void:
 		if is_instance_valid(shooter.weapon):
 			shooter.weapon.visible = shooter == _local and enabled \
 				and (_tutorial == null or _tutorial.has_bottle(shooter.peer_id))
+		if not enabled and is_instance_valid(shooter.first_person_arms):
+			shooter.first_person_arms.hide()
 		var has_character_muzzle := is_instance_valid(shooter.character_muzzle)
 		if shooter == _local:
 			shooter.muzzle = shooter.viewmodel_muzzle if enabled \

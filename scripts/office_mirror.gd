@@ -47,6 +47,7 @@ func _ready() -> void:
 	_camera = Camera3D.new()
 	_camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	_camera.set_cull_mask_value(SURFACE_LAYER, false)
+	_camera.set_cull_mask_value(preload("res://scripts/player_viewmodel_arms.gd").VIEWMODEL_LAYER, false)
 	_reflection.add_child(_camera)
 	_camera.make_current()
 
