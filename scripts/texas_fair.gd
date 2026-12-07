@@ -319,56 +319,6 @@ func _build_refuge_doors() -> void:
 			lock.name = "FinalSectorLock"
 			frame.add_child(lock)
 			_box(lock, Vector3(0, 1.52, 0), Vector3(3.58, 3.04, 1.12), Color("#5d443e"))
-		_build_refuge_approach(id, frame.position)
-
-
-func _build_refuge_approach(sector: int, start: Vector3) -> void:
-	var passage := Node3D.new()
-	passage.name = "RefugeApproach%d" % sector
-	_refuge_doors.add_child(passage)
-	var route := PackedVector3Array([start])
-	for point: Vector3 in SECTORS.PASSAGE_POINTS[sector]:
-		route.append(point)
-	_build_passage_deck(passage, route)
-
-
-func _build_passage_deck(passage: Node3D, route: PackedVector3Array) -> void:
-	route = route.duplicate()
-	var entry_ramp := route[0].move_toward(route[1], 1.1)
-	var last := route.size() - 1
-	var exit_ramp := route[last].move_toward(route[last - 1], 2.2)
-	route.insert(last, exit_ramp)
-	route.insert(1, entry_ramp)
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var edges := PackedVector3Array()
-	for index in route.size():
-		var before := route[maxi(0, index - 1)]
-		var after := route[mini(route.size() - 1, index + 1)]
-		var at := route[index]
-		var incoming := (at - before).normalized() if before != at else (after - at).normalized()
-		var outgoing := (after - at).normalized() if after != at else incoming
-		var across := (incoming + outgoing).normalized().cross(Vector3.UP)
-		var width := 2.75 / across.dot(incoming.cross(Vector3.UP))
-		at.y = .035 if index == 0 or index == route.size() - 1 else SECTORS.PASSAGE_DECK_HEIGHT
-		edges.append(at - across * width)
-		edges.append(at + across * width)
-	for index in route.size() - 1:
-		var a := 2 * index
-		for corner: int in [a, a + 2, a + 1, a + 1, a + 2, a + 3]:
-			surface.set_normal(Vector3.UP)
-			surface.set_color(Color(.78, .64, .52, 2.0 / 255.0))
-			surface.add_vertex(edges[corner])
-	var deck := MeshInstance3D.new()
-	deck.mesh = surface.commit()
-	deck.material_override = _paint["fair_palette"]
-	passage.add_child(deck)
-	var floor_body := StaticBody3D.new()
-	floor_body.add_to_group("mayo_floor")
-	deck.add_child(floor_body)
-	var collider := CollisionShape3D.new()
-	collider.shape = deck.mesh.create_trimesh_shape()
-	floor_body.add_child(collider)
 
 
 func _build_sector_entries() -> void:
