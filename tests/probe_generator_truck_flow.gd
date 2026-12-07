@@ -127,7 +127,12 @@ func run() -> void:
 				break
 		check(hit_lock, "player can enter behind the %s extraction-wall post"
 			% ("left" if side < 0 else "right"))
-	check(arrival.wall_bodies.size() > 64,"reinforced wall is missing its rubble apron")
+	var wreck_meshes := {}
+	for body: RigidBody3D in arrival.wall_bodies:
+		var visual := body.find_child("Wreckage", true, false) as MeshInstance3D
+		if visual != null:
+			wreck_meshes[visual.mesh] = true
+	check(wreck_meshes.size() >= 5, "Truck wall is missing its mix of breakable festival props")
 	for cell in arrival.nav_backup:
 		check(not scene._nav.is_walkable(cell),"bay barricade missing from navigation")
 	check(scene._siren_label.text == "발전기","generator name incorrect")
