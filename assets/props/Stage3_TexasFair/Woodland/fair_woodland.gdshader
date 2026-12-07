@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode unshaded, specular_disabled;
 
-uniform sampler2D fair_sun_depth : filter_nearest, repeat_disable;
+uniform sampler2D fair_sun_depth : filter_linear, repeat_disable;
 varying float tone;
 
 void vertex() {

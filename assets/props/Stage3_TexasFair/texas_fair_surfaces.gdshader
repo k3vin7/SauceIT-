@@ -5,7 +5,8 @@ uniform vec4 woodland_tint : source_color = vec4(0.40, 0.47, 0.31, 1.0);
 uniform bool balloon_breeze = false;
 uniform sampler2D ground_colors : filter_linear, repeat_disable;
 uniform sampler2D ground_weights : filter_linear, repeat_disable;
-uniform sampler2D fair_sun_depth : filter_nearest, repeat_disable;
+uniform sampler2D fair_sun_depth : filter_linear, repeat_disable;
+uniform sampler2D fair_sun_coverage : filter_linear, repeat_disable;
 
 // Matches the one-metre raster baked by export_ground_blend.py.
 const vec2 GROUND_ORIGIN = vec2(-960.0, -672.0);
@@ -238,8 +239,23 @@ void fragment() {
 	vec2 shadow_plan = plan + world_pos.y * vec2(0.367, -0.690);
 	vec2 shadow_uv = (shadow_plan - GROUND_ORIGIN) / GROUND_SIZE;
 	if (all(greaterThanEqual(shadow_uv, vec2(0.0))) && all(lessThan(shadow_uv, vec2(1.0)))) {
-		float caster_height = texture(fair_sun_depth, shadow_uv).r * 102.0;
-		paint *= 1.0 - 0.31 * smoothstep(0.65, 1.35, caster_height - world_pos.y);
+		float coverage = 0.0;
+		if (world_pos.y < 0.60) {
+			coverage = texture(fair_sun_coverage, shadow_uv).r;
+		}
+		if (world_pos.y > 0.22) {
+			// Compare the elevated receiver per sample before blending the shadow.
+			// Rotate the offsets so the fade does not follow the depth map's grid.
+			vec2 across = vec2(0.33, 0.14) / GROUND_SIZE;
+			vec2 along = vec2(-0.14, 0.33) / GROUND_SIZE;
+			vec4 height = vec4(texture(fair_sun_depth, shadow_uv + across).r,
+				texture(fair_sun_depth, shadow_uv - across).r,
+				texture(fair_sun_depth, shadow_uv + along).r,
+				texture(fair_sun_depth, shadow_uv - along).r) * 102.0;
+			float elevated = dot(smoothstep(vec4(0.65), vec4(1.35), height - world_pos.y), vec4(0.25));
+			coverage = mix(coverage, elevated, smoothstep(0.22, 0.60, world_pos.y));
+		}
+		paint *= 1.0 - 0.31 * coverage;
 	}
 	ALBEDO = paint;
 	ROUGHNESS = 1.0;

@@ -11,6 +11,7 @@ const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_su
 const GROUND_COLORS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_color.png")
 const GROUND_WEIGHTS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_weights.png")
 const FAIR_SUN_DEPTH := preload("res://assets/props/Stage3_TexasFair/Sectors/FairSunDepth.png")
+const FAIR_SUN_COVERAGE := preload("res://assets/props/Stage3_TexasFair/Sectors/FairSunCoverage.png")
 const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
 const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
 const FAIR_MEADOW := preload("res://scripts/texas_fair_meadow.gd")
@@ -685,6 +686,7 @@ func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
 			material.set_shader_parameter("ground_colors", GROUND_COLORS)
 			material.set_shader_parameter("ground_weights", GROUND_WEIGHTS)
 			material.set_shader_parameter("fair_sun_depth", FAIR_SUN_DEPTH)
+			material.set_shader_parameter("fair_sun_coverage", FAIR_SUN_COVERAGE)
 			material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
 			_paint[key] = material
 		piece.set_surface_override_material(surface, _paint[key])

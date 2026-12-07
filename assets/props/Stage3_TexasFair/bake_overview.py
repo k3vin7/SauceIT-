@@ -1,8 +1,10 @@
 """Bake the five sector exports into one render-only GLB and a static sun depth map.
 
 Run after export_sectors.py with a Python installation that provides NumPy.
+Use --shadows-only to rebuild the depth map with the existing tree placements.
 """
 
+import argparse
 import os
 import struct
 import zlib
@@ -16,7 +18,11 @@ from export_sectors import ROOT, SHARED_LANDMARKS, Sector, source_scene
 DIRECTORY = os.path.join(ROOT, "Sectors")
 CELL_SIZE = 128.0
 SHADOW_ORIGIN = np.array([-960.0, -672.0])
-SHADOW_SIZE = (1920, 1344)
+SHADOW_EXTENT = (1920, 1344)
+SHADOW_TEXELS_PER_METRE = 4
+SHADOW_SIZE = tuple(length * SHADOW_TEXELS_PER_METRE for length in SHADOW_EXTENT)
+COVERAGE_DOWNSAMPLE = 2
+COVERAGE_SIGMA_METRES = .42
 # XZ projection onto the ground along the Stage 3 sun (-52°, -28°, 0°).
 SUN_PROJECTION = np.array([0.367, -0.690])
 HEIGHT_SCALE = 0.4
@@ -58,7 +64,7 @@ def simplify(points, triangles, step):
     return points[first][welded[selected]], selected
 
 
-def scene_geometry(name, include=None):
+def scene_geometry(name, include=None, *, full_detail=False):
     model, binary = source_scene(os.path.join(DIRECTORY, name + ".glb"))
     for node in model["nodes"]:
         name = node["name"]
@@ -75,6 +81,9 @@ def scene_geometry(name, include=None):
                 continue
             points = world_vertices(node, read_accessor(model, binary, attributes["POSITION"]))
             triangles = read_accessor(model, binary, primitive["indices"]).reshape(-1, 3)
+            if full_detail:
+                yield points[triangles], None
+                continue
             colors = read_accessor(model, binary, attributes["COLOR_0"])[triangles[:, 0]]
             # Keep trunks and tall, narrow support poles. Their crowns and
             # roofs would otherwise appear detached near a sector boundary.
@@ -132,7 +141,8 @@ def add_batch(asset, name, faces, colors):
 
 def bake_depth(depth, faces):
     casters = faces[(faces[:, :, 1].max(axis=1) >= 1.5)]
-    projected = casters[:, :, [0, 2]] + casters[:, :, 1, None] * SUN_PROJECTION - SHADOW_ORIGIN - 0.5
+    projected = casters[:, :, [0, 2]] + casters[:, :, 1, None] * SUN_PROJECTION
+    projected = (projected - SHADOW_ORIGIN) * SHADOW_TEXELS_PER_METRE - 0.5
     width, height = SHADOW_SIZE
     low = np.maximum(np.ceil(projected.min(axis=1)).astype(int), 0)
     high = np.minimum(np.floor(projected.max(axis=1)).astype(int), (width - 1, height - 1))
@@ -145,25 +155,56 @@ def bake_depth(depth, faces):
         x0, z0 = low[index]
         x1, z1 = high[index] + 1
         x = np.arange(x0, x1)[None, :] - a[0]
-        z = np.arange(z0, z1)[:, None] - a[1]
-        u = (x * ac[1] - z * ac[0]) / determinant
-        v = (ab[0] * z - ab[1] * x) / determinant
         y0, y1, y2 = casters[index, :, 1]
-        result = y0 + u * (y1 - y0) + v * (y2 - y0)
-        sample = depth[z0:z1, x0:x1]
-        np.maximum(sample, result, out=sample, where=(u >= 0) & (v >= 0) & (u + v <= 1))
+        # Long roof and stadium triangles can cover millions of texels.
+        for row in range(z0, z1, 64):
+            end = min(row + 64, z1)
+            z = np.arange(row, end)[:, None] - a[1]
+            u = (x * ac[1] - z * ac[0]) / determinant
+            v = (ab[0] * z - ab[1] * x) / determinant
+            result = y0 + u * (y1 - y0) + v * (y2 - y0)
+            sample = depth[row:end, x0:x1]
+            np.maximum(sample, result, out=sample, where=(u >= 0) & (v >= 0) & (u + v <= 1))
 
 
-def write_depth(path, depth):
+def write_gray_png(path, data, value_scale):
     def chunk(tag, payload):
         return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload))
 
-    pixels = np.clip(np.rint(depth / HEIGHT_SCALE), 0, 255).astype(np.uint8)
     with open(path, "wb") as stream:
         stream.write(b"\x89PNG\r\n\x1a\n")
-        stream.write(chunk(b"IHDR", struct.pack(">IIBBBBB", *SHADOW_SIZE, 8, 0, 0, 0, 0)))
-        stream.write(chunk(b"IDAT", zlib.compress(b"".join(b"\0" + row.tobytes() for row in pixels), 9)))
+        height, width = data.shape
+        stream.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)))
+        encoder = zlib.compressobj(9)
+        for row in data:
+            pixels = np.clip(np.rint(row * value_scale), 0, 255).astype(np.uint8)
+            block = encoder.compress(b"\0" + pixels.tobytes())
+            if block:
+                stream.write(chunk(b"IDAT", block))
+        stream.write(chunk(b"IDAT", encoder.flush()))
         stream.write(chunk(b"IEND", b""))
+
+
+def ground_shadow_coverage(depth):
+    """Compare each sub-sample against the ground before filtering the edge."""
+    step = COVERAGE_DOWNSAMPLE
+    coverage = np.zeros((depth.shape[0] // step, depth.shape[1] // step), dtype=np.float32)
+    for z in range(step):
+        for x in range(step):
+            weight = np.clip((depth[z::step, x::step] - .72) / .70, 0, 1)
+            coverage += weight * weight * (3 - 2 * weight) / (step * step)
+    sigma = COVERAGE_SIGMA_METRES * SHADOW_TEXELS_PER_METRE / step
+    radius = int(np.ceil(3 * sigma))
+    offsets = np.arange(-radius, radius + 1)
+    kernel = np.exp(-.5 * (offsets / sigma) ** 2)
+    kernel /= kernel.sum()
+    for axis in (0, 1):
+        grid = np.moveaxis(coverage, axis, 0)
+        padded = np.pad(grid, ((radius, radius), (0, 0)), mode="edge")
+        grid.fill(0)
+        for index, weight in enumerate(kernel):
+            grid += weight * padded[index:index + len(grid)]
+    return coverage
 
 
 def bake_woodland_depth(depth, sites):
@@ -187,27 +228,39 @@ def bake_woodland_depth(depth, sites):
         bake_depth(depth, faces)
 
 
+FESTIVAL_ASSET = os.path.join(ROOT, "MidwayFestival", "Stage3_MidwayFestival")
+WOODLAND_SITES = os.path.join(DIRECTORY, "FairWoodland.tres")
+
+
+def bake_shadows(sites):
+    depth = np.zeros(SHADOW_SIZE[::-1], dtype=np.float32)
+    sources = [("Shared", SHARED_LANDMARKS), (FESTIVAL_ASSET, None)]
+    sources.extend((f"Sector{sector}", None) for sector in range(5))
+    for name, include in sources:
+        for faces, _ in scene_geometry(name, include, full_detail=True):
+            bake_depth(depth, faces)
+        print(f"Sun depth: {os.path.basename(name)}", flush=True)
+    bake_woodland_depth(depth, sites)
+    write_gray_png(os.path.join(DIRECTORY, "FairSunDepth.png"), depth, 1 / HEIGHT_SCALE)
+    coverage = ground_shadow_coverage(depth)
+    write_gray_png(os.path.join(DIRECTORY, "FairSunCoverage.png"), coverage, 255)
+    print(f"Sun depth: {SHADOW_SIZE[0]} × {SHADOW_SIZE[1]}", flush=True)
+    print(f"Ground sun coverage: {coverage.shape[1]} × {coverage.shape[0]}", flush=True)
+
+
 def bake():
     asset = Sector("FairOverview")
     asset.document["materials"].append({"name": "FairOverviewPalette"})
-    depth = np.zeros(SHADOW_SIZE[::-1], dtype=np.float32)
-    for faces, _ in scene_geometry("Shared", SHARED_LANDMARKS):
-        bake_depth(depth, faces)
-    festival_asset = os.path.join(ROOT, "MidwayFestival", "Stage3_MidwayFestival")
-    festival_geometry = list(scene_geometry(festival_asset))
-    for faces, _ in festival_geometry:
-        bake_depth(depth, faces)
+    festival_geometry = list(scene_geometry(FESTIVAL_ASSET))
     roots = []
     for sector in range(5):
         parts = list(scene_geometry(f"Sector{sector}"))
         faces = np.concatenate([part[0] for part in parts])
         colors = np.concatenate([part[1] for part in parts])
-        bake_depth(depth, faces)
         if sector == 3:
             midway_faces = np.concatenate([faces] + [part[0] for part in festival_geometry])
             sites = fill_sites(read_accessor, midway_faces)
-            bake_woodland_depth(depth, sites)
-            write_sites(os.path.join(DIRECTORY, "FairWoodland.tres"), sites)
+            write_sites(WOODLAND_SITES, sites)
         cells = np.floor(faces.mean(axis=1)[:, [0, 2]] / CELL_SIZE).astype(np.int32)
         regions, mapping = np.unique(cells, axis=0, return_inverse=True)
         children = []
@@ -220,8 +273,17 @@ def bake():
         asset.document["nodes"].append({"name": f"District{sector}", "children": children})
         print(f"District {sector}: {len(faces):,} faces in {len(children)} batches", flush=True)
     asset.write(DIRECTORY, roots)
-    write_depth(os.path.join(DIRECTORY, "FairSunDepth.png"), depth)
+    bake_shadows(sites)
 
 
 if __name__ == "__main__":
-    bake()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shadows-only", action="store_true")
+    if parser.parse_args().shadows_only:
+        with open(WOODLAND_SITES, encoding="utf8") as source:
+            values = source.read().split("PackedFloat32Array(", 1)[1].rsplit(")", 1)[0]
+        sites = np.fromstring(values, sep=",").reshape(-1, 6)
+        bake_shadows((x, z, height, yaw, int(variant), planter)
+                     for x, z, height, yaw, variant, planter in sites)
+    else:
+        bake()
