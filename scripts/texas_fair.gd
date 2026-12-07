@@ -506,12 +506,18 @@ func _build_authored_surfaces() -> void:
 		var at := Vector3(vendors[offset], vendors[offset + 1], vendors[offset + 2])
 		var yaw := vendors[offset + 3]
 		var sign_at := Vector3(vendors[offset + 7], vendors[offset + 8], vendors[offset + 9])
+		var facing := global_basis * Vector3.BACK.rotated(Vector3.UP, yaw)
+		var kiosk := sign_at.y - at.y > 2.4
+		var truck := vendors[offset + 4] > 2.1
 		refill_stations.append({
 			"position": to_global(at),
-			"facing": global_basis * Vector3.BACK.rotated(Vector3.UP, yaw),
+			"facing": facing,
 			"service_half_width": vendors[offset + 4],
 			"sauce": int(vendors[offset + 5]),
-			"kiosk": sign_at.y - at.y > 2.4,
+			"kiosk": kiosk,
+			"vendor_type": &"truck" if truck else (&"stall" if kiosk else &"cart"),
+			"spawn_window": to_global(at) - facing * (.20 if truck else .43)
+				+ Vector3.UP * (-.05 if truck else .18),
 		})
 		var sign := _add_sign(menu_names[int(vendors[offset + 6])], to_global(sign_at),
 			vendors[offset + 10], rad_to_deg(yaw))

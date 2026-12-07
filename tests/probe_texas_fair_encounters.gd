@@ -282,9 +282,19 @@ func check_encounter_density(fair, encounters, player: MayoPlayer) -> bool:
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 			if encounters._queued.size() == Encounters.ROUTES[route][1].size():
 				full_packs += 1
+			var vendor_types := {}
 			for order: Dictionary in encounters._queued:
+				var index := int((int(order.kind) - Encounters.FIRST_KIND) / Encounters.KIND_STRIDE) \
+					- 1 - Encounters.vendor_site_base()
+				ok = check(index >= 0 and index < encounters._vendor_spawns.size(),
+					"Route wave did not use a vendor window") and ok
+				if index >= 0 and index < encounters._vendor_spawns.size():
+					vendor_types[encounters._vendor_spawns[index].vendor_type] = true
 				ok = check(not fair.contains_refuge_player(order.at + Vector3.UP),
 					"Route spawn entered the refuge") and ok
+			if route == 0 and i == 1:
+				ok = check(vendor_types.has(&"truck") and vendor_types.has(&"cart") and vendor_types.has(&"stall"),
+					"The food court wave did not use its stalls, trucks and carts") and ok
 			encounters._queued.clear()
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 			ok = check(encounters._queued.is_empty(), "Revisiting the same route duplicated a pack") and ok

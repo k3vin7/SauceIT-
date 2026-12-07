@@ -37,6 +37,8 @@ const STALL_ANCHORS := [
 	Vector2(211, -79), Vector2(313, -108), Vector2(396, -151), Vector2(421, -236),
 ]
 const STADIUM_STALLS := 4
+const VENDOR_ID_LIMIT := 512
+const VENDOR_TYPES := [&"stall", &"cart", &"truck"]
 const STALL_ROSTERS := [
 	[R.PICKLE_CHIP, R.CHURRO, R.COOKIE],
 	[R.BRISKET, R.CORNDOG, R.PICKLE_CHIP, R.CHURRO],
@@ -66,7 +68,7 @@ const OBJECTIVE_ROSTERS := [
 # Route bends and side exits from the level layout. Packs trigger in either
 # direction, including after a district's objective has been reported.
 const ROUTES := [
-	[[Vector2(0, 345), Vector2(0, 290), Vector2(0, 230), Vector2(0, 170)],
+	[[Vector2(0, 352), Vector2(0, 318), Vector2(0, 230), Vector2(0, 170)],
 		[R.CHURRO, R.PICKLE_CHIP, R.CORNDOG, R.COOKIE, R.CHURRO, R.PICKLE_CHIP]],
 	[[Vector2(-105, 143), Vector2(-181, 146), Vector2(-262, 116), Vector2(-333, 107),
 		Vector2(-427, 50), Vector2(-489, -61), Vector2(-535, -93), Vector2(-624, -100)],
@@ -98,6 +100,7 @@ var fair
 var active_enemies: Array[int] = []
 var _sites: Array[Dictionary] = []
 var _stalls: Array[Dictionary] = []
+var _vendor_spawns: Array[Dictionary] = []
 var _stall_ready_at := 0.0
 var _queued: Array[Dictionary] = []
 var _waves: Dictionary = {}
@@ -122,6 +125,7 @@ func build() -> void:
 	add_child(_poofs)
 	_bind_sites()
 	_build_stalls()
+	_build_vendor_spawns()
 	build_standing()
 	refresh_sector()
 
@@ -214,14 +218,21 @@ static func is_fair_kind(kind: int) -> bool:
 	if kind < FIRST_KIND:
 		return false
 	var slot := kind - FIRST_KIND
-	return slot < (SITES.size() + STALL_ANCHORS.size() + 1) * KIND_STRIDE \
+	return slot < (vendor_site_base() + VENDOR_ID_LIMIT + 1) * KIND_STRIDE \
 		and slot % KIND_STRIDE < Enemy.ROSTER.size()
+
+
+static func vendor_site_base() -> int:
+	return SITES.size() + STALL_ANCHORS.size()
 
 
 func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 	var slot := kind - FIRST_KIND
 	var role := slot % KIND_STRIDE
 	var site_index := floori(float(slot) / KIND_STRIDE) - 1
+	var vendor_index := site_index - vendor_site_base()
+	if vendor_index >= _vendor_spawns.size():
+		return null
 	var key: String = Enemy.ROSTER[role][0]
 	if _models.is_empty():
 		var packed := load(MODEL_PATH) as PackedScene
@@ -249,6 +260,9 @@ func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 	enemy.name = "Fair_%s_%d" % [key, world._enemies.size()]
 	enemy.role = role
 	enemy.set_meta(&"fair_sector", fair.active_sector)
+	if vendor_index >= 0:
+		enemy.set_meta(&"fair_sector", _vendor_spawns[vendor_index].sector)
+		enemy.set_meta(&"fair_spawn_vendor", vendor_index)
 	enemy.home = at
 	enemy.encounters = self
 	enemy.authority = world._is_authority()
@@ -267,23 +281,24 @@ func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 	if role == R.GRILLER:
 		_boss = enemy
 		enemy.defeated.connect(_unlock_extraction)
-	if site_index >= SITES.size():
+	if vendor_index >= 0:
+		if world._stage_input_enabled and _active_sector(_vendor_spawns[vendor_index].sector):
+			var vendor := _vendor_spawns[vendor_index]
+			enemy.emerge(vendor.spawn_window, .46, .62)
+	elif site_index >= SITES.size():
 		var stall_index := site_index - SITES.size()
 		if stall_index < _stalls.size() and not _stalls[stall_index].is_empty():
 			_emerge_from_stall(enemy, _stalls[stall_index])
 	elif site_index >= 0 and not _sites[site_index].is_empty():
 		var site := _sites[site_index]
-		var first_open: bool = not site.opened
 		_open_site(site_index)
-		if first_open and world._stage_input_enabled:
+		if world._stage_input_enabled:
 			var launch: Vector3 = site.inside
 			launch.y = float(site.pivot.y) + 0.34
 			_poof(launch)
 			# Peers see the same short visual leap. The body starts at the
 			# clear exit so its collider never gets trapped inside the prop.
 			enemy.emerge(launch)
-	else:
-		_poof(at + Vector3.UP * .24)
 	return enemy
 
 
@@ -468,7 +483,7 @@ func _advance_sites(targets: Array, capacity: int) -> void:
 			var side: Vector3 = site.axis * (6.0 if follower % 2 == 0 else -6.0)
 			var other := _clear_spawn(exit + side, player.global_position, followers[follower])
 			if other != Vector3.INF:
-				_queue_spawn(followers[follower], other, 1.1 + follower * .73)
+				_queue_spawn(followers[follower], other, 1.1 + follower * .73, index)
 		break
 
 
@@ -483,22 +498,20 @@ func _advance_objectives(targets: Array, capacity: int) -> void:
 		var player := _near_player(targets, objective, 27.0 if mission < 3 else 52.0)
 		if player == null:
 			continue
-		var leader := _clear_spawn(objective, player.global_position, roster[0], 12.0)
-		if leader == Vector3.INF:
+		if not _queue_vendor_pack(objective, player, roster, mission + 1, .48):
 			continue
 		_waves[mission] = true
-		_emit(WARN, leader, Vector3.ZERO, OPEN_TIME)
-		_queue_spawn(roster[0], leader, OPEN_TIME)
-		for i in range(1, roster.size()):
-			var seed := objective + Vector3(8.0 * sin(i * 2.4), 0, 8.0 * cos(i * 2.4))
-			var spot := _clear_spawn(seed, player.global_position, roster[i], 7.0)
-			if spot == Vector3.INF:
-				spot = _clear_spawn(objective, player.global_position, roster[i], 20.0)
-			if spot != Vector3.INF:
-				var delay := .8 + i * .48
-				_emit(WARN, spot, Vector3.ZERO, delay)
-				_queue_spawn(roster[i], spot, delay)
 		break
+
+
+func _build_vendor_spawns() -> void:
+	for vendor: Dictionary in fair.refill_stations:
+		if not vendor.has("spawn_window"):
+			continue
+		var source := vendor.duplicate()
+		source.sector = fair.SECTORS.at_position(fair.to_local(vendor.position))
+		_vendor_spawns.append(source)
+	assert(_vendor_spawns.size() <= VENDOR_ID_LIMIT, "Too many Texas Fair vendors for spawn IDs")
 
 
 func _build_stalls() -> void:
@@ -668,7 +681,7 @@ func _advance_route_packs(targets: Array, capacity: int) -> void:
 				continue
 			var at: Vector3 = fair.to_global(Vector3(anchors[i].x, .05, anchors[i].y))
 			var player := _near_player(targets, at, ROUTE_REACH)
-			if player != null and _queue_pack(at, player, roster, i * 2.4):
+			if player != null and _queue_vendor_pack(at, player, roster, route, .33):
 				_route_packs[key] = true
 				return
 
@@ -690,22 +703,51 @@ func _advance_return_pack(targets: Array, capacity: int) -> void:
 		if at.distance_squared_to(hub) >= objective.distance_squared_to(hub):
 			continue
 		var toward_hub := (hub - at).slide(Vector3.UP).normalized()
-		if _queue_pack(at + toward_hub * 11.0, player, roster, 0.8):
+		if _queue_vendor_pack(at + toward_hub * 11.0, player, roster, mission + 1, .33):
 			_return_packs[mission] = true
 			return
 
 
-func _queue_pack(center: Vector3, player: MayoPlayer, roster: Array, angle: float) -> bool:
-	var queued_before := _queued.size()
-	for i in roster.size():
-		var offset := Vector3.FORWARD.rotated(Vector3.UP, angle + i * 2.4) * (5.0 + i * 1.55)
-		var at := _clear_spawn(center + offset, player.global_position, roster[i], 5.0, 8.0)
-		if at == Vector3.INF:
+func _queue_vendor_pack(center: Vector3, player: MayoPlayer, roster: Array, sector: int, interval: float) -> bool:
+	var candidates: Array[Vector2] = []
+	for index in _vendor_spawns.size():
+		var source := _vendor_spawns[index]
+		if source.sector != sector or fair.contains_refuge_player(source.position):
 			continue
-		var delay := .6 + i * .33
-		_emit(WARN, at, Vector3.ZERO, delay)
-		_queue_spawn(roster[i], at, delay)
-	return _queued.size() > queued_before
+		var distance: float = center.distance_squared_to(source.position)
+		candidates.append(Vector2(distance, index))
+	candidates.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x or (a.x == b.x and a.y < b.y))
+	var warned: Dictionary[int, bool] = {}
+	for i in roster.size():
+		var delay := OPEN_TIME + i * interval
+		var nearby := mini(candidates.size(), 8)
+		var order := range(nearby)
+		var preferred: StringName = VENDOR_TYPES[i % VENDOR_TYPES.size()]
+		for candidate in nearby:
+			if candidates[candidate].x > 32.0 ** 2:
+				break
+			if _vendor_spawns[int(candidates[candidate].y)].vendor_type == preferred:
+				order.remove_at(candidate)
+				order.push_front(candidate)
+				break
+		for candidate: int in order:
+			var index := int(candidates[candidate].y)
+			var source := _vendor_spawns[index]
+			var facing: Vector3 = source.facing
+			var lateral := float(posmod(i, 3) - 1) * 2.6
+			var seed: Vector3 = source.position + facing * (4.6 + float(i / 3) * 1.6) \
+				+ facing.cross(Vector3.UP) * lateral
+			var at := _clear_spawn(seed, player.global_position, roster[i], 2.8, 5.0)
+			if not at.is_finite():
+				continue
+			if not warned.has(index):
+				_emit(STALL_RATTLE, source.spawn_window, facing, delay)
+				warned[index] = true
+			_queue_spawn(roster[i], at, delay, vendor_site_base() + index)
+			break
+		if i == 0 and warned.is_empty():
+			return false
+	return not warned.is_empty()
 
 
 func _near_player(targets: Array, at: Vector3, reach: float) -> MayoPlayer:
