@@ -84,7 +84,6 @@ static func build(parent: Node3D, sector: int) -> void:
 	parent.add_child(boundary)
 	var outline := playable_outline(sector)
 	var mesh := _get_panel_mesh()
-	var rubble_batches := {}
 	for index in outline.size():
 		var start: Vector2 = outline[index]
 		var finish: Vector2 = outline[(index + 1) % outline.size()]
@@ -117,16 +116,36 @@ static func build(parent: Node3D, sector: int) -> void:
 			var center_distance := start.distance_to(road_cut)
 			first_rubble = clampi(floori((center_distance - 11.0) / spacing), 0, panels)
 			after_rubble = clampi(ceili((center_distance + 11.0) / spacing), 0, panels)
-			var pile_center := start + direction * ((first_rubble + after_rubble) * .5 / panels)
-			var anchor := Transform3D(Basis(Vector3.UP, angle), Vector3(pile_center.x, .08, pile_center.y))
-			for piece in BARRICADE.pile((after_rubble - first_rubble) * spacing, false, index + sector * 29):
-				if not rubble_batches.has(piece.mesh):
-					rubble_batches[piece.mesh] = []
-				rubble_batches[piece.mesh].append(anchor * Transform3D(Basis.from_euler(piece.rotation),
-					piece.position) * piece.visual_transform())
 		_add_fence_panels(parent, mesh, panel_basis, start, direction, panels, 0, first_rubble)
 		_add_fence_panels(parent, mesh, panel_basis, start, direction, panels, after_rubble, panels)
-	_add_rubble_batches(parent, rubble_batches)
+	_add_rubble_batches(parent, rubble_placements(sector))
+
+
+static func rubble_placements(sector: int) -> Dictionary:
+	var batches := {}
+	var outline := playable_outline(sector)
+	for index in outline.size():
+		var start := outline[index]
+		var finish := outline[(index + 1) % outline.size()]
+		var cut := _road_cut(sector, start, finish)
+		if cut == Vector2.ZERO:
+			continue
+		var direction := finish - start
+		var length := direction.length()
+		var panels := maxi(1, roundi(length / PANEL_LENGTH))
+		var spacing := length / panels
+		var center := start.distance_to(cut)
+		var first := clampi(floori((center - 11.0) / spacing), 0, panels)
+		var after := clampi(ceili((center + 11.0) / spacing), 0, panels)
+		var at := start + direction * ((first + after) * .5 / panels)
+		var heading := atan2(-direction.y, direction.x)
+		var anchor := Transform3D(Basis(Vector3.UP, heading), Vector3(at.x, .08, at.y))
+		for piece in BARRICADE.pile((after - first) * spacing, false, index + sector * 29):
+			if not batches.has(piece.mesh):
+				batches[piece.mesh] = []
+			batches[piece.mesh].append(anchor * Transform3D(Basis.from_euler(piece.rotation),
+				piece.position) * piece.visual_transform())
+	return batches
 
 
 # The former plaza shortcuts still have pavement. Exchange those fence panels

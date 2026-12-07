@@ -164,6 +164,7 @@ func build() -> void:
 	_build_gate()
 	if stream_sectors:
 		_build_refuge_doors()
+		_build_barricade_paint()
 		_activate_sector()
 	else:
 		_build_boundary()
@@ -476,6 +477,28 @@ func _add_paint_target(parent: Node3D, at: Vector3, dimensions: Vector3, yaw: fl
 	target.position = at
 	target.rotation.y = yaw
 	_register_paint_target(parent, target, solid)
+
+
+func _build_barricade_paint() -> void:
+	var root := Node3D.new()
+	root.name = "BarricadePaint"
+	add_child(root)
+	# Keep the wall indices fixed across district transitions and reconnects.
+	for sector in SECTORS.NAMES.size():
+		var batches := GARDEN_FENCE.rubble_placements(sector)
+		for mesh: Mesh in batches:
+			var faces := mesh.get_faces()
+			for pose: Transform3D in batches[mesh]:
+				var target := FAIR_PAINT_MESH.new()
+				target.position = pose * mesh.get_aabb().get_center()
+				var bounds := AABB()
+				for point in faces:
+					var local := pose * point - target.position
+					target.triangles.append(local)
+					bounds = bounds.expand(local)
+				target.size = (bounds.position.abs().max(bounds.end.abs()) * 2.0).max(Vector3.ONE * .05) + Vector3.ONE * .002
+				_register_paint_target(root, target, false)
+				target.set_meta(&"fair_sector", sector)
 
 
 func _register_paint_target(parent: Node3D, target: ContaminableObject, solid: bool) -> void:
