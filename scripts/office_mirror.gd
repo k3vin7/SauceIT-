@@ -10,6 +10,15 @@ const RENDER_WIDTH_STEP := 288
 const IDLE_REFRESH := 1.0 / 30.0
 const SIZE_REFRESH := 0.10
 const EYE_STEP_SQUARED := 0.018 * 0.018
+## The glass is sampled on this grid; the reflection renders only while the eye
+## has a clear line to at least one sample. Without it the whole building was
+## drawn a second time for anyone facing the mirror through a wall (the hub and
+## the office's hall side, 2026-12-07).
+const SIGHT_COLUMNS := 5
+const SIGHT_ROWS := 3
+## The room's solid boxes.
+const SIGHT_MASK := 1
+const SIGHT_LIFT := 0.03
 
 var _reflection: SubViewport
 var _camera: Camera3D
@@ -18,14 +27,16 @@ var _visible_last_frame := false
 var _last_rendered_eye := Vector3.INF
 var _refresh_left := 0.0
 var _size_left := 0.0
+var _in_sight := false
 
 
 func _ready() -> void:
-	if DisplayServer.get_name() == "headless":
-		set_process(false)
-		return
 	var quad := mesh as QuadMesh
 	_half_size = quad.size * 0.5
+	if DisplayServer.get_name() == "headless":
+		set_process(false)
+		set_physics_process(false)
+		return
 	layers = 1 << (SURFACE_LAYER - 1)
 	_reflection = SubViewport.new()
 	# Keep the render target at the glass's aspect ratio.
@@ -50,6 +61,32 @@ func _ready() -> void:
 	material_override = glass
 
 
+func _physics_process(_delta: float) -> void:
+	var viewer := get_viewport().get_camera_3d()
+	_in_sight = viewer != null and sees_glass_from(viewer.get_camera_transform().origin)
+
+
+## Whether an eye at `eye` is in front of the glass, in range, and not walled off
+## from all of it. Rays go to a grid of points just off the glass.
+func sees_glass_from(eye: Vector3) -> bool:
+	var centre := global_position
+	var frame := global_basis.orthonormalized()
+	var relative := eye - centre
+	if relative.dot(frame.z) < 0.05 or relative.length_squared() > MAX_DISTANCE * MAX_DISTANCE:
+		return false
+	var space := get_world_3d().direct_space_state
+	for column in SIGHT_COLUMNS:
+		for row in SIGHT_ROWS:
+			var across := (float(column) / float(SIGHT_COLUMNS - 1) - 0.5) * 1.92
+			var up := (float(row) / float(SIGHT_ROWS - 1) - 0.5) * 1.92
+			var point := centre + frame.x * _half_size.x * across + frame.y * _half_size.y * up \
+				+ frame.z * SIGHT_LIFT
+			var query := PhysicsRayQueryParameters3D.create(eye, point, SIGHT_MASK)
+			if space.intersect_ray(query).is_empty():
+				return true
+	return false
+
+
 func _process(delta: float) -> void:
 	var viewer := get_viewport().get_camera_3d()
 	var centre := global_position
@@ -58,7 +95,8 @@ func _process(delta: float) -> void:
 	var eye := viewer.get_camera_transform().origin if viewer != null else centre
 	var relative := eye - centre
 	var depth := relative.dot(normal)
-	if viewer == null or depth < 0.05 or relative.length_squared() > MAX_DISTANCE * MAX_DISTANCE:
+	if viewer == null or depth < 0.05 or relative.length_squared() > MAX_DISTANCE * MAX_DISTANCE \
+			or not _in_sight:
 		_stop_reflection()
 		return
 	var radius := _half_size.length()

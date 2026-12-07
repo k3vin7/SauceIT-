@@ -858,6 +858,10 @@ func _target() -> int:
 const RANGE_SCENE_PATH := "res://office_range.tscn"
 ## 눈높이(몸 가운데에서)와 시야각. 스테이지의 것과 같아야 문턱에서 화면이 튀지 않는다.
 const RANGE_EYE_ABOVE_CENTRE := 1.04
+## 연습장의 눈이 그리는 거리. 건물의 대각선은 68 m다. 그 월드에는 스테이지의 것(소방차, 압착왕 입구,
+## 발전기, 광장 표지)이 300 m 밖에 서 있어서, 기본 거리(4 km)로는 그쪽을 볼 때마다 벽 너머의 그것들을
+## 177번 더 그렸다(2026-12-07).
+const RANGE_VIEW_FAR := 100.0
 
 
 func in_range() -> bool:
@@ -1007,6 +1011,7 @@ func _enter_range(body: CharacterBody3D) -> void:
 	var eye := _range_world.get("_camera") as Camera3D
 	if eye != null:
 		eye.set_cull_mask_value(OfficeMirror.AVATAR_LAYER, false)
+		eye.far = RANGE_VIEW_FAR
 	_show_office_body(_local_id(), false)
 	_follow_range(body, body.position)
 	# 내가 들어오기 전에 묻은 소스를 방장에게 받는다.
