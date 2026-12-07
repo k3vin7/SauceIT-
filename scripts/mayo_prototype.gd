@@ -3206,8 +3206,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			# **E at a supply point takes its bottle.** Each one hands out a
 			# single sauce, so there is nothing to choose and no second key:
-			# this replaced Shift+1..3. A bottle that is already full of it
-			# leaves the key to whatever else is in reach.
+			# this replaced Shift+1..3. An unneeded refill leaves the key
+			# to whatever else is in reach.
 			if _wants_station_refill():
 				_request_refill(STATION_SAUCE_HERE)
 				get_viewport().set_input_as_handled()
@@ -10448,13 +10448,14 @@ func local_station_sauce() -> int:
 	return -1 if _local == null else station_sauce_for(_local.player)
 
 
-## Whether E should be a refill: at a station, and not already holding a full
-## bottle of what it hands out.
+## Whether E should refill the bottle or restore missing health at a fair stall.
 func _wants_station_refill() -> bool:
 	var sauce := local_station_sauce()
 	if sauce < 0 or not can_select_refill_sauce(sauce):
 		return false
-	return _local.sauce < 0.999 or _local.sauce_kind != STATION_SAUCES[sauce]
+	return _local.sauce < 0.999 or _local.sauce_kind != STATION_SAUCES[sauce] \
+		or (map_kind == MapKind.TEXAS_FAIR and _local.player.state == MayoPlayer.State.NORMAL
+			and _local.player.health < _local.player.max_health)
 
 
 ## E takes the station's bottle. The server checks the stall's reach, and it
@@ -10504,6 +10505,8 @@ func refill_for(peer_id: int, sauce: int) -> bool:
 			return false
 		_consume_tomatina_supply_drop(source)
 	apply_refill(peer_id, sauce)
+	if map_kind == MapKind.TEXAS_FAIR and shooter.player.state == MayoPlayer.State.NORMAL:
+		shooter.player.heal_to_full()
 	# The tutorial counts this one. Read off the top-up the game already did
 	# rather than from a request a client made, so a client cannot declare itself
 	# supplied -- and a full bottle still counts, because standing at the machine
@@ -14314,9 +14317,12 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 	else:
 		# The refuge supply can be used again. Concessions are shared loot.
 		var sauce := int([2, 0, 1, 0][target - 3])
-		if shooter.sauce >= 0.999 and shooter.sauce_kind == STATION_SAUCES[sauce]:
+		var heal_at_refuge := target == TexasFair.HUB_SUPPLY and shooter.player.health < shooter.player.max_health
+		if not heal_at_refuge and shooter.sauce >= 0.999 and shooter.sauce_kind == STATION_SAUCES[sauce]:
 			return
 		apply_refill(peer, sauce)
+		if target == TexasFair.HUB_SUPPLY:
+			shooter.player.heal_to_full()
 		if _net.is_online():
 			_net.broadcast_refill(peer, sauce)
 		if target < TexasFair.HUB_SUPPLY:

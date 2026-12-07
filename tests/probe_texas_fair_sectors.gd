@@ -515,6 +515,25 @@ func _check_debug_player(world) -> void:
 	shooter.sauce = sauce
 
 
+func _check_station_healing(guest_id: int, guest: MayoPlayer) -> void:
+	var previous := guest.global_position
+	var shooter = server_world._shooters[guest_id]
+	var station: Dictionary = server_world._refill_stations[0]
+	guest.global_position = station.position + station.facing * 1.2
+	shooter.sauce = 1.0
+	shooter.sauce_kind = server_world.STATION_SAUCES[station.sauce]
+	var client_player: MayoPlayer = client_world._local.player
+	for fraction in [.35, .62]:
+		guest.health = guest.max_health * fraction
+		_check(await _until(func(): return client_player.health < client_player.max_health, 120),
+			"Guest did not receive the damaged health state")
+		client_world._net.request_refill(-1)
+		_check(await _until(func(): return guest.health == guest.max_health \
+			and client_player.health == client_player.max_health, 180),
+			"Fair stall did not restore the guest's health with a full bottle")
+	guest.global_position = previous
+
+
 func _exercise_network() -> void:
 	server_world = _make_world("ServerView", "World")
 	client_world = _make_world("ClientView", "World")
@@ -577,6 +596,7 @@ func _exercise_network() -> void:
 		client_world._texas_fair.active_sector, client_world._fair_pending_sector])
 	if not arrived:
 		return
+	await _check_station_healing(guest_id, guest)
 	for id in server_world._shooters:
 		var player: MayoPlayer = server_world._shooters[id].player
 		player.global_position = Sectors.arrival(2, 0, int(id != 1))
