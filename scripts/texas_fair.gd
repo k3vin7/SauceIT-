@@ -4,6 +4,7 @@ const ART_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair.glb"
 const DRESSING_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Dressing.glb"
 const SIDE_SPACES_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_SideSpaces.glb"
 const AFTERMATH_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Aftermath.glb"
+const MIDWAY_FESTIVAL_PATH := "res://assets/props/Stage3_TexasFair/MidwayFestival/Stage3_MidwayFestival.glb"
 const PAINT_DATA_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_paint.tres"
 const FAIR_PAINT_MESH := preload("res://scripts/texas_fair_paint_mesh.gd")
 const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
@@ -67,6 +68,7 @@ var _art_resources: Dictionary[String, PackedScene] = {}
 var staged_loading := false
 var stream_sectors := false
 var active_sector := 0
+var _midway_festival_details: Node3D
 var guest_slots := 0
 var _sector_art: Node3D
 var _overview_districts: Array[Node3D] = []
@@ -135,6 +137,7 @@ func build() -> void:
 		if staged_loading and index > 0 and index % LOAD_BATCH_SIZE == 0:
 			await get_tree().process_frame
 		_setup_mesh(pieces[index] as MeshInstance3D, aftermath)
+	_build_midway_festival()
 	if stream_sectors:
 		_attach_overview(_art_scene(OVERVIEW_PATH))
 	_art_resources.clear()
@@ -210,6 +213,20 @@ func _attach_sector(packed: PackedScene) -> void:
 	art.add_child(_sector_art)
 
 
+func _build_midway_festival() -> void:
+	var festival := _art_scene(MIDWAY_FESTIVAL_PATH).instantiate() as Node3D
+	festival.name = "MidwayFestival"
+	art.add_child(festival)
+	_midway_festival_details = Node3D.new()
+	_midway_festival_details.name = "LocalDressing"
+	festival.add_child(_midway_festival_details)
+	for piece: MeshInstance3D in festival.find_children("*", "MeshInstance3D", true, false):
+		# The two ride silhouettes can still be seen from the surrounding districts.
+		if piece.name not in [&"MidwayRideSwing", &"MidwayRideShip"]:
+			piece.reparent(_midway_festival_details, false)
+		_setup_mesh(piece)
+
+
 func _attach_overview(packed: PackedScene) -> void:
 	var overview := packed.instantiate() as Node3D
 	overview.name = "FairOverview"
@@ -258,6 +275,7 @@ func _build_livestock() -> void:
 
 
 func _activate_sector() -> void:
+	_set_scene_piece_active(_midway_festival_details, active_sector == 3)
 	for sector in _overview_districts.size():
 		_overview_districts[sector].visible = sector != active_sector
 	for target in paint_targets:
@@ -608,7 +626,8 @@ func _paint_tile(region: Rect2, origin: Vector3, faces: PackedVector3Array,
 
 
 func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
-	var balloon_breeze := piece.name.begins_with("EntranceBalloons")
+	var balloon_breeze := piece.name.begins_with("EntranceBalloons") \
+		or piece.name.begins_with("MidwayFloatingBalloons")
 	var grass_blades := piece.name.begins_with("GrassBlades_")
 	var compact_grass := piece.name.begins_with("GrassBlades_EntranceUnderstory")
 	if aftermath or grass_blades:
