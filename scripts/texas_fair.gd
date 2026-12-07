@@ -15,6 +15,7 @@ const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_gras
 const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
 const FAIR_MEADOW := preload("res://scripts/texas_fair_meadow.gd")
 const FAIR_WOODLAND := preload("res://scripts/texas_fair_woodland.gd")
+const FAIR_REFUGE := preload("res://scripts/texas_fair_refuge.gd")
 const MEADOW_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_meadow.tres"
 const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
 const MISSION_ROUTES := preload("res://scripts/texas_fair_routes.gd")
@@ -71,6 +72,7 @@ var stream_sectors := false
 var active_sector := 0
 var _midway_festival_details: Node3D
 var _woodland: Node3D
+var _refuge_interior: Node3D
 var guest_slots := 0
 var _sector_art: Node3D
 var _overview_districts: Array[Node3D] = []
@@ -171,6 +173,10 @@ func build() -> void:
 	_add_sign("LIVESTOCK", _marker("LivestockSign").global_position, 0.78)
 	_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0)
 	_build_gate()
+	_refuge_interior = FAIR_REFUGE.new()
+	_refuge_interior.name = "CentralRefugeInterior"
+	add_child(_refuge_interior)
+	_refuge_interior.build(self)
 	if stream_sectors:
 		_build_refuge_doors()
 		_build_barricade_paint()
@@ -288,6 +294,7 @@ func _build_livestock() -> void:
 func _activate_sector() -> void:
 	_set_scene_piece_active(_midway_festival_details, active_sector == 3)
 	_woodland.set_midway_active(active_sector == 3)
+	_set_scene_piece_active(_refuge_interior, active_sector == 0)
 	for sector in _overview_districts.size():
 		_overview_districts[sector].visible = sector != active_sector
 	for target in paint_targets:
@@ -796,7 +803,10 @@ func target_available(index: int) -> bool:
 func update_prompt(at: Vector3, enabled: bool, co_op := false, confirmed := false) -> void:
 	var index := near_target(at) if enabled else -1
 	var door := sector_door_near(at) if enabled and index < 0 else -1
-	_prompt.visible = index >= 0 or door >= 0
+	var shop := enabled and refuge_shop_in_reach(at)
+	var survivor := refuge_survivor_near(at) if enabled and index < 0 and not shop else -1
+	_prompt.visible = index >= 0 or door >= 0 or shop \
+		or (survivor >= 0 and not _refuge_interior.is_talking_to(survivor))
 	if door >= 0:
 		if door == 4 and missions != ALL_MISSIONS:
 			_prompt.text = "잠김 · 1~3구역 완료 보고 필요"
@@ -807,6 +817,9 @@ func update_prompt(at: Vector3, enabled: bool, co_op := false, confirmed := fals
 		else:
 			_prompt.text = "[E]  " + SECTORS.NAMES[door]
 		_prompt.global_position = SECTORS.door(active_sector, door) + Vector3.UP * 2.0
+	elif shop:
+		_prompt.text = "[E]  소스 파츠 바꾸기"
+		_prompt.global_position = to_global(FAIR_REFUGE.SHOP_FRONT + Vector3.UP * .92)
 	elif index >= 0:
 		_prompt.text = "[E]  %s" % TARGETS[index][1]
 		if index == HUB_SUPPLY and pending_mission >= 0:
@@ -814,6 +827,25 @@ func update_prompt(at: Vector3, enabled: bool, co_op := false, confirmed := fals
 		elif index == EXTRACTION and not extraction_guard_down:
 			_prompt.text = "하프타임 그릴러를 먼저 쓰러뜨리세요"
 		_prompt.global_position = points[index] + Vector3.UP * 0.85
+	elif survivor >= 0:
+		_prompt.text = "[E]  대화 · %s" % FAIR_REFUGE.PEOPLE[survivor][0]
+		_prompt.global_position = to_global(FAIR_REFUGE.PEOPLE[survivor][3] + Vector3.UP * 2.65)
+
+
+func refuge_shop_in_reach(at: Vector3) -> bool:
+	if active_sector != 0 or not contains_refuge_player(at):
+		return false
+	return to_local(at).distance_squared_to(FAIR_REFUGE.SHOP_FRONT) <= FAIR_REFUGE.SHOP_REACH ** 2
+
+
+func refuge_survivor_near(at: Vector3) -> int:
+	if active_sector != 0 or not contains_refuge_player(at):
+		return -1
+	return _refuge_interior.nearby_survivor(to_local(at))
+
+
+func talk_to_refuge_survivor(index: int) -> void:
+	_refuge_interior.talk(index)
 
 
 func contains_refuge_player(at: Vector3) -> bool:

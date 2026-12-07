@@ -3132,6 +3132,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				_net.request_context_action("fair_sector", sector_target)
 			get_viewport().set_input_as_handled()
 			return
+		if _try_open_refuge_shop():
+			get_viewport().set_input_as_handled()
+			return
 		if _wants_station_refill():
 			_request_refill(STATION_SAUCE_HERE)
 			get_viewport().set_input_as_handled()
@@ -3149,6 +3152,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_start_local_loot_hold(body)
 			get_viewport().set_input_as_handled()
 			return
+		if _local.player.state == MayoPlayer.State.NORMAL:
+			var survivor := _texas_fair.refuge_survivor_near(_local.player.global_position)
+			if survivor >= 0:
+				_texas_fair.talk_to_refuge_survivor(survivor)
+				get_viewport().set_input_as_handled()
+				return
 	if interact and map_kind == MapKind.TOMATINA and _local.player.state == MayoPlayer.State.DEAD:
 		_request_tomato_action(7)
 		return
@@ -3991,7 +4000,7 @@ func _build_crosshair() -> void:
 		_refuge_status_label = UI.eyebrow("", UI.GOLD)
 		_refuge_status_label.hide()
 		objective_content.add_child(_refuge_status_label)
-		if map_kind == MapKind.TOMATINA:
+		if map_kind in [MapKind.TOMATINA, MapKind.TEXAS_FAIR]:
 			_build_refuge_shop_panel()
 
 
@@ -4057,6 +4066,10 @@ func _build_refuge_shop_panel() -> void:
 
 
 func _refuge_shop_in_reach(at: Vector3) -> int:
+	if is_instance_valid(_texas_fair):
+		# One permanent workbench carries the full catalog, with the same
+		# unlock, purchase and equip rules as Tomatina.
+		return 1 if _texas_fair.refuge_shop_in_reach(at) else -1
 	if map_kind != MapKind.TOMATINA or practice_range:
 		return -1
 	var room := TomatinaMap.safe_room_at(StreetMap.cell_at(at))
@@ -4077,7 +4090,8 @@ func _try_open_refuge_shop() -> bool:
 			return false
 	_cancel_local_tomato_charge()
 	_refuge_shop_room = room
-	_refuge_shop_title.text = "%s 상점" % TomatinaMap.safe_room_names()[room]
+	_refuge_shop_title.text = "중앙 대피소 작업대" if is_instance_valid(_texas_fair) \
+		else "%s 상점" % TomatinaMap.safe_room_names()[room]
 	_refresh_refuge_shop()
 	_refuge_shop.show()
 	_local.player.frozen = true

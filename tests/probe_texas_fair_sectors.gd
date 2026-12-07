@@ -3,6 +3,8 @@ extends "res://tests/probe_network.gd"
 const Sectors := preload("res://scripts/texas_fair_sectors.gd")
 const Fair := preload("res://scripts/texas_fair.gd")
 const GardenFence := preload("res://scripts/texas_fair_garden_fence.gd")
+const Refuge := preload("res://scripts/texas_fair_refuge.gd")
+const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
 const APPROACH_LAYOUT := preload("res://assets/props/Stage3_TexasFair/RefugeApproaches.json")
 const SECTOR_PORT := 24805
 const SHARED_LANDMARKS := [&"Refuge", &"Entrance", &"BigTex", &"BigTexPlaza", &"FoodStreetArch"]
@@ -58,6 +60,7 @@ func _exercise_quests() -> void:
 	var player: MayoPlayer = world._local.player
 	player.set_physics_process(false)
 	_check_debug_player(world)
+	_check_refuge_workbench(world, fair, player)
 	player.global_position = Sectors.arrival(0, 4, 0)
 	world.perform_context_action(1, "fair_sector", 4)
 	_check(world._fair_pending_sector < 0 and fair.active_sector == 0, "Cotton Bowl was unlocked too early")
@@ -77,6 +80,9 @@ func _exercise_quests() -> void:
 		_check(fair.art.find_children("FairGuest_*", "MeshInstance3D").size() < fair.guest_slots,
 			"The active scene contains the whole fair")
 		if sector == 1:
+			_check(not fair.get_node("CentralRefugeInterior").visible
+				and world._refuge_shop_in_reach(Refuge.SHOP_FRONT) < 0,
+				"Shelter dressing or workbench was enabled outside the hub")
 			await _walk_onto_west_approach(player)
 			_check(old_art.get_ref() == null, "The previous region scene was not freed")
 			for i in world._victims.bodies.size():
@@ -435,6 +441,53 @@ func _check_overview(fair: Fair) -> void:
 			"District %d has missing or overlapping overview scenery" % sector)
 
 
+func _check_refuge_workbench(world, fair: Fair, player: MayoPlayer) -> void:
+	var original := player.global_position
+	var owned: int = world._local.owned_parts
+	var equipped: int = world._local.sauce_part
+	var coins: int = world._local.coins
+	var interior := fair.get_node("CentralRefugeInterior")
+	_check(interior.find_children("ShelterSurvivor*", "Node3D", false, false).size() == 18,
+		"All shelter survivors should be present in the hub")
+	var rations := interior.get_node("ShelterFurniture/RationStation")
+	var stew := rations.get_node("StewSurface") as MeshInstance3D
+	var steam := rations.get_node("StewSteam") as CPUParticles3D
+	_check(stew.material_override is ShaderMaterial and steam.emitting
+		and rations.has_node("CannedRations") and rations.has_node("ServingTrays"),
+		"The kitchen should have canned supplies and a simmering stockpot")
+	for district in range(1, 5):
+		var arrival := Sectors.arrival(0, district, 0)
+		var crossing := Vector3(arrival.x, arrival.y, 91)
+		var middle := Vector3(0, arrival.y, 91)
+		_check(not player.test_move(Transform3D(Basis.IDENTITY, arrival), crossing - arrival)
+			and not player.test_move(Transform3D(Basis.IDENTITY, crossing), middle - crossing),
+			"Shelter furniture blocked passage toward district %d" % district)
+	_check(not world.buy_or_equip_sauce_part(player.peer_id, Parts.Part.FAN),
+		"Workstation allowed a remote purchase")
+	player.global_position = Refuge.SHOP_FRONT
+	world._local.coins = 16
+	var key := InputEventAction.new()
+	key.action = &"interact"
+	key.pressed = true
+	world._unhandled_input(key)
+	_check(world._refuge_shop.visible and player.frozen, "Shelter interact did not open the parts menu")
+	_check(world.buy_or_equip_sauce_part(player.peer_id, Parts.Part.FAN)
+		and world._local.sauce_part == Parts.Part.FAN and world._local.coins == 11,
+		"Workstation failed to buy and equip a part")
+	_check(world.buy_or_equip_sauce_part(player.peer_id, Parts.Part.STANDARD)
+		and world.buy_or_equip_sauce_part(player.peer_id, Parts.Part.FAN)
+		and world._local.coins == 11, "Re-equipping an owned part charged the party")
+	world._close_refuge_shop()
+	var guest_at: Vector3 = Refuge.PEOPLE[1][3]
+	player.global_position = guest_at + Vector3(0, 1.28, -2.4)
+	world._unhandled_input(key)
+	_check(fair.get_node("CentralRefugeInterior").is_talking_to(1), "Shelter NPC did not respond")
+	world._equip_sauce_part(world._local, equipped)
+	world._local.owned_parts = owned
+	world._local.coins = coins
+	player.global_position = original
+
+
 func _check_debug_player(world) -> void:
 	var net: MayoNet = world._net
 	var shooter = world._local
@@ -479,6 +532,15 @@ func _exercise_network() -> void:
 	var guest: MayoPlayer = server_world._shooters[guest_id].player
 	host.set_physics_process(false)
 	guest.set_physics_process(false)
+	guest.global_position = Refuge.SHOP_FRONT
+	for shooter in server_world._shooters.values():
+		shooter.coins = 20
+	client_world._net.request_sauce_part(Parts.Part.FAN)
+	var equipped := await _until(func(): return client_world._local.sauce_part == Parts.Part.FAN, 480)
+	_check(equipped, "Guest's workbench equipment did not synchronize (host %s, client %s)"
+		% [server_world.sauce_shop_state(), client_world.sauce_shop_state()])
+	_check(server_world._shooters[guest_id].coins == 15 and server_world._shooters[1].coins == 15,
+		"Guest's workbench purchase did not update the shared wallet")
 	var host_at := Sectors.arrival(0, 2, 0)
 	var guest_at := Sectors.arrival(0, 2, 1)
 	host.global_position = host_at
