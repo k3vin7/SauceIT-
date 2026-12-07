@@ -9,6 +9,7 @@ import zlib
 
 import numpy as np
 
+from bake_woodland import fill_sites, write_sites
 from export_sectors import ROOT, SHARED_LANDMARKS, Sector, source_scene
 
 
@@ -165,11 +166,36 @@ def write_depth(path, depth):
         stream.write(chunk(b"IEND", b""))
 
 
+def bake_woodland_depth(depth, sites):
+    path = os.path.join(ROOT, "Woodland", "Stage3_FairWoodland.glb")
+    model, binary = source_scene(path)
+    templates = {}
+    for node in model["nodes"]:
+        name = node["name"]
+        if not name.endswith("LOD1"):
+            continue
+        part = model["meshes"][node["mesh"]]["primitives"][0]
+        vertices = read_accessor(model, binary, part["attributes"]["POSITION"])
+        indices = read_accessor(model, binary, part["indices"]).reshape(-1, 3)
+        templates[int(name[8])] = vertices[indices]
+    for x, z, height, yaw, variant, planter in sites:
+        c, s = np.cos(yaw), np.sin(yaw)
+        basis = np.array(((c, 0, -s), (0, 1, 0), (s, 0, c)), dtype=np.float32)
+        width = 1.0 + .14 * np.sin(yaw * 3)
+        size = (height * width, height, height * width)
+        faces = ((templates[variant] * size) @ basis) + (x, .17 * planter, z)
+        bake_depth(depth, faces)
+
+
 def bake():
     asset = Sector("FairOverview")
     asset.document["materials"].append({"name": "FairOverviewPalette"})
     depth = np.zeros(SHADOW_SIZE[::-1], dtype=np.float32)
     for faces, _ in scene_geometry("Shared", SHARED_LANDMARKS):
+        bake_depth(depth, faces)
+    festival_asset = os.path.join(ROOT, "MidwayFestival", "Stage3_MidwayFestival")
+    festival_geometry = list(scene_geometry(festival_asset))
+    for faces, _ in festival_geometry:
         bake_depth(depth, faces)
     roots = []
     for sector in range(5):
@@ -177,6 +203,11 @@ def bake():
         faces = np.concatenate([part[0] for part in parts])
         colors = np.concatenate([part[1] for part in parts])
         bake_depth(depth, faces)
+        if sector == 3:
+            midway_faces = np.concatenate([faces] + [part[0] for part in festival_geometry])
+            sites = fill_sites(read_accessor, midway_faces)
+            bake_woodland_depth(depth, sites)
+            write_sites(os.path.join(DIRECTORY, "FairWoodland.tres"), sites)
         cells = np.floor(faces.mean(axis=1)[:, [0, 2]] / CELL_SIZE).astype(np.int32)
         regions, mapping = np.unique(cells, axis=0, return_inverse=True)
         children = []

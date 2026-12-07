@@ -30,6 +30,10 @@ def region_at(x, z):
     return 3 if z > 38 else 4
 
 
+def is_park_tree(name):
+    return name.startswith("ParkGround__") and name != "ParkGround__Wide"
+
+
 def source_scene(path):
     with open(path, "rb") as stream:
         magic, version, total, header_size, header_type = struct.unpack("<4sIIII", stream.read(20))
@@ -160,6 +164,8 @@ def export_sectors():
         groups = {index: [] for index in sectors}
         for index in model["scenes"][model["scene"]]["nodes"]:
             node = model["nodes"][index]
+            if is_park_tree(node["name"]):
+                continue
             groups[mesh_region(node, model)].append(index)
             if node["name"].startswith("FairGuest_"):
                 guests.add(int(node["name"].split("_")[1]))

@@ -3,6 +3,7 @@ extends "res://tests/probe_network.gd"
 const Sectors := preload("res://scripts/texas_fair_sectors.gd")
 const Fair := preload("res://scripts/texas_fair.gd")
 const GardenFence := preload("res://scripts/texas_fair_garden_fence.gd")
+const APPROACH_LAYOUT := preload("res://assets/props/Stage3_TexasFair/RefugeApproaches.json")
 const SECTOR_PORT := 24805
 const SHARED_LANDMARKS := [&"Refuge", &"Entrance", &"BigTex", &"BigTexPlaza", &"FoodStreetArch"]
 
@@ -35,12 +36,11 @@ func _exercise_quests() -> void:
 	var fair: Fair = world._texas_fair
 	_check(fair != null and fair.active_sector == 0 and fair._portal_labels.size() == 4,
 		"Expected four exits inside the shelter")
+	var ground := Fair.GROUND_WEIGHTS.get_image()
 	for first in range(1, Sectors.NAMES.size()):
 		_check(fair.contains_refuge_player(Sectors.arrival(0, first, 0)),
 			"The shelter-side approach must be inside the building")
-		var approach := fair._refuge_doors.get_node_or_null("RefugeApproach%d" % first)
-		_check(approach != null and approach.get_child_count() == 1,
-			"The district gate must connect to its open paved approach")
+		_check_approach_bake(ground, first)
 		for second in range(first + 1, Sectors.NAMES.size()):
 			_check(Sectors.door(0, first).distance_to(Sectors.door(0, second)) > 12.0,
 				"District doors share the same entrance bay")
@@ -62,15 +62,22 @@ func _exercise_quests() -> void:
 	world.perform_context_action(1, "fair_sector", 4)
 	_check(world._fair_pending_sector < 0 and fair.active_sector == 0, "Cotton Bowl was unlocked too early")
 	await _check_garden_fence(world)
+	_check_barricade_sauce(world, fair)
+	await _check_barricade_health_bar(world)
+	_check_midway_festival(fair, false)
+	_check_woodland(fair)
 	for sector in range(1, 4):
 		if not await _travel(world, sector):
 			return
 		await _check_garden_fence(world)
+		if sector == 3:
+			_check_midway_festival(fair, true)
 		var mission := sector - 1
 		_check(fair.target_available(mission), "Mission unavailable in sector %d" % sector)
 		_check(fair.art.find_children("FairGuest_*", "MeshInstance3D").size() < fair.guest_slots,
 			"The active scene contains the whole fair")
 		if sector == 1:
+			await _walk_onto_west_approach(player)
 			_check(old_art.get_ref() == null, "The previous region scene was not freed")
 			for i in world._victims.bodies.size():
 				var body: TomatinaVictimCorpse = world._victims.bodies[i]
@@ -112,6 +119,138 @@ func _exercise_quests() -> void:
 			"Cotton Bowl extraction or stadium gate did not inherit the reports")
 		await _travel(world, 0)
 	_check(fair.missions == Fair.ALL_MISSIONS, "Final unlock did not survive the return trip")
+
+
+func _check_barricade_sauce(world, fair: Fair) -> void:
+	var paint := fair.get_node("BarricadePaint")
+	var space := fair.get_world_3d().direct_space_state
+	for z in range(129, 148):
+		var query := PhysicsRayQueryParameters3D.create(Vector3(-82, 1.4, z),
+			Vector3(-100, 1.4, z), world.GAMEPLAY_RAY_MASK)
+		var hit: Dictionary = world.cast_sauce_ray(space, query)
+		var surface := hit.get("collider") as ContaminableObject
+		if not is_instance_valid(surface) or surface.get_parent() != paint:
+			continue
+		var index: int = world._walls.find(surface)
+		var mark := surface.paint_mayo(hit.position, hit.normal, ContaminationGrid.KIND_KETCHUP)
+		_check(index >= 0 and mark.x >= 0 and surface.painted_cell_count() > 0,
+			"Barricade mesh did not receive a synchronized sauce stain")
+		return
+	_check(false, "No plaza rubble intercepted a sauce ray")
+
+
+func _approach_points(sector: int) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for xy: Array in APPROACH_LAYOUT.data.paths[sector - 1]:
+		points.append(Vector3(xy[0], 0, xy[1]))
+	return points
+
+
+func _check_midway_festival(fair: Fair, active: bool) -> void:
+	var festival := fair.art.get_node("MidwayFestival")
+	for ride: String in ["MidwayRideSwing", "MidwayRideShip"]:
+		var model := festival.get_node(ride) as MeshInstance3D
+		_check(model.is_visible_in_tree() and model.mesh.get_surface_count() == 1,
+			"Midway ride should appear from all districts with a single palette surface")
+	var details := festival.get_node("LocalDressing") as Node3D
+	for item: String in ["MidwayFloatingBalloons", "MidwayRidePennants", "MidwayBalloonAftermath"]:
+		var model := details.get_node(item) as MeshInstance3D
+		_check(model.is_visible_in_tree() == active, "Midway dressing was visible in the wrong district")
+	var space := fair.get_world_3d().direct_space_state
+	for ride: Vector2 in [Vector2(544, 182), Vector2(620, 302)]:
+		var top := Vector3(ride.x, 4, ride.y)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(top, top - Vector3.UP * 3.5, 1))
+		var collider := hit.get("collider") as StaticBody3D
+		var hits_ride := is_instance_valid(collider) and details.is_ancestor_of(collider)
+		_check(hits_ride == active, "Midway ride collision was active in the wrong district")
+
+
+func _check_woodland(fair: Fair) -> void:
+	var forest = fair.get_node("FairWoodland")
+	forest.update_lod_at(Vector3(520, 2, 180))
+	var instances := 0
+	var levels := {}
+	var quadrants := [0, 0, 0, 0]
+	var midway_backdrop := 0
+	for tile in forest._tiles:
+		levels[tile.lod] = true
+		instances += tile.view.multimesh.instance_count
+		for pose: Transform3D in tile.placements:
+			var at := pose.origin
+			var quadrant := int(at.x >= 0.0) + 2 * int(at.z >= 0.0)
+			quadrants[quadrant] += 1
+			if Rect2(320, 350, 580, 218).has_point(Vector2(at.x, at.z)):
+				midway_backdrop += 1
+	_check(levels.size() == 3 and instances > 3000 and forest._tiles.size() < instances / 5.0,
+		"Fair woodland must batch dense planting with all three LODs")
+	_check(quadrants.min() >= 500 and midway_backdrop >= 240,
+		"Fair woodland needs continuous coverage across the map and behind the Midway")
+	for variant: Array in forest._models:
+		_check(variant[0].surface_get_array_index_len(0) > variant[1].surface_get_array_index_len(0)
+			and variant[1].surface_get_array_index_len(0) > variant[2].surface_get_array_index_len(0),
+			"Each tree LOD must reduce geometry at a distance")
+	_check(forest.get_node("MidwayTreePlanters").multimesh.instance_count >= 12,
+		"Midway plaza planting was not baked")
+	_check(forest._far.size() > 2 and forest._far.size() < forest._tiles.size(),
+		"Far foliage needs spatial bounds while retaining batched draws")
+	for camera_at in [Vector3(650, 3, 278), Vector3(-430, 3, -266), Vector3(0, 3, 170)]:
+		forest.update_lod_at(camera_at)
+		var drawn := 0
+		for tile in forest._tiles:
+			if tile.view.visible:
+				drawn += tile.view.multimesh.instance_count
+		for batch in forest._far.values():
+			var bounds: AABB = batch.mesh_batch.custom_aabb
+			_check(bounds.size.x < 420 and bounds.size.z < 420,
+				"Far foliage should be culled in local cells")
+			drawn += batch.mesh_batch.visible_instance_count if batch.mesh_batch.visible_instance_count >= 0 \
+				else batch.mesh_batch.instance_count
+		_check(drawn == instances, "Camera movement dropped or duplicated woodland LOD instances")
+
+
+func _check_approach_bake(ground: Image, sector: int) -> void:
+	var points := _approach_points(sector)
+	_check(points[0] == Sectors.door(sector, 0), "Baked approach missed door %d" % sector)
+	for section in points.size() - 1:
+		var from := points[section]
+		var to := points[section + 1]
+		var across := (to - from).normalized().cross(Vector3.UP)
+		for metre in ceili(from.distance_to(to)):
+			var center := from.move_toward(to, metre)
+			for lane: float in [-2.0, 0.0, 2.0]:
+				var at := center + across * lane
+				var weights := ground.get_pixel(floori(at.x + 960), floori(at.z + 672))
+				if weights.b > .5 or weights.r < .5:
+					_check(false, "Approach %d has an unpaved gap at %s" % [sector, at])
+					return
+
+
+func _walk_onto_west_approach(player: MayoPlayer) -> void:
+	var previous := player.global_position
+	var old_velocity := player.velocity
+	var old_injection := player.use_injected_input
+	var old_move := player.input_move
+	player.use_injected_input = true
+	for side: float in [-1.0, 1.0]:
+		player.global_position = Vector3(-97, MayoPlayer.CAPSULE_HEIGHT * .5 + .10, 128 + side * 4.8)
+		player.velocity = Vector3.ZERO
+		for tick in 100:
+			await physics_frame
+			var drive := player.global_basis.inverse() * (Vector3.FORWARD * side)
+			player.input_move = Vector2(drive.x, drive.z)
+			player._simulate_movement(1.0 / Engine.physics_ticks_per_second)
+			if absf(player.global_position.z - 128.0) <= .5:
+				break
+		var reached := absf(player.global_position.z - 128.0) <= .5
+		var last_hit := player.get_last_slide_collision()
+		var blocker: Object = last_hit.get_collider() if last_hit != null else null
+		_check(reached and absf(player.global_position.y - MayoPlayer.CAPSULE_HEIGHT * .5) < .16,
+			"Walking onto the west approach from side %s was blocked at %s by %s"
+			% [side, player.global_position, blocker])
+	player.global_position = previous
+	player.velocity = old_velocity
+	player.use_injected_input = old_injection
+	player.input_move = old_move
 
 
 func _curb_shape(curbs: MeshInstance3D) -> ConcavePolygonShape3D:
@@ -192,6 +331,35 @@ func _actor_hits_fence(actor: CharacterBody3D, origin: Vector3, travel: Vector3,
 	return actor.test_move(from, travel, hit) and hit.get_collider() == boundary
 
 
+func _check_barricade_health_bar(world) -> void:
+	var player: MayoPlayer = world._local.player
+	var enemy: MayoEnemy = world._enemies[world._texas_encounters.active_enemies[0]]
+	var player_start := player.global_position
+	var enemy_start := enemy.global_position
+	var enemy_processing := enemy.is_physics_processing()
+	enemy.set_physics_process(false)
+	player.global_position = Vector3(-80, 2, 140)
+	var camera := Camera3D.new()
+	world.add_child(camera)
+	camera.global_position = player.global_position
+	camera.look_at(camera.global_position + Vector3.LEFT)
+	var hud := HealthHud.new()
+	hud.world = world
+	hud.frame = Rect2(Vector2.ZERO, camera.get_viewport().get_visible_rect().size)
+	enemy.global_position = Vector3(-87, 2, 140)
+	await physics_frame
+	_check(hud.enemy_bar_rect(enemy, camera).has_area(), "Enemy on the near side lost its health bar")
+	enemy.global_position = Vector3(-99, 2, 140)
+	for tick in HealthHud.ENEMY_SIGHT_REFRESH_TICKS + 1:
+		await physics_frame
+	_check(not hud.enemy_bar_rect(enemy, camera).has_area(), "Health bar leaked across the plaza barricade")
+	enemy.global_position = enemy_start
+	enemy.set_physics_process(enemy_processing)
+	player.global_position = player_start
+	hud.free()
+	camera.queue_free()
+
+
 func _interact(world, target: int) -> void:
 	var player: MayoPlayer = world._local.player
 	var fair: Fair = world._texas_fair
@@ -243,8 +411,9 @@ func _travel(world, sector: int) -> bool:
 
 func _check_passage_route(player: MayoPlayer, sector: int) -> void:
 	var point := Sectors.door(sector, 0) + Sectors.inside(sector, 0) * Sectors.ARRIVAL_DEPTH
-	var clearance := Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5 + Sectors.PASSAGE_DECK_HEIGHT + .08)
-	for finish: Vector3 in Sectors.PASSAGE_POINTS[sector]:
+	var clearance := Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5 + .08)
+	var points := _approach_points(sector)
+	for finish: Vector3 in points.slice(1):
 		var hit := KinematicCollision3D.new()
 		var motion := finish - point
 		if player.test_move(Transform3D(Basis.IDENTITY, point + clearance), motion, hit, .001, false):

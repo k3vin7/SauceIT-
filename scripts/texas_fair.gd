@@ -14,6 +14,7 @@ const FAIR_SUN_DEPTH := preload("res://assets/props/Stage3_TexasFair/Sectors/Fai
 const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
 const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
 const FAIR_MEADOW := preload("res://scripts/texas_fair_meadow.gd")
+const FAIR_WOODLAND := preload("res://scripts/texas_fair_woodland.gd")
 const MEADOW_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_meadow.tres"
 const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
 const MISSION_ROUTES := preload("res://scripts/texas_fair_routes.gd")
@@ -69,6 +70,7 @@ var staged_loading := false
 var stream_sectors := false
 var active_sector := 0
 var _midway_festival_details: Node3D
+var _woodland: Node3D
 var guest_slots := 0
 var _sector_art: Node3D
 var _overview_districts: Array[Node3D] = []
@@ -138,6 +140,10 @@ func build() -> void:
 			await get_tree().process_frame
 		_setup_mesh(pieces[index] as MeshInstance3D, aftermath)
 	_build_midway_festival()
+	_woodland = FAIR_WOODLAND.new()
+	_woodland.name = "FairWoodland"
+	add_child(_woodland)
+	_woodland.build(_paint["fair_palette"], FAIR_SUN_DEPTH)
 	if stream_sectors:
 		_attach_overview(_art_scene(OVERVIEW_PATH))
 	_art_resources.clear()
@@ -178,6 +184,11 @@ func build() -> void:
 
 
 func _setup_mesh(piece: MeshInstance3D, aftermath: Node3D = null) -> void:
+	# The source course still carries the authored trunks for paint collision.
+	# Only the shared MultiMeshes draw their tree canopies.
+	if piece.name.begins_with("ParkGround__") and piece.name != &"ParkGround__Wide":
+		piece.queue_free()
+		return
 	if piece.name == &"PaintGroundSurface":
 		for vertex in piece.mesh.get_faces():
 			_ground_faces.push_back(piece.to_global(vertex))
@@ -276,6 +287,7 @@ func _build_livestock() -> void:
 
 func _activate_sector() -> void:
 	_set_scene_piece_active(_midway_festival_details, active_sector == 3)
+	_woodland.set_midway_active(active_sector == 3)
 	for sector in _overview_districts.size():
 		_overview_districts[sector].visible = sector != active_sector
 	for target in paint_targets:
