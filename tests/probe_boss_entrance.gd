@@ -11,7 +11,8 @@ func run() -> void:
 	await process_frame
 	var intro = scene._boss_entrance
 	check(intro != null, "entrance was not built")
-	var spawn: Vector3 = intro.spawn_point()
+	# Exercise the handoff with an endpoint different from the breach default.
+	var spawn: Vector3 = intro.spawn_point() + Vector3.BACK * StreetMap.CELL
 	scene._player.position = TomatinaMap.at_cell(Vector2(29,35)) + Vector3.UP * 1.28
 	scene._update_camera()
 	intro.start(spawn)
@@ -58,7 +59,24 @@ func run() -> void:
 		"seam-hiding wall skin remained after the breach")
 	check(not intro.house_details[0].visible,
 		"house facade details remained floating after the breach")
+	scene._horde_spawned = true
+	scene._finale_elapsed = scene.FINALE_DURATION
+	for enemy: MayoEnemy in scene._enemies:
+		if enemy.has_meta("finale_guard") or enemy.has_meta("horde"):
+			enemy.health = 0.0
+	scene._press_king_rise_at = spawn
+	scene._press_king_rise_left = 0.0
+	scene._advance_press_king_spawn(0.0)
+	var boss: MayoEnemy = scene._press_king
+	check(is_instance_valid(boss), "combat boss was not created for the handoff")
+	if is_instance_valid(boss):
+		var combat_feet := boss.global_position - Vector3.UP * boss.stand_height()
+		check(combat_feet.is_equal_approx(intro.actor.global_position), "boss jumped at the handoff")
+		check(is_equal_approx(boss.rotation.y, intro.actor.rotation.y), "boss turned at the handoff")
+		check(not boss.visible, "combat boss was visible alongside the cutscene actor")
 	intro.finish()
+	if is_instance_valid(boss):
+		check(boss.visible, "combat boss was hidden after the cutscene")
 	check(not intro.active and scene._input_enabled and not scene._player.frozen, "cutscene did not restore input")
 	check(not intro.layer.visible, "name card remained after cutscene")
 	intro.start(spawn)
@@ -68,8 +86,32 @@ func run() -> void:
 	for entry: Dictionary in replaced_facades:
 		var restored: Transform3D = entry.batch.multimesh.get_instance_transform(entry.index)
 		check(restored.is_equal_approx(entry.pose), "checkpoint did not restore an upper-storey detail")
+	if is_instance_valid(boss):
+		await _probe_hose(scene, boss)
 	for failure in failures: push_error(failure)
 	if failures.is_empty(): print("BOSS_ENTRANCE_OK")
 	scene.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
+
+
+func _probe_hose(scene, boss: MayoEnemy) -> void:
+	scene.set_physics_process(false)
+	boss.global_position = Vector3(0, 40, 0)
+	boss.rotation.y = 0.0
+	boss._update_sauce_surfaces()
+	await physics_frame
+	await physics_frame
+	var origin := boss.global_position + Vector3(0, 0.2, 6.0)
+	var velocity: Vector3 = Vector3.FORWARD * scene.HOSE_EXIT_SPEED
+	var query := PhysicsRayQueryParameters3D.new()
+	query.collision_mask = scene.HOSE_RAY_MASK
+	var path: Dictionary = scene._trace_hose_water(origin, velocity, 0.5, query, {})
+	var hit: Dictionary = path.hit
+	check(hit.get("collider") == boss, "hose did not hit the Press King's visible surface")
+	if hit.get("collider") == boss:
+		var points: PackedVector3Array = path.points
+		check(points[-1].is_equal_approx(hit.position) and points[-1].z > boss.global_position.z,
+			"water did not stop at the near surface")
+		scene._apply_hose_water(scene._local, path, Vector3.FORWARD, boss.WASH_SECONDS)
+		check(boss.exposed_left > 0.0, "the surface hit did not open the boss armor")

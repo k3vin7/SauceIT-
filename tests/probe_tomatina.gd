@@ -935,7 +935,9 @@ func _run() -> void:
 		scene._local.aim_pitch = 0.0
 		var boss_path: Dictionary = scene._hose_path(scene._local)
 		var boss_points: PackedVector3Array = boss_path.points
-		boss.global_position = boss_points[maxi(0, boss_points.size() - 3)] + Vector3.UP * 1.4
+		boss.global_position = boss_points[maxi(0, boss_points.size() - 5)]
+		scene._press_king._update_sauce_surfaces()
+		await _frames(2)
 		scene._hose_users[0] = peer
 		scene._advance_fire_hoses(1.0)
 		scene._hose_users.clear()

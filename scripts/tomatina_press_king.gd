@@ -45,6 +45,7 @@ const WEAK_SPOT_MULTIPLIER := 1.15
 const OPEN_SECONDS := 7.0
 const WASH_SECONDS := 0.75
 const ARENA_MARGIN := 16.0
+const ENTRANCE_YAW := PI * 0.5
 var exposure_seconds := OPEN_SECONDS
 const ARMOR_BREAK_FRACTION := 0.5
 const SAUCE_SURFACE_LAYER := 1 << 20

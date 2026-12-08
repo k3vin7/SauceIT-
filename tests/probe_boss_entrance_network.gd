@@ -23,16 +23,36 @@ func _run() -> void:
 	if not failures.is_empty():
 		_finish()
 		return
-	var at: Vector3 = server_world._boss_entrance.spawn_point()
-	server_world.show_combat_warning(at,Vector3.ZERO,6.2,server_world.PRESS_KING_RISE_CUE)
-	server_world._net.broadcast_combat_warning(at,Vector3.ZERO,6.2,server_world.PRESS_KING_RISE_CUE)
-	await _until(func(): return client_world._boss_entrance.active, 120)
-	_check(client_world._boss_entrance.active and server_world._boss_entrance.active,"entrance did not start on both peers")
-	_check(not client_world._input_enabled and not server_world._input_enabled,"input was not locked on both peers")
-	var start := Time.get_ticks_msec()
-	while Time.get_ticks_msec()-start < 7000:
-		await process_frame
-	_check(not client_world._boss_entrance.active and not server_world._boss_entrance.active,"entrance failed to finish")
+	var server_intro = server_world._boss_entrance
+	var client_intro = client_world._boss_entrance
+	var at: Vector3 = server_intro.spawn_point() + Vector3.BACK * StreetMap.CELL
+	var duration: float = server_intro.DURATION
+	server_world.show_combat_warning(at, Vector3.ZERO, duration, server_world.PRESS_KING_RISE_CUE)
+	server_intro.set_process(false)
+	server_world._net.broadcast_combat_warning(at, Vector3.ZERO, duration, server_world.PRESS_KING_RISE_CUE)
+	await _until(func(): return client_intro.active)
+	_check(server_intro.active and not server_world._input_enabled, "host entrance did not lock input")
+	_check(client_intro.active and not client_world._input_enabled,
+		"guest entrance did not lock input (played: %s, elapsed: %s)" % [client_intro.played, client_intro.elapsed])
+	if not failures.is_empty():
+		_finish()
+		return
+	client_intro.set_process(false)
+	server_world.tutorial_spawn_enemy(MayoTutorial.KIND_PRESS_KING, at)
+	await _until(func(): return is_instance_valid(client_world._press_king))
+	for world in [server_world, client_world]:
+		var intro = world._boss_entrance
+		intro.present(duration)
+		var boss: MayoEnemy = world._press_king
+		_check(is_instance_valid(boss), "combat boss did not arrive on both peers")
+		if is_instance_valid(boss):
+			var feet := boss.global_position - Vector3.UP * boss.stand_height()
+			_check(feet.is_equal_approx(intro.actor.global_position), "combat boss jumped on a peer")
+			_check(not boss.visible, "combat boss overlapped a cutscene actor on a peer")
+		intro.finish()
+		if is_instance_valid(boss):
+			_check(boss.visible, "combat boss remained hidden on a peer")
+	_check(not client_intro.active and not server_intro.active, "entrance failed to finish")
 	_check(client_world._input_enabled and server_world._input_enabled,"controls did not return on both peers")
 	_check(client_world._boss_entrance.chunks[0].position.distance_to(client_world._boss_entrance.chunk_rests[0]) > 1.0,"client wall did not break")
 	if failures.is_empty(): print("BOSS_ENTRANCE_NETWORK_OK")

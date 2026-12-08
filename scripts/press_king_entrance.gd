@@ -278,10 +278,8 @@ func present(t: float) -> void:
 			world._play_combat_warning(wall_at,85.0,0.65)
 		var burst := t - BREAK_TIME
 		var emerge := smoothstep(0.0,EMERGE_DURATION,burst)
-		# Combat can spawn on the far side of the plaza when the entrance is
-		# occupied. The cinematic double stops on the authored breach axis.
-		actor.global_position = (wall_at - Vector3(3.2,0,0)).lerp(spawn_point(),emerge)
-		actor.rotation.y = PI * 0.5
+		actor.global_position = (wall_at - Vector3(3.2,0,0)).lerp(spawn_at,emerge)
+		actor.rotation.y = world.PressKing.ENTRANCE_YAW
 		if burst >= EMERGE_DURATION and rig.current_animation != "Idle":
 			rig.play(&"Idle",0.15)
 		for i in chunks.size():
@@ -295,6 +293,8 @@ func present(t: float) -> void:
 			pose.origin += (pose.basis.x*sin(burst*90)+pose.basis.y*cos(burst*74)) \
 				* 0.12 * (1.0-burst/0.4)
 		var look_at := actor.global_position + Vector3.UP * 3.0
+		# Keep a clear frontal shot if the safe endpoint is deeper in the plaza.
+		pose.origin.x = maxf(pose.origin.x, look_at.x + 8.0)
 		pose.basis = pose.basis.slerp(Basis.looking_at((look_at-pose.origin).normalized()),
 			smoothstep(0.0,EMERGE_DURATION,burst)*0.7)
 	if t >= RETURN_CUT:
@@ -336,7 +336,11 @@ func finish() -> void:
 	active = false
 	set_process(false)
 	layer.hide()
-	if is_instance_valid(actor): actor.queue_free()
+	if is_instance_valid(actor):
+		actor.hide()
+		actor.queue_free()
+	if is_instance_valid(world._press_king):
+		world._press_king.show()
 	world._input_enabled = input_before
 	if is_instance_valid(world._hud_layer): world._hud_layer.visible = hud_before
 	for shooter in world._shooters.values():
@@ -357,7 +361,9 @@ func reset_intro() -> void:
 
 
 func spawn_point() -> Vector3:
-	return wall_at + Vector3(StreetMap.CELL * 1.5,0,0)
+	var at := wall_at + Vector3.RIGHT * StreetMap.CELL * 1.5
+	at.y = TomatinaMap.ground_height(at)
+	return at
 
 func restore_breached() -> void:
 	if played:

@@ -7375,8 +7375,10 @@ func _add_tomatina_enemy(kind: int, at: Vector3) -> int:
 		enemy.rotation.y = enemy.facing_yaw
 		if is_instance_valid(_boss_entrance) and _boss_entrance.played:
 			_press_king._set_act(PressKing.Act.IDLE)
-			enemy.facing_yaw = -PI * 0.5
+			enemy.facing_yaw = PressKing.ENTRANCE_YAW
 			enemy.rotation.y = enemy.facing_yaw
+			if _boss_entrance.active:
+				enemy.hide()
 	else:
 		# 가만히 선 몸은 알아채기 전까지 돌지 않는다. 방향을 주지 않으면 전부
 		# 북쪽(플레이어가 걸어가는 쪽)을 봐서 다가오는 일행에게 등만 보인다.
@@ -8173,15 +8175,19 @@ func _advance_press_king_spawn(delta: float) -> void:
 			return
 		var at := _press_king_rise_at
 		_press_king_rise_at = Vector3.INF
-		if _horde_spawn_clear(at):
-			tutorial_spawn_enemy(MayoTutorial.KIND_PRESS_KING, at)
-			return
-	var entrance_cell := Vector2(21.5,29.5)
+		tutorial_spawn_enemy(MayoTutorial.KIND_PRESS_KING, at)
+		return
+	var entrance_at := TomatinaMap.at_cell(Vector2(21.5, 29.5))
 	if is_instance_valid(_boss_entrance):
-		var entrance_at: Vector3 = _boss_entrance.spawn_point()
-		entrance_cell = Vector2(StreetMap.cell_at(entrance_at)) + Vector2(0.5,0.5)
-	for cell: Vector2 in [entrance_cell, TomatinaMap.PRESS_KING_CELL, Vector2(33.5, 26.5), Vector2(32.5, 31.5), Vector2(26.5, 32.5)]:
-		var at := TomatinaMap.at_cell(cell)
+		entrance_at = _boss_entrance.spawn_point()
+	var candidates := [entrance_at]
+	for offset: float in [-1.0, 1.0, -2.0, 2.0]:
+		var near_breach := entrance_at + Vector3.BACK * StreetMap.CELL * offset
+		near_breach.y = TomatinaMap.ground_height(near_breach)
+		candidates.append(near_breach)
+	for cell: Vector2 in [TomatinaMap.PRESS_KING_CELL, Vector2(33.5, 26.5), Vector2(32.5, 31.5), Vector2(26.5, 32.5)]:
+		candidates.append(TomatinaMap.at_cell(cell))
+	for at: Vector3 in candidates:
 		if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at):
 			continue
 		_press_king_rise_at = at
@@ -8225,6 +8231,7 @@ func tutorial_is_solo() -> bool:
 ## The layer a body goes on once it is down: one nothing walks into, and one the
 ## stream's raycast still finds, so a corpse can be painted but cannot be leant on.
 const CORPSE_LAYER := 2
+const HOSE_RAY_MASK := 1 | CORPSE_LAYER | PressKing.SAUCE_SURFACE_LAYER
 const GAMEPLAY_RAY_MASK := 0xffffffff ^ (TomatinaMap.BOUNDARY_GUARD_MASK | PressKing.SAUCE_SURFACE_LAYER)
 
 
@@ -12519,7 +12526,7 @@ func _hose_path(shooter: Shooter, max_flight_time := HOSE_MAX_FLIGHT_TIME) -> Di
 		return shooter.hose_path
 
 	# Fallen bodies and the office's paintable props are on the corpse layer.
-	var query := PhysicsRayQueryParameters3D.create(eye, origin, 1 | CORPSE_LAYER)
+	var query := PhysicsRayQueryParameters3D.create(eye, origin, HOSE_RAY_MASK)
 	query.exclude = [shooter.player.get_rid()]
 	var hit := _hose_ray(get_world_3d().direct_space_state, query)
 	shooter.hose_path_frame = frame
@@ -12528,15 +12535,15 @@ func _hose_path(shooter: Shooter, max_flight_time := HOSE_MAX_FLIGHT_TIME) -> Di
 	return shooter.hose_path
 
 
-## What the water stops at. On the street it goes through the living -- the jet
-## rakes a whole line of tomatoes -- and stops at walls and the fallen. In the
-## office it stops at whoever is stood in it as well: a teammate, the
-## scarecrow. They are washed where it lands on them, and what is behind them
-## stays dry.
+## In Tomatina the jet passes through regular enemies and stops at the Press
+## King's animated surfaces, walls, and corpses. In the office bodies stop it.
 func _hose_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D) -> Dictionary:
 	if practice_range:
 		return space.intersect_ray(query)
-	return _static_body_on_ray(space, query, true)
+	var hit := _static_body_on_ray(space, query, true)
+	if not hit.is_empty() and hit.collider.has_meta(&"press_king_sauce_surface"):
+		hit.collider = hit.collider.get_parent()
+	return hit
 
 
 func _trace_hose_water(origin: Vector3, velocity: Vector3, limit: float,
@@ -12568,7 +12575,7 @@ func _begin_hose_release(peer: int, active_path: Dictionary, shown_tip: Vector3)
 		# A short shot was only traced as far as its front had travelled.
 		# Continue this same parabola once to find where it will land.
 		var query := PhysicsRayQueryParameters3D.new()
-		query.collision_mask = 1 | CORPSE_LAYER
+		query.collision_mask = HOSE_RAY_MASK
 		# Not whoever let it go: in the office the water stops at bodies.
 		var holder: Shooter = _shooters.get(peer)
 		if holder != null and is_instance_valid(holder.player):
@@ -12759,6 +12766,8 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 		else:
 			var size := mini(int(released_impact_age / HOSE_IMPACT_WASH_STEP), HOSE_FLOOR_WASH_RADII.size() - 1)
 			_wash_floor_cell(_floor.wash_cell_at(hit.position), size)
+	elif not hit.is_empty() and hit.collider is PressKing:
+		(hit.collider as PressKing).wash_armor(delta)
 	elif not hit.is_empty():
 		_wash_hose_surface(hit)
 	if practice_range and not hit.is_empty():
@@ -12781,7 +12790,7 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 	if _blast_grid_built or _hose_users.size() + _released_hose_streams.size() > 1:
 		candidates = _blast_candidates(midpoint, extent)
 	for enemy in candidates:
-		if not is_instance_valid(enemy) or not enemy.is_alive():
+		if not is_instance_valid(enemy) or not enemy.is_alive() or enemy is PressKing:
 			continue
 		var at := enemy.global_position
 		if absf(at.x - midpoint.x) > extent or absf(at.z - midpoint.z) > extent:
@@ -12794,11 +12803,8 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 				enemy.stop_ball_in_water()
 			continue
 		if contact == HoseContact.MIST:
-			if not enemy is PressKing and not enemy.undying:
+			if not enemy.undying:
 				enemy.take_shove(from, 0.65)
-			continue
-		if enemy is PressKing:
-			(enemy as PressKing).wash_armor(delta)
 			continue
 		if enemy.undying:
 			# 연습장의 허수아비: 물은 때리지 않고 묻은 소스를 씻어 낸다.
