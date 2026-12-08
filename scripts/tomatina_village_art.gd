@@ -253,6 +253,7 @@ func emit_batches(parent: Node3D) -> void:
 	var root := Node3D.new()
 	root.name = "TomatinaVillageArt"
 	parent.add_child(root)
+	var split_sectors := bool(parent.get("stream_tomatina_sectors")) and bool(parent.get("staged_loading"))
 	var finishes := {}
 	var frontage_surfaces := _frontage_surfaces()
 	for name: String in _batches:
@@ -276,6 +277,8 @@ func emit_batches(parent: Node3D) -> void:
 			batch.name = "%s_%d_%d" % [name, chunk.x, chunk.y]
 			batch.multimesh = multimesh
 			batch.material_override = finish
+			if split_sectors:
+				batch.set_meta(&"tomatina_sector", _batch_sector(transforms))
 			if name in NO_SHADOW:
 				batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if name in DISTANT_DETAILS:
@@ -292,6 +295,12 @@ func emit_batches(parent: Node3D) -> void:
 		batch.position = Vector3(chunk.x * CHUNK_SIZE, 0.0, chunk.y * CHUNK_SIZE)
 		batch.mesh = surface.commit()
 		batch.material_override = finish_for(MERGED_FRONTAGE_MODELS[0], finishes)
+		if split_sectors:
+			var middle := batch.position + Vector3.ONE * CHUNK_SIZE * 0.5
+			# Keep frontage chunks that span a refuge boundary in the shared scene.
+			var south := TomatinaMap.sector_at(middle + Vector3.BACK * CHUNK_SIZE * 0.5)
+			var north := TomatinaMap.sector_at(middle + Vector3.FORWARD * CHUNK_SIZE * 0.5)
+			batch.set_meta(&"tomatina_sector", south if south == north else -1)
 		root.add_child(batch)
 	_add_village_occluder(parent)
 	# 습격 전/후를 바꿔 칠하는 벽 재질(집·교회, 길가 담장).
@@ -301,6 +310,16 @@ func emit_batches(parent: Node3D) -> void:
 			_stained_materials.append(finishes[key])
 	_batches.clear()
 	_facades.clear()
+
+
+func _batch_sector(transforms: Array) -> int:
+	var origin: Vector3 = transforms[0].origin
+	var sector := TomatinaMap.sector_at(origin)
+	for placement: Transform3D in transforms:
+		var at := placement.origin
+		if TomatinaMap.safe_room_at(StreetMap.cell_at(at)) >= 0 or TomatinaMap.sector_at(at) != sector:
+			return -1
+	return sector
 
 
 func _frontage_surfaces() -> Dictionary[Vector2i, SurfaceTool]:

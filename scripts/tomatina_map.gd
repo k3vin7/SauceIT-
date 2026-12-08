@@ -409,6 +409,19 @@ static func encounter_at(cell: Vector2i) -> int:
 	return int(_floor_legs.get(cell, -1))
 
 
+static func sector_at(at: Vector3) -> int:
+	var cell := StreetMap.cell_at(at)
+	var sector := encounter_at(cell)
+	if sector >= 0:
+		return sector
+	# Buildings outside the road lattice follow the south-to-north route.
+	var rooms := safe_rooms()
+	for index in rooms.size():
+		if cell.y >= rooms[index].get_center().y:
+			return index
+	return rooms.size()
+
+
 static func roster(changes: Array = []) -> Array:
 	# 노드 맵의 적은 사람이 직접 놓은 자리 그대로다. 경로 정렬로 옮기지 않는다.
 	if authored != null:

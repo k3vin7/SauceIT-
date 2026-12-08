@@ -212,6 +212,12 @@ func teleport_to(at: Vector3) -> void:
 	global_position = at
 	reset_physics_interpolation()
 	_render_snap_until = Engine.get_physics_frames() + 2
+	_render_from = at
+	_render_to = at
+	_network_previous_position = at
+	_prediction_error = Vector3.ZERO
+	_prediction_history.clear()
+	_pending_reconciliation.clear()
 	velocity = Vector3.ZERO
 
 

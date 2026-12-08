@@ -73,6 +73,8 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 				var button := Button.new()
 				button.name = "DebugRefuge%d" % room
 				button.text = str(refuge_names[room])
+				if is_instance_valid(space.get("_tomatina_sectors")):
+					button.tooltip_text = "다른 구역을 불러올 때는 팀 전체가 이동합니다."
 				button.custom_minimum_size.y = 40.0
 				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				button.pressed.connect(func() -> void:

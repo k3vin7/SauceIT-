@@ -121,7 +121,7 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## stands there, its keys arriving at a method that throws them away. The tag
 ## rides in the handshake payload so the mismatch is turned away with a reason
 ## before it can become a player.
-const PROTOCOL_VERSION := 54
+const PROTOCOL_VERSION := 55
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -347,6 +347,7 @@ var hosted_port := DEFAULT_PORT
 var _lobby_broadcast_at := 0.0
 var _waiting_peers := {}
 var _late_loading := {}
+var _late_loaded := {}
 var _receiving_late_snapshot := false
 var _late_syncing := {}
 
@@ -1502,6 +1503,7 @@ func finish_stage(summary := {}) -> void:
 	_result_continue.clear()
 	_waiting_peers.clear()
 	_late_loading.clear()
+	_late_loaded.clear()
 	_late_syncing.clear()
 	_clear_overflow()
 	if _online:
@@ -1617,13 +1619,18 @@ func _admit_waiting_peers() -> void:
 	for id in _late_loading.keys():
 		if _now() - float(_late_loading[id]) > LOAD_TIMEOUT:
 			_late_loading.erase(id)
+			_late_loaded.erase(id)
 			_late_syncing.erase(id)
 			if _peer_can_receive(id):
 				multiplayer.multiplayer_peer.disconnect_peer(id)
-	if _waiting_peers.is_empty() or not world.can_admit_waiting_player():
+	if (_waiting_peers.is_empty() and _late_loaded.is_empty()) or not world.can_admit_waiting_player():
+		return
+	for id in _late_loaded.keys():
+		_late_loaded.erase(id)
+		_finish_late_join(id)
 		return
 	# One snapshot at a time; other waiting players stay out of the active roster.
-	if not _late_loading.is_empty():
+	if _waiting_peers.is_empty() or not _late_loading.is_empty():
 		return
 	var id: int = _waiting_peers.keys()[0]
 	_waiting_peers.erase(id)
@@ -1653,8 +1660,10 @@ func _finish_late_join(id: int) -> void:
 	if world == null or not _peer_can_receive(id):
 		return
 	_late_syncing[id] = true
-	var shooter = world.create_avatar(id, int(_slots[id]), false)
-	shooter.player.finish_respawn(world.waiting_player_spawn(int(_slots[id])))
+	var slot := int(_slots[id])
+	var arrival: Vector3 = world.waiting_player_spawn(slot)
+	var shooter = world.create_avatar(id, slot, false)
+	shooter.player.finish_respawn(arrival)
 	shooter.sauce = 1.0
 	_spawn_avatar.rpc(id, int(_slots[id]))
 	_begin_late_snapshot.rpc_id(id)
@@ -1828,6 +1837,7 @@ func leave() -> void:
 	_late_syncing.clear()
 	_waiting_peers.clear()
 	_late_loading.clear()
+	_late_loaded.clear()
 	_peer = null
 	multiplayer.multiplayer_peer = null
 	_clear_stage_input()
@@ -2180,6 +2190,7 @@ func _on_peer_disconnected(id: int) -> void:
 	_late_syncing.erase(id)
 	_waiting_peers.erase(id)
 	_late_loading.erase(id)
+	_late_loaded.erase(id)
 	_client_input.erase(id)
 	_input_queue.erase(id)
 	_stage_input_received_at.erase(id)
@@ -2446,7 +2457,8 @@ func _report_world_loaded(transition: int) -> void:
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if _late_loading.has(sender) and not _late_syncing.has(sender) and transition == _transition_id:
-		_finish_late_join(sender)
+		_late_loaded[sender] = true
+		_admit_waiting_peers()
 		return
 	_mark_loaded(sender, transition)
 

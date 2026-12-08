@@ -238,8 +238,8 @@ func _remove_old_wall() -> void:
 	var art: Node = world.get_node_or_null("TomatinaVillageArt")
 	if art == null:
 		return
-	for batch in art.get_children():
-		if not batch is MultiMeshInstance3D or str(batch.name).get_slice("_", 0) not in BREACH_FRONTAGE:
+	for batch in art.find_children("*", "MultiMeshInstance3D", true, false):
+		if str(batch.name).get_slice("_", 0) not in BREACH_FRONTAGE:
 			continue
 		for index in batch.multimesh.instance_count:
 			var pose: Transform3D = batch.multimesh.get_instance_transform(index)

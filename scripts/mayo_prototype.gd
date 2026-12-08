@@ -1294,6 +1294,10 @@ const BREAKOUT_RATTLE_CUE := 22
 const BREAKOUT_BREACH_CUE := 23
 const BREAKOUT_TAG := -994
 const REFUGE_DOOR_TAG := -993
+const TOMATINA_SECTOR_TAG := -988
+const TomatinaSectors := preload("res://scripts/tomatina_sectors.gd")
+@export var stream_tomatina_sectors := false
+var _tomatina_sectors: TomatinaSectors
 const REFUGE_GIFT_TAG := -992
 ## 잔해: 다가간 적이 있으면 10, 거기에 들이받힌 횟수를 더한 값.
 const RUBBLE_GATE_TAG := -991
@@ -1671,6 +1675,12 @@ func _ready() -> void:
 		set_process(false)
 		set_physics_process(false)
 	await _build_world()
+	if map_kind == MapKind.TOMATINA and stage_mode and staged_loading and stream_tomatina_sectors:
+		_tomatina_sectors = TomatinaSectors.new()
+		_tomatina_sectors.name = "TomatinaSectors"
+		_tomatina_sectors.world = self
+		add_child(_tomatina_sectors)
+		_tomatina_sectors.configure()
 	if map_kind == MapKind.TOMATINA:
 		# On Compatibility the culling pass saved draws but made camera turns
 		# less consistent in the street. Leave the viewport default there.
@@ -3709,6 +3719,8 @@ func reset_for_join() -> void:
 	if is_instance_valid(_floor_items):
 		_floor_items.clear()
 	if map_kind == MapKind.TOMATINA:
+		if is_instance_valid(_tomatina_sectors):
+			_tomatina_sectors.reset_for_join()
 		_reset_tomatina_finale()
 		_reset_tomatina_charge_props()
 		for breakout in _street_breakouts:
@@ -4638,6 +4650,8 @@ func debug_skip_to_refuge(peer: int, room: int) -> bool:
 	var shooter: Shooter = _shooters.get(peer)
 	if shooter == null or shooter.player.state == MayoPlayer.State.DEAD:
 		return false
+	if is_instance_valid(_tomatina_sectors) and not _tomatina_sectors.room_accessible(room):
+		return _tomatina_sectors.debug_jump(room)
 	var hose_slot := _hose_slot_of(peer)
 	if hose_slot >= 0:
 		_close_fire_hose(hose_slot, shooter)
@@ -7357,6 +7371,8 @@ func _register_enemy(enemy: MayoEnemy) -> void:
 		_bowled_tomatoes.append(enemy)
 	var index := _enemies.size()
 	_enemies.push_back(enemy)
+	if is_instance_valid(_tomatina_sectors):
+		_tomatina_sectors.register_enemy(enemy)
 	_largest_enemy_radius = maxf(_largest_enemy_radius, enemy.radius)
 	if map_kind == MapKind.TOMATINA:
 		_active_tomatina_enemies[index] = true
@@ -7567,7 +7583,8 @@ func _paint_burst_floor_splat(at: Vector3) -> void:
 func _splash_enemies(centre: Vector3, radius: float, damage: float, shooter: Shooter,
 		source: MayoEnemy = null, single_blast := false, sauce := -1) -> void:
 	for other in _blast_candidates(centre, radius):
-		if other == source or not is_instance_valid(other) or other.vanished:
+		if other == source or not is_instance_valid(other) or other.vanished \
+				or other.get_meta(&"tomatina_suspended", false):
 			continue
 		if other.hidden_in_breakout:
 			continue
@@ -7708,6 +7725,8 @@ func _finish_tomato_kill(enemy: MayoEnemy, shooter: Shooter) -> void:
 func _advance_overripe_bursts(delta: float) -> void:
 	var processed := 0
 	for enemy: MayoEnemy in _overripe_bursts.keys():
+		if enemy.get_meta(&"tomatina_suspended", false):
+			continue
 		var fuse: Dictionary = _overripe_bursts[enemy]
 		fuse.left -= delta
 		if fuse.left > 0.0:
@@ -8164,6 +8183,8 @@ func _start_finale(player: MayoPlayer) -> void:
 
 
 func _advance_horde_spawn(delta: float) -> void:
+	if is_instance_valid(_tomatina_sectors) and _tomatina_sectors.active_sector != TomatinaMap.safe_rooms().size():
+		return
 	if not _horde_spawned or is_instance_valid(_press_king):
 		return
 	_finale_elapsed = minf(_finale_elapsed + delta, FINALE_DURATION)
@@ -8241,6 +8262,8 @@ func _horde_spawn_clear(at: Vector3) -> bool:
 
 
 func _advance_press_king_spawn(delta: float) -> void:
+	if is_instance_valid(_tomatina_sectors) and _tomatina_sectors.active_sector != TomatinaMap.safe_rooms().size():
+		return
 	if not _horde_spawned or _finale_elapsed < FINALE_DURATION or is_instance_valid(_press_king):
 		return
 	_finale_remaining = _horde_pending + _hose_wave_pending
@@ -8873,7 +8896,7 @@ func _advance_enemies(delta: float) -> void:
 		_nav.begin_enemy_tick(debug_profile_enabled)
 	for index: int in indices:
 		var enemy: MayoEnemy = _enemies[index]
-		if enemy.hidden_in_breakout or enemy.vanished:
+		if enemy.hidden_in_breakout or enemy.vanished or enemy.get_meta(&"tomatina_suspended", false):
 			continue
 		# Still hopping down from where it popped: the spawner is moving it.
 		if is_instance_valid(_spawner) and _spawner.is_jumping(index):
@@ -9138,9 +9161,7 @@ func _advance_player_respawns() -> void:
 		if tomatina and player.state_time() < TOMATINA_RESCUE_WINDOW and _has_standing_teammate(player):
 			continue
 		_tomato_charge_started.erase(shooter.peer_id)
-		var spawn := spawn_position_for(shooter.spawn_slot)
-		if tomatina and _tomatina_checkpoint >= 0:
-			spawn = _tomatina_refuge_spawn(_tomatina_checkpoint, shooter.spawn_slot)
+		var spawn := _tomatina_respawn_position(shooter.spawn_slot) if tomatina else spawn_position_for(shooter.spawn_slot)
 		player.finish_respawn(spawn)
 		if map_kind == MapKind.TOMATINA:
 			_clear_respawn_visor(shooter)
@@ -9174,25 +9195,37 @@ func mission_report() -> Dictionary:
 
 
 func can_admit_waiting_player() -> bool:
-	if map_kind != MapKind.TOMATINA or _horde_spawned or is_cinematic_active():
+	if map_kind != MapKind.TOMATINA or _horde_spawned or is_cinematic_active() \
+			or (is_instance_valid(_tomatina_sectors) and _tomatina_sectors.is_transitioning()):
 		return false
-	var room := -2
-	var standing := 0
+	return _party_refuge_room() >= 0
+
+
+func _party_refuge_room() -> int:
+	var room := -1
 	for shooter: Shooter in _shooters.values():
 		if shooter.player.state == MayoPlayer.State.DEAD:
 			continue
 		var current := TomatinaMap.safe_room_at(StreetMap.cell_at(shooter.player.global_position))
-		if current < 0 or (room != -2 and room != current):
-			return false
+		if current < 0 or (room >= 0 and room != current):
+			return -1
 		room = current
-		standing += 1
-	return standing > 0
+	return room
 
 
 func waiting_player_spawn(slot: int) -> Vector3:
-	if _tomatina_checkpoint < 0:
+	var room := _party_refuge_room()
+	return _tomatina_refuge_spawn(room, slot) if room >= 0 else _tomatina_respawn_position(slot)
+
+
+func _tomatina_respawn_position(slot: int) -> Vector3:
+	var room := _tomatina_checkpoint
+	if is_instance_valid(_tomatina_sectors):
+		var sector := _tomatina_sectors.active_sector
+		room = clampi(room, sector - 1, mini(sector, TomatinaMap.safe_rooms().size() - 1))
+	if room < 0:
 		return spawn_position_for(slot)
-	return _tomatina_refuge_spawn(_tomatina_checkpoint, slot)
+	return _tomatina_refuge_spawn(room, slot)
 
 
 func _tomatina_refuge_spawn(index: int, slot: int) -> Vector3:
@@ -12296,9 +12329,13 @@ func rescue_hud_state() -> Dictionary:
 
 
 func _can_rescue_teammate(rescuer: MayoPlayer, target: MayoPlayer) -> bool:
-	return rescuer.state == MayoPlayer.State.NORMAL and target.state == MayoPlayer.State.DEAD \
-		and target.state_time() <= TOMATINA_RESCUE_WINDOW - TOMATINA_RESCUE_TIME \
+	return rescuer.state == MayoPlayer.State.NORMAL and is_tomatina_rescuable(target) \
 		and _rescue_in_reach(rescuer, target)
+
+
+func is_tomatina_rescuable(player: MayoPlayer) -> bool:
+	return player.state == MayoPlayer.State.DEAD \
+		and player.state_time() <= TOMATINA_RESCUE_WINDOW - TOMATINA_RESCUE_TIME
 
 
 func _rescue_in_reach(rescuer: MayoPlayer, target: MayoPlayer) -> bool:
@@ -12875,7 +12912,8 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 	if _blast_grid_built or _hose_users.size() + _released_hose_streams.size() > 1:
 		candidates = _blast_candidates(midpoint, extent)
 	for enemy in candidates:
-		if not is_instance_valid(enemy) or not enemy.is_alive() or enemy is PressKing:
+		if not is_instance_valid(enemy) or not enemy.is_alive() or enemy is PressKing \
+				or enemy.get_meta(&"tomatina_suspended", false):
 			continue
 		var at := enemy.global_position
 		if absf(at.x - midpoint.x) > extent or absf(at.z - midpoint.z) > extent:
@@ -13126,6 +13164,8 @@ func _queue_hose_wave() -> void:
 func _advance_hose_wave(delta: float) -> void:
 	if map_kind != MapKind.TOMATINA:
 		return
+	if is_instance_valid(_tomatina_sectors) and _tomatina_sectors.active_sector != TomatinaMap.safe_rooms().size():
+		return
 	if _hose_wave_pending <= 0:
 		return
 	_hose_wave_wait -= delta
@@ -13146,6 +13186,8 @@ func _queue_press_king_wave() -> void:
 
 
 func _advance_press_king_wave(delta: float) -> void:
+	if is_instance_valid(_tomatina_sectors) and _tomatina_sectors.active_sector != TomatinaMap.safe_rooms().size():
+		return
 	if _press_king_wave_pending <= 0:
 		return
 	_press_king_wave_left -= delta
@@ -14183,6 +14225,9 @@ func tomatina_status() -> PackedFloat64Array:
 	if broken_covers != 0:
 		data.append_array(PackedFloat64Array([BREAKOUT_TAG, broken_covers]))
 	data.append_array(PackedFloat64Array([FINALE_CHECKPOINT_TAG, _tomatina_checkpoint, HOSE_PENDING_TAG, _hose_wave_pending]))
+	if is_instance_valid(_tomatina_sectors):
+		data.append_array(PackedFloat64Array([TOMATINA_SECTOR_TAG,
+			_tomatina_sectors.ticket * 16 + _tomatina_sectors.active_sector]))
 	if not _refuge_doors.is_empty():
 		var open_doors := 0
 		for index in _refuge_doors.size():
@@ -14249,6 +14294,11 @@ func apply_tomatina_status(data: PackedFloat64Array) -> void:
 			continue
 		if data[at] == FINALE_CHECKPOINT_TAG:
 			_tomatina_checkpoint = int(data[at + 1])
+			continue
+		if data[at] == TOMATINA_SECTOR_TAG:
+			if is_instance_valid(_tomatina_sectors):
+				var packed := int(data[at + 1])
+				_tomatina_sectors.apply_snapshot(packed >> 4, packed & 15)
 			continue
 		if data[at] == REFUGE_DOOR_TAG:
 			var open_doors := int(data[at + 1])
@@ -14386,6 +14436,9 @@ func receive_fair_door_votes(ticket: int, votes: Dictionary) -> void:
 
 
 func receive_fair_sector_begin(ticket: int, sector: int) -> void:
+	if is_instance_valid(_tomatina_sectors):
+		_tomatina_sectors.receive_begin(ticket, sector)
+		return
 	if not stream_texas_fair_sectors or not is_instance_valid(_texas_fair) \
 			or ticket <= _fair_sector_ticket or sector < 0 or sector >= FairSectors.NAMES.size():
 		return
@@ -14423,6 +14476,9 @@ func receive_fair_sector_begin(ticket: int, sector: int) -> void:
 
 
 func note_fair_sector_ready(peer: int, ticket: int, loaded: bool) -> void:
+	if is_instance_valid(_tomatina_sectors):
+		_tomatina_sectors.note_ready(peer, ticket, loaded)
+		return
 	if _is_authority() and ticket == _fair_sector_ticket and _fair_pending_sector >= 0 and _shooters.has(peer):
 		_fair_sector_ready[peer] = loaded
 
@@ -14443,6 +14499,9 @@ func _fair_sector_result(ticket: int, timed_out: bool) -> bool:
 
 
 func receive_fair_sector_finish(ticket: int, loaded: bool) -> void:
+	if is_instance_valid(_tomatina_sectors):
+		_tomatina_sectors.receive_finish(ticket, loaded)
+		return
 	if ticket != _fair_sector_ticket or _fair_pending_sector < 0:
 		return
 	var target := _fair_pending_sector
@@ -14638,7 +14697,10 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 		"hose":
 			_toggle_fire_hose(shooter)
 		"refuge_door":
-			_refuge_doors[target_id].try_toggle()
+			if is_instance_valid(_tomatina_sectors):
+				_tomatina_sectors.use_door(target_id, shooter.player)
+			else:
+				_refuge_doors[target_id].try_toggle()
 		"shower":
 			_apply_refuge_shower(peer, target_id)
 			_pending_splats.append_array(PackedInt32Array([SPLAT_BODY_WASH, peer, target_id, 0]))
@@ -14720,7 +14782,7 @@ func tomato_action(peer: int, action: int) -> void:
 	var shooter: Shooter = _shooters[peer]
 	var player := shooter.player
 	if action == 7 and map_kind == MapKind.TOMATINA and player.state == MayoPlayer.State.DEAD and player.state_time() >= 5.0:
-		player.finish_respawn(waiting_player_spawn(shooter.spawn_slot))
+		player.finish_respawn(_tomatina_respawn_position(shooter.spawn_slot))
 		_clear_respawn_visor(shooter)
 		return
 	if player.state != MayoPlayer.State.NORMAL:
@@ -15550,3 +15612,20 @@ func is_cinematic_active() -> bool:
 		or (is_instance_valid(_boss_entrance) and _boss_entrance.active) \
 		or (is_instance_valid(_truck_arrival) \
 			and (_truck_arrival.active or _truck_arrival.escape_active))
+
+
+func _clear_tomatina_sector_effects() -> void:
+	_pending_tomato_debris.clear()
+	for debris in _debris:
+		debris.queue_free()
+	_debris.clear()
+	_splash_ripples.clear()
+	for spit in _spits:
+		spit.mesh.queue_free()
+	_spits.clear()
+	for thread in _cheese_threads.values():
+		thread.queue_free()
+	_cheese_threads.clear()
+	for slot in _hose_users.keys():
+		_close_fire_hose(slot, _shooters.get(int(_hose_users[slot])))
+	_free_hose_visuals()

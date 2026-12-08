@@ -313,6 +313,9 @@ class Door extends Node3D:
 	func is_passable() -> bool:
 		return _blocker.disabled
 
+	func is_fully_closed() -> bool:
+		return not opened and _travel <= 0.0 and not is_passable()
+
 	func can_cross(radius: float) -> bool:
 		return opened and is_passable() and radius + 0.09 < DOOR_WIDTH * 0.5
 

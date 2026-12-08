@@ -1,0 +1,349 @@
+extends Node
+
+const TomatinaRefuge := preload("res://scripts/tomatina_refuge.gd")
+
+# The world owns paint, navigation, and network indices. These roots mount the
+# street art for one leg, and inactive enemy nodes retain their state offscreen.
+const DEBUG_REFUGE_TARGET := 16
+const READY_TIMEOUT_MS := 15000
+const FADE_SECONDS := 0.2
+const ARRIVAL_LANES := [-2.34, -0.78, 0.78, 2.34]
+const ARRIVAL_DEPTHS := [2.4, 4.0, 5.6, 7.2]
+
+var world
+var active_sector := 0
+var ticket := 0
+var _pending := -1
+var _prepared_sector := -1
+var _ready_peers: Dictionary[int, bool] = {}
+var _player_physics: Dictionary[MayoPlayer, bool] = {}
+var _art: Node3D
+var _sector_art: Array[Node3D] = []
+var _door_arrivals: Dictionary[TomatinaRefuge.Door, PackedVector3Array] = {}
+var _cover: ColorRect
+
+
+func configure() -> void:
+	_art = world.get_node_or_null("TomatinaVillageArt")
+	for index in TomatinaMap.route_points().size():
+		var root := Node3D.new()
+		root.name = "TomatinaSector%d" % index
+		_sector_art.append(root)
+	if is_instance_valid(_art):
+		for batch in _art.get_children():
+			var sector := int(batch.get_meta(&"tomatina_sector", -1))
+			if sector < 0:
+				continue
+			_art.remove_child(batch)
+			_sector_art[sector].add_child(batch)
+		_art.add_child(_sector_art[active_sector])
+	for enemy: MayoEnemy in world._enemies:
+		register_enemy(enemy)
+	for door: TomatinaRefuge.Door in world._refuge_doors:
+		_door_arrivals[door] = _find_arrivals(door)
+
+
+func _exit_tree() -> void:
+	for root in _sector_art:
+		if is_instance_valid(root) and root.get_parent() == null:
+			root.free()
+
+
+func register_enemy(enemy: MayoEnemy) -> void:
+	var sector := TomatinaMap.sector_at(enemy.global_position)
+	if is_instance_valid(enemy.ball_owner):
+		sector = int(enemy.ball_owner.get_meta(&"tomatina_sector", sector))
+	enemy.set_meta(&"tomatina_sector", sector)
+	_update_enemy(enemy)
+
+
+func _update_enemy(enemy: MayoEnemy) -> void:
+	var suspended := int(enemy.get_meta(&"tomatina_sector", active_sector)) != active_sector
+	if suspended == bool(enemy.get_meta(&"tomatina_suspended", false)):
+		return
+	enemy.set_meta(&"tomatina_suspended", suspended)
+	if suspended:
+		enemy.set_meta(&"tomatina_was_visible", enemy.visible)
+		enemy.set_meta(&"tomatina_process_mode", enemy.process_mode)
+		enemy.hide()
+		enemy.process_mode = Node.PROCESS_MODE_DISABLED
+	else:
+		enemy.process_mode = int(enemy.get_meta(&"tomatina_process_mode", Node.PROCESS_MODE_INHERIT)) as Node.ProcessMode
+		enemy.visible = bool(enemy.get_meta(&"tomatina_was_visible", true))
+		enemy.remove_meta(&"tomatina_was_visible")
+		enemy.remove_meta(&"tomatina_process_mode")
+
+
+func _activate(sector: int) -> void:
+	if sector == active_sector:
+		return
+	if is_instance_valid(_art):
+		_art.remove_child(_sector_art[active_sector])
+		if _sector_art[sector].get_parent() == null:
+			_art.add_child(_sector_art[sector])
+		_sector_art[sector].show()
+	active_sector = sector
+	for enemy: MayoEnemy in world._enemies:
+		_update_enemy(enemy)
+
+
+func apply_snapshot(snapshot_ticket: int, sector: int) -> void:
+	if _pending >= 0 or snapshot_ticket < ticket or sector < 0 or sector >= _sector_art.size():
+		return
+	ticket = snapshot_ticket
+	_activate(sector)
+
+
+func reset_for_join() -> void:
+	if is_instance_valid(_art) and _prepared_sector >= 0 and _prepared_sector != active_sector:
+		_art.remove_child(_sector_art[_prepared_sector])
+	_prepared_sector = -1
+	_pending = -1
+	ticket = 0
+	_ready_peers.clear()
+	_player_physics.clear()
+	if is_instance_valid(_cover):
+		_cover.get_parent().queue_free()
+		_cover = null
+	_activate(0)
+
+
+func is_transitioning() -> bool:
+	return _pending >= 0
+
+
+func _destination(door: TomatinaRefuge.Door) -> int:
+	return door.room_index if door.is_entrance else door.room_index + 1
+
+
+func _room_for(target: int) -> int:
+	return target - DEBUG_REFUGE_TARGET if target >= DEBUG_REFUGE_TARGET else world._refuge_doors[target].room_index
+
+
+func _sector_for(target: int) -> int:
+	return _room_for(target) if target >= DEBUG_REFUGE_TARGET else _destination(world._refuge_doors[target])
+
+
+func room_accessible(room: int) -> bool:
+	return room == active_sector or room + 1 == active_sector
+
+
+func door_prompt(door: TomatinaRefuge.Door) -> String:
+	if _destination(door) == active_sector:
+		return "%s 문 %s" % [door.route_label(), "닫기" if door.opened else "열기"]
+	if _door_arrivals[door].is_empty():
+		return "이동 지점이 막혀 있습니다"
+	for other: TomatinaRefuge.Door in world._refuge_doors:
+		if other != door and other.room_index == door.room_index and not other.is_fully_closed():
+			return "반대편 문을 먼저 닫으세요"
+	var inside := 0
+	var living := 0
+	for player: MayoPlayer in _players():
+		if not _must_regroup(player):
+			continue
+		living += 1
+		inside += int(_inside_room(player, door.room_index))
+	if inside != living:
+		return "대피소 집결 %d/%d" % [inside, living]
+	return "이전 구역 돌아가기" if door.is_entrance else "다음 구역으로 이동"
+
+
+func _players() -> Array[MayoPlayer]:
+	var players: Array[MayoPlayer] = []
+	for shooter in world._shooters.values():
+		players.append(shooter.player)
+	return players
+
+
+func _inside_room(player: MayoPlayer, room: int) -> bool:
+	return TomatinaMap.safe_room_at(StreetMap.cell_at(player.global_position)) == room
+
+
+func _must_regroup(player: MayoPlayer) -> bool:
+	return player.state != MayoPlayer.State.DEAD or world.is_tomatina_rescuable(player)
+
+
+func can_enter(door: TomatinaRefuge.Door, player: MayoPlayer) -> bool:
+	if _pending >= 0 or not room_accessible(door.room_index) or player.state != MayoPlayer.State.NORMAL \
+			or not door.in_reach(player.global_position) or not _inside_room(player, door.room_index) \
+			or _door_arrivals[door].is_empty():
+		return false
+	for other: TomatinaRefuge.Door in world._refuge_doors:
+		if other.room_index == door.room_index and not other.is_fully_closed():
+			return false
+	for teammate in _players():
+		if _must_regroup(teammate) and not _inside_room(teammate, door.room_index):
+			return false
+	return true
+
+
+func use_door(index: int, player: MayoPlayer) -> void:
+	var door: TomatinaRefuge.Door = world._refuge_doors[index]
+	if _destination(door) == active_sector:
+		door.try_toggle()
+	elif can_enter(door, player):
+		_request_transition(index)
+
+
+func debug_jump(room: int) -> bool:
+	if _pending >= 0:
+		return false
+	_request_transition(DEBUG_REFUGE_TARGET + room)
+	return true
+
+
+func _request_transition(target: int) -> void:
+	world._net.broadcast_fair_sector_begin(ticket + 1, target)
+	receive_begin(ticket + 1, target)
+
+
+func receive_begin(new_ticket: int, target: int) -> void:
+	if new_ticket <= ticket or _pending >= 0 or target < 0:
+		return
+	if target >= world._refuge_doors.size() and (target < DEBUG_REFUGE_TARGET \
+			or target - DEBUG_REFUGE_TARGET >= TomatinaMap.safe_rooms().size()):
+		return
+	ticket = new_ticket
+	_pending = target
+	_ready_peers.clear()
+	world.set_gameplay_input_enabled(false)
+	for player in _players():
+		_player_physics[player] = player.is_physics_processing()
+		player.set_physics_process(false)
+	await _fade_out()
+	if ticket != new_ticket or _pending != target:
+		return
+	_prepared_sector = _sector_for(target)
+	if is_instance_valid(_art) and _prepared_sector != active_sector:
+		var next_art := _sector_art[_prepared_sector]
+		next_art.hide()
+		_art.add_child(next_art)
+	if not world._is_authority():
+		world._net.report_fair_sector_ready(ticket, true)
+		return
+	_ready_peers[world._local.peer_id] = true
+	var deadline := Time.get_ticks_msec() + READY_TIMEOUT_MS
+	while ticket == new_ticket and _pending == target:
+		if _finish_when_ready(Time.get_ticks_msec() >= deadline):
+			return
+		await get_tree().process_frame
+
+
+func note_ready(peer: int, ready_ticket: int, loaded: bool) -> void:
+	if _pending >= 0 and ready_ticket == ticket and world._shooters.has(peer):
+		_ready_peers[peer] = loaded
+
+
+func _finish_when_ready(timed_out: bool) -> bool:
+	var loaded := not timed_out
+	for peer in world._shooters:
+		if not _ready_peers.has(peer) and loaded:
+			return false
+		loaded = loaded and bool(_ready_peers.get(peer, false))
+	world._net.broadcast_fair_sector_finish(ticket, loaded)
+	receive_finish(ticket, loaded)
+	return true
+
+
+func receive_finish(finished_ticket: int, loaded: bool) -> void:
+	if finished_ticket != ticket or _pending < 0:
+		return
+	if loaded:
+		var room := _room_for(_pending)
+		var door: TomatinaRefuge.Door = null if _pending >= DEBUG_REFUGE_TARGET else world._refuge_doors[_pending]
+		_activate(_prepared_sector)
+		for other: TomatinaRefuge.Door in world._refuge_doors:
+			other.set_open(other == door, true)
+		world._clear_tomatina_sector_effects()
+		for shooter in world._shooters.values():
+			var at: Vector3 = world._tomatina_refuge_spawn(room, shooter.spawn_slot)
+			if door != null:
+				at = _outside(door, shooter.spawn_slot)
+				var facing := door.global_basis.z
+				shooter.aim_yaw = atan2(-facing.x, -facing.z)
+				shooter.aim_pitch = 0.0
+				shooter.player.rotation.y = shooter.aim_yaw
+			shooter.player.teleport_to(at)
+		world._update_camera()
+		world._update_stage_objective()
+	elif is_instance_valid(_art) and _prepared_sector >= 0 and _prepared_sector != active_sector:
+		_art.remove_child(_sector_art[_prepared_sector])
+	_prepared_sector = -1
+	await _fade_in()
+	if finished_ticket != ticket or _pending < 0:
+		return
+	_pending = -1
+	for player in _player_physics:
+		if is_instance_valid(player):
+			player.set_physics_process(_player_physics[player])
+	_player_physics.clear()
+	world.set_gameplay_input_enabled(true)
+
+
+func _outside(door: TomatinaRefuge.Door, slot: int) -> Vector3:
+	return _door_arrivals[door][slot % 4]
+
+
+func _find_arrivals(door: TomatinaRefuge.Door) -> PackedVector3Array:
+	var positions := PackedVector3Array()
+	for slot in 4:
+		var preferred := Vector2(-0.78 if slot % 2 == 0 else 0.78, 2.4 if slot < 2 else 4.0)
+		var best := Vector3.INF
+		var distance := INF
+		for depth: float in ARRIVAL_DEPTHS:
+			for lane: float in ARRIVAL_LANES:
+				var offset := Vector2(lane, depth)
+				var gap := preferred.distance_squared_to(offset)
+				if gap >= distance:
+					continue
+				var at := door.to_global(Vector3(lane, 0.0, depth))
+				at.y = TomatinaMap.ground_height(at) + MayoPlayer.CAPSULE_HEIGHT * 0.5
+				if not world._nav.is_walkable(StreetMap.cell_at(at)) or TomatinaMap.sector_at(at) != _destination(door):
+					continue
+				var overlaps := false
+				for other in positions:
+					if other.distance_squared_to(at) < 1.8:
+						overlaps = true
+						break
+				if not overlaps:
+					best = at
+					distance = gap
+		if not best.is_finite():
+			return PackedVector3Array()
+		positions.append(best)
+	return positions
+
+
+func _fade_out() -> void:
+	if DisplayServer.get_name() != "headless":
+		var layer := CanvasLayer.new()
+		layer.layer = 90
+		add_child(layer)
+		_cover = ColorRect.new()
+		_cover.color = Color.BLACK
+		_cover.modulate.a = 0.0
+		_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		layer.add_child(_cover)
+		var label := Label.new()
+		label.text = "구역 불러오는 중"
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_cover.add_child(label)
+		label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var fade := create_tween()
+		fade.tween_property(_cover, "modulate:a", 1.0, FADE_SECONDS)
+		await fade.finished
+	await get_tree().process_frame
+
+
+func _fade_in() -> void:
+	if is_instance_valid(_cover):
+		var cover := _cover
+		var fade := create_tween()
+		fade.tween_property(cover, "modulate:a", 0.0, FADE_SECONDS)
+		await fade.finished
+		if is_instance_valid(cover):
+			cover.get_parent().queue_free()
+		if _cover == cover:
+			_cover = null

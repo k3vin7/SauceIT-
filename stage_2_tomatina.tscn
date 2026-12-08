@@ -9,5 +9,6 @@ grid_cell_size = 0.05
 body_cell_size = 0.025
 tutorial_enabled = false
 stage_mode = true
+stream_tomatina_sectors = true
 network_ui_enabled = false
 show_key_legend = false

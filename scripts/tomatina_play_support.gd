@@ -156,8 +156,10 @@ func context_candidates(shooter) -> Array:
 		var door = world._refuge_doors[index]
 		if door.in_reach(at):
 			var handle: Vector3 = door.interaction_point()
-			_candidate(out, shooter, "refuge_door", index, handle,
-				"%s 문 %s" % [door.route_label(), "닫기" if door.opened else "열기"], 0.0, handle)
+			var label := "%s 문 %s" % [door.route_label(), "닫기" if door.opened else "열기"]
+			if is_instance_valid(world._tomatina_sectors):
+				label = world._tomatina_sectors.door_prompt(door)
+			_candidate(out, shooter, "refuge_door", index, handle, label, 0.0, handle)
 	if is_instance_valid(world._refuge_survivors):
 		var survivors = world._refuge_survivors
 		var room: int = world._nav.refuge_at(at)

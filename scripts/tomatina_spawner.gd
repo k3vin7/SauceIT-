@@ -151,6 +151,7 @@ func build() -> void:
 	for point in points:
 		var land: Array[Vector2i] = point["land"]
 		point["along"] = along_street(TomatinaMap.at_cell(Vector2(land[0]) + Vector2(0.5, 0.5)))
+		point["sector"] = TomatinaMap.sector_at(point["origin"])
 	_gate_along = INF
 	if is_instance_valid(world._rubble_gate) and world._rubble_gate.prop != null:
 		_gate_along = along_street(world._rubble_gate.prop.box["position"])
@@ -222,7 +223,8 @@ func is_jumping(index: int) -> bool:
 func alive_count() -> int:
 	var alive := 0
 	for index in _spawned:
-		if world._enemies[index].is_alive():
+		var enemy: MayoEnemy = world._enemies[index]
+		if enemy.is_alive() and not enemy.get_meta(&"tomatina_suspended", false):
 			alive += 1
 	return alive
 
@@ -279,7 +281,10 @@ func advance(delta: float) -> void:
 	_wait -= delta
 	if _wait > 0.0:
 		return
-	if alive_count() + _pending.size() >= cap_for(section):
+	var pending := 0
+	for summon in _pending:
+		pending += int(_summon_is_active(summon))
+	if alive_count() + pending >= cap_for(section):
 		_wait = 0.25
 		return
 	var pick := _pick_point(players)
@@ -292,7 +297,8 @@ func advance(delta: float) -> void:
 	var landing := TomatinaMap.at_cell(Vector2(cell) + Vector2(
 		_rng.randf_range(0.3, 0.7), _rng.randf_range(0.3, 0.7)))
 	_rest[pick] = _clock + POINT_REST
-	_pending.push_back({"origin": point["origin"], "landing": landing, "left": STIR_SECONDS})
+	_pending.push_back({"origin": point["origin"], "landing": landing, "left": STIR_SECONDS,
+		"sector": point["sector"]})
 	_wait = interval_for(section)
 	var origin: Vector3 = point["origin"]
 	world.show_combat_warning(origin, Vector3.ZERO, STIR_SECONDS, STIR_CUE)
@@ -350,6 +356,8 @@ func _pick_in_band(players: Array, close: bool) -> int:
 		if float(_rest.get(index, 0.0)) > _clock:
 			continue
 		var point := points[index]
+		if not _summon_is_active(point):
+			continue
 		var origin: Vector3 = point["origin"]
 		var nearest := INF
 		for player: MayoPlayer in players:
@@ -406,9 +414,15 @@ func _smashed(point: Dictionary) -> bool:
 	return false
 
 
+func _summon_is_active(summon: Dictionary) -> bool:
+	return not is_instance_valid(world._tomatina_sectors) or summon.sector == world._tomatina_sectors.active_sector
+
+
 func _advance_pending(delta: float, players: Array) -> void:
 	for offset in range(_pending.size() - 1, -1, -1):
 		var summon := _pending[offset]
+		if not _summon_is_active(summon):
+			continue
 		summon["left"] = float(summon["left"]) - delta
 		if float(summon["left"]) > 0.0:
 			continue
@@ -447,6 +461,8 @@ func _advance_jumps(delta: float) -> void:
 		if not is_instance_valid(enemy) or not enemy.is_alive():
 			_jumps.erase(index)
 			continue
+		if enemy.get_meta(&"tomatina_suspended", false):
+			continue
 		jump["time"] = float(jump["time"]) + delta
 		var along := clampf(float(jump["time"]) / float(jump["length"]), 0.0, 1.0)
 		var from: Vector3 = jump["from"]
@@ -475,7 +491,7 @@ func _retire_strays() -> void:
 		if not enemy.is_alive():
 			_spawned.remove_at(offset)
 			continue
-		if everyone.is_empty() or _jumps.has(index):
+		if everyone.is_empty() or _jumps.has(index) or enemy.get_meta(&"tomatina_suspended", false):
 			continue
 		var far := true
 		for player: MayoPlayer in everyone:
