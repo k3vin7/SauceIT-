@@ -34,6 +34,8 @@ func _run() -> void:
 		"the impact pool is not the size it was configured to")
 	_check(get_nodes_in_group("mayo_droplets").size() == 2,
 		"the impact spray is not a pooled MultiMesh alongside the droplets")
+	_check(scene._speck_multimesh.visible_instance_count == 0,
+		"an empty impact pool submitted instances for drawing")
 	var nodes_before := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 
 	# --- firing at a wall throws spray ---------------------------------------
@@ -49,6 +51,9 @@ func _run() -> void:
 	# The cap is the whole point of pooling: it must never exceed the pool.
 	_check(wall_hits <= scene.impact_pool_size,
 		"more spray was live than the pool can hold")
+	scene._upload_specks()
+	_check(scene._speck_multimesh.visible_instance_count == scene._active_speck_indices.size(),
+		"the impact pool submitted unused slots for drawing")
 	var nodes_after := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	print("node count while spraying: %d -> %d" % [nodes_before, nodes_after])
 	_check(nodes_after - nodes_before < 8,
@@ -159,13 +164,13 @@ func _run() -> void:
 	scene.impact_paints = true
 
 	# --- and the whole thing is local: a client shows it too ----------------
-	# `_is_authority()` is what gates painting. The spray and the splat are
+	# The authority branch gates painting. The spray and the splat are
 	# called above it, so switching the world off authority must not silence
 	# them. Checked by reading the call site rather than by standing a session
 	# up: the ordering *is* the requirement.
 	var source := FileAccess.get_file_as_string("res://scripts/mayo_prototype.gd")
 	var spray_at := source.find("_spawn_impact_spray(hit.position")
-	var authority_at := source.find("if _is_authority() and collider != null:")
+	var authority_at := source.find("if authority and collider != null:")
 	print("call site order: spray at %d, authority test at %d" % [spray_at, authority_at])
 	_check(spray_at > 0 and authority_at > 0 and spray_at < authority_at,
 		"the impact spray is below the authority test, so a client would not see it")

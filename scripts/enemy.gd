@@ -932,6 +932,9 @@ const TOMATO_SCALE := 0.7
 func build_tomato_grunt(cell_size: float, brush_radius: float, tier := 0) -> void:
 	kind = EnemyKind.TOMATO_GRUNT
 	grade = Grade.MINION
+	# The round horde bodies can resolve the floor, a wall, and another
+	# enemy in one tick. Let steering handle the rest of a crowded corner.
+	max_slides = 3
 	flinch_thresholds = []
 	burst_tier = tier
 	var size := 1.3 if tier >= 2 else 1.0

@@ -155,6 +155,7 @@ var texture: ImageTexture
 var material: ShaderMaterial
 var dirty := false
 var paint_calls := 0
+var paint_revision := 0
 var texture_uploads := 0
 
 
@@ -163,6 +164,7 @@ var texture_uploads := 0
 ## more in draw calls than it ever saved in upload. The floor passes a real size.
 func configure(new_extent: Vector2, new_cell_size: float, clean_color: Color,
 		new_tile_cells := 0) -> void:
+	paint_revision += 1
 	extent = new_extent
 	cell_size = maxf(new_cell_size, 0.01)
 	width = maxi(1, roundi(extent.x / cell_size))
@@ -347,6 +349,7 @@ func paint_cell(centre: Vector2i, radius_meters: float, deposit := 1,
 	centre.x = wrapped_x(centre.x)
 	if not _paint_detail(centre, radius_meters, deposit, kind, brush, coat >= 0, coated):
 		return Vector2i(-1, -1)
+	paint_revision += 1
 	# No-change stamps send no packet, so they must not evict a live coat.
 	if new_coat:
 		_remember_coat(coat, coated)
@@ -581,6 +584,7 @@ func fill_rect(first: Vector2i, last: Vector2i, thickness: int, kind: int) -> bo
 		return false
 	_touch_tile_span(left, top, right, bottom)
 	dirty = true
+	paint_revision += 1
 	return true
 
 
@@ -613,6 +617,11 @@ func erase_disc(centre: Vector2i, radius_meters: float) -> bool:
 		for row in range(centre.y - y, centre.y + y + 1, maxi(2 * y, 1)):
 			if row < 0 or row >= height:
 				continue
+			var sparse_row: Dictionary
+			if sparse:
+				if not _sparse_rows.has(row):
+					continue
+				sparse_row = _sparse_rows[row]
 			var left := maxi(-reach, -(width / 2) if wrap_x else -centre.x)
 			var right := mini(reach, (width - 1) / 2 if wrap_x else width - 1 - centre.x)
 			var first := width
@@ -623,7 +632,7 @@ func erase_disc(centre: Vector2i, radius_meters: float) -> bool:
 					column = posmod(column, width)
 				var index := row * width + column
 				var edge := rows[start + absi(offset)]
-				var stored := _sparse_read(index) if sparse else 0
+				var stored := int(sparse_row.get(column, 0)) if sparse else 0
 				var contour := stored >> 8 if sparse else int(contour_cells[index])
 				var thickness := (stored & 255 if sparse else int(cells[index])) >> KIND_BITS
 				var erase_cell := edge <= 128 and thickness > 0
@@ -715,6 +724,7 @@ func restore_cells(new_cells: PackedByteArray) -> bool:
 	_recount()
 	_touch_all_tiles()
 	dirty = true
+	paint_revision += 1
 	return true
 
 
@@ -743,6 +753,7 @@ func _restore_sparse(data: PackedByteArray) -> bool:
 		var y := index / width
 		_touch_tile_span(x, y, x, y)
 	dirty = not _sparse_dirty.is_empty()
+	paint_revision += 1
 	return true
 
 

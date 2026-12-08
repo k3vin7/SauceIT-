@@ -553,6 +553,17 @@ func _run() -> void:
 				if floor_body.is_slippery_at(at):
 					slippery += 1
 		_check(slippery == 0, "the burst left %d slippery cells" % slippery)
+		var debris_before: int = scene._debris.size()
+		scene._blast_grid_in_tick = true
+		for index in 3:
+			scene._leave_debris(grunt.global_position, grunt.radius, TomatoVisuals.TOMATO)
+		scene._blast_grid_in_tick = false
+		_check(scene._debris.size() == debris_before, "the death tick built deferred debris immediately")
+		await process_frame
+		await process_frame
+		_check(scene._debris.size() == debris_before + 2, "one draw did not release two debris groups")
+		await process_frame
+		_check(scene._debris.size() == debris_before + 3, "the remaining debris group was lost")
 
 	# --- a bowled tomato ---
 	var bowler: MayoEnemy = null
@@ -679,7 +690,7 @@ func _run() -> void:
 	_check(scene.horde_spawned(), "using the siren did not start the finale")
 	var previous: int = scene.enemy_count()
 	scene._advance_horde_spawn(0.016)
-	_check(scene.enemy_count() - previous <= scene.HORDE_SPAWN_PER_TICK, "spawn burst exceeded its per-step budget")
+	_check(scene.enemy_count() - previous <= 1, "spawn burst exceeded its per-step budget")
 	for _step in 160:
 		scene._advance_horde_spawn(0.2)
 	_check(scene._finale_wave == 2, "the finale did not schedule all three approaches")
@@ -862,6 +873,11 @@ func _run() -> void:
 	_check(target_debris.piece_count() == 0 and not target_debris._batch.visible,
 		"water left the rounded tomato corpse pieces at its landing point")
 	_check(distant_debris.piece_count() > 0, "the hose cleared tomato corpse pieces outside the water")
+	var washed_cell := floor_body.wash_cell_at(impact)
+	scene._wash_floor_cell(washed_cell, 0)
+	floor_body.paint_mayo(impact)
+	scene._wash_floor_cell(washed_cell, 0)
+	_check(floor_body.thickness_at(impact) == 0, "the hose skipped new paint in a previously washed cell")
 	if swept != null and bystander != null:
 		for tick in 18:
 			scene._advance_fire_hoses(1.0 / 60.0)
@@ -915,8 +931,17 @@ func _run() -> void:
 		func(entry: Array) -> int: return int(entry[0]))
 	for kind in scene.FINALE_SPECIALS:
 		_check(wave_kinds.has(kind), "a scheduled special enemy did not enter the finale")
-	# The earlier hose check called its optional wave without running the
-	# spawn tick. Clear that test fixture before checking the boss gate.
+	var hose_pending: int = scene._hose_wave_pending
+	var first_hose_index: int = scene.enemy_count()
+	scene._blast_grid_in_tick = true
+	scene._plaza_reinforcement_frame = -1
+	scene._advance_hose_wave(1.3)
+	_check(scene._hose_wave_pending == hose_pending - 1, "the hose counterattack did not spawn one enemy")
+	scene._advance_hose_wave(1.3)
+	_check(scene._hose_wave_pending == hose_pending - 1, "the counterattack spawned twice in one rendered frame")
+	scene._blast_grid_in_tick = false
+	for index in range(first_hose_index, scene.enemy_count()):
+		scene._enemies[index].health = 0.0
 	scene._hose_wave_pending = 0
 	player.global_position = TomatinaMap.at_cell(TomatinaMap.PRESS_KING_CELL) + Vector3.UP * 1.28
 	scene._advance_press_king_spawn(0.0)

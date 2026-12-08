@@ -1358,6 +1358,7 @@ const HOSE_FLOOR_WASH_RADII := [0.36, 0.44, 0.52, 0.60, 0.68, 0.76, 0.86]
 const HOSE_IMPACT_WASH_STEP := 0.03
 const OFFICE_HOSE_IMPACT_CELL_SIZE := 0.1
 const HOSE_FLOOR_WASH_OFFSETS := [-1.0, -0.5, 0.0, 0.5, 1.0]
+const HOSE_WASH_CACHE_LIMIT := 512
 enum HoseContact { NONE, MIST, CORE }
 const HOSE_GROUND_Y := 0.1
 ## The patch of wall one tick of water strips clean, in metres.
@@ -1388,7 +1389,7 @@ const HOSE_WAVE_COUNT := 14
 ## colliders and a contamination grid; the whole horde in one frame was a
 ## fifth of a second with nothing drawn. Eight a tick has it all in within
 ## a second, which is still a wave coming in rather than a trickle.
-const HORDE_SPAWN_PER_TICK := 2
+const HOSE_REINFORCEMENT_INTERVAL := 0.11
 ## The coarse cell the crowd steering buckets bodies by, in metres. A body
 ## looks at the nine cells round its own, which reaches the two and a half
 ## spacings `_crowd_direction` cares about for anything up to a brute.
@@ -1396,8 +1397,10 @@ const CROWD_CELL := 6.0
 ## How many burst tomatoes' pieces stay on the road before the oldest are
 ## swept: a cap on scenery, not on anything the fight reads.
 const TOMATO_DEBRIS_CAP := 120
+const TOMATO_DEBRIS_PER_FRAME := 2
 const TEXAS_FAIR_DEBRIS_CAP := 48
 var _debris: Array[TomatoDebris] = []
+var _pending_tomato_debris: Array[Dictionary] = []
 ## A player running through juice takes a drop on the glasses this often.
 const JUICE_SPLASH_INTERVAL := 0.35
 ## How often a run or a landing in the juice puts a drop on the lens. Was one in
@@ -1467,6 +1470,9 @@ var _hose_nozzles := {}
 var _hose_wave_pending := 0
 var _hose_wave_wait := 0.0
 var _hose_wave_called := false
+var _plaza_reinforcement_frame := -1
+var _hose_floor_paint_revision := -1
+var _hose_washed_floor_cells: Dictionary[Vector2i, int] = {}
 const CheeseThread := preload("res://scripts/tomatina_cheese_thread.gd")
 const CHEESE_THROW_RANGE := 11.0
 const CHEESE_ANCHOR_REACH := 10.0
@@ -1627,6 +1633,8 @@ var _ribbons_dirty := false
 var _ribbon_point_pool: Array[RibbonPoint] = []
 var _ribbon_points_used := 0
 var _stream_ray := PhysicsRayQueryParameters3D.new()
+var _tomatina_static_ray := PhysicsRayQueryParameters3D.new()
+var _speck_landing_ray := PhysicsRayQueryParameters3D.new()
 var _fall_camera_ground_ray := PhysicsRayQueryParameters3D.new()
 const LOAD_WALL_BATCH := 36
 const LOAD_ENEMY_BATCH := 24
@@ -2801,9 +2809,14 @@ func _is_authority() -> bool:
 
 func _process(_delta: float) -> void:
 	var render_started := Time.get_ticks_usec() if debug_profile_enabled else 0
+	if _speck_buffer_dirty:
+		_upload_specks()
 	if is_instance_valid(_boss_entrance) and not _boss_entrance.played and is_instance_valid(_press_king):
 		_boss_entrance.restore_breached()
 	if map_kind == MapKind.TOMATINA:
+		for index in mini(TOMATO_DEBRIS_PER_FRAME, _pending_tomato_debris.size()):
+			var debris: Dictionary = _pending_tomato_debris.pop_front()
+			_spawn_debris(debris.centre, debris.radius, debris.skin, debris.floor_y)
 		for thread: CheeseThread in _cheese_threads.values():
 			thread.update_visual()
 		_advance_hose_presentation(_delta)
@@ -5749,9 +5762,26 @@ func warm_stage_materials() -> void:
 			boss.position = Vector3(-0.88, -0.92, 0.0)
 			warmup.add_child(boss)
 	if map_kind == MapKind.TOMATINA:
-		_warm_hose_materials(warmup)
+		var hose_visual := _warm_hose_materials(warmup)
+		if is_instance_valid(_spawner):
+			_spawner.warm_poofs(warmup)
 		warmup.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		# Keep the warmed resources for gameplay, including the first nozzle.
+		if not _hose_visuals.has(0):
+			for key in ["jet", "mist", "droplets", "foam", "splash"]:
+				hose_visual[key].hide()
+				hose_visual[key].reparent(self, false)
+			hose_visual.splash.restart()
+			hose_visual.splash.emitting = false
+			hose_visual.foam_strength = 0.0
+			hose_visual.erase("impact_normal")
+			_hose_visuals[0] = hose_visual
+		for slot in range(1, hose_count()):
+			if not _hose_visuals.has(slot):
+				_hose_visuals[slot] = _make_hose_slot_visual()
+		_hose_nozzle_for(_local, _first_person)
 	elif is_instance_valid(_texas_encounters):
 		warmup.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		# The emitter needs one update before its first visible particles.
@@ -5805,6 +5835,13 @@ func _warm_opening_views() -> void:
 			await get_tree().process_frame
 		await _warm_office_range_effects(warmup, camera)
 	else:
+		var plaza := _plaza_rect.get_center()
+		for slot in hose_count():
+			var eye := hose_reel(slot) + Vector3.UP * 2.1
+			camera.look_at_from_position(eye, Vector3(plaza.x, eye.y, plaza.y))
+			warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
+			await RenderingServer.frame_post_draw
+			await get_tree().process_frame
 		for enemy in _enemies:
 			if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
 				var at := enemy.global_position + Vector3(0.0, 2.0, 5.0)
@@ -5873,8 +5910,8 @@ func _warm_instances(viewport: SubViewport, sample_mesh: Mesh, at: Vector3, colo
 	return sample
 
 
-func _warm_hose_materials(viewport: SubViewport) -> void:
-	var visual := _make_hose_water_visual()
+func _warm_hose_materials(viewport: SubViewport) -> Dictionary:
+	var visual := _make_hose_slot_visual()
 	for key in ["jet", "mist", "droplets", "foam", "splash"]:
 		visual[key].reparent(viewport, false)
 	var origin := Vector3(-0.80, -0.22, 0.32)
@@ -5887,6 +5924,7 @@ func _warm_hose_materials(viewport: SubViewport) -> void:
 	_place_hose_flow(visual.mist, path, _hose_mist_start_time, Vector3.ZERO)
 	_place_hose_flow(visual.droplets, path, _hose_mist_start_time, Vector3.ZERO)
 	_update_hose_impact(visual, path, 0.1)
+	return visual
 
 
 func play_stage_intro() -> void:
@@ -7545,10 +7583,13 @@ func _splash_enemy(other: MayoEnemy, centre: Vector3, damage: float, shooter: Sh
 		other.take_sauce_hit(centre, damage)
 	else:
 		var hits := maxi(1, int(round(damage / maxf(other.sauce_damage_per_hit, 0.001))))
-		for _hit in hits:
-			if not other.is_alive():
-				break
-			other.take_sauce_hit(centre)
+		if map_kind == MapKind.TOMATINA and not other is PressKing:
+			other.take_sauce_hit(centre, hits * other.sauce_damage_per_hit)
+		else:
+			for _hit in hits:
+				if not other.is_alive():
+					break
+				other.take_sauce_hit(centre)
 	# Whatever the blast hurt is thrown back from it and shows the hit.
 	other.take_blast(centre, blast_knockback_speed)
 	_broadcast_blast_hit(other, sauce)
@@ -7703,6 +7744,14 @@ func _tomato_down(enemy: MayoEnemy) -> void:
 
 
 func _leave_debris(centre: Vector3, radius: float, skin: Color, floor_y := 0.0) -> void:
+	# Spread scene and mesh setup for clustered deaths across draws.
+	if map_kind == MapKind.TOMATINA and (_blast_grid_in_tick or not _is_authority()):
+		_pending_tomato_debris.append({"centre": centre, "radius": radius, "skin": skin, "floor_y": floor_y})
+		return
+	_spawn_debris(centre, radius, skin, floor_y)
+
+
+func _spawn_debris(centre: Vector3, radius: float, skin: Color, floor_y: float) -> void:
 	var debris: TomatoDebris
 	var capacity := TEXAS_FAIR_DEBRIS_CAP if map_kind == MapKind.TEXAS_FAIR else TOMATO_DEBRIS_CAP
 	if _debris.size() >= capacity:
@@ -7734,7 +7783,6 @@ func _blast_fragments(centre: Vector3, radius: float, sauce := -1) -> void:
 			thrown * speed * _feel_rng.randf_range(0.7, 1.3),
 			_feel_rng.randf_range(ketchup_fragment_radius_min, ketchup_fragment_radius_max),
 			fragment_peer, fragment_sauce)
-	_speck_buffer_dirty = true
 
 
 ## The spitter fired. Authority only: the lump is launched here, aimed at
@@ -8012,7 +8060,6 @@ func _update_juice_kickup(delta: float) -> void:
 				thrown,
 				_feel_rng.randf_range(ketchup_fragment_radius_min, ketchup_fragment_radius_max),
 				0, ContaminationGrid.KIND_KETCHUP)
-		_speck_buffer_dirty = true
 		if jumped and not splat_sounds.is_empty():
 			_play_contact_accent(splat_sounds[_feel_rng.randi() % splat_sounds.size()],
 				feet, _feel_rng.randf_range(0.8, 0.95), 0.0)
@@ -8032,6 +8079,7 @@ func _reset_tomatina_finale() -> void:
 	_burst_floor_frame = -1
 	_burst_floor_frame_left = TOMATO_BURST_PAINT_PER_FRAME
 	_splash_ripples.clear()
+	_pending_tomato_debris.clear()
 	_press_king_rise_at = Vector3.INF
 	_press_king_rise_left = 0.0
 	if is_instance_valid(_boss_entrance):
@@ -8048,6 +8096,7 @@ func _reset_tomatina_finale() -> void:
 	_hose_users.clear()
 	_hose_wave_pending = 0
 	_hose_wave_called = false
+	_plaza_reinforcement_frame = -1
 	for shooter: Shooter in _shooters.values():
 		if is_instance_valid(shooter.player):
 			shooter.player.external_drift = Vector3.ZERO
@@ -8105,7 +8154,7 @@ func _advance_horde_spawn(delta: float) -> void:
 		if is_instance_valid(_net) and _net.is_online():
 			_net.broadcast_combat_warning(entry, Vector3.ZERO, 0.6, 1)
 	_horde_spawn_wait -= delta
-	if _horde_pending <= 0 or _horde_spawn_wait > 0.0:
+	if _horde_pending <= 0 or _horde_spawn_wait > 0.0 or not _can_spawn_plaza_reinforcement():
 		return
 	_horde_spawn_wait = FINALE_SPAWN_INTERVAL
 	# Keep the wave size and spread arrivals across separate ticks.
@@ -8146,8 +8195,14 @@ func _spawn_plaza_reinforcement(kind: int, side: int, try_other_sides := true) -
 			if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at):
 				continue
 			if tutorial_spawn_enemy(kind, at) >= 0:
+				_plaza_reinforcement_frame = Engine.get_process_frames()
 				return true
 	return false
+
+
+## Share one arrival slot across plaza waves and any catch-up physics ticks.
+func _can_spawn_plaza_reinforcement() -> bool:
+	return not _blast_grid_in_tick or _plaza_reinforcement_frame != Engine.get_process_frames()
 
 
 func _horde_spawn_clear(at: Vector3) -> bool:
@@ -10369,7 +10424,6 @@ func _ketchup_fragments(centre: Vector3, shooter: Shooter) -> void:
 			_rng.randf_range(ketchup_fragment_radius_min, ketchup_fragment_radius_max),
 			shooter.peer_id if shooter != null else 1,
 			ContaminationGrid.KIND_KETCHUP)
-	_speck_buffer_dirty = true
 
 
 ## A body caught in a blast wears it.
@@ -11158,6 +11212,7 @@ func _build_impact_pool(_unused_material: Material) -> void:
 	_speck_multimesh.mesh = speck_mesh
 	_speck_multimesh.use_colors = true
 	_speck_multimesh.instance_count = impact_pool_size
+	_speck_multimesh.visible_instance_count = 0
 	_speck_buffer.resize(impact_pool_size * MULTIMESH_STRIDE)
 	_speck_buffer.fill(0.0)
 	_speck_multimesh.buffer = _speck_buffer
@@ -11297,7 +11352,6 @@ func _spawn_impact_spray(at: Vector3, normal: Vector3, direction: Vector3,
 		_take_speck(now, at + normal * 0.02, thrown * speed * _feel_rng.randf_range(0.7, 1.3),
 			radius * sqrt(accent) * _feel_rng.randf_range(0.75, 1.3),
 			shooter.peer_id if shooter != null else 1, sauce)
-	_speck_buffer_dirty = true
 
 
 ## Takes the next slot in the pool, replacing whatever is in it. The cursor
@@ -11328,7 +11382,7 @@ func _take_speck(now: float, at: Vector3, velocity: Vector3, radius: float,
 	speck.sauce = sauce
 	speck.cast_slot = _speck_cursor % maxi(impact_raycast_stride, 1)
 	speck.expires_at = now + impact_lifetime
-	_write_speck_transform(slot, speck, 0.0, impact_lifetime)
+	_speck_buffer_dirty = true
 
 
 ## Sweeps a lump against the world and, if it came down on something, marks it.
@@ -11379,54 +11433,48 @@ func _land_speck(speck: MayoSpeck, space_state: PhysicsDirectSpaceState3D,
 	return true
 
 
-## Blanks a slot so it draws nothing.
-func _blank_speck(index: int) -> void:
-	var at := index * MULTIMESH_STRIDE
-	for offset in MULTIMESH_STRIDE:
-		_speck_buffer[at + offset] = 0.0
-
-
-## Ballistic, and deliberately without a raycast: these are decoration thrown
-## off a hit that has already been decided, and giving each of them its own cast
-## would cost more than the strand that threw them. They expire in the air.
+## Advance flight and staggered landing rays at the physics tick rate.
 func _simulate_specks(delta: float) -> void:
 	if _speck_multimesh == null or _active_speck_indices.is_empty():
 		return
 	var now := Time.get_ticks_msec() * 0.001
 	var space_state := get_world_3d().direct_space_state
 	var phase_slot := int(Engine.get_physics_frames()) % maxi(impact_raycast_stride, 1)
-	var query := PhysicsRayQueryParameters3D.new()
-	query.collision_mask &= GAMEPLAY_RAY_MASK
+	_speck_landing_ray.collision_mask = GAMEPLAY_RAY_MASK
 	var paints := impact_paints and _is_authority()
 	var drag := maxf(1.0 - impact_drag * delta, 0.0)
 	var gravity_step := gravity_acceleration * impact_gravity_scale * delta
+	_speck_buffer_dirty = true
 	for active_index in range(_active_speck_indices.size() - 1, -1, -1):
 		var i := _active_speck_indices[active_index]
 		var speck: MayoSpeck = _specks[i]
 		if now >= speck.expires_at:
 			speck.active = false
-			_blank_speck(i)
 			_active_speck_indices.remove_at(active_index)
-			_speck_buffer_dirty = true
 			continue
 		speck.velocity *= drag
 		# A fraction of real weight: see `impact_gravity_scale`. At full gravity
 		# the fan is over before it can be seen.
 		speck.velocity.y -= gravity_step
 		speck.position += speck.velocity * delta
-		if _land_speck(speck, space_state, query, phase_slot, paints):
+		if _land_speck(speck, space_state, _speck_landing_ray, phase_slot, paints):
 			speck.active = false
-			_blank_speck(i)
 			_active_speck_indices.remove_at(active_index)
-			_speck_buffer_dirty = true
-			continue
-		var remaining := speck.expires_at - now
-		_write_speck_transform(i, speck, impact_lifetime - remaining, remaining)
-		_speck_buffer_dirty = true
-	if _speck_buffer_dirty:
+
+
+## Catch-up physics ticks share one visual upload. Draw only occupied slots.
+func _upload_specks() -> void:
+	_speck_buffer_dirty = false
+	var count := _active_speck_indices.size()
+	_speck_multimesh.visible_instance_count = count
+	if count > 0:
+		var now := Time.get_ticks_msec() * 0.001
+		for draw_index in count:
+			var speck: MayoSpeck = _specks[_active_speck_indices[draw_index]]
+			var remaining := speck.expires_at - now
+			_write_speck_transform(draw_index, speck, impact_lifetime - remaining, remaining)
 		_speck_multimesh.buffer = _speck_buffer
-		_update_speck_bounds()
-		_speck_buffer_dirty = false
+	_update_speck_bounds()
 
 
 func _update_speck_bounds() -> void:
@@ -12671,6 +12719,17 @@ func _wash_floor_impact(shooter: Shooter, at: Vector3, delta: float) -> void:
 
 
 func _wash_floor_cell(cell: Vector2i, size: int) -> void:
+	if _floor.grid.painted_count == 0:
+		return
+	# A rinse can only remove paint. The same or smaller brush has nothing
+	# further to erase here until the floor receives another deposit.
+	var revision := _floor.grid.paint_revision
+	if revision != _hose_floor_paint_revision or _hose_washed_floor_cells.size() >= HOSE_WASH_CACHE_LIMIT:
+		_hose_washed_floor_cells.clear()
+		_hose_floor_paint_revision = revision
+	if int(_hose_washed_floor_cells.get(cell, -1)) >= size:
+		return
+	_hose_washed_floor_cells[cell] = size
 	if _floor.wash_cell(cell, HOSE_FLOOR_WASH_RADII[size]):
 		_pending_splats.append_array(PackedInt32Array([SPLAT_FLOOR_CLEAR, size, cell.x, cell.y]))
 
@@ -13046,11 +13105,10 @@ func _advance_hose_wave(delta: float) -> void:
 	if _hose_wave_pending <= 0:
 		return
 	_hose_wave_wait -= delta
-	if _hose_wave_wait > 0.0:
+	if _hose_wave_wait > 0.0 or not _can_spawn_plaza_reinforcement():
 		return
-	_hose_wave_wait = 0.22
-	var count := mini(HORDE_SPAWN_PER_TICK, _hose_wave_pending)
-	_hose_wave_pending -= _spawn_plaza_grunts(count, 2)
+	_hose_wave_wait = HOSE_REINFORCEMENT_INTERVAL
+	_hose_wave_pending -= _spawn_plaza_grunts(1, 2)
 
 
 func _queue_press_king_wave() -> void:
@@ -13071,7 +13129,7 @@ func _advance_press_king_wave(delta: float) -> void:
 		_press_king_wave_pending = 0
 		return
 	_press_king_wave_wait -= delta
-	if _press_king_wave_wait > 0.0:
+	if _press_king_wave_wait > 0.0 or not _can_spawn_plaza_reinforcement():
 		return
 	_press_king_wave_wait = FINALE_SPAWN_INTERVAL
 	var spawned := _spawn_plaza_grunts(1, _press_king_wave_side)
@@ -13412,6 +13470,8 @@ func _update_hose_impact(visual: Dictionary, path: Dictionary, delta: float) -> 
 		(patch.material_override as ShaderMaterial).set_shader_parameter("strength", strength)
 		patch.visible = strength > 0.01
 	if spray.emitting != has_hit:
+		if has_hit:
+			spray.show()
 		spray.emitting = has_hit
 	if not has_hit:
 		visual.erase("impact_normal")
@@ -13449,6 +13509,13 @@ func _make_hose_water_visual() -> Dictionary:
 		"foam": _make_hose_impact_foam(),
 		"foam_strength": 0.0,
 	}
+
+
+func _make_hose_slot_visual() -> Dictionary:
+	var visual := _make_hose_water_visual()
+	visual["line"] = []
+	visual["rubber"] = _hose_material(Color(0.16, 0.42, 0.47), 0.0, 0.8)
+	return visual
 
 
 func _recycle_released_hose_visual(released: ReleasedHoseStream) -> void:
@@ -13617,9 +13684,7 @@ func _update_hose_visuals(delta: float) -> void:
 				_update_hose_impact(visual, {}, delta)
 			continue
 		if visual.is_empty():
-			visual = _make_hose_water_visual()
-			visual["line"] = []
-			visual["rubber"] = _hose_material(Color(0.16, 0.42, 0.47), 0.0, 0.8)
+			visual = _make_hose_slot_visual()
 			_hose_visuals[slot] = visual
 		var nozzle: Node3D = _hose_nozzles.get(shooter.peer_id)
 		if not is_instance_valid(nozzle):
@@ -14787,8 +14852,11 @@ func _tomato_blast_reaches(at: Vector3, body: PhysicsBody3D) -> bool:
 func _tomatina_static_hit(from: Vector3, to: Vector3, layer_mask := 1) -> Dictionary:
 	if from.is_equal_approx(to):
 		return {}
-	var query := PhysicsRayQueryParameters3D.create(from, to, layer_mask)
-	return _static_body_on_ray(get_world_3d().direct_space_state, query)
+	_tomatina_static_ray.from = from
+	_tomatina_static_ray.to = to
+	_tomatina_static_ray.collision_mask = layer_mask
+	_tomatina_static_ray.exclude = []
+	return _static_body_on_ray(get_world_3d().direct_space_state, _tomatina_static_ray)
 
 
 func _static_body_on_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D,
