@@ -18,6 +18,7 @@ var _prepared_sector := -1
 var _ready_peers: Dictionary[int, bool] = {}
 var _player_physics: Dictionary[MayoPlayer, bool] = {}
 var _art: Node3D
+var _overview: Node3D
 var _sector_art: Array[Node3D] = []
 var _door_arrivals: Dictionary[TomatinaRefuge.Door, PackedVector3Array] = {}
 var _cover: ColorRect
@@ -25,6 +26,8 @@ var _cover: ColorRect
 
 func configure() -> void:
 	_art = world.get_node_or_null("TomatinaVillageArt")
+	if is_instance_valid(_art):
+		_overview = _art.get_node_or_null("TomatinaOverview")
 	for index in TomatinaMap.route_points().size():
 		var root := Node3D.new()
 		root.name = "TomatinaSector%d" % index
@@ -37,6 +40,7 @@ func configure() -> void:
 			_art.remove_child(batch)
 			_sector_art[sector].add_child(batch)
 		_art.add_child(_sector_art[active_sector])
+	_refresh_overview()
 	for enemy: MayoEnemy in world._enemies:
 		register_enemy(enemy)
 	for door: TomatinaRefuge.Door in world._refuge_doors:
@@ -83,8 +87,18 @@ func _activate(sector: int) -> void:
 			_art.add_child(_sector_art[sector])
 		_sector_art[sector].show()
 	active_sector = sector
+	_refresh_overview()
 	for enemy: MayoEnemy in world._enemies:
 		_update_enemy(enemy)
+
+
+func _refresh_overview() -> void:
+	if not is_instance_valid(_overview):
+		return
+	for index in _sector_art.size():
+		var sector := _overview.get_node_or_null("Sector%d" % index) as Node3D
+		if sector != null:
+			sector.visible = index != active_sector
 
 
 func apply_snapshot(snapshot_ticket: int, sector: int) -> void:

@@ -21,6 +21,7 @@ const CARDINAL := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const CHUNK_SIZE := 42.0
 const HOUSE_CHUNK_WIDTH := 56.0
 const MERGED_FRONTAGE_MODELS := ["UrbanArcade", "UrbanArcadePier", "UrbanUpperShutters", "UrbanUpperCasements"]
+const OVERVIEW_STRUCTURES := ["BoundaryWall", "Church", "UrbanArcade", "UrbanArcadePier"]
 const DISTANT_DETAILS := ["FacadeWindow", "FacadeLantern", "FacadePots",
 	"CrushedTomatoes", "BrokenBoards", "TornBuntingHeap"]
 const WALL_DEPTH := 0.54
@@ -255,12 +256,23 @@ func emit_batches(parent: Node3D) -> void:
 	parent.add_child(root)
 	var split_sectors := bool(parent.get("stream_tomatina_sectors")) and bool(parent.get("staged_loading"))
 	var finishes := {}
+	var overview := Node3D.new() if split_sectors else null
+	if overview != null:
+		overview.name = "TomatinaOverview"
+		root.add_child(overview)
+	var overview_surfaces := {}
+	var frontage_sectors: Dictionary[Vector2i, int] = {}
 	var frontage_surfaces := _frontage_surfaces()
 	for name: String in _batches:
 		var finish := finish_for(name, finishes)
 		for chunk: Vector2i in _batches[name]:
 			var transforms: Array = _batches[name][chunk]
+			var sector := _batch_sector(transforms) if split_sectors else -1
+			if sector >= 0 and (name in HOUSES or name in OVERVIEW_STRUCTURES):
+				_bake_overview_batch(overview_surfaces, sector, finish, _meshes[name], transforms)
 			if name in MERGED_FRONTAGE_MODELS and frontage_surfaces.has(chunk):
+				var previous := frontage_sectors.get(chunk, sector) as int
+				frontage_sectors[chunk] = sector if previous == sector else -1
 				var surface := frontage_surfaces[chunk]
 				var origin := Vector3(chunk.x * CHUNK_SIZE, 0.0, chunk.y * CHUNK_SIZE)
 				for placement: Transform3D in transforms:
@@ -278,7 +290,7 @@ func emit_batches(parent: Node3D) -> void:
 			batch.multimesh = multimesh
 			batch.material_override = finish
 			if split_sectors:
-				batch.set_meta(&"tomatina_sector", _batch_sector(transforms))
+				batch.set_meta(&"tomatina_sector", sector)
 			if name in NO_SHADOW:
 				batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if name in DISTANT_DETAILS:
@@ -296,12 +308,10 @@ func emit_batches(parent: Node3D) -> void:
 		batch.mesh = surface.commit()
 		batch.material_override = finish_for(MERGED_FRONTAGE_MODELS[0], finishes)
 		if split_sectors:
-			var middle := batch.position + Vector3.ONE * CHUNK_SIZE * 0.5
-			# Keep frontage chunks that span a refuge boundary in the shared scene.
-			var south := TomatinaMap.sector_at(middle + Vector3.BACK * CHUNK_SIZE * 0.5)
-			var north := TomatinaMap.sector_at(middle + Vector3.FORWARD * CHUNK_SIZE * 0.5)
-			batch.set_meta(&"tomatina_sector", south if south == north else -1)
+			batch.set_meta(&"tomatina_sector", frontage_sectors[chunk])
 		root.add_child(batch)
+	if overview != null:
+		_emit_overview(overview, overview_surfaces)
 	_add_village_occluder(parent)
 	# 습격 전/후를 바꿔 칠하는 벽 재질(집·교회, 길가 담장).
 	_stained_materials.clear()
@@ -310,6 +320,38 @@ func emit_batches(parent: Node3D) -> void:
 			_stained_materials.append(finishes[key])
 	_batches.clear()
 	_facades.clear()
+
+
+## Bake structural meshes by material and spatial chunk, excluding small fixtures.
+func _bake_overview_batch(surfaces: Dictionary, sector: int, finish: Material, mesh: Mesh,
+		transforms: Array) -> void:
+	for placement: Transform3D in transforms:
+		var at := placement.origin
+		var key := Vector3i(floori(at.x / CHUNK_SIZE), sector, floori(at.z / CHUNK_SIZE))
+		var materials: Dictionary = surfaces.get_or_add(key, {})
+		if not materials.has(finish):
+			var surface := SurfaceTool.new()
+			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+			surface.set_material(finish)
+			materials[finish] = surface
+		placement.origin -= Vector3(key.x * CHUNK_SIZE, 0.0, key.z * CHUNK_SIZE)
+		materials[finish].append_from(mesh, 0, placement)
+
+
+func _emit_overview(root: Node3D, surfaces: Dictionary) -> void:
+	for key: Vector3i in surfaces:
+		var sector := root.get_node_or_null("Sector%d" % key.y) as Node3D
+		if sector == null:
+			sector = Node3D.new()
+			sector.name = "Sector%d" % key.y
+			root.add_child(sector)
+		for surface: SurfaceTool in surfaces[key].values():
+			surface.index()
+			var piece := MeshInstance3D.new()
+			piece.mesh = surface.commit()
+			piece.position = Vector3(key.x * CHUNK_SIZE, 0.0, key.z * CHUNK_SIZE)
+			piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			sector.add_child(piece)
 
 
 func _batch_sector(transforms: Array) -> int:

@@ -52,6 +52,13 @@ func _run() -> void:
 	var sectors = server_world._tomatina_sectors
 	var art: Node3D = server_world.get_node("TomatinaVillageArt")
 	_check(art.has_node("TomatinaSector0") and not art.has_node("TomatinaSector1"), "inactive art was mounted")
+	var overview: Node3D = art.get_node_or_null("TomatinaOverview")
+	_check(overview != null, "the fallback village was not baked")
+	if overview != null:
+		for index in 4:
+			var district := overview.get_node_or_null("Sector%d" % index) as Node3D
+			_check(district != null and district.get_child_count() > 0 and district.visible == (index != 0),
+				"sector %d has no usable fallback village" % index)
 	var entry: Refuge.Door
 	var exit: Refuge.Door
 	for door: Refuge.Door in server_world._refuge_doors:
@@ -106,6 +113,9 @@ func _run() -> void:
 	server_world.perform_context_action(server_world._local.peer_id, "refuge_door", exit_index)
 	_check(await _until(func(): return _arrived(1)), "the party did not load the next sector together")
 	_check(art.has_node("TomatinaSector1") and not art.has_node("TomatinaSector0"), "the old art was not unmounted")
+	if overview != null:
+		_check(overview.get_node("Sector0").visible and not overview.get_node("Sector1").visible,
+			"the fallback village did not follow the sector swap")
 	_check(old_enemy.get_meta(&"tomatina_suspended", false), "an old enemy stayed active")
 	_check(exit.to_local(server_world._player.global_position).z > 1.0, "the party did not cross the exit")
 	_check(server_world._floor.thickness_at(stain) > 0, "sector travel erased old floor paint")
