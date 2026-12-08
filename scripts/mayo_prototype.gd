@@ -8220,7 +8220,8 @@ func _spawn_plaza_grunts(count: int, side: int, try_other_sides := true) -> int:
 	var active := 0
 	for enemy in _enemies:
 		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT and enemy.is_alive() \
-				and (enemy.has_meta("horde") or TomatinaMap.in_rect(_plaza_rect, enemy.global_position)):
+				and not enemy.get_meta(&"tomatina_suspended", false) \
+				and (enemy.has_meta(&"plaza_reinforcement") or TomatinaMap.in_rect(_plaza_rect, enemy.global_position)):
 			active += 1
 	var spawned := 0
 	for index in mini(count, maxi(0, active_grunt_limit() - active)):
@@ -8239,7 +8240,9 @@ func _spawn_plaza_reinforcement(kind: int, side: int, try_other_sides := true) -
 			_horde_spawned_count += 1
 			if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at):
 				continue
-			if tutorial_spawn_enemy(kind, at) >= 0:
+			var index := tutorial_spawn_enemy(kind, at)
+			if index >= 0:
+				_enemies[index].set_meta(&"plaza_reinforcement", true)
 				_plaza_reinforcement_frame = Engine.get_process_frames()
 				return true
 	return false
@@ -8256,6 +8259,7 @@ func _horde_spawn_clear(at: Vector3) -> bool:
 			return false
 	for enemy in _enemies:
 		if enemy.kind != MayoEnemy.EnemyKind.TOMATO_BALL and enemy.is_alive() \
+				and not enemy.get_meta(&"tomatina_suspended", false) \
 				and enemy.global_position.distance_squared_to(at) < 5.0:
 			return false
 	return true
@@ -8268,7 +8272,9 @@ func _advance_press_king_spawn(delta: float) -> void:
 		return
 	_finale_remaining = _horde_pending + _hose_wave_pending
 	for enemy in _enemies:
-		if (enemy.is_alive() or _overripe_bursts.has(enemy)) and (enemy.has_meta("finale_guard") or enemy.has_meta("horde")):
+		if not enemy.get_meta(&"tomatina_suspended", false) \
+				and (enemy.has_meta(&"finale_guard") or enemy.has_meta(&"plaza_reinforcement")) \
+				and (enemy.is_alive() or _overripe_bursts.has(enemy)):
 			_finale_remaining += 1
 	if _finale_remaining > 0:
 		_press_king_rise_at = Vector3.INF

@@ -173,5 +173,38 @@ func _run() -> void:
 			_check(await _until(func(): return _arrived(room + 1)), "the party could not reach sector %d" % (room + 1))
 			break
 	if failures.is_empty():
+		_probe_finale(guest, stain)
+	if failures.is_empty():
 		print("TOMATINA_SECTORS_OK")
 	_finish()
+
+
+func _probe_finale(guest: MayoPlayer, old_street_position: Vector3) -> void:
+	# Simulate a party that left earlier street summons and a queued plaza wave.
+	var host: MayoPlayer = server_world._player
+	host.teleport_to(TomatinaMap.at_cell(TomatinaMap.siren_cell()) + Vector3.UP * 1.28)
+	guest.teleport_to(host.global_position + Vector3.RIGHT * 2.0)
+	var old_enemy_index: int = server_world.tutorial_spawn_enemy(MayoTutorial.KIND_TOMATO_GRUNT, old_street_position)
+	var old_enemy: MayoEnemy = server_world._enemies[old_enemy_index]
+	_check(old_enemy.get_meta(&"tomatina_suspended", false), "the old street summon was not suspended")
+	for enemy: MayoEnemy in server_world._enemies:
+		if enemy.has_meta(&"finale_guard"):
+			enemy.health = 0.0
+	server_world._start_finale(host)
+	server_world._finale_elapsed = server_world.FINALE_DURATION
+	server_world._finale_wave = server_world.FINALE_WAVES.size() - 1
+	server_world._horde_pending = 1
+	server_world._advance_horde_spawn(server_world.FINALE_SPAWN_INTERVAL)
+	_check(server_world._horde_pending == 0, "the plaza could not deploy its queued reinforcement")
+	var plaza_enemy: MayoEnemy = server_world._enemies.back()
+	_check(plaza_enemy.has_meta(&"plaza_reinforcement") and not plaza_enemy.get_meta(&"tomatina_suspended", false),
+		"the reinforcement was not activated in the plaza")
+	server_world._advance_press_king_spawn(0.0)
+	_check(server_world._finale_remaining == 1 and not server_world._boss_entrance.active,
+		"the finale did not count only the remaining plaza reinforcement")
+	plaza_enemy.health = 0.0
+	server_world._advance_press_king_spawn(0.0)
+	_check(server_world._finale_remaining == 0 and server_world._boss_entrance.active and old_enemy.is_alive(),
+		"the suspended street summon still blocked the boss entrance")
+	server_world._advance_press_king_spawn(server_world.PRESS_KING_RISE_WARNING + 0.01)
+	_check(is_instance_valid(server_world._press_king), "the Press King did not spawn after the plaza was cleared")
