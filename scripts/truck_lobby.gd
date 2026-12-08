@@ -13,6 +13,9 @@ const CHARACTER_SCENES: Array[PackedScene] = [
 	preload("res://assets/players/Character_4/Character_4.glb"),
 ]
 const CHARACTER_HEIGHTS := [8.94, 9.513729, 7.888794, 5.453089]
+## 캐릭터마다 키를 얼마나 줄여 쓰는가. 스테이지의 `PLAYER_CHARACTER_SIZE_MULTIPLIERS`와 같다(4번은 키에
+## 비해 넓어서 72%로 쓴다). 사무실의 몸도 연습장의 몸과 키가 같아야 거울과 팀원의 화면에서 어긋나지 않는다.
+const CHARACTER_SIZE_MULTIPLIERS := [1.0, 1.0, 1.0, 0.72]
 ## The walk clip each character file calls its own, in the same order. These are
 ## the names `mayo_prototype.gd` already looks up for the stage; a character
 ## whose file is missing one simply stands still here rather than failing.
@@ -615,7 +618,8 @@ func _dress_occupant(peer_id: int, body: CharacterBody3D, index: int) -> void:
 	_animators.erase(peer_id)
 	var visual := CHARACTER_SCENES[index].instantiate() as Node3D
 	visual.name = "Character"
-	visual.scale = Vector3.ONE * (OCCUPANT_HEIGHT / CHARACTER_HEIGHTS[index])
+	visual.scale = Vector3.ONE * (OCCUPANT_HEIGHT / CHARACTER_HEIGHTS[index]
+		* float(CHARACTER_SIZE_MULTIPLIERS[index]))
 	visual.position = Vector3(0.0, -OCCUPANT_HEIGHT * 0.5, 0.0)
 	# The GLBs face +Z; the body walks and looks along -Z. Same half-turn the
 	# stage gives them in `_build_player_visual`.

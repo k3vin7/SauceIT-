@@ -1241,11 +1241,15 @@ func _refresh_panel(assignments: Dictionary) -> void:
 	if session == null:
 		return
 	# 아직 고르는 중인 사람은 이름표만 떠 있다: 자리 번호로 정한 임시 모습은 남이 이미
-	# 고른 캐릭터와 겹쳐 보일 수 있다.
+	# 고른 캐릭터와 겹쳐 보일 수 있다. 연습장의 몸으로 걷는 사람(나, 연습장 상태를 보내오는 팀원)의
+	# 사무실 몸은 숨긴 채 둔다: 같은 자리에 그 몸이 서 있다(`_enter_range`, `accept_range_state`).
+	# 내 사무실 몸은 다시 숨겨 주는 곳이 없어, 팀원이 들어오면 거울에 내 몸이 둘 겹쳐 보였다.
 	for peer_id in _occupants:
 		var visual := (_occupants[peer_id] as Node).get_node_or_null("Character") as Node3D
 		if visual != null:
-			visual.visible = session.has_character(int(peer_id))
+			var walking_range: bool = _in_range if int(peer_id) == _local_id() \
+				else _range_peers.has(peer_id)
+			visual.visible = session.has_character(int(peer_id)) and not walking_range
 	var stage_name := StageRegistry.display_name(session.selected_stage)
 	refresh_control_labels()
 	if _info_label != null:
