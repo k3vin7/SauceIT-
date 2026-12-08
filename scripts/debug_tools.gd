@@ -60,6 +60,26 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 		choice.text = PLAYER_OPTIONS[option]
 		page.add_child(choice)
 		player_options.append(choice)
+	var space: Node = app.get("current_space")
+	var refuge_buttons: Array[Button] = []
+	if is_instance_valid(space) and space.has_method("debug_refuge_names"):
+		var refuge_names: Array = space.debug_refuge_names()
+		if not refuge_names.is_empty():
+			page.add_child(UI.eyebrow("토마티나 대피소로 이동"))
+			var refuges := HBoxContainer.new()
+			refuges.add_theme_constant_override("separation", 8)
+			page.add_child(refuges)
+			for room in refuge_names.size():
+				var button := Button.new()
+				button.name = "DebugRefuge%d" % room
+				button.text = str(refuge_names[room])
+				button.custom_minimum_size.y = 40.0
+				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				button.pressed.connect(func() -> void:
+					if session.request_debug_refuge(room):
+						app.call("_close_options"))
+				refuges.add_child(button)
+				refuge_buttons.append(button)
 	page.add_child(UI.eyebrow("파츠 바로 끼기  (스테이지에서)"))
 	var parts := GridContainer.new()
 	parts.name = "DebugParts"
@@ -80,9 +100,9 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 	var refresh := func() -> void:
 		var guest: bool = session.is_online() and not session.is_server()
 		var active: bool = session.debug_active()
-		var space: Node = app.get("current_space")
-		var in_office := space is OfficeLobby
-		var in_stage: bool = is_instance_valid(space) and space.has_method("debug_equip_part")
+		var current_space: Node = app.get("current_space")
+		var in_office := current_space is OfficeLobby
+		var in_stage: bool = is_instance_valid(current_space) and current_space.has_method("debug_equip_part")
 		toggle.set_pressed_no_signal(active)
 		toggle.disabled = guest
 		money.disabled = not (active and in_office)
@@ -92,6 +112,8 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 			player_options[option].set_pressed_no_signal((options & (1 << option)) != 0)
 		for choice in part_buttons:
 			choice.disabled = not (active and in_stage)
+		for button in refuge_buttons:
+			button.disabled = not (active and in_stage)
 		if guest:
 			status.text = "방장이 디버그 모드를 켰습니다." if active else "방장이 켜야 쓸 수 있습니다."
 		elif not active:

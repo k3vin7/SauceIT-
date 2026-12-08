@@ -4626,6 +4626,30 @@ func debug_equip_part(peer: int, part: int) -> bool:
 	return true
 
 
+func debug_refuge_names() -> Array:
+	return TomatinaMap.safe_room_names() if map_kind == MapKind.TOMATINA and stage_mode and not practice_range else []
+
+
+func debug_skip_to_refuge(peer: int, room: int) -> bool:
+	if not _is_authority() or not is_instance_valid(_net) or not _net.debug_active() \
+			or not _stage_input_enabled or is_cinematic_active() \
+			or room < 0 or room >= debug_refuge_names().size():
+		return false
+	var shooter: Shooter = _shooters.get(peer)
+	if shooter == null or shooter.player.state == MayoPlayer.State.DEAD:
+		return false
+	var hose_slot := _hose_slot_of(peer)
+	if hose_slot >= 0:
+		_close_fire_hose(hose_slot, shooter)
+	_tomato_charge_started.erase(peer)
+	_loot_attempts.erase(peer)
+	_rescue_attempts.erase(peer)
+	shooter.player.teleport_to(_tomatina_refuge_spawn(room, shooter.spawn_slot))
+	if shooter == _local:
+		_update_camera()
+	return true
+
+
 func debug_player_options(peer: int) -> int:
 	var shooter: Shooter = _shooters.get(peer)
 	return shooter.debug_player_options if shooter != null else 0
@@ -9116,11 +9140,7 @@ func _advance_player_respawns() -> void:
 		_tomato_charge_started.erase(shooter.peer_id)
 		var spawn := spawn_position_for(shooter.spawn_slot)
 		if tomatina and _tomatina_checkpoint >= 0:
-			var room: Rect2i = TomatinaMap.safe_rooms()[_tomatina_checkpoint]
-			var centre := Vector2(room.position) + Vector2(room.size) * 0.5
-			var slot: int = shooter.spawn_slot % 4
-			spawn = TomatinaMap.at_cell(centre) + Vector3(
-				-2.1 if slot % 2 == 0 else 2.1, 1.28, -2.1 if slot < 2 else 2.1)
+			spawn = _tomatina_refuge_spawn(_tomatina_checkpoint, shooter.spawn_slot)
 		player.finish_respawn(spawn)
 		if map_kind == MapKind.TOMATINA:
 			_clear_respawn_visor(shooter)
@@ -9172,9 +9192,13 @@ func can_admit_waiting_player() -> bool:
 func waiting_player_spawn(slot: int) -> Vector3:
 	if _tomatina_checkpoint < 0:
 		return spawn_position_for(slot)
-	var room: Rect2i = TomatinaMap.safe_rooms()[_tomatina_checkpoint]
+	return _tomatina_refuge_spawn(_tomatina_checkpoint, slot)
+
+
+func _tomatina_refuge_spawn(index: int, slot: int) -> Vector3:
+	var room: Rect2i = TomatinaMap.safe_rooms()[index]
 	return TomatinaMap.at_cell(Vector2(room.position) + Vector2(room.size) * 0.5) \
-		+ Vector3(-2.1 if slot % 2 == 0 else 2.1, 1.28, -2.1 if slot < 2 else 2.1)
+		+ Vector3(-2.1 if slot % 2 == 0 else 2.1, MayoPlayer.CAPSULE_HEIGHT * 0.5, -2.1 if slot % 4 < 2 else 2.1)
 
 
 func _shooter_of(player: MayoPlayer) -> Shooter:
@@ -14519,6 +14543,9 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 
 
 func perform_context_action(peer: int, kind: String, target_id: int) -> void:
+	if kind == "debug_refuge":
+		debug_skip_to_refuge(peer, target_id)
+		return
 	if kind == "fair_sector":
 		_request_fair_sector(peer, target_id)
 		return

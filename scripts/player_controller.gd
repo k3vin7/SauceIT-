@@ -203,12 +203,16 @@ func begin_death() -> void:
 ## Back at the start, whole -- and, through `reset_state`, out of whatever they
 ## were in the middle of when they died.
 func finish_respawn(at: Vector3) -> void:
+	teleport_to(at)
+	health = max_health
+	reset_state()
+
+
+func teleport_to(at: Vector3) -> void:
 	global_position = at
 	reset_physics_interpolation()
 	_render_snap_until = Engine.get_physics_frames() + 2
 	velocity = Vector3.ZERO
-	health = max_health
-	reset_state()
 
 
 ## Back on their feet and out of whatever they were in the middle of.

@@ -19,6 +19,15 @@ extends SceneTree
 var failures: Array[String] = []
 
 
+class DebugMenuFixture extends Node:
+	var session: Node
+	var current_space: Node
+	var closed := 0
+
+	func _close_options() -> void:
+		closed += 1
+
+
 func _initialize() -> void:
 	MayoTutorial.disabled = true
 	call_deferred("_run")
@@ -54,6 +63,7 @@ func _run() -> void:
 	scene.set_process_unhandled_input(false)
 	_check(scene.tomatina_map_scene == null and scene.has_stage_intro(),
 		"the shipped stage needs its entrance and intro")
+	_probe_debug_refuges(scene)
 	_probe_bottle_notice(scene)
 	_probe_victim_surfaces(scene._tomatina_art)
 	_probe_victim_hose(scene)
@@ -1039,6 +1049,46 @@ func _run() -> void:
 		for failure in failures:
 			push_error(failure)
 		quit(1)
+
+
+func _probe_debug_refuges(scene) -> void:
+	var player: MayoPlayer = scene._player
+	var original := player.global_position
+	var app := DebugMenuFixture.new()
+	app.session = scene._net
+	app.current_space = scene
+	var page := VBoxContainer.new()
+	app.add_child(page)
+	root.add_child(app)
+	SauceDebug.build_page(page, app)
+	var first := page.find_child("DebugRefuge0", true, false) as Button
+	_check(first != null and first.disabled, "the refuge button was enabled without debug mode")
+	_check(not scene._net.request_debug_refuge(0), "a disabled debug session teleported the player")
+	scene.set_menu_input_enabled(false)
+	scene._net.set_debug_mode(true)
+	var names := TomatinaMap.safe_room_names()
+	for room in names.size():
+		var button := page.find_child("DebugRefuge%d" % room, true, false) as Button
+		_check(button != null and not button.disabled and button.text == names[room],
+			"the debug menu did not label and enable refuge %d" % room)
+		if button != null:
+			button.pressed.emit()
+			_check(TomatinaMap.safe_room_at(StreetMap.cell_at(player.global_position)) == room,
+				"the debug button moved the player to the wrong refuge")
+	_check(app.closed == names.size(), "successful refuge skips did not close options")
+	_check(not scene._net.request_debug_refuge(-1) and not scene._net.request_debug_refuge(names.size()),
+		"invalid refuge indices were accepted")
+	app.current_space = null
+	var non_stage_page := VBoxContainer.new()
+	app.add_child(non_stage_page)
+	SauceDebug.build_page(non_stage_page, app)
+	_check(non_stage_page.find_child("DebugRefuge0", true, false) == null,
+		"the refuge controls appeared outside the stage")
+	app.free()
+	scene._net.set_debug_mode(false)
+	scene.set_menu_input_enabled(true)
+	player.teleport_to(original)
+	scene._update_camera()
 
 
 func _probe_resting_grunt() -> void:

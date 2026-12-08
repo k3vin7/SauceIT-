@@ -1258,6 +1258,19 @@ func request_debug_part(part: int) -> bool:
 	return true
 
 
+func request_debug_refuge(room: int) -> bool:
+	if not debug_active() or not _world_ready() or not world.has_method("debug_refuge_names"):
+		return false
+	if room < 0 or room >= world.debug_refuge_names().size():
+		return false
+	if is_server():
+		return world.debug_skip_to_refuge(local_id(), room)
+	if not _joined:
+		return false
+	request_context_action("debug_refuge", room)
+	return true
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _debug_part(part: int) -> void:
 	if multiplayer.is_server() and debug_active() and _world_ready() \
