@@ -1341,6 +1341,8 @@ const HOSE_RELEASE_SPLASH_TIME := 0.35
 const MAX_RELEASED_HOSE_STREAMS := 24
 const HOSE_SPRAY_RADIUS := 2.2
 const HOSE_JET_RADIUS := 0.45
+const HOSE_DAMAGE_PER_SECOND := 200.0
+const HOSE_BRUTE_DAMAGE_PER_SECOND := 500.0
 const HOSE_DEBRIS_SPLASH_RADIUS := 0.9
 ## How far the hose line pays out from its reel before the hose is dropped.
 ## Opening needs the player at the stand (`_hose_slot`); keeping it open only
@@ -12707,7 +12709,7 @@ func _wash_hose_debris(path: Dictionary) -> void:
 
 
 ## Authority, once a tick. Every open hose shoves whoever holds it, washes the
-## floor under its jet and bursts every body in it, for as long as it is open.
+## floor under its jet and deals continuous damage to enemies in its core.
 ##
 ## **The hose line, not the stand, is the leash.** Opening needs the player at
 ## the stand; staying open needs the player within `HOSE_TETHER` of the reel.
@@ -12718,7 +12720,7 @@ func _wash_hose_debris(path: Dictionary) -> void:
 ## patch at impact, and strips the walls or teammates it reaches.
 ## The clear is a splat packet to every peer, so clean cells are never sent.
 ##
-## The core bursts enemies and stops bowling balls. The surrounding mist
+## The core damages enemies and stops bowling balls. The surrounding mist
 ## pushes enemies away, and only the core washes the Press King's armor.
 func _advance_fire_hoses(delta: float) -> void:
 	if map_kind != MapKind.TOMATINA:
@@ -12812,9 +12814,12 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 			continue
 		if shooter != null:
 			_credit_hit(enemy, shooter)
-		enemy.health = minf(enemy.health, enemy.sauce_damage_per_hit)
-		enemy.take_sauce_hit(from)
-		if enemy.is_alive():
+		var damage_rate := HOSE_BRUTE_DAMAGE_PER_SECOND if enemy.kind == MayoEnemy.EnemyKind.TOMATO_BRUTE \
+			else HOSE_DAMAGE_PER_SECOND
+		var damage := damage_rate * delta
+		if is_equal_approx(damage, enemy.health):
+			damage = enemy.health
+		if not enemy.take_sauce_hit(from, damage):
 			continue
 		_broadcast_enemy_shake(enemy, kill_shake_degrees, kill_shake_seconds, 2)
 		_finish_tomato_kill(enemy, shooter)

@@ -852,7 +852,7 @@ func _run() -> void:
 	_check(target_debris.piece_count() > 0, "the hose removed corpse pieces before water reached them")
 	if swept != null:
 		_check(swept.is_alive(), "opening the hose hit a distant enemy instantly")
-	# The first hit can coat the freshly washed path in ketchup again.
+	# Let the head of the jet reach the ground before checking what it washed.
 	for tick in ceili(float(water.duration) * 60.0) + 2:
 		scene._advance_fire_hoses(1.0 / 60.0)
 	_check(floor_body.thickness_at(impact) == 0, "water did not wash the landing patch")
@@ -863,9 +863,26 @@ func _run() -> void:
 		"water left the rounded tomato corpse pieces at its landing point")
 	_check(distant_debris.piece_count() > 0, "the hose cleared tomato corpse pieces outside the water")
 	if swept != null and bystander != null:
+		for tick in 18:
+			scene._advance_fire_hoses(1.0 / 60.0)
 		_check(not swept.is_alive(), "a grunt in the falling jet survived the water")
 		_check(bystander.is_alive() and bystander._shove.length_squared() > 0.0,
 			"a grunt in the water spray was not pushed safely out of the jet")
+	var brute: MayoEnemy = null
+	for enemy: MayoEnemy in scene._enemies:
+		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_BRUTE and enemy.is_alive():
+			brute = enemy
+			break
+	_check(brute != null, "no charging tomato left to test hose damage")
+	if brute != null:
+		brute.global_position = points[-5]
+		brute.health = brute.solo_health
+		for tick in 17:
+			scene._advance_fire_hoses(1.0 / 60.0)
+		_check(brute.is_alive() and brute.health < brute.solo_health,
+			"the charging tomato did not survive hose contact shorter than 0.3 seconds")
+		scene._advance_fire_hoses(1.0 / 60.0)
+		_check(not brute.is_alive(), "0.3 seconds of hose contact did not kill the charging tomato")
 	scene.tomato_action(peer, 0)
 	scene._local.aim_pitch = 0.0
 	_check(scene._hose_slot_of(peer) < 0, "[E] again did not close the hose")
