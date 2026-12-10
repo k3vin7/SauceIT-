@@ -133,6 +133,7 @@ func run() -> void:
 	_check(found == TomatinaVictims.ITEM_FOUND and LuxuryItems.LUXURY.has(int(slots[1]))
 		and world._local.coins == coins_before, "a luxury search gave %d, slots %s" % [found, slots])
 	victims.luxury_chance = 0.0
+	victims.wake_chance = 0.0
 	found = victims.loot(2, peer)
 	_check(found > 0 and world._local.coins == coins_before + found and slots[2] == 0,
 		"a cash search gave %d and slots %s" % [found, slots])

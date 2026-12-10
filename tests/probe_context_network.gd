@@ -28,6 +28,52 @@ func _run() -> void:
 	_finish()
 
 
+## 두 월드를 한 프로세스에서 돌리면 참가자 쪽이 따라잡는 데 10초쯤 걸리기도 한다.
+const CATCH_UP_FRAMES := 1200
+
+
+## 참가자가 뒤진 시체가 살아 있었다: 뒤진 사람에게 알림이 가고, 두 화면에서 같은 사람이 같은 길로 뛴다.
+func _probe_woken_guest(peer: int) -> void:
+	var victims: TomatinaVictims = server_world._victims
+	var guest_on_host = server_world.shooter_for(peer)
+	var sleeper := -1
+	for index in victims.positions.size():
+		if victims.is_looted(index) or not victims._can_wake(index):
+			continue
+		var at := victims.positions[index] + Vector3.UP * 0.35
+		guest_on_host.player.global_position = victims.positions[index] + Vector3(0.65, 1.28, 0.0)
+		client_world._local.player.global_position = guest_on_host.player.global_position
+		client_world.debug_aim_at(at)
+		guest_on_host.aim_yaw = client_world._local.aim_yaw
+		guest_on_host.aim_pitch = client_world._local.aim_pitch
+		if server_world.play_support.can_search_body(guest_on_host, index):
+			sleeper = index
+			break
+	_check(sleeper >= 0, "the guest could not reach any body that can wake")
+	if sleeper < 0:
+		return
+	var coins: int = server_world._local.coins
+	client_world._health_hud.feedback_rows.clear()
+	victims.wake_chance = 1.0
+	server_world.perform_context_action(peer, "loot", sleeper)
+	server_world.perform_context_action(peer, "loot_finish", sleeper)
+	server_world._advance_body_loot(TomatinaVictims.LOOT_TIME)
+	victims.wake_chance = 0.0
+	_check(victims.is_awake(sleeper) and victims._runners.size() == 1 and server_world._local.coins == coins,
+		"the guest's search did not wake the body on the host")
+	server_world._net.end_of_frame(PackedInt32Array())
+	_check(await _until(func(): return client_world._victims.is_awake(sleeper), CATCH_UP_FRAMES),
+		"the guest did not see them get up")
+	_check(client_world._health_hud.feedback_rows.any(func(row): return str(row.text).contains("살아 있는 사람이었어요")),
+		"the guest who searched was not told: %s" % [client_world._health_hud.feedback_rows])
+	if not failures.is_empty():
+		return
+	var here: Dictionary = victims._runners[0]
+	var there: Dictionary = client_world._victims._runners[0]
+	_check(here.path == there.path and here.person.get_meta(&"tomatina_role") == there.person.get_meta(&"tomatina_role"),
+		"the two screens show a different person or a different way")
+
+
 func _make_loot_world(view_name: String):
 	var viewport := SubViewport.new()
 	viewport.name = view_name
@@ -57,6 +103,9 @@ func _loot_key(world, pressed: bool) -> void:
 func _probe_loot() -> void:
 	server_world = _make_loot_world("ServerView")
 	await physics_frame
+	# 먼저 돈만 나오게 한다. 명품과 살아 있는 사람은 운이다.
+	server_world._victims.luxury_chance = 0.0
+	server_world._victims.wake_chance = 0.0
 	var body := -1
 	for index in server_world._victims.positions.size():
 		var at: Vector3 = server_world._victims.positions[index]
@@ -131,13 +180,14 @@ func _probe_loot() -> void:
 		"a full hold did not pay the team")
 	server_world._net.end_of_frame(PackedInt32Array())
 	var synced := await _until(func():
-		return client_world._victims.is_looted(body) and client_world._local.coins == payout, 360)
+		return client_world._victims.is_looted(body) and client_world._local.coins == payout, CATCH_UP_FRAMES)
 	_check(synced, "the guest saw %d coins and looted=%s after %d coins were awarded" % [
 		client_world._local.coins, client_world._victims.is_looted(body), payout])
 	server_world.perform_context_action(peer, "loot", body)
 	server_world.perform_context_action(peer, "loot_finish", body)
 	server_world._advance_body_loot(TomatinaVictims.LOOT_TIME)
 	_check(server_world._local.coins == initial_coins + payout, "the same corpse paid twice")
+	await _probe_woken_guest(peer)
 
 	var plaza := TomatinaMap.at_cell(Vector2(30.0, 33.0)) + Vector3.UP * 1.28
 	server_world._local.player.global_position = plaza

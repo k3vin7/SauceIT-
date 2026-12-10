@@ -377,6 +377,7 @@ func _remove_coin(id: int) -> void:
 ## The coins lying about, four floats each. The searched bodies ride along as
 ## entries with a negative id (-1 - body). The first payload float is -1 for
 ## an empty search, so guests only animate coins when the host awarded some.
+## The second payload float is 1 for a body that was alive and ran off (`TomatinaVictims.is_awake`).
 func coin_state() -> PackedFloat32Array:
 	var data := PackedFloat32Array()
 	for id in _coins:
@@ -386,7 +387,8 @@ func coin_state() -> PackedFloat32Array:
 	if victims != null:
 		for index in victims.looted_indices():
 			var empty_marker := -1.0 if victims.search_was_empty(index) else 0.0
-			data.append_array(PackedFloat32Array([-1 - int(index), empty_marker, 0.0, 0.0]))
+			var awake_marker := 1.0 if victims.is_awake(index) else 0.0
+			data.append_array(PackedFloat32Array([-1 - int(index), empty_marker, awake_marker, 0.0]))
 	return data
 
 
@@ -394,6 +396,7 @@ func apply_coin_state(data: PackedFloat32Array) -> void:
 	var present := {}
 	var looted := []
 	var empty_searches := {}
+	var awake := {}
 	for i in range(0, data.size() - 3, 4):
 		var id := int(data[i])
 		if id < 0:
@@ -401,6 +404,8 @@ func apply_coin_state(data: PackedFloat32Array) -> void:
 			looted.push_back(body)
 			if data[i + 1] < 0.0:
 				empty_searches[body] = true
+			if data[i + 2] > 0.5:
+				awake[body] = true
 			continue
 		present[id] = true
 		if not _coins.has(id):
@@ -410,7 +415,7 @@ func apply_coin_state(data: PackedFloat32Array) -> void:
 			_remove_coin(id)
 	var victims = world.get("_victims")
 	if victims != null:
-		victims.set_looted(looted, empty_searches)
+		victims.set_looted(looted, empty_searches, awake)
 
 
 func reset() -> void:

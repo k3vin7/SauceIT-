@@ -32,6 +32,7 @@ func run() -> void:
 	var victims: TomatinaVictims = world._victims
 	# 명품은 `probe_luxury_items`가 본다. 여기서는 시체에서 명품이 나와 칸을 차지하지 않게 한다.
 	victims.luxury_chance = 0.0
+	victims.wake_chance = 0.0
 	var leg_bodies: Array[int] = []
 	for index in victims.positions.size():
 		if TomatinaMap.encounter_at(StreetMap.cell_at(victims.positions[index])) == TomatinaLostItems.LEG:

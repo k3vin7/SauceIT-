@@ -326,6 +326,8 @@ func _choose_wallet_body() -> int:
 	for index in victims.positions.size():
 		if TomatinaMap.encounter_at(StreetMap.cell_at(victims.positions[index])) != LEG:
 			continue
+		if victims.is_awake(index):
+			continue
 		if victims.is_looted(index):
 			searched_already.push_back(index)
 		else:

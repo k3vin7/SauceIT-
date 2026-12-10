@@ -6203,6 +6203,7 @@ func _build_tomatina() -> void:
 	_victims.name = "FestivalVictims"
 	_victims.world = self
 	add_child(_victims)
+	_victims.wake_chance = _victims.luxury_chance
 	_victims.build(_tomatina_art if has_art else null)
 	_tomatina_art.aftermath_nodes.append(_victims)
 	_ensure_floor_items()
@@ -12474,8 +12475,11 @@ func _advance_body_loot(delta: float) -> void:
 		# A late or lost release must not turn a tap into a completed search.
 		if attempt.left == 0.0 and attempt.finished:
 			_loot_attempts.erase(peer)
-			if _victims.loot(int(attempt.body), int(peer)) == 0:
+			var found := _victims.loot(int(attempt.body), int(peer))
+			if found == 0:
 				_send_body_search_result(int(peer), 0)
+			elif found == TomatinaVictims.WOKE_UP:
+				_send_body_search_result(int(peer), TomatinaVictims.WOKE_UP_RESULT)
 			# Inés's wallet is on one of the second leg's bodies.
 			if is_instance_valid(_lost_items):
 				_lost_items.searched(int(attempt.body), int(peer))
@@ -12497,6 +12501,9 @@ func receive_body_search_result(code: int) -> void:
 	if code == 0:
 		if is_instance_valid(_texas_fair):
 			_health_hud.notify_action("꽝 · 아무것도 없음", UI.MUTED)
+		return
+	if code == TomatinaVictims.WOKE_UP_RESULT:
+		_health_hud.notify_action("살아 있는 사람이었어요! · 피난처로 도망쳤어요", UI.ACCENT)
 		return
 	var found := LuxuryItems.name_of(absi(code))
 	if code > 0:
