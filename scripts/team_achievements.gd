@@ -39,11 +39,6 @@ static func reward_name_of(id: String) -> String:
 	return str(entry[4]) if not entry.is_empty() else ""
 
 
-static func description_of(id: String) -> String:
-	var entry := _entry(id)
-	return str(entry[2]) if not entry.is_empty() else ""
-
-
 static func is_known(id: String) -> bool:
 	return not _entry(id).is_empty()
 

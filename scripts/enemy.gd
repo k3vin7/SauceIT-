@@ -258,15 +258,6 @@ var _ketchup_at := -1000.0
 ## And how long the whole rock-back-and-recover takes.
 @export_range(0.05, 1.0, 0.01, "suffix:s") var flinch_seconds := 0.18
 
-@export_group("Its walk")
-## How long the gait takes to come on or go off. Faded rather than switched: cut
-## at the moment a monster stops, it freezes mid-step with one elbow bent.
-@export_range(0.05, 2.0, 0.05, "suffix:s") var gait_settle_seconds := 0.25
-
-## Legacy inspector flag retained for scene compatibility. The Tripo crawler's
-## supplied Crawl action owns its hand plants, so no modifier is attached.
-@export var procedural_gait := false
-
 signal defeated
 signal simulation_wake_requested
 
@@ -314,10 +305,10 @@ var nav: StreetNav
 
 ## Something that is not a player and that this body would rather go for.
 ##
-## Set while the doctor's drone is pulling it off the party, and cleared when the
-## drone is gone. A baited body walks, routes, turns and animates through exactly
-## the same code it always did -- the only two differences are what it is walking
-## *at* and that it cannot land a contact hit on a player while it is doing so.
+## Set while the tutorial is leading it somewhere, and cleared when it is there. A
+## baited body walks, routes, turns and animates through exactly the same code it
+## always did -- the only two differences are what it is walking *at* and that it
+## cannot land a contact hit on a player while it is doing so.
 ## It is emphatically not a pause: an enemy that simply stopped would read as the
 ## AI switching off, which is the thing this is meant to avoid.
 var bait: Node3D = null:
@@ -351,9 +342,8 @@ var _route_step := 0
 var _repath_timer := 0.0
 var _route_goal := Vector3.ZERO
 var _body_mesh: MeshInstance3D
-var _gait: Node
-## How far the monster has walked, in metres. The gait's phase comes off this
-## rather than off a clock, so its hands keep pace with the ground instead of
+## How far the monster has walked, in metres. The fry carton's steps come off this
+## rather than off a clock, so its legs keep pace with the ground instead of
 ## sliding along it -- which is most of what paddling looks like.
 var _ground_covered := 0.0
 var _visual_root: Node3D
@@ -1584,12 +1574,10 @@ func _play_death_animation() -> void:
 	# second time inside its already-fallen collision body, so a new hit was
 	# recorded at the collider and drawn metres away on the animated mesh.
 	#
-	# The gait is a walk, and this is not one. Stop every animation write and put
-	# the rig back in the same rest pose its fixed colliders and contamination
-	# projection were authored from; the procedural node fall supplies the whole
-	# death motion and travels over the network as `fall_angle`.
-	if _gait != null:
-		_gait.strength = 0.0
+	# Stop every animation write and put the rig back in the same rest pose its
+	# fixed colliders and contamination projection were authored from; the
+	# procedural node fall supplies the whole death motion and travels over the
+	# network as `fall_angle`.
 	if _animation_player != null:
 		_animation_player.speed_scale = 1.0
 		_animation_player.stop()
@@ -2240,19 +2228,11 @@ func _advance_fall(delta: float) -> void:
 	_apply_pose()
 
 
-## Writes `facing_yaw` and `fall_angle` onto the node. The yaw is applied first
-## and the topple second, so the topple is about the body's own right axis --
-## it falls onto its own back whichever way it happened to be looking.
-## Walks the clip -- and the gait, when there is one -- forward by the ground
-## actually covered rather than by the clock.
+## Walks the body forward by the ground actually covered rather than by the clock.
 ##
-## The phase is a distance, so a monster slowed down or shoved takes shorter
-## steps rather than the same steps faster -- the hands stay with the floor
-## instead of skating over it. The clip is scaled by the same measure, for the
-## same reason.
-##
-## `strength` is faded rather than switched. Snapping it off at the moment a
-## monster stops leaves it mid-step with one elbow bent, which reads as a flinch.
+## A monster slowed down or shoved takes shorter steps rather than the same steps
+## faster -- its feet stay with the floor instead of skating over it. The clip is
+## scaled by the same measure, for the same reason.
 func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
 	var covered := Vector2(step.x, step.z).length()
 	_ground_covered += covered
@@ -2260,10 +2240,6 @@ func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
 		_brute_walking = walking and covered > 0.001
 	if _fry_visual != null:
 		_fry_visual.set_motion(_ground_covered, walking and _attack_lock_left <= 0.0)
-	if _gait != null:
-		_gait.phase = _ground_covered / maxf(_gait.stride_in_use(), 0.01)
-		_gait.strength = move_toward(_gait.strength, 1.0 if walking else 0.0,
-			delta / maxf(gait_settle_seconds, 0.01))
 	if _animation_player != null and not _attack_animation_active and is_alive():
 		# The clip keeps pace with the ground too: at a standstill it idles at
 		# its own rate, and walking it runs at the share of full speed the
@@ -2276,6 +2252,9 @@ func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
 		_animation_player.speed_scale = pace
 
 
+## Writes `facing_yaw` and `fall_angle` onto the node. The yaw is applied first
+## and the topple second, so the topple is about the body's own right axis --
+## it falls onto its own back whichever way it happened to be looking.
 func _apply_pose() -> void:
 	# **Alive, not `fall_angle <= 0`.** A flinch turns `fall_angle` too, and the
 	# pivot below is the spot the feet were planted on when it *died* -- unset
@@ -2572,10 +2551,9 @@ func apply_network_state(new_position: Vector3, yaw: float, new_health: float,
 		# hands walk on every peer instead of freezing in the idle pose remotely.
 		#
 		# TODO: the delta here is a physics tick, but this runs on packet arrival
-		# and the enemy state packet is `unreliable_ordered`. `phase` is a
-		# distance and so stays right when one is dropped; `strength`, which is
-		# a time fade, is under-advanced by exactly the packets that went
-		# missing. Wants the real interval between packets.
+		# and the enemy state packet is `unreliable_ordered`. The ground covered is
+		# a distance and so stays right when one is dropped; the speed read off it
+		# is not. Wants the real interval between packets.
 		_advance_gait(step, walking, 1.0 / float(Engine.physics_ticks_per_second))
 	_update_grunt_frame_processing()
 
@@ -2653,7 +2631,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 	_advance_flinch(delta)
 
 	# Something in its face outranks the party. It still walks, routes and turns
-	# through everything below; it is simply walking at the drone instead.
+	# through everything below; it is simply walking at the bait instead.
 	var baited := bait != null and is_instance_valid(bait)
 
 	var target: MayoPlayer
@@ -2804,7 +2782,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 	if pending_hit != null:
 		return pending_hit
 
-	# Baited: it is swiping at the drone, not at the party. Returning null before
+	# Baited: it is swiping at the bait, not at the party. Returning null before
 	# the reach tests is what makes that true of the damage *and* of the contact
 	# knockback -- neither can happen through a body that is busy elsewhere.
 	if baited or target == null or _contact_cooldown > 0.0 or _windup > 0.0:
@@ -2856,7 +2834,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 ## worse failure than one that leans on a wall.
 ##
 ## Takes the `goal` rather than the player standing on it: the only thing this
-## ever read off a target was its position, and the drone is not a player.
+## ever read off a target was its position, and a bait is not a player.
 ## Peers are supplied by this world, never by tree-wide groups (multiplayer).
 var crowd_peers: Array = []
 ## Set by the world on the ticks this body keeps last tick's steering rather

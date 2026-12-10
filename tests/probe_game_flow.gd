@@ -1,7 +1,7 @@
 extends SceneTree
 
 var failures: Array[String] = []
-var test_save := "res://tmp/sauce_it_flow_test_%d.cfg" % Time.get_ticks_usec()
+var test_save := "user://probe_game_flow_%d.cfg" % Time.get_ticks_usec()
 
 
 func _initialize() -> void:
@@ -28,7 +28,7 @@ func _find_button(node: Node, text: String) -> Button:
 
 
 func _run() -> void:
-	# A dedicated path proves tests never touch the real user:// progress file.
+	# A file of its own: the player's real progress file is never touched.
 	var store := SauceSaveStore.new(test_save)
 	store.load_data()
 	_check(not store.tutorial_completed, "a missing save did not default to tutorial incomplete")
@@ -44,7 +44,10 @@ func _run() -> void:
 	completed.load_data()
 	_check(completed.tutorial_completed, "tutorial completion did not persist")
 
-	_check(StageRegistry.available_ids() == ["stage_1", "stage_2"], "stage list does not expose exactly the two implemented stages")
+	_check(StageRegistry.available_ids() == ["stage_1", "stage_2", "stage_3"],
+		"stage list does not expose exactly the three implemented stages")
+	_check(StageRegistry.scene_path("stage_3") == "res://stage_3_texas_fair.tscn",
+		"stage 3 registry path is wrong")
 	_check(StageRegistry.scene_path("stage_2") == "res://stage_2_tomatina.tscn",
 		"stage 2 registry path is wrong")
 	_check(StageRegistry.scene_path("stage_1") == "res://stage_1_festival.tscn",
@@ -77,23 +80,6 @@ func _run() -> void:
 	stage.free()
 	await process_frame
 
-	var hub := load("res://recruitment_map.tscn").instantiate() as RecruitmentMap
-	root.add_child(hub)
-	await _frames(2)
-	hub._player.global_position = Vector3(0.0, 1.28, -5.3)
-	hub._yaw = 0.0
-	hub._pitch = 0.0
-	hub._player.rotation.y = 0.0
-	hub._pivot.rotation.x = 0.0
-	await physics_frame
-	_check(hub.can_use_screen(), "office screen distance/look interaction failed")
-	hub.set_input_locked(true)
-	_check(hub.input_locked, "office UI did not lock movement/look/fire input")
-	hub.set_input_locked(false)
-	_check(not hub.input_locked, "office controls were not restored after UI close")
-	hub.free()
-	await process_frame
-
 	# Seat allocation keeps existing seats and fills the lowest released one.
 	var net := MayoNet.new()
 	root.add_child(net)
@@ -111,68 +97,40 @@ func _run() -> void:
 	var app_scene := load("res://app.tscn") as PackedScene
 	_check(app_scene != null, "app entry scene does not load")
 	if app_scene != null:
-		var app_save := "res://tmp/sauce_it_app_test_%d.cfg" % Time.get_ticks_usec()
+		# The way through the tutorial and back is `probe_tutorial_scenes.gd`'s.
+		var app_save := "user://probe_game_flow_app_%d.cfg" % Time.get_ticks_usec()
 		var app = app_scene.instantiate()
 		app.save_path_override = app_save
 		root.add_child(app)
 		await _frames(2)
 		_check(app.flow == SauceApp.Flow.TITLE, "app did not begin at title")
-		_check(app.get_node_or_null("TitleUI") != null, "SAUCE IT title UI was not created")
-		_check(_find_button(app.get_node("TitleUI"), "튜토리얼 다시 하기") == null,
-			"fresh profile incorrectly offered tutorial replay")
-		app._start_game()
+		for text in ["혼자하기", "같이하기", "튜토리얼", "옵션", "종료"]:
+			_check(_find_button(app, text) != null, "the title has no %s button" % text)
+		_find_button(app, "혼자하기").pressed.emit()
 		await _frames(2)
-		_check(app.flow == SauceApp.Flow.TUTORIAL,
-			"fresh app profile did not route to the standalone tutorial")
-		_check(app.current_space != null and app.current_space.map_kind \
-			== app.current_space.MapKind.TUTORIAL_RECTANGLE,
-			"fresh app profile routed to the wrong map")
-		var completed_world: Node = app.current_space
-		var completion_saw_world := [false]
-		completed_world.tutorial_completed.connect(func() -> void:
-			# Connected after the app handler, so this observes the exact state the
-			# rest of the emitting physics tick inherits from the scene transition.
-			completion_saw_world[0] = completed_world.is_inside_tree()
-		)
-		completed_world.tutorial().stage = MayoTutorial.Stage.COMPLETE
+		_check(app.flow == SauceApp.Flow.OFFICE and app.current_space is OfficeLobby,
+			"playing alone did not open the office")
+		_check(app._character_layer != null and app.current_space.input_locked,
+			"a player could walk the office before picking a character")
+		app._on_character_chosen(0)
 		await _frames(2)
-		_check(completion_saw_world[0],
-			"tutorial world was detached in the middle of its completion callback")
-		_check(app.flow == SauceApp.Flow.OFFICE,
-			"tutorial completion did not route to recruitment")
-		var routed_save := SauceSaveStore.new(app_save)
-		routed_save.load_data()
-		_check(routed_save.tutorial_completed,
-			"app route did not persist actual tutorial completion")
-		app.free()
-		await process_frame
-		var returning_app = app_scene.instantiate()
-		returning_app.save_path_override = app_save
-		root.add_child(returning_app)
-		await _frames(2)
-		var replay_button := _find_button(
-			returning_app.get_node("TitleUI"), "튜토리얼 다시 하기")
-		_check(replay_button != null,
-			"completed profile did not offer tutorial replay on the title screen")
-		returning_app._start_game()
-		await _frames(2)
-		_check(returning_app.flow == SauceApp.Flow.OFFICE,
-			"returning completed profile did not skip the tutorial")
+		_check(app._character_layer == null and not app.current_space.input_locked,
+			"picking a character did not let the player into the office")
 		var cancel := InputEventAction.new()
 		cancel.action = "ui_cancel"
 		cancel.pressed = true
-		returning_app._unhandled_input(cancel)
-		_check(returning_app._options_layer != null
-			and returning_app._pause_layer != null
-			and not returning_app._pause_layer.visible,
+		app._unhandled_input(cancel)
+		_check(app._options_layer != null
+			and app._pause_layer != null
+			and not app._pause_layer.visible,
 			"ESC did not open options directly over a hidden gameplay pause")
-		returning_app._volume_slider.value = 0.23
-		returning_app._bgm_slider.value = 0.45
-		returning_app._sfx_slider.value = 0.67
-		var resolution_draft := returning_app.save_store.game_options._controls["resolution"] as OptionButton
+		app._volume_slider.value = 0.23
+		app._bgm_slider.value = 0.45
+		app._sfx_slider.value = 0.67
+		var resolution_draft := app.save_store.game_options._controls["resolution"] as OptionButton
 		resolution_draft.select(2)
-		returning_app._unhandled_input(cancel)
-		_check(returning_app._options_layer == null and returning_app._pause_layer == null,
+		app._unhandled_input(cancel)
+		_check(app._options_layer == null and app._pause_layer == null,
 			"second ESC did not close options and resume gameplay")
 		_check(not paused, "closing ESC options left the scene tree paused")
 		var audio_save := SauceSaveStore.new(app_save)
@@ -183,28 +141,24 @@ func _run() -> void:
 			"closing options with ESC did not save audio changes")
 		_check(int(audio_save.game_options.settings.resolution) == 0,
 			"closing options with ESC committed an unconfirmed graphics change")
-		returning_app._open_pause()
-		_check(returning_app._pause_layer != null,
-			"pause menu did not open from recruitment")
-		returning_app._open_options()
-		_check(returning_app._options_layer != null,
+		app._open_pause()
+		_check(app._pause_layer != null and paused,
+			"the pause menu did not open and stop the office")
+		app._open_options()
+		_check(app._options_layer != null,
 			"options did not open on top of the pause menu")
-		returning_app._close_options()
-		_check(returning_app._mouse_should_be_visible(),
+		app._close_options()
+		_check(app._mouse_should_be_visible(),
 			"closing pause-menu options would capture the cursor behind the pause menu")
-		returning_app._close_pause()
-		_check(not returning_app._mouse_should_be_visible(),
+		app._close_pause()
+		_check(not app._mouse_should_be_visible(),
 			"closing the pause menu did not restore gameplay cursor capture")
-		returning_app._show_title()
+		app._open_pause()
+		_find_button(app._pause_layer, "타이틀로").pressed.emit()
 		await _frames(2)
-		replay_button = _find_button(
-			returning_app.get_node("TitleUI"), "튜토리얼 다시 하기")
-		if replay_button != null:
-			replay_button.pressed.emit()
-			await _frames(2)
-		_check(returning_app.flow == SauceApp.Flow.TUTORIAL,
-			"tutorial replay button did not enter the tutorial")
-		returning_app.free()
+		_check(app.flow == SauceApp.Flow.TITLE and app.current_space == null and not paused,
+			"the pause menu did not lead back to the title")
+		app.free()
 		DirAccess.remove_absolute(app_save)
 
 	DirAccess.remove_absolute(test_save)

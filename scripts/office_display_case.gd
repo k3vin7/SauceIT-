@@ -48,10 +48,6 @@ func setup(markers: Array[Node3D]) -> void:
 		_shown.push_back({"key": "", "view": null, "tag": tag})
 
 
-func slot_count() -> int:
-	return _markers.size()
-
-
 ## 칸 `index`의 물건이 놓이는 자리(세계 좌표). 없으면 INF.
 func slot_position(index: int) -> Vector3:
 	if index < 0 or index >= _markers.size():

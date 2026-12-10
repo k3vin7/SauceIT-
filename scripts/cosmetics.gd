@@ -66,10 +66,6 @@ static var _crowns := {}
 const PAINT_META := &"cosmetic_paint"
 
 
-static func is_item(id: String) -> bool:
-	return HATS.has(id) or BOTTLES.has(id)
-
-
 static func slot_of(id: String) -> String:
 	if HATS.has(id):
 		return SLOT_HAT

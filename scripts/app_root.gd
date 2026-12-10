@@ -1164,9 +1164,7 @@ func _save_options() -> void:
 	save_store.save_options(_volume_slider.value, _sensitivity_slider.value, _bgm_slider.value, _sfx_slider.value)
 	_apply_options()
 	save_store.game_options.apply_world(current_space)
-	if current_space is RecruitmentMap:
-		(current_space as RecruitmentMap).mouse_sensitivity = save_store.mouse_sensitivity
-	elif current_space is TruckLobby:
+	if current_space is TruckLobby:
 		var lobby := current_space as TruckLobby
 		lobby.mouse_sensitivity = save_store.mouse_sensitivity
 		lobby.view_fov = float(save_store.game_options.settings.fov)

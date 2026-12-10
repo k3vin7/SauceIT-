@@ -36,15 +36,6 @@ var instance: MultiMeshInstance3D
 var droplets: Array[Droplet] = []
 var active_indices := PackedInt32Array()
 
-## Landings that threw droplets, droplets replaced while still alive, and how
-## much life those had left. The last two are what say whether the pool is big
-## enough: a pool that is full is only a problem if the life left is not near
-## zero. Kept here rather than on the world because this is the only thing that
-## can count them.
-var spawns := 0
-var overwrites := 0
-var overwritten_life := 0.0
-
 var _buffer := PackedFloat32Array()
 var _buffer_dirty := false
 var _cursor := 0
@@ -61,8 +52,6 @@ var _colour_offset := 12
 ## longest ago. What it has to hold is
 ##
 ##     needed = landings per second x droplets per landing x lifetime
-##
-## and `overwrites` against `overwritten_life` is what says whether it does.
 func build(parent: Node3D, material: Material, size: int, stride: int,
 		colour_offset: int) -> void:
 	_stride = stride
@@ -111,20 +100,15 @@ func spawn(position: Vector3, sauce: int, tint: Color, count: int,
 		rng: RandomNumberGenerator, now: float) -> void:
 	if multimesh == null:
 		return
-	spawns += 1
 	var expires_at := now + lifetime
 	for _i in count:
 		var droplet := droplets[_cursor]
 		if not droplet.active:
 			droplet.render_index = active_indices.size()
 			active_indices.push_back(_cursor)
-		else:
-			# The cursor walks the pool in order and every droplet is given the
-			# same lifetime, so the slot it arrives at is always the one taken
-			# longest ago. Recorded so that can be checked rather than assumed:
-			# if it holds, what is overwritten was about to expire anyway.
-			overwrites += 1
-			overwritten_life += maxf(droplet.expires_at - now, 0.0)
+		# The cursor walks the pool in order and every droplet is given the same
+		# lifetime, so a slot that is still alive is always the one taken longest
+		# ago: what is overwritten was about to expire anyway.
 		_cursor = (_cursor + 1) % droplets.size()
 		var angle := rng.randf_range(0.0, TAU)
 		var spread_radius := sqrt(rng.randf()) * 0.12
@@ -206,9 +190,3 @@ func write(index: int, position: Vector3, uniform_scale: float,
 	_buffer[colour + 1] = tint.g
 	_buffer[colour + 2] = tint.b
 	_buffer[colour + 3] = tint.a
-
-
-func reset_counters() -> void:
-	spawns = 0
-	overwrites = 0
-	overwritten_life = 0.0

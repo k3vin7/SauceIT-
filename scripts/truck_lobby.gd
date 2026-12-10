@@ -236,10 +236,6 @@ func pin_occupant(peer_id: int, at: Vector3, yaw: float) -> void:
 		_pinned[peer_id] = [at, yaw, PIN_TICKS]
 
 
-func unpin_occupant(peer_id: int) -> void:
-	_pinned.erase(peer_id)
-
-
 func is_occupant_pinned(peer_id: int) -> bool:
 	return _pinned.has(peer_id)
 

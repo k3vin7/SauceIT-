@@ -69,7 +69,6 @@ class FloorBatch:
 
 
 var grid := ContaminationGrid.new()
-var _floor_mesh: MeshInstance3D
 var upload_tiles_per_frame := 0
 var batch_clean_tiles := false
 var _batches_by_tile: Array[FloorBatch] = []
@@ -134,12 +133,6 @@ func paint_impact(world_position: Vector3, coat: int, kind: int, brush: int) -> 
 func paint_mayo_cell(cell: Vector2i, coat := -1,
 		kind := ContaminationGrid.KIND_MAYO, brush := ContaminationGrid.BRUSH_POOL) -> void:
 	grid.paint_cell(cell, brush_radius, thickness_per_pass, coat, kind, brush)
-
-
-## Returns the center of the wash patch when it cleared any sauce.
-func wash_at(world_position: Vector3) -> Vector2i:
-	var cell := wash_cell_at(world_position)
-	return cell if wash_cell(cell) else Vector2i(-1, -1)
 
 
 func wash_cell_at(world_position: Vector3) -> Vector2i:
@@ -302,8 +295,6 @@ func _rebuild_tiles() -> PackedVector3Array:
 		quad.material_override = grid.tile_material(index)
 		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(quad)
-		if index == 0:
-			_floor_mesh = quad
 		tiles.append(quad)
 	if batch_clean_tiles:
 		_build_clean_batches(tiles)

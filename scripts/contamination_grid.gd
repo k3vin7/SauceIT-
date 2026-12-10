@@ -882,8 +882,7 @@ func reset_debug_counters() -> void:
 	bytes_uploaded_total = 0
 
 
-## The running count. `cells_at_least` below is the scanning version, for the
-## checks that want to confirm this one is telling the truth.
+## The running count, kept as cells are painted and washed.
 func painted_cell_count() -> int:
 	return painted_count
 
@@ -897,23 +896,6 @@ func _recount() -> void:
 			painted_count += 1
 			if thickness >= deep_threshold:
 				deep_count += 1
-
-
-## How many cells are at or over a thickness. For the debug readout: how much of
-## this floor is thick enough to put someone down.
-func cells_at_least(thickness: int) -> int:
-	var total := 0
-	if sparse:
-		if thickness <= 0:
-			return width * height
-		for row: Dictionary in _sparse_rows.values():
-			for value: int in row.values():
-				total += int(((value & 255) >> KIND_BITS) >= thickness)
-		return total
-	for cell in cells:
-		if cell >> KIND_BITS >= thickness:
-			total += 1
-	return total
 
 
 ## Thickness under a local position, 0 to `MAX_THICKNESS`, or 0 off the grid.

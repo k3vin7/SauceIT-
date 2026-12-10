@@ -5,9 +5,6 @@ var movement: Node3D
 var action: Node3D
 var movement_player: AnimationPlayer
 var action_player: AnimationPlayer
-var grounded := true
-var initialized := false
-var was_firing := false
 var was_shaking := false
 var pose := Transform3D.IDENTITY
 
@@ -34,8 +31,6 @@ func reset() -> void:
 	movement.transform = Transform3D.IDENTITY
 	action.transform = Transform3D.IDENTITY
 	pose = Transform3D.IDENTITY
-	initialized = false
-	was_firing = false
 	was_shaking = false
 
 func _play(player: AnimationPlayer, clip: String, blend := 0.07) -> void:
@@ -48,18 +43,13 @@ func advance(dt: float, shooter, enabled: bool, strength: float) -> void:
 		return
 	var body = shooter.player
 	var on_floor: bool = body.is_on_floor()
-	if not initialized:
-		grounded = on_floor
-		initialized = true
 	var speed := Vector2(body.velocity.x, body.velocity.z).length()
 	if on_floor and speed > 0.3:
 		_play(movement_player, "run" if speed > body.walk_speed * 1.15 else "walk", 0.14)
 	else:
 		movement_player.stop()
 		movement.transform = Transform3D.IDENTITY
-	grounded = on_floor
 	var shaking: bool = shooter.bottle_shake_show > 0.08
-	var firing: bool = shooter.was_firing
 	var current := str(action_player.current_animation)
 	if shaking:
 		if not was_shaking:
@@ -71,7 +61,6 @@ func advance(dt: float, shooter, enabled: bool, strength: float) -> void:
 	elif current != "recover" or not action_player.is_playing():
 		action_player.stop()
 		action.transform = Transform3D.IDENTITY
-	was_firing = firing
 	was_shaking = shaking
 	movement_player.advance(minf(dt, 0.05))
 	action_player.advance(minf(dt, 0.05))

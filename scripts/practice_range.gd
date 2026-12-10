@@ -37,8 +37,6 @@ const WALL_SKIN := 0.01
 const MIRROR_PATH := "Annex/ShowerRoom/Mirror"
 ## 거리 표지를 벽면에서 띄우는 거리.
 const LINER := 0.12
-## 문을 지나 이 x를 넘어서면 연습장의 몸이 된다. 한번 바뀌면 방을 나서도 그대로다.
-const ENTER_X := 5.9
 ## 쏘는 줄. 표적은 여기서 +x 쪽으로 늘어선다.
 const FIRING_X := 12.0
 ## 표적(허수아비): [종류, z, 사선에서의 거리(m)]. 거리 표지마다 하나씩, 그리고 방 끝에 하나.
@@ -179,11 +177,6 @@ static func map_data() -> TomatinaAuthoredMap:
 ## 사선에서 `metres` 떨어진 줄의 한가운데(바닥).
 static func line_at(metres: float) -> Vector3:
 	return Vector3(FIRING_X + metres, 0.0, ROOM.get_center().y)
-
-
-## 이 자리(사무실 좌표)가 연습장 안인가: 문을 지나 `ENTER_X`를 넘어섰다.
-static func is_inside(at: Vector3) -> bool:
-	return at.x > ENTER_X and at.x < ROOM.end.x and at.z > ROOM.position.y and at.z < ROOM.end.y
 
 
 ## 이 자리(사무실 좌표)가 건물 안인가. 연습장의 몸이 걸어 다닐 수 있는 곳이다.

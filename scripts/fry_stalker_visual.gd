@@ -9,7 +9,6 @@ extends Node3D
 ## the same sequential arthropod gait and front-pair slam described by the
 ## source actions.
 
-const SOURCE_HEIGHT := 4.2
 ## How far into the slam the front claws are fully planted, as a share of its
 ## duration: `_slam_curve` reaches 1.0 here. The enemy times its damage to it,
 ## so the hit lands when the claws do and not during the wind-up.
@@ -52,10 +51,6 @@ func play_slam(duration: float) -> void:
 	_attack_duration = maxf(duration, 0.01)
 	_attack_elapsed = 0.0
 	_attacking = true
-
-
-func is_slamming() -> bool:
-	return _attacking
 
 
 func debug_foot_position(index: int) -> Vector3:

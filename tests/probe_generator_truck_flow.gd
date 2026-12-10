@@ -6,6 +6,18 @@ func _initialize() -> void:
 func check(ok: bool, text: String) -> void:
 	if not ok: failures.append(text)
 
+## The middle of a drawn hand, in the arms' own space: the average of its skin,
+## read off the pose the arm rig was just given. 0 is left, 1 is right.
+func _drawn_hand(arms, side: int) -> Vector3:
+	var sum := Vector3.ZERO
+	var count := 0.0
+	for bone: int in arms._hand_centres[side]:
+		var part: Vector4 = arms._hand_centres[side][bone]
+		var pose: Transform3D = arms._rig.get_bone_global_pose(bone)
+		sum += pose.basis * Vector3(part.x, part.y, part.z) + pose.origin * part.w
+		count += part.w
+	return sum / count
+
 func _check_first_person_hose(scene, player: MayoPlayer) -> void:
 	var shooter = scene._local
 	var at := player.global_position
@@ -19,10 +31,10 @@ func _check_first_person_hose(scene, player: MayoPlayer) -> void:
 	scene._update_hose_visuals(0.0)
 	scene._sync_camera_viewmodel()
 	var nozzle: Node3D = scene._hose_nozzles[shooter.peer_id]
-	var palm: Node3D = shooter.first_person_arms.palms[1]
+	var arms: Node3D = shooter.first_person_arms
 	var grip: Node3D = scene._hose_nozzle_marker(nozzle, "RightGrip")
 	var tip: Node3D = scene._hose_nozzle_marker(nozzle, "Tip")
-	var held := palm.transform
+	var held := _drawn_hand(arms, 1)
 	var jet: GeometryInstance3D = scene._hose_visuals[0].jet
 	var jet_pose := jet.global_transform
 	var jet_bounds := jet.custom_aabb
@@ -30,7 +42,7 @@ func _check_first_person_hose(scene, player: MayoPlayer) -> void:
 	var previous_rumble: float = scene._hose_rumble(shooter)
 	check(jet.visible, "the held hose pose test could not see the jet")
 	check(not shooter.camera_viewmodel.visible, "the bottle model was drawn over the hose")
-	check(nozzle.get_parent() == scene._camera and palm.global_transform.is_equal_approx(grip.global_transform),
+	check(nozzle.get_parent() == scene._camera and arms.to_global(held).distance_to(grip.global_position) < 0.001,
 		"first-person hand and nozzle did not share the rendered camera pose")
 	player.finish_respawn(at + Vector3.BACK * 0.3)
 	scene._advance_hose_presentation(1.0 / 75.0)
@@ -39,7 +51,8 @@ func _check_first_person_hose(scene, player: MayoPlayer) -> void:
 	scene._sync_camera_viewmodel()
 	check(not is_equal_approx(previous_rumble, scene._hose_rumble(shooter))
 		and not camera_pose.is_equal_approx(scene._camera.global_basis), "the hose lost its continuous camera vibration")
-	check(palm.transform.is_equal_approx(held) and palm.global_transform.is_equal_approx(grip.global_transform),
+	var now := _drawn_hand(arms, 1)
+	check(now.distance_to(held) < 0.001 and arms.to_global(now).distance_to(grip.global_position) < 0.001,
 		"camera vibration or player motion shifted the palm off the nozzle")
 	var mouth: Vector3 = jet.global_transform * jet.material_override.get_shader_parameter("flow_tip_offset")
 	check(jet.global_transform == jet_pose and jet.custom_aabb == jet_bounds

@@ -4,7 +4,7 @@ extends RefCounted
 ## 시체에서 나오는 명품과 이네스의 물건(2026-12-06, `reports/luxury_economy_plan_2026_12_06.md`).
 ##
 ## 지닌물건 칸에 들어가는 번호(`MayoPrototype.item_slots`)와 진열장 기록(`OfficeEconomy`)이 같은
-## 번호를 쓴다. 칸의 0은 빈칸, 1은 토마토, 2는 소스통이고 `FIRST` 이상이 물건이다.
+## 번호를 쓴다. 칸의 0은 빈칸, 1은 토마토, 2는 소스통이고 10 이상이 물건이다(`Kind`).
 ## 진품인지와 값은 스테이지에서는 정하지 않는다: 축제를 마치고 진열장에 들어가는 순간 방장이 한 번
 ## 굴려 저장하고(`roll_record`), 그 뒤로는 바뀌지 않는다. 다시 굴릴 방법은 없다.
 
@@ -13,7 +13,6 @@ enum Kind {
 	INES_WALLET = 20, INES_BAG = 21, INES_KEYS = 22,
 }
 
-const FIRST := 10
 const LUXURY: Array[int] = [Kind.BAG, Kind.NECKLACE, Kind.EARRINGS, Kind.SHOES, Kind.CLOTHES, Kind.WALLET]
 const INES: Array[int] = [Kind.INES_WALLET, Kind.INES_BAG, Kind.INES_KEYS]
 

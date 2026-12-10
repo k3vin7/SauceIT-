@@ -29,15 +29,6 @@ const SHARP_TURN_COS := 0.92
 ## change between the constraint, the ribbon and the shadow, or change back.
 
 
-## True while a pair is still one piece of sauce.
-##
-## Unused: `enforce_spacing` inlines the same test because it runs once per pair
-## per pass. Kept with the rest of the module rather than dropped, since deleting
-## it is a change of its own.
-static func points_connected(front, back) -> bool:
-	return front.burst_index == back.burst_index and not back.severed
-
-
 ## Index of the last point of the burst that the point at `start` belongs to.
 static func burst_end(points: Array, start: int) -> int:
 	var burst: int = points[start].burst_index
@@ -147,7 +138,7 @@ static func enforce_spacing(points: Array, burst_index: int,
 		for i in points.size() - 1:
 			var front = points[i]
 			var back = points[i + 1]
-			# Inlined `points_connected`: this runs once per pair per pass.
+			# Only a pair that is still one piece of sauce pulls on itself.
 			if front.burst_index != burst_index or back.severed:
 				continue
 			# Annotated, not inferred: a point arrives as Variant by design (see the

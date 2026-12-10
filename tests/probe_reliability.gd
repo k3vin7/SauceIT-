@@ -167,8 +167,8 @@ func _run() -> void:
 	# failed; the bottle simply told you nothing.
 	# Under "Sway" rather than straight on the weapon: the nozzle wander turns
 	# that node, and the muzzle is deliberately left outside it.
-	var body: MeshInstance3D = shooter.weapon.get_node("Sway/Body")
-	var body_material: StandardMaterial3D = body.material_override
+	var body: MeshInstance3D = shooter.weapon_sway.find_child("*SauceTube_Bottle*", true, false)
+	var body_material: StandardMaterial3D = body.get_active_material(0)
 	print("bottle body: alpha %.2f, transparency mode %d, contents visible=%s" % [
 		body_material.albedo_color.a, body_material.transparency,
 		str(shooter.bottle_contents.visible)])
@@ -190,10 +190,7 @@ func _run() -> void:
 
 	# --- a low bottle never costs damage ---
 	# Damage is per strand point, and nothing in the reliability code touches
-	# it. Checked as a fact about the settings rather than by shooting, so it
-	# cannot quietly become false.
-	_check(not scene.low_sauce_reduces_damage,
-		"low_sauce_reduces_damage is on: a low bottle is meant to cost delivery, not power")
+	# it: a low bottle is meant to cost delivery, not power.
 	var enemy_damage := 0.0
 	var fresh := MayoEnemy.new()
 	root.add_child(fresh)

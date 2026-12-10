@@ -96,7 +96,6 @@ const SIDE_ALLEYS := [
 	[3, [Vector2(32.2, 58.4), Vector2(36.2, 54.3), Vector2(40.7, 53), Vector2(43.5, 48.6)]],
 ]
 const MARKET_SHORTCUT := [Vector2(10.1, 166.2), Vector2(13.5, 156.5), Vector2(15.5, 143.5), Vector2(22.5, 132.0), Vector2(28.0, 122.5)]
-const MARKET_GATE_CELL := Vector2(15.0, 146.0)
 const MARKET_REFUGE_APPROACH := Rect2i(19, 119, 11, 7)
 const PLAZA_SWEEP_CELL := Vector2(27.5, 28.5)
 ## 1구간 끝, 급수 마당 바로 앞에서 길을 막는 잔해(`TomatinaRubbleGate`). 동쪽으로 뻗은
@@ -807,10 +806,6 @@ static func _route_pose(leg: int, fraction: float) -> Array[Vector2]:
 ## -- debris, the sauce trucks, the fire truck -- except the tomato heap in the
 ## truck's gap, which is jumped and is left out so a route through the
 ## chokepoint still exists.
-static func market_gate() -> Dictionary:
-	return metre_box(MARKET_GATE_CELL, Vector3(22.8, 4.8, 2.0), "MarketShortcutGate", Color("2f5a64"))
-
-
 static func market_gate_cells() -> Dictionary:
 	return _box_cells(closed_passage_boxes().filter(func(box: Dictionary) -> bool:
 		return String(box["name"]).begins_with("ClosedShortcut")))
@@ -868,19 +863,6 @@ static func ground_height(at: Vector3) -> float:
 
 static func street_profile_enabled() -> bool:
 	return authored == null or authored.street_profile_enabled
-
-
-## A box given in cells: its centre cell, its footprint in cells, its height in
-## metres. Returned the way the world builds walls and props from.
-static func cell_box(centre: Vector2, footprint: Vector2, height: float,
-		name := "", color := Color("6d5a4e")) -> Dictionary:
-	var size := Vector3(footprint.x * StreetMap.CELL, height, footprint.y * StreetMap.CELL)
-	return {
-		"name": name,
-		"position": at_cell(centre) + Vector3(0.0, height * 0.5, 0.0),
-		"size": size,
-		"color": color,
-	}
 
 
 ## A box given in metres, placed by cell. For props that are a fixed real size

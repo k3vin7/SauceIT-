@@ -756,9 +756,6 @@ var _texas_encounters: TexasFairEncounters
 ## happen: the bottle is unreliable, not broken, and a run of them long enough
 ## to feel like the trigger has stopped working is not the intent.
 @export_range(0, 10, 1) var max_consecutive_catches := 2
-## Damage is never reduced by a low bottle. It is the *delivery* that suffers,
-## and this is here to say so where anyone tuning the numbers will read it.
-@export var low_sauce_reduces_damage := false
 ## How often an empty bottle puffs. This is what a sound and a puff of vapour
 ## hang off, so it is a rate rather than every frame.
 @export_range(0.02, 2.0, 0.01, "suffix:s") var air_puff_interval := 0.12
@@ -1172,8 +1169,6 @@ var _sniper_zoom := 0.0
 var _letterbox: Array[ColorRect] = []
 var _view_layout := Rect2()
 var _hud_layer: CanvasLayer
-## White plus `vertex_color_use_as_albedo`, for the two shared pools only.
-var _pool_material: Material
 var _shadow_material: Material
 var _camera: Camera3D
 var _floor: FloorContamination
@@ -1317,7 +1312,6 @@ var _victims: TomatinaVictims
 var _boss_entrance: Node3D
 var _truck_exit_requested := false
 var _truck_escape_finished := false
-var _press_king_hideout: Node3D
 var _finale_remaining := 0
 const ESCAPE_SHOVE_ACTION := 6
 const CANCEL_TOMATO_CHARGE_ACTION := 8
@@ -1522,8 +1516,6 @@ var _tomato_rng := RandomNumberGenerator.new()
 # now views onto the local player's Shooter. Nothing assigns through them.
 var _points: Array[MayoPoint]:
 	get: return _local.points
-var _emit_distance: float:
-	get: return _local.emit_distance
 var _attack_direction: Vector3:
 	get: return _local.attack_direction
 var _rng: RandomNumberGenerator:
@@ -1536,8 +1528,6 @@ var _aim_pivot: Node3D:
 	get: return _local.aim_pivot
 var _body_mesh: MeshInstance3D:
 	get: return _local.body_mesh
-var _weapon: Node3D:
-	get: return _local.weapon
 var _air_visual: StreamVisual:
 	get: return _local.air_visual
 var _landing_visual: StreamVisual:
@@ -1546,8 +1536,6 @@ var _shadow_visual: StreamVisual:
 	get: return _local.shadow_visual
 var _burst_index: int:
 	get: return _local.burst_index
-var _was_firing: bool:
-	get: return _local.was_firing
 var _aim_yaw: float:
 	get: return _local.aim_yaw
 var _aim_pitch: float:
@@ -1555,10 +1543,7 @@ var _aim_pitch: float:
 ## **The landing droplets live in their own object now.** Decoration only -- see
 ## `LandingDropletPool` -- so nothing here reads it back except the checks.
 var _landing_droplets := LandingDropletPool.new()
-## Views onto it, kept because the checks reach for them by these names and
-## because renaming them would be a second change riding on a move.
-var _droplet_pool: MultiMeshInstance3D:
-	get: return _landing_droplets.instance
+## A view onto it, kept because the checks reach for it by this name.
 var _droplets: Array:
 	get: return _landing_droplets.droplets
 var _active_droplet_indices: PackedInt32Array:
@@ -1616,20 +1601,6 @@ var debug_profile_enabled := false
 var debug_profile_frames := 0
 var debug_raycast_count := 0
 var debug_max_points := 0
-## Splats queued this run, and landings that threw droplets. Both are per-hit
-## quantities, which is what makes them worth counting against point density.
-var debug_splats := 0
-var debug_droplet_spawns: int:
-	get: return _landing_droplets.spawns
-## Droplets replaced while still alive, and how much life they had left. A pool
-## that is full is only a problem if this second number is not near zero.
-var debug_droplet_overwrites: int:
-	get: return _landing_droplets.overwrites
-var debug_droplet_overwritten_life: float:
-	get: return _landing_droplets.overwritten_life
-## Points thrown away by the cap rather than landing. Anything but zero means
-## sauce vanished in mid-air.
-var debug_points_trimmed := 0
 var staged_loading := false
 var load_complete := false
 var _enabled_stage_occlusion := false
@@ -1781,8 +1752,7 @@ func _physics_process(delta: float) -> void:
 			_completion_emitted = true
 			tutorial_completed.emit()
 			# The app may queue this world for replacement from the signal. Do not
-			# finish the old world's combat tick after ownership has moved to the
-			# recruitment map.
+			# finish the old world's combat tick after ownership has moved on.
 			if is_queued_for_deletion() or not is_inside_tree():
 				return
 		for shooter in _shooters.values():
@@ -1906,8 +1876,6 @@ func _physics_process(delta: float) -> void:
 		_finish_wipes()
 		_check_stage_clear()
 		_blast_grid_in_tick = false
-	if debug_profile_enabled:
-		debug_splats += _pending_splats.size() / SPLAT_STRIDE
 	if is_instance_valid(_net):
 		_net.end_of_frame(_pending_splats)
 	_pending_splats.clear()
@@ -2873,7 +2841,6 @@ func _process(_delta: float) -> void:
 		_first_person and _input_enabled
 		and _local.player.state == MayoPlayer.State.NORMAL, camera_motion_scale)
 	_report_view(_delta)
-	_update_deep_readout(_delta)
 	for shooter in _shooters.values():
 		_update_fallen_body(shooter)
 		_update_player_animation(shooter)
@@ -3609,7 +3576,6 @@ func _build_world() -> void:
 	pool_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pool_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	pool_material.vertex_color_use_as_albedo = true
-	_pool_material = pool_material
 	_shadow_material = shadow_material
 	_build_shooter_visuals(_local)
 	_build_droplet_pool(pool_material)
@@ -3893,12 +3859,6 @@ func _apply_enemy_sight_rings() -> void:
 
 func _refresh_enemy_authority() -> void:
 	set_enemy_authority(_is_authority())
-
-
-func set_avatar_authority(peer_id: int, authority: bool) -> void:
-	var shooter: Shooter = _shooters.get(peer_id)
-	if shooter != null:
-		shooter.player.authority = authority
 
 
 func _free_shooter(shooter: Shooter) -> void:
@@ -5572,11 +5532,6 @@ func _fill_narrow_slots(props: Array, charge_props := {}) -> void:
 						if not body.has_meta("charge_breakable"):
 							body.set_meta("charge_breakable", prop)
 				filled += 1
-	debug_slot_fills = filled
-
-
-## How many slots `_fill_narrow_slots` closed, for the checks.
-var debug_slot_fills := 0
 
 
 ## 튜토리얼 무대: 소세지 박사의 야시장 훈련장(`scripts/tutorial_course.gd`). 벽과 매대는 다른
@@ -6635,15 +6590,13 @@ func _create_stall(stall_name: String, box: Dictionary, variant: int,
 
 	var bays: int = box.get("bays", 1)
 	holder.set_meta("stall_bays", bays)
-	var bay: float = StreetMap.stall_metre(StreetMap.STALL_FOOTPRINT_M)
 	# A two-bay vendor is two gazebos side by side over one run of counter: the
 	# standard catering pitch is one tent over the cooking and a second over the
 	# serving, which is why 3 x 6 m is a stock size next to 3 x 3 m.
-	var width: float = bay * float(bays)
+	var bay: float = StreetMap.stall_metre(StreetMap.STALL_FOOTPRINT_M)
 	var eaves: float = StreetMap.stall_metre(StreetMap.STALL_EAVES_M)
 	var peak: float = StreetMap.stall_metre(StreetMap.STALL_PEAK_M)
 	var counter_high: float = StreetMap.stall_metre(StreetMap.STALL_COUNTER_HEIGHT_M)
-	var counter_deep: float = StreetMap.stall_metre(StreetMap.STALL_COUNTER_DEPTH_M)
 	var leg: float = StreetMap.stall_metre(StreetMap.STALL_LEG_M)
 
 	# The counter, along the front edge where the queue stands. Its box comes
@@ -6735,13 +6688,6 @@ func _create_stall(stall_name: String, box: Dictionary, variant: int,
 			post_mesh.visible = false
 			post.add_child(post_mesh)
 			corner += 1
-
-
-## A box whose width runs across `facing` and whose depth runs along it.
-func _oriented_size(facing: Vector3, width: float, height: float, depth: float) -> Vector3:
-	if absf(facing.x) > 0.5:
-		return Vector3(depth, height, width)
-	return Vector3(width, height, depth)
 
 
 ## Gives every `ContaminableObject` under `holder` the world's cell and brush and
@@ -7399,8 +7345,6 @@ func _add_tomatina_enemy(kind: int, at: Vector3) -> int:
 			_press_king.lob_release.connect(_launch_press_king_lob)
 			_press_king.roared.connect(_queue_press_king_wave)
 			enemy.burst_radius = 4.6
-			if is_instance_valid(_press_king_hideout):
-				_press_king_hideout.hide()
 		_:
 			enemy.queue_free()
 			return -1
@@ -8130,8 +8074,6 @@ func _reset_tomatina_finale() -> void:
 	_tomatina_checkpoint = -1
 	_press_king = null
 	_finale_remaining = 0
-	if is_instance_valid(_press_king_hideout):
-		_press_king_hideout.show()
 	if is_instance_valid(_siren_label):
 		_siren_label.text = "발전기"
 		_siren_label.show()
@@ -8299,15 +8241,6 @@ func refill_stations() -> Array:
 	return _refill_stations
 
 
-## Whether this world is the only one in the session. The sequence asks before it
-## slows the clock down: `Engine.time_scale` is process-wide and scales the delta
-## the networking runs on, so it is a solo-only flourish.
-func tutorial_is_solo() -> bool:
-	if not is_instance_valid(_net) or not _net.is_online():
-		return true
-	return multiplayer.get_peers().is_empty()
-
-
 ## The layer a body goes on once it is down: one nothing walks into, and one the
 ## stream's raycast still finds, so a corpse can be painted but cannot be leant on.
 const CORPSE_LAYER := 2
@@ -8332,19 +8265,8 @@ func tutorial_clear_corpse(index: int) -> void:
 	enemy.collision_layer = CORPSE_LAYER
 
 
-## Whether a body could stand here -- the router's own answer, so the burger is
-## never put down inside a stall or through a wall.
-func tutorial_can_stand_at(at: Vector3) -> bool:
-	if map_kind == MapKind.TUTORIAL_RECTANGLE:
-		return TutorialCourseScript.can_stand(at)
-	if _nav == null:
-		return true
-	return _nav.is_walkable(StreetMap.cell_at(at))
-
-
-## Whether the floor under this spot is thick enough to put somebody down. The
-## floor's own answer, so what brings the drone in is the same fact that trips
-## them -- see `MayoTutorial._danger_reached`.
+## Whether the floor under this spot is thick enough to put somebody down: the
+## floor's own answer, the same fact that trips them.
 func floor_is_slippery_at(at: Vector3) -> bool:
 	return _floor != null and _floor.is_slippery_at(at)
 
@@ -8565,14 +8487,6 @@ func tutorial_broadcast_cancel(tag: int) -> void:
 func apply_tutorial_cancel(tag: int) -> void:
 	if _tutorial != null:
 		_tutorial.cancel_lines(tag)
-
-
-## One caption, to one peer -- what somebody who arrives mid-stage is told.
-func tutorial_line_to(peer_id: int, line_id: int) -> void:
-	if not _is_authority():
-		return
-	if is_instance_valid(_net) and _net.is_online() and _net.is_server():
-		_net.send_tutorial_line(peer_id, line_id)
 
 
 ## The stage, the roster and who has topped up. Sent when one of them changes and
@@ -9218,26 +9132,6 @@ func _shooter_of(player: MayoPlayer) -> Shooter:
 	return null
 
 
-## Share of the painted floor thick enough to slip on, refreshed a few times a
-## second rather than every frame. FloorContamination now maintains counts
-## incrementally; reading this ratio does not scan the floor. -1 before first read.
-var debug_deep_fraction := -1.0
-var _deep_refresh := 0.0
-
-## How often the reading above is taken. Debug only.
-@export_range(0.0, 5.0, 0.05, "suffix:s") var deep_readout_interval := 0.5
-
-
-func _update_deep_readout(delta: float) -> void:
-	if deep_readout_interval <= 0.0 or _floor == null:
-		return
-	_deep_refresh -= delta
-	if _deep_refresh > 0.0:
-		return
-	_deep_refresh = deep_readout_interval
-	debug_deep_fraction = _floor.deep_fraction()
-
-
 ## What is left in the local player's tank, for the HUD.
 func local_sauce() -> float:
 	return _local.sauce if _local != null else 0.0
@@ -9787,8 +9681,6 @@ static func _reticle_flight_time(offset: Vector3, speed: float, gravity: float) 
 	return sqrt(2.0 * distance_squared / (term + sqrt(discriminant)))
 
 
-func _points_connected(front: MayoPoint, back: MayoPoint) -> bool:
-	return StrandDynamics.points_connected(front, back)
 ## Latches the pairs that have come apart, once a frame, before anything asks.
 func _update_connections(shooter: Shooter) -> void:
 	StrandDynamics.update_connections(shooter.points, strand_break_distance,
@@ -9796,10 +9688,6 @@ func _update_connections(shooter: Shooter) -> void:
 func _break_distance_squared(front: MayoPoint = null, back: MayoPoint = null) -> float:
 	return StrandDynamics.break_distance_squared(front, back,
 		strand_break_distance, falling_break_distance, extend_speed * STREAM_PRESSURE_BOOST, emission_speed)
-func _burst_end(start: int, shooter: Shooter = null) -> int:
-	if shooter == null:
-		shooter = _local
-	return StrandDynamics.burst_end(shooter.points, start)
 
 
 func _apply_inertial_follow(player_movement: Vector3, shooter: Shooter = null) -> void:
@@ -10842,13 +10730,6 @@ func apply_visor_snapshot(peer_id: int, cells: PackedByteArray) -> bool:
 	return shooter.player.visor.restore_cells(cells)
 
 
-func visor_md5(peer_id: int) -> String:
-	var shooter: Shooter = _shooters.get(peer_id)
-	if shooter == null or shooter.player.visor == null:
-		return ""
-	return shooter.player.visor.cells_md5()
-
-
 func body_md5(peer_id: int) -> String:
 	var shooter: Shooter = _shooters.get(peer_id)
 	if shooter == null or shooter.player.contamination == null:
@@ -10874,7 +10755,6 @@ func _trim_safety_cap(shooter: Shooter = null) -> void:
 		shooter = _local
 	while shooter.points.size() > maximum_point_count:
 		shooter.points.pop_front()
-		debug_points_trimmed += 1
 
 
 func _update_visuals(shooter: Shooter = null) -> void:
@@ -11208,7 +11088,6 @@ func _ribbon_sample(at: Vector3, width: float, opacity: float, reuse: bool) -> R
 ## Builds the landing droplets' pool. The sizing argument is the whole of what
 ## this still decides: 512 slots, which at four droplets a landing and a third of
 ## a second of life is room for twice what two players firing at once produce.
-## `LandingDropletPool.overwrites` against `overwritten_life` is what measures it.
 func _build_droplet_pool(pool_material: Material) -> void:
 	const POOL_SIZE := 512
 	_landing_droplets.build(self, pool_material, POOL_SIZE,
@@ -11997,9 +11876,6 @@ func debug_reset_profile() -> void:
 	debug_profile_frames = 0
 	debug_raycast_count = 0
 	debug_max_points = 0
-	debug_splats = 0
-	_landing_droplets.reset_counters()
-	debug_points_trimmed = 0
 	for key in debug_timings_us:
 		debug_timings_us[key] = 0
 	if is_instance_valid(_floor):
@@ -12022,7 +11898,6 @@ func debug_reset_profile() -> void:
 ## their teammates alike, a grenade does not check sides -- at the centre,
 ## falling to about a quarter at the rim. See `_blast_players`.
 @export var thrown_tomato_player_damage := 30.0
-const THROWN_TOMATO_FUSE := 0.75
 const THROWN_TOMATO_MAX_FLIGHT := 10.0
 ## Where a thrown tomato leaves the body, in the thrower's yaw frame: the right
 ## hand, a little off the centre line. The throw and its preview both start
@@ -14010,31 +13885,6 @@ func _tomatina_ground_warning(at: Vector3, direction: Vector3, length: float, wi
 	return surface.commit()
 
 
-func _show_rise_rubble(at: Vector3, duration: float) -> void:
-	var rubble := Node3D.new()
-	rubble.name = "PressKingRiseRubble"
-	add_child(rubble)
-	rubble.global_position = at
-	var stone := StandardMaterial3D.new()
-	stone.albedo_color = Color("88716a")
-	var animation := create_tween().set_parallel()
-	for index in 9:
-		var angle := TAU * float(index) / 9.0
-		var out := Vector3(cos(angle), 0.0, sin(angle))
-		var rock := MeshInstance3D.new()
-		var block := BoxMesh.new()
-		block.size = Vector3(0.7, 0.35, 0.54) * (0.55 + 0.14 * (index % 4))
-		rock.mesh = block
-		rock.material_override = stone
-		rubble.add_child(rock)
-		rock.position = out * (1.2 + 0.2 * (index % 3)) + Vector3.UP * 0.16
-		rock.rotation.y = angle
-		var launch := duration * (0.44 + 0.04 * (index % 4))
-		animation.tween_property(rock, "position", rock.position + Vector3.UP * 0.4 + out * 0.8, duration - launch).set_delay(launch)
-		animation.tween_property(rock, "rotation:z", 0.22 if index % 2 == 0 else -0.22, duration * 0.14).set_trans(Tween.TRANS_SINE)
-	animation.chain().tween_callback(rubble.queue_free)
-
-
 func _tomatina_warning_sound(cue: int) -> AudioStreamWAV:
 	if _tomatina_warning_sounds.has(cue):
 		return _tomatina_warning_sounds[cue]
@@ -14932,9 +14782,8 @@ func _advance_thrown_tomatoes(delta: float) -> void:
 		if hit.is_empty():
 			entry.node.global_position = end
 			continue
-		# **It goes off where it lands, at once** -- floor, wall or body. It used
-		# to sit on the ground for `THROWN_TOMATO_FUSE` behind a warning ring and
-		# bounce off everything else first; now the throw is the whole warning.
+		# **It goes off where it lands, at once** -- floor, wall or body. The
+		# throw is the whole warning.
 		var point: Vector3 = hit.position
 		_explode_thrown_tomato(point + (hit.normal as Vector3) * 0.05, _shooters.get(entry.owner))
 		entry.node.queue_free()
@@ -15001,11 +14850,6 @@ func _explode_lob_cap(at: Vector3, owner: Shooter, sauce: int, charge := 1.0) ->
 			* radius * (0.35 if index % 2 == 0 else 0.75)
 		if _tomatina_static_hit(at, foot).is_empty():
 			_record_floor_splat(owner, owner.burst_index, foot, sauce)
-
-
-func _show_tomato_fuse(at: Vector3) -> void:
-	_play_combat_warning(at, 610.0, 0.2)
-	_pulse_blast_radius(at, thrown_tomato_splash_radius, THROWN_TOMATO_FUSE, Color("b8ecff"))
 
 
 var _blast_marker_pool: Array[MeshInstance3D] = []

@@ -4,14 +4,14 @@ Godot 4 co-op prototype. You spray sauce at food monsters on a festival street, 
 
 It began as a step-1 study of one continuous viscous mayonnaise strand -- per-point ballistic drop, wall attachment, persistent grid contamination -- and most of this document is still about how those work, because they are still the core. The sections below describe what is **in the build today**.
 
-The playable application now has a persistent title/tutorial/recruitment/truck/stage flow. The older technical sections below still document the combat simulation in detail.
+The playable application now has a persistent title/tutorial/office/stage flow. The older technical sections below still document the combat simulation in detail.
 
 ## Run
 
 1. Open this directory in Godot 4.4 or newer and run the project with `F5`. `app.tscn` is the configured entry scene and opens the **SAUCE IT!** title.
-2. Choose **튜토리얼** to learn the game in a closed night market the doctor has rented as a training yard. Completing it writes `tutorial_completed` to `user://sauce_it.cfg` and returns to the title, where it can be replayed at any time; leaving early does not mark it complete. **혼자하기** and **같이하기** go to the recruitment office.
-3. In the office, move close to the large screen, look at it, and press `E`. Create a room or join one by host IP, port and admission code. Once authentication and the initial roster sync finish, the player enters the truck.
-4. The host chooses the available stage when creating the room, then presses **시작하기** in the truck. Everyone loads together and combat remains locked until every fixed participant reports ready. Clearing the objective opens the result screen; only the host can return everyone to the same truck session.
+2. Choose **튜토리얼** to learn the game in a closed night market the doctor has rented as a training yard. Completing it writes `tutorial_completed` to `user://sauce_it.cfg` and returns to the title, where it can be replayed at any time; leaving early does not mark it complete. **혼자하기** goes straight to the office; **같이하기** opens a panel to create a room or join one by host IP, port and admission code, and then goes there too.
+3. In the office every player picks a character. The host chooses the festival on the large screen's map: move close, look at it, and press `E`.
+4. The party sets out once everybody is standing in the truck, after a three-second countdown. Everyone loads together and combat remains locked until every fixed participant reports ready. Clearing the objective opens the result screen, and the party returns to the same office session from there.
 
 Combat controls are `WASD`, `Shift` to run, `Space` to jump, mouse aim, left mouse to fire, `R` to wipe the visor, `F1` to switch camera, `C` to switch character, and `E` to refill. `Esc` opens the appropriate back/pause menu instead of quitting immediately. Options apply master volume and mouse sensitivity immediately and persist in the same save file.
 
@@ -250,7 +250,7 @@ The allowance comes off the tank, as a curve pinned at three points: `full_burst
 
 **Nothing goes over the wire for any of it.** The drain is driven by the firing flag every peer already has for every shooter, so it stays in step by exactly the argument the squirt's own `fire_hold` and `fire_cooldown` timers are already made on — these are the same class of per-peer float, and `STATE_STRIDE` is unchanged.
 
-**A bottle that is nearly empty stops being dependable, and that is the only thing it stops being.** Damage is never reduced by a low bottle — `low_sauce_reduces_damage` exists as `false` to say so where anyone tuning the numbers will read it. What a low bottle costs is delivery:
+**A bottle that is nearly empty stops being dependable, and that is the only thing it stops being.** Damage is never reduced by a low bottle. What a low bottle costs is delivery:
 
 * **Steady**, above `steady_level` (20%): the stream starts the instant the trigger does and does not break.
 * **Spluttering**, down to `spluttering_level` (5%): the nozzle catches. It is put to the test every `catch_roll_interval` while the trigger is down, a failed roll holds the sauce back for `catch_delay_min`..`catch_delay_max`, and the first roll of a press happens immediately — which is what makes a press at a low bottle start late rather than straight away, and mid-press reads as the stream breaking up. No more than `max_consecutive_catches` rolls in a row may fail; the cap is checked *before* the die rather than after, so a run is broken by the rule and cannot come out longer than it says.
@@ -288,9 +288,9 @@ The tank is drawn under the health bar, with a notch at `burst_midpoint` where t
 
 ### LAN multiplayer (up to 4 players)
 
-The shipped flow opens networking from the recruitment-office screen. One machine hosts on port 24565 by default and shares its reachable IP, port, and admission code; guests enter all three values. The code authenticates a connection but does not discover a room. The connection and `MayoNet` node survive truck → loading → stage → result → truck transitions. Seats are assigned by the host and synchronized as `peer_id → seat_index`; three guests plus the host make the four-player maximum. New guests receive explicit wrong-code, room-full, connection-failed, or already-in-progress status instead of being moved early on a successful `join()` call.
+The shipped flow opens networking from the title's **같이하기** panel. One machine hosts on port 24565 by default and shares its reachable IP, port, and admission code; guests enter all three values. The code authenticates a connection but does not discover a room. The connection and `MayoNet` node survive office → loading → stage → result → office transitions. Seats are assigned by the host and synchronized as `peer_id → seat_index`; three guests plus the host make the four-player maximum. New guests receive explicit wrong-code, room-full, connection-failed, or already-in-progress status instead of being moved early on a successful `join()` call.
 
-This is still direct ENet, with no central matchmaking server, public room list, NAT traversal, relay, Steam integration, or host migration. On one LAN, join the host's private address. Across the internet, the host must make the selected UDP port reachable (normally with router port forwarding and firewall permission) and share their public address. The host machine is the authority and closing it ends the room. `F2` remains available only in the standalone `main.tscn` combat-development scene; it does not bypass the shipped recruitment and truck flow.
+This is still direct ENet, with no central matchmaking server, public room list, NAT traversal, relay, Steam integration, or host migration. On one LAN, join the host's private address. Across the internet, the host must make the selected UDP port reachable (normally with router port forwarding and firewall permission) and share their public address. The host machine is the authority and closing it ends the room. `F2` remains available only in the standalone `main.tscn` combat-development scene; it does not bypass the shipped title and office flow.
 
 The split is server-authoritative, with one deliberate exception:
 
@@ -342,7 +342,7 @@ The replacement torso is centred on the gameplay node, so `BodyContamination.axi
 
 ### It walks on its hands
 
-The supplied `Crawl` action contains the full reach, plant, grip, pull, release, and opposite-arm cycle, including its own IK controls. Its reach/pull distance, lifted swing arc, wrist rotation, body sway, and side-to-side weight shift are deliberately enlarged so the hands read clearly while moving. The old `enemy_gait.gd` modifier targeted a different skeleton and is disabled for this model so it cannot fight or double the authored hand motion. Animation playback still scales with actual movement speed, and a stationary crawler holds the first planted frame instead of crawling in place.
+The supplied `Crawl` action contains the full reach, plant, grip, pull, release, and opposite-arm cycle, including its own IK controls. Its reach/pull distance, lifted swing arc, wrist rotation, body sway, and side-to-side weight shift are deliberately enlarged so the hands read clearly while moving. Animation playback still scales with actual movement speed, and a stationary crawler holds the first planted frame instead of crawling in place.
 
 ### The stain is drawn from the rest pose
 
@@ -406,7 +406,7 @@ From the editor it is **not** `F5` — that always runs the project's main scene
 
 Host and client each get their own `SubViewport`, and so their own 3D world — sharing one would put both floors and all four capsules in the same physics space — and their own `MultiplayerAPI`, talking over the loopback exactly as two machines would. Both screens are shown side by side at the same brightness, which is the point: you are comparing what they draw. `Tab` moves the keyboard and mouse between them, or `1` and `2` pick a side outright, and the label says which one you are driving. The side you are not driving has its keys held at zero rather than reading the same keyboard, since `Input` is global and both worlds can see it.
 
-It is a development harness, not a game mode. `main.tscn` is the standalone festival-combat development scene (including the F2 panel), while the shipped project entry is `app.tscn`. Run `tutorial_world.tscn`, `recruitment_map.tscn`, `truck_lobby.tscn`, or `stage_1_festival.tscn` with `F6` when working on one space in isolation.
+It is a development harness, not a game mode. `main.tscn` is the standalone festival-combat development scene (including the F2 panel), while the shipped project entry is `app.tscn`. Run `tutorial_world.tscn`, `office_lobby.tscn`, `truck_lobby.tscn`, or `stage_1_festival.tscn` with `F6` when working on one space in isolation.
 
 ## Verification
 
@@ -422,7 +422,7 @@ Then:
 
 ```sh
 godot --headless --path . --script res://tests/smoke_test.gd
-godot --headless --path . --script res://tests/probe_game_flow.gd             # save/routing, maps, office screen, stage registry
+godot --headless --path . --script res://tests/probe_game_flow.gd             # save/routing, maps, title to office, pause and options, stage registry
 godot --headless --path . --script res://tests/probe_tomatina.gd              # stage 2: layout, roster, juice, bursts, horde, clear
 godot --headless --path . --script res://tests/probe_lobby_flow.gd            # real ENet: truck/loading/stage/result, 4-player cap, reconnect
 godot --headless --path . --script res://tests/probe_practice_range.gd       # office firing range, in the room itself: walk in, 3 sauces at the rack, every part at the table, targets respawn, walk out; solo + 2-player loopback
@@ -463,7 +463,6 @@ godot --headless --path . --script res://tests/probe_panel.gd                  #
 godot --headless --path . --script res://tests/probe_harness.gd                # the two-player harness swaps controls correctly
 godot --headless --path . --script res://tests/probe_body.gd                   # body stains, glasses, and the wipe
 godot --headless --path . --script res://tests/probe_character_switch.gd       # all player models, animation sets, C-switch presentation
-godot --headless --path . --script res://tests/probe_character_select.gd       # real ENet, two apps: pick at the door, same character in truck and stage
 godot --headless --path . --script res://tests/probe_blast.gd                  # overripe and thrown-tomato blasts hurt both sides, walls are cover
 godot --headless --path . --script res://tests/probe_run_carry.gd              # a run jump keeps its pace; held Space without Shift does not
 godot --headless --path . --script res://tests/probe_tomatina_party_sync.gd -- --players=4   # real ENet, 2-4 peers: lobby to Tomatina, scaling, walk, refill, kill, rescue, leave/rejoin, generator, hose; every screen agrees
@@ -508,9 +507,9 @@ In:
 * **Enemies** -- hamburger monsters and moldy toast rushers, with sight ranges, chase and gait.
 * **Party** -- health, going down, being revived, and a party health HUD.
 * **Four playable characters**, switched with `C`.
-* **Four spaces** -- the tutorial's training yard, local recruitment office, four-seat military truck graybox you can walk around in, and the preserved Haapsalu festival street as stage 1.
+* **Office and training yard** -- the tutorial's training yard and the office the party gathers in and sets out from, with the preserved Haapsalu festival street as stage 1.
 * **Minimap**, key legend, crosshair, sauce audio.
-* **Persistent app flow** -- title, saved options/tutorial progress, office recruitment, truck lobby, coordinated loading, stage result and truck return.
+* **Persistent app flow** -- title, saved options/tutorial progress, the office, coordinated loading, stage result and the way back to the office.
 * **LAN/direct-IP co-op** for up to four players, server-authoritative, with an admission-code handshake and fixed transition roster.
 * **Solo tutorial** -- seven short lessons, an exam and a nozzle table in a closed night market, separated from the festival stage.
 

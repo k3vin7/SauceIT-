@@ -15,7 +15,6 @@ const ITEM_SCALE := 1.25
 const BIT_COUNT := 16
 
 var _item: Node3D
-var _record: Dictionary = {}
 var _clock := 0.0
 var _duration := 0.0
 var _revealed := false
@@ -81,7 +80,6 @@ func result_text() -> String:
 ## `from`(진열장 칸)에서 날아와 판에 앉는다. `seconds`가 0이면 이미 감정한 것: 결과를 바로 보인다.
 func begin(record: Dictionary, from: Vector3, seconds: float) -> void:
 	clear_now()
-	_record = record.duplicate()
 	_item = LuxuryItemViews.build(int(record.get("kind", 0)))
 	_item.scale = Vector3.ONE * ITEM_SCALE
 	add_child(_item)
@@ -99,7 +97,6 @@ func begin(record: Dictionary, from: Vector3, seconds: float) -> void:
 func reveal(record: Dictionary) -> void:
 	if _item == null:
 		return
-	_record = record.duplicate()
 	_revealed = true
 	var genuine := bool(record.get("genuine", false))
 	var value := LuxuryItems.money_text(int(record.get("value", 0)))

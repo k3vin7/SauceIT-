@@ -121,7 +121,7 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## stands there, its keys arriving at a method that throws them away. The tag
 ## rides in the handshake payload so the mismatch is turned away with a reason
 ## before it can become a player.
-const PROTOCOL_VERSION := 56
+const PROTOCOL_VERSION := 57
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -269,8 +269,6 @@ var rejected_packets := 0
 var dropped_packets := 0
 ## Peers turned away at the handshake for not knowing the code.
 var refused_peers := 0
-## And those turned away for running a different build of the game.
-var version_refusals := 0
 ## And those turned away without being asked, because their address is waiting
 ## out a run of wrong ones.
 var blocked_attempts := 0
@@ -307,9 +305,6 @@ var team: Dictionary = OfficeEconomy.empty_state()
 var team_money: int:
 	get:
 		return int(team.money)
-var team_clears: Dictionary:
-	get:
-		return team.clears
 var _lobby_ready: Dictionary = {}
 ## Which of the four characters each player picked at the truck's door, peer id
 ## -> index. The same index means the same character in the truck
@@ -1372,10 +1367,6 @@ func set_selected_stage(stage_id: String) -> bool:
 	return true
 
 
-func lobby_ready_count() -> int:
-	return _lobby_ready.size()
-
-
 func all_lobby_ready() -> bool:
 	return session_phase == SessionPhase.TRUCK and _lobby_ready.size() == _slots.size()
 
@@ -2002,7 +1993,6 @@ func _check_code(id: int, data: PackedByteArray) -> void:
 	if _other_version(message):
 		# Told which build this is and dropped, like a full room: it is not a
 		# guess at the code, so it does not count towards a block.
-		version_refusals += 1
 		_set_status("a player was turned away: different game version")
 		scene_multiplayer.send_auth(id,
 			(AUTH_VERSION_PREFIX + str(PROTOCOL_VERSION)).to_utf8_buffer())
@@ -3462,17 +3452,6 @@ func _show_overripe_burst(at: Vector3, radius: float, priming: bool) -> void:
 		world.show_overripe_burst(at, radius, priming)
 
 
-func broadcast_tomato_fuse(at: Vector3) -> void:
-	if is_online() and is_server():
-		_show_tomato_fuse.rpc(at)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _show_tomato_fuse(at: Vector3) -> void:
-	if world != null:
-		world._show_tomato_fuse(at)
-
-
 func broadcast_tomato_blast(at: Vector3, radius: float, sauce := -1) -> void:
 	if _online and multiplayer.is_server() and not multiplayer.get_peers().is_empty():
 		_show_tomato_blast.rpc(at, radius, sauce)
@@ -3510,13 +3489,6 @@ func _apply_tutorial_cancel(tag: int) -> void:
 	if not _world_ready():
 		return
 	world.apply_tutorial_cancel(tag)
-
-
-## The same, to one peer: what somebody arriving mid-stage is told.
-func send_tutorial_line(peer_id: int, line_id: int) -> void:
-	if not _online or not multiplayer.is_server():
-		return
-	_apply_tutorial_line.rpc_id(peer_id, line_id, false, 0)
 
 
 @rpc("authority", "call_remote", "reliable")

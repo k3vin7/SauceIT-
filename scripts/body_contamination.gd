@@ -234,41 +234,6 @@ func clear() -> void:
 	_queue_overlay_upload()
 
 
-func wash_sauce(kind: int) -> void:
-	var cells := snapshot_cells()
-	var removed := 0
-	var count := grid.cells.size()
-	var has_contour := cells.size() > count
-	for index in count:
-		if cells[index] == 0 or (cells[index] & ContaminationGrid.KIND_MASK) != kind:
-			continue
-		cells[index] = 0
-		if has_contour:
-			cells[index + count] = 0
-		removed += 1
-	if removed == 0:
-		return
-	if removed == grid.painted_cell_count():
-		clear()
-		return
-	if has_contour:
-		for index in count:
-			if cells[index] == 0 and cells[count + index] > 0 and not _has_nearby_sauce(cells, index):
-				cells[count + index] = 0
-	restore_cells(cells)
-
-
-# Keep the subcell fringe only where it can still belong to a remaining stain.
-func _has_nearby_sauce(cells: PackedByteArray, index: int) -> bool:
-	var row := index / grid.width
-	var column := index % grid.width
-	for y in range(maxi(0, row - 2), mini(grid.height, row + 3)):
-		for x in range(column - 2, column + 3):
-			if cells[y * grid.width + posmod(x, grid.width)] != 0:
-				return true
-	return false
-
-
 func painted_cell_count() -> int:
 	return grid.painted_cell_count()
 

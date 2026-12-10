@@ -17,7 +17,7 @@ extends SceneTree
 #
 # What is checked here:
 #   * both players are made filthy, and every peer agrees cell for cell first
-#   * B dies flat on the floor and comes back upright and in control
+#   * B dies flat on the floor, lies there, and comes back upright and in control
 #   * B's body and glasses come back with exactly the mask they went down with,
 #     on the host and on the guest
 #   * A is untouched by any of it
@@ -212,8 +212,10 @@ func _run() -> void:
 	await _wait(10)
 
 	# --- both players made filthy, and every peer agreeing on it -------------
-	await _hose(host, host.shooter_for(b_id).player.global_position
-		+ Vector3.UP * host.eye_height)
+	# Aimed at the lens the host draws on this model's head: only a hit there
+	# marks the glasses.
+	var b_lens: Node3D = host.shooter_for(b_id).player.visor.get_node("LensMount/LensHinge/Lenses")
+	await _hose(host, b_lens.global_position)
 	await _hose(guest, host.shooter_for(a_id).player.global_position
 		+ Vector3.UP * host.eye_height)
 	# Both triggers are off and both worlds are back on the real keyboard, which
@@ -255,12 +257,18 @@ func _run() -> void:
 		b_on_host.state, b_on_host.wipe_timer, b_on_host._pending_enemy_impact.length()])
 
 	host._damage_player(b_on_host, b_on_host.max_health * 2.0)
+	_check(b_on_host.state == MayoPlayer.State.DEAD,
+		"the killing blow left B in state %d" % b_on_host.state)
 
-	# --- read the server the instant it happens ------------------------------
-	# Snapshotted here rather than after the wait below, because the fall B was
-	# killed in runs itself out in about a second: wait first and a respawn that
-	# left the player on their back has already stood them up, and the bug reads
-	# as fixed.
+	# --- read the server the instant B comes back ----------------------------
+	# B lies where they fell for `death_duration` first. Snapshotted on the very
+	# turn they are back rather than after the wait below, because a fall carried
+	# into the new life runs itself out in about a second: wait first and a
+	# respawn that left the player on their back has already stood them up, and
+	# the bug reads as fixed.
+	var came_back := await _until(func() -> bool:
+		return b_on_host.state != MayoPlayer.State.DEAD, 600)
+	_check(came_back, "B never came back")
 	var at_revive := {
 		"state": b_on_host.state,
 		"tilt": b_on_host.fall_tilt(),
@@ -294,7 +302,7 @@ func _run() -> void:
 		"B was revived on %.0f of %.0f health" % [at_revive["health"], b_on_host.max_health])
 	_check(is_equal_approx(at_revive["sauce"], 1.0),
 		"B was revived with %.2f of a tank instead of a full one" % at_revive["sauce"])
-	var spawn: Vector3 = host.spawn_position_for(host._slot_of(b_on_host))
+	var spawn: Vector3 = host.spawn_position_for(host.shooter_for(b_id).spawn_slot)
 	var off_spawn: float = at_revive["position"].distance_to(spawn)
 	_check(off_spawn < 0.01, "B was revived %.2f m from their spawn point" % off_spawn)
 

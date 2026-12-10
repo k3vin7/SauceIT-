@@ -53,8 +53,7 @@ func _probe_offline() -> void:
 		var arms = shooter.first_person_arms
 		world._apply_nozzle_sway(shooter)
 		arms.refresh_pose(null)
-		var palm: Node3D = arms.palms[0]
-		var palm_before := palm.position
+		var palm_before := _drawn_hand(arms, 0)
 		shooter.firing = true
 		var launch_min := INF
 		var launch_max := -INF
@@ -94,7 +93,7 @@ func _probe_offline() -> void:
 					reversals += 1
 				side = next_side
 			arms.refresh_pose(null)
-			var hand_shift := palm.position - palm_before
+			var hand_shift := _drawn_hand(arms, 0) - palm_before
 			palm_travel = maxf(palm_travel, absf(hand_shift.x))
 			if not shooter.points.is_empty():
 				var direction: Vector3 = shooter.points.back().launch_direction
@@ -197,6 +196,19 @@ func _probe_offline() -> void:
 	world.apply_look(Vector2(0.0, 1.0 / world.mouse_sensitivity))
 	_check(is_equal_approx(rad_to_deg(world.effective_aim_pitch(shooter)), world.pitch_limit_degrees - 1.0),
 		"recoil at the pitch limit hid the player's downward mouse correction")
+
+
+## The middle of a drawn hand, in the arms' own space: the average of its skin,
+## read off the pose the arm rig was just given. 0 is left, 1 is right.
+func _drawn_hand(arms, side: int) -> Vector3:
+	var sum := Vector3.ZERO
+	var count := 0.0
+	for bone: int in arms._hand_centres[side]:
+		var part: Vector4 = arms._hand_centres[side][bone]
+		var pose: Transform3D = arms._rig.get_bone_global_pose(bone)
+		sum += pose.basis * Vector3(part.x, part.y, part.z) + pose.origin * part.w
+		count += part.w
+	return sum / count
 
 
 func _reticle_direction(world) -> Vector3:

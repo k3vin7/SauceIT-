@@ -6,7 +6,6 @@ const UI := preload("res://scripts/sauce_ui.gd")
 const DOCTOR := preload("res://scripts/doctor_dialogue.gd")
 const STAIN := preload("res://scripts/tomatina_survivor_stains.gdshader")
 const TALK_REACH := 2.8
-const SAUCE_HIT_LAYER := 1 << 17
 ## The stain box round somebody sitting: 1.1 m across, 0.6 m front to back (no
 ## deeper than the torso, so sauce coming in from the side lands near where it
 ## is seen to) and

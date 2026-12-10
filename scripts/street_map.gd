@@ -239,10 +239,6 @@ const TOWER_RADIUS := 3.2
 const TOWER_HEIGHT := 26.0
 
 
-static func road_width() -> float:
-	return ROAD_WIDTH
-
-
 ## Corner of a lattice cell in world space. x runs east, y runs south, which is
 ## +z: the sketch is read the way it is drawn, with the start at the bottom.
 static func cell_corner(cell: Vector2i) -> Vector3:

@@ -19,8 +19,6 @@ const CATALOG := [
 ## `reports/luxury_economy_plan_2026_12_06.md`의 시뮬레이션으로 정했다: 토마티나 첫 판으로 첫 파츠,
 ## 보통 8판이면 전부.
 const UNLOCK_PRICES := [0, 1500, 1500, 2500, 3500, 4000, 4000]
-## 처음부터 해금되어 있는 것: 기본 노즐뿐.
-const UNLOCKED_AT_START := 1
 
 
 ## `mask`(비트마다 파츠 하나)에 `part`가 해금되어 있는가.
@@ -305,14 +303,6 @@ func drop_for(enemy: MayoEnemy) -> void:
 	var ground: Dictionary = world._tomatina_static_hit(at + Vector3.UP, at - Vector3.UP * 30.0)
 	if not ground.is_empty():
 		at = ground.position
-	_coin_serial += 1
-	_place_coin(_coin_serial, at + Vector3.UP * 0.37)
-	dirty = true
-
-
-## Authority only: a coin lying at `at`, on the ground -- what a searched body
-## drops. Picked up and sent like any other.
-func drop_coin(at: Vector3) -> void:
 	_coin_serial += 1
 	_place_coin(_coin_serial, at + Vector3.UP * 0.37)
 	dirty = true
