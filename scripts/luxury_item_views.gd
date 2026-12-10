@@ -76,12 +76,13 @@ static func build(kind: int) -> Node3D:
 			_box(view, Vector3(0.07, 0.05, 0.5), Vector3(-0.2, 0.32, 0.05), Color("1f3c4c"))
 			_box(view, Vector3(0.07, 0.05, 0.5), Vector3(0.2, 0.32, 0.05), Color("1f3c4c"))
 		LuxuryItems.Kind.INES_KEYS:
-			# 이네스의 열쇠: 고리에 열쇠 둘과 빨간 토마토 열쇠고리.
-			_ring(view, 0.05, 0.075, Vector3(0.0, 0.015, 0.0), GOLD)
-			_box(view, Vector3(0.24, 0.02, 0.04), Vector3(0.18, 0.015, 0.02), GOLD)
-			_box(view, Vector3(0.04, 0.02, 0.06), Vector3(0.27, 0.015, 0.05), GOLD)
-			_box(view, Vector3(0.2, 0.02, 0.035), Vector3(-0.06, 0.015, 0.16), Color("c9c9c9"))
-			_ball(view, 0.07, Vector3(-0.1, 0.06, -0.1), Color("d0362b"))
+			# 이네스의 열쇠목걸이: 둥글게 놓인 은색 줄 앞에 매달린 금색 열쇠와 작은 토마토 장식.
+			_ring(view, 0.145, 0.163, Vector3(0.0, 0.012, -0.02), Color("d5d8dc"))
+			_ring(view, 0.022, 0.05, Vector3(0.0, 0.03, 0.17), GOLD)
+			_box(view, Vector3(0.17, 0.03, 0.028), Vector3(0.125, 0.03, 0.17), GOLD, true)
+			_box(view, Vector3(0.024, 0.03, 0.055), Vector3(0.198, 0.03, 0.205), GOLD, true)
+			_box(view, Vector3(0.024, 0.03, 0.042), Vector3(0.152, 0.03, 0.2), GOLD, true)
+			_ball(view, 0.036, Vector3(-0.075, 0.034, 0.15), Color("d0362b"))
 		_:
 			_box(view, Vector3(0.3, 0.2, 0.3), Vector3(0.0, 0.1, 0.0), main)
 	return view

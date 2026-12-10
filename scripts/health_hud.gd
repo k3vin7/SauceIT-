@@ -429,11 +429,12 @@ func _draw_item_icon(at: Vector2, kind: int) -> void:
 			draw_arc(at + Vector2(0.0, -9.0), 5.0, PI, TAU, 10, dark, 2.0, true)
 			draw_rect(Rect2(at + Vector2(-10, -9), Vector2(20, 21)), outline, false, 1.0)
 		LuxuryItems.Kind.INES_KEYS:
-			draw_arc(at + Vector2(-5.0, -4.0), 5.0, 0.0, TAU, 14, gold, 2.0, true)
-			draw_line(at + Vector2(-1, -1), at + Vector2(11, 9), gold, 3.0, true)
-			draw_line(at + Vector2(7, 6), at + Vector2(4, 9), gold, 2.0, true)
-			draw_line(at + Vector2(-5, 1), at + Vector2(-4, 12), Color("c9c9c9"), 3.0, true)
-			draw_circle(at + Vector2(-11.0, 2.0), 3.5, Color("d0362b"))
+			draw_arc(at + Vector2(0.0, -12.0), 11.0, 0.1, PI - 0.1, 18, Color("d5d8dc"), 2.0, true)
+			draw_arc(at + Vector2(0.0, 1.5), 3.5, 0.0, TAU, 14, gold, 2.0, true)
+			draw_line(at + Vector2(0, 5), at + Vector2(0, 14), gold, 3.0, true)
+			draw_line(at + Vector2(0, 9), at + Vector2(4, 9), gold, 2.0, true)
+			draw_line(at + Vector2(0, 13), at + Vector2(5, 13), gold, 2.0, true)
+			draw_circle(at + Vector2(-7.0, 0.0), 3.0, Color("d0362b"))
 		_:
 			# 지갑 둘(명품 지갑, 이네스의 지갑): 반으로 접힌 장지갑.
 			draw_rect(Rect2(at + Vector2(-12, -7), Vector2(24, 14)), main)

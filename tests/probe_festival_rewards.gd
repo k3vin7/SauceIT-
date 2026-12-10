@@ -87,7 +87,7 @@ func _rules() -> void:
 		"the luxury weights are read wrong")
 	_check(LuxuryItems.money_text(1234567) == "$1,234,567" and LuxuryItems.money_text(-50) == "-$50" \
 		and LuxuryItems.money_text(0) == "$0", "money is not written as dollars")
-	# 이네스의 물건: 지갑만 진품($150), 가방 $20, 열쇠 $10. 굴려도 바뀌지 않는다.
+	# 이네스의 물건: 지갑만 진품($150), 가방 $20, 열쇠목걸이 $10. 굴려도 바뀌지 않는다.
 	var ines_total := 0
 	for kind in LuxuryItems.INES:
 		var record := LuxuryItems.roll_record(kind, rng)

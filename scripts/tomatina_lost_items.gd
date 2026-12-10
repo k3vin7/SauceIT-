@@ -2,7 +2,7 @@ class_name TomatinaLostItems
 extends Node3D
 
 ## Stage 2, second leg: Inés, sat in the market refuge at the end of the second
-## leg, lost her wallet, her bag and her keys on the way there. She asks the
+## leg, lost her wallet, her bag and her key necklace on the way there. She asks the
 ## party as soon as one of them comes into her refuge, and only then can the
 ## three be found, all of them back out on the second leg:
 ##
@@ -10,7 +10,7 @@ extends Node3D
 ##   those nobody has searched yet, and turns up when that body is searched
 ##   (`TomatinaVictims`). Where every one of them has been searched already, a
 ##   searched one is opened up again for the wallet alone.
-## - the bag and the keys are carried by its tomatoes: a tomato put down on the
+## - the bag and the necklace are carried by its tomatoes: a tomato put down on the
 ##   second leg now and then drops one, and it lies where the tomato fell.
 ##
 ## Hand them to her in the market refuge and the whole team is paid.
@@ -20,7 +20,7 @@ extends Node3D
 ## slots picks nothing up -- and whoever talks to her hands over what they carry
 ## themselves. A player who goes down drops it where they fell (`FloorItems`).
 ## Carried out of the festival instead, it goes to the office case and sells:
-## the wallet is real ($150), the bag and the keys are fakes ($20, $10), a little
+## the wallet is real ($150), the bag and the necklace are fakes ($20, $10), a little
 ## less than she pays ($250). See `reports/luxury_economy_plan_2026_12_06.md`.
 ##
 ## **The authority decides** (the ask and the wallet's body, a drop, a pick-up,
@@ -36,7 +36,7 @@ const RETURN_CUE := 38
 const DROP_CUE := 39
 const OWNER := "이네스"
 ## 이름은 줍기 안내와 무전, 이네스의 대사에 그대로 쓴다.
-const ITEMS := ["지갑", "가방", "열쇠"]
+const ITEMS := ["지갑", "가방", "열쇠목걸이"]
 const WALLET := 0
 const ALL := (1 << 3) - 1
 ## 하나에 이만큼(달러), 셋째를 돌려주는 순간 `BONUS`를 더. 팀원 모두가 받는다. 합쳐 $250 --
@@ -55,7 +55,7 @@ const DROP_PITY := 4
 const DROP_POP_SECONDS := 0.45
 const DROP_POP_HEIGHT := 1.0
 const LINE_SECONDS := 7.0
-const ASK_LINE := "거기 소스 든 분들! 급수 마당에서 여기 오는 길에 지갑, 가방, 열쇠를 몽땅 잃어버렸어요. 지갑은 그 길에 쓰러진 사람들 틈에 떨어졌고, 가방이랑 열쇠는 토마토들이 들고 갔고요. 찾아다 주면 수고비 드릴게요."
+const ASK_LINE := "거기 소스 든 분들! 급수 마당에서 여기 오는 길에 지갑, 가방, 열쇠목걸이를 몽땅 잃어버렸어요. 지갑은 그 길에 쓰러진 사람들 틈에 떨어졌고, 가방이랑 열쇠목걸이는 토마토들이 들고 갔고요. 찾아다 주면 수고비 드릴게요."
 const FOUND_ALL_LINE := ["셋 다 찾았어요! 시장 피난처의 이네스 씨에게 돌려줘요.", DoctorDialogue.VoiceCue.CHUCKLE]
 ## 늦게 들어온 피어에게 길에 떨어진 물건의 자리를 싣는 꼴(`drop_status`): 물건 번호 뒤에
 ## 칸 좌표 둘(0.01칸 단위)과 높이(0.01m 단위)를 다섯 자리씩 붙인 정수. 물건 번호가 2여도
@@ -238,7 +238,7 @@ func return_line(given: int) -> String:
 	return "%s %s! 하나 남았네요. 그건 토마토한테 이름표 붙여서 찾을게요." % [with_and(names[0]), names[1]]
 
 
-## "지갑이랑", "열쇠랑": the joining particle a word takes after its last syllable.
+## "지갑이랑", "열쇠목걸이랑": the joining particle a word takes after its last syllable.
 static func with_and(word: String) -> String:
 	var last := word.unicode_at(word.length() - 1) - 0xAC00
 	var closed := last >= 0 and last < 11172 and last % 28 != 0

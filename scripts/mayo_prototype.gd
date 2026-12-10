@@ -1424,7 +1424,7 @@ var _spawner: TomatinaSpawner
 var _truck_rescue: TomatinaTruckRescue
 ## 1구간 끝의 잔해: 브루트를 유인해 세 번 들이받게 해야 열린다.
 var _rubble_gate: TomatinaRubbleGate
-## 2구간: 이네스가 흘린 지갑·가방·열쇠를 주워 시장 피난처에서 돌려준다.
+## 2구간: 이네스가 흘린 지갑·가방·열쇠목걸이를 주워 시장 피난처에서 돌려준다.
 var _lost_items: TomatinaLostItems
 ## 바닥에 놓인 명품과 이네스 물건(스테이지 2·3).
 var _floor_items: FloorItems

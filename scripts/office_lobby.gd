@@ -2007,7 +2007,7 @@ static func appraisal_line(record: Dictionary) -> Array:
 	if kind == LuxuryItems.Kind.INES_BAG:
 		return ["이네스 씨 가방... 짝퉁일세. 그냥 돌려주지 그랬나.", DoctorVoice.GRUMBLE]
 	if kind == LuxuryItems.Kind.INES_KEYS:
-		return ["열쇠는... 그냥 열쇠야. 이걸 나더러 감정하라고?", DoctorVoice.GRUMBLE]
+		return ["열쇠목걸이라... 줄은 도금이고, 열쇠는 그냥 열쇠야. 이걸 나더러 감정하라고?", DoctorVoice.GRUMBLE]
 	if not bool(record.get("genuine", false)):
 		return ["가짜야. 시장 바닥에서 산 거로군.", DoctorVoice.CHUCKLE]
 	if int(record.get("value", 0)) >= 2000:

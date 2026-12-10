@@ -813,7 +813,7 @@ static func _ines_poster(root: Node3D) -> void:
 	_text(root, "수 배", Vector3(0, 1.66, 0.034), 64, 0.005, Color("9b2318"))
 	_add(root, _box(Vector3(0.42, 0.34, 0.006)), Vector3(0, 1.36, 0.033), _mat(Color("c7b28a")))
 	_text(root, "?", Vector3(0, 1.36, 0.038), 96, 0.004, Color("5a4630"))
-	_text(root, "내 지갑·가방·열쇠를\n팔아 버린 사람들\n신고하면 사례함\n- 이네스 -", Vector3(0, 1.0, 0.034), 28, 0.0026,
+	_text(root, "내 지갑·가방·열쇠목걸이를\n팔아 버린 사람들\n신고하면 사례함\n- 이네스 -", Vector3(0, 1.0, 0.034), 28, 0.0021,
 		Color("3a2a1e"))
 	for corner: Vector2 in [Vector2(-0.35, 1.77), Vector2(0.35, 1.77)]:
 		_add(root, _ball(0.018), Vector3(corner.x, corner.y, 0.035), _mat(Color("c0392b"), 0.3))

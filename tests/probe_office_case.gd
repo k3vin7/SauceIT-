@@ -78,7 +78,7 @@ func _run() -> void:
 		quit(1)
 
 
-## 토마토 축제에서 칸에 든 명품백과 이네스의 열쇠를 들고 나오면 진열장 두 칸이 찬다.
+## 토마토 축제에서 칸에 든 명품백과 이네스의 열쇠목걸이를 들고 나오면 진열장 두 칸이 찬다.
 func _stage_to_case() -> void:
 	var app := _make_app("StageView")
 	await process_frame
@@ -174,15 +174,15 @@ func _solo() -> void:
 	var last: Dictionary = (app.save_store.team.ledger as Array).back()
 	_check(str(last.text) == "명품백 판매" and int(last.amount) == 3000 and int(last.balance) == 3500,
 		"the sale's bankbook line: %s" % [last])
-	# 이네스의 열쇠: 가품, 박사가 투덜대고, 두면 이름표를 달고 진열장으로 돌아간다.
+	# 이네스의 열쇠목걸이: 가품, 박사가 투덜대고, 두면 이름표를 달고 진열장으로 돌아간다.
 	_check(session.request_appraisal(1), "the keys did not go up")
 	session._advance_appraisal(MayoNet.APPRAISAL_SECONDS + 0.1)
-	_check(office.doctor_line().contains("열쇠는"), "the doctor on the keys: %s" % office.doctor_line())
+	_check(office.doctor_line().contains("열쇠목걸이라"), "the doctor on the keys: %s" % office.doctor_line())
 	office._choose_appraisal(false)
 	_check(session.appraisal_index == -1 and int(session.team.case[1].state) == 2 and session.team_money == 3500,
 		"keeping the keys sold them or lost the tag")
 	await process_frame
-	_check(office._case_view.tag_at(1) == "이네스의 열쇠\n가품 $10", "the kept keys' tag: %s" % office._case_view.tag_at(1))
+	_check(office._case_view.tag_at(1) == "이네스의\n열쇠목걸이\n가품 $10", "the kept keys' tag: %s" % office._case_view.tag_at(1))
 	# 이미 감정한 지갑: 기다리지 않고 바로 고른다. 값은 그대로다.
 	_check(session.request_appraisal(2) and session.appraisal_left == 0.0, "an appraised wallet waited again")
 	_check(office.doctor_line() == OfficeLobby.APPRAISAL_KNOWN_LINE[0] and office.panel_kind() == "appraisal",
@@ -207,7 +207,7 @@ func _solo() -> void:
 	_check(office._bank_rows.is_empty(), "lines already seen printed again")
 	office.close_panel()
 	print("solo: bankbook prints the two new lines, saves seen line 3 OK")
-	# 도전과제: 지갑과 가방은 이미 팔았다. 열쇠까지 팔면 "이네스 미안해요".
+	# 도전과제: 지갑과 가방은 이미 팔았다. 열쇠목걸이까지 팔면 "이네스 미안해요".
 	office.open_achievements()
 	var sorry := office._panel_column.find_child("Achievement_sorry_ines", true, false)
 	var tomato := office._panel_column.find_child("Achievement_tomato_vegetable", true, false)

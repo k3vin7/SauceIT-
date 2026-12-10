@@ -156,7 +156,7 @@ func _rules() -> void:
 
 
 func _solo() -> void:
-	# 이네스의 가방과 열쇠는 이미 팔았다: 트럭에서 지갑을 보내면 도전과제를 이룬다.
+	# 이네스의 가방과 열쇠목걸이는 이미 팔았다: 트럭에서 지갑을 보내면 도전과제를 이룬다.
 	var app := _make_app("SoloView", _full_case(), {"ines_sold": 6})
 	await process_frame
 	app._start_solo()

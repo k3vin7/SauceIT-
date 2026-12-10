@@ -11,6 +11,9 @@ extends Node3D
 ## 칸의 물건 크기. 거리 바닥(`LuxuryItemViews.FLOOR_SCALE`)보다 작고 선반 높이에 맞다.
 const ITEM_SCALE := 1.25
 const EMPTY_TAG := "빈칸"
+const TAG_PIXEL := 0.0055
+## 이네스의 물건은 이름이 길어 옆 칸 이름표와 겹친다. 이름을 두 줄로 나누고 이만큼 작게 적는다.
+const LONG_TAG_PIXEL := 0.0041
 
 var _markers: Array[Node3D] = []
 ## 칸마다 지금 보이는 것: {"key": 기록을 줄인 글, "view": Node3D, "tag": Label3D}
@@ -24,7 +27,7 @@ func setup(markers: Array[Node3D]) -> void:
 	for index in _markers.size():
 		var tag := Label3D.new()
 		tag.name = "Tag%d" % index
-		tag.pixel_size = 0.0055
+		tag.pixel_size = TAG_PIXEL
 		tag.font_size = 30
 		tag.outline_size = 8
 		tag.modulate = Color(1.0, 0.96, 0.86)
@@ -73,6 +76,7 @@ func refresh(records: Array, away := -1) -> void:
 		var tag: Label3D = shown.tag
 		if key == "empty" or key == "away":
 			tag.text = "전송기 위" if key == "away" else EMPTY_TAG
+			tag.pixel_size = TAG_PIXEL
 			tag.modulate = Color(0.75, 0.72, 0.68)
 			continue
 		var view := LuxuryItemViews.build(int(record.kind))
@@ -81,7 +85,9 @@ func refresh(records: Array, away := -1) -> void:
 		view.position = Vector3(0.0, 0.04, -0.02)
 		view.rotation.y = 0.35 if index % 2 == 0 else -0.35
 		shown.view = view
-		tag.text = LuxuryItems.tag_text(record)
+		var long_name := LuxuryItems.is_ines(int(record.kind))
+		tag.text = LuxuryItems.tag_text(record).replace("이네스의 ", "이네스의\n") if long_name else LuxuryItems.tag_text(record)
+		tag.pixel_size = LONG_TAG_PIXEL if long_name else TAG_PIXEL
 		var known := int(record.get("state", 0)) >= 2
 		tag.modulate = Color(1.0, 0.96, 0.86) if not known \
 			else (Color(1.0, 0.86, 0.42) if bool(record.get("genuine", false)) else Color(0.8, 0.84, 0.9))

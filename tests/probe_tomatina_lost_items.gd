@@ -1,7 +1,7 @@
 extends SceneTree
 
 ## 2구간 분실물(`TomatinaLostItems`): 시장 피난처에 들어서면 이네스가 부탁하고, 그 뒤로
-## 2구간의 안 뒤진 시체 하나에서 지갑이, 2구간에서 쓰러진 토마토에게서 가방과 열쇠가
+## 2구간의 안 뒤진 시체 하나에서 지갑이, 2구간에서 쓰러진 토마토에게서 가방과 열쇠목걸이가
 ## 나온다. 이네스에게 돌려주면 하나에 $50과 셋째에 보너스 $100. 주운 것은 주운 사람의
 ## 2~5번 칸에 들어가고(칸이 꽉 차면 못 줍는다), 돌려주면 그 칸에서 빠진다(2026-12-06).
 var failures: Array[String] = []
@@ -40,8 +40,8 @@ func run() -> void:
 	_check(leg_bodies.size() >= 2, "the second leg has %d bodies" % leg_bodies.size())
 	for view in lost._views:
 		_check(not view.visible, "%s is drawn before anybody lost it" % view.name)
-	_check(TomatinaLostItems.with_and("지갑") == "지갑이랑" and TomatinaLostItems.with_and("열쇠") == "열쇠랑",
-		"joining particle: %s, %s" % [TomatinaLostItems.with_and("지갑"), TomatinaLostItems.with_and("열쇠")])
+	_check(TomatinaLostItems.with_and("지갑") == "지갑이랑" and TomatinaLostItems.with_and("열쇠목걸이") == "열쇠목걸이랑",
+		"joining particle: %s, %s" % [TomatinaLostItems.with_and("지갑"), TomatinaLostItems.with_and("열쇠목걸이")])
 
 	# 부탁 전: 2구간을 걸어도, 토마토가 쓰러져도 아무 일도 없다.
 	var player: MayoPlayer = world._local.player
@@ -107,7 +107,7 @@ func run() -> void:
 		"one item paid %d, not $50" % (world._local.coins - coins_before))
 	_check(not world.item_slots(player.peer_id).has(LuxuryItems.Kind.INES_WALLET), "the wallet stayed in the slot after the hand-over")
 
-	# 가방과 열쇠: 2구간 밖에서 쓰러진 토마토는 떨어뜨리지 않는다.
+	# 가방과 열쇠목걸이: 2구간 밖에서 쓰러진 토마토는 떨어뜨리지 않는다.
 	var third_leg := TomatinaMap.at_cell(Vector2(10.9, 102.6))
 	_check(TomatinaMap.encounter_at(StreetMap.cell_at(third_leg)) == 2, "the third-leg point is not on the third leg")
 	for kill in TomatinaLostItems.DROP_PITY * 2:
