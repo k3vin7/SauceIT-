@@ -32,6 +32,10 @@ func _arrived(sector: int) -> bool:
 
 
 func _run() -> void:
+	await _probe_offline_bot_transition()
+	if not failures.is_empty():
+		_finish()
+		return
 	server_world = _make_world("ServerView", "World")
 	await _until(func(): return server_world.load_complete)
 	client_world = _make_world("ClientView", "World")
@@ -110,8 +114,14 @@ func _run() -> void:
 	entry.set_open(false, true)
 	await physics_frame
 	await physics_frame
+	_face_door(exit)
+	_check(sectors.can_enter(exit, server_world._player), "the staged party could not use the exit: %s" % sectors.door_prompt(exit))
 	server_world.perform_context_action(server_world._local.peer_id, "refuge_door", exit_index)
-	_check(await _until(func(): return _arrived(1)), "the party did not load the next sector together")
+	_check(sectors.is_transitioning(), "using the staged exit did not start loading")
+	var client_sectors = client_world._tomatina_sectors
+	_check(await _until(func(): return _arrived(1)), "the party did not load the next sector together (host %s/%s, guest %s/%s/%s, ready %s)" % [
+		sectors.active_sector, sectors.ticket, client_sectors.active_sector, client_sectors.ticket,
+		client_sectors._pending, sectors._ready_peers])
 	_check(art.has_node("TomatinaSector1") and not art.has_node("TomatinaSector0"), "the old art was not unmounted")
 	if overview != null:
 		_check(overview.get_node("Sector0").visible and not overview.get_node("Sector1").visible,
@@ -177,6 +187,43 @@ func _run() -> void:
 	if failures.is_empty():
 		print("TOMATINA_SECTORS_OK")
 	_finish()
+
+
+func _probe_offline_bot_transition() -> void:
+	var world = _make_world("OfflineView", "World")
+	if not await _until(func(): return world.load_complete):
+		_check(false, "offline sector world did not finish loading")
+		return
+	var bot = world.create_avatar(9001, 1, false)
+	var exit: Refuge.Door
+	for door: Refuge.Door in world._refuge_doors:
+		if door.room_index == 0 and not door.is_entrance:
+			exit = door
+			break
+	if exit == null:
+		_check(false, "the offline refuge has no exit")
+		return
+	world.set_gameplay_input_enabled(true)
+	var host: MayoPlayer = world._local.player
+	host.teleport_to(exit.to_global(Vector3(0.0, 1.28, -1.4)))
+	bot.player.teleport_to(exit.to_global(Vector3(1.8, 1.28, -2.4)))
+	var sectors = world._tomatina_sectors
+	sectors.use_door(world._refuge_doors.find(exit), host)
+	var arrived := await _until(func(): return sectors.active_sector == 1 and not sectors.is_transitioning(), 120)
+	_check(arrived, "an offline practice bot blocked the local sector load")
+	if arrived:
+		var team := preload("res://scripts/player_bot_team.gd").new()
+		team.world = world
+		team._add_brain(bot, 1)
+		exit.set_open(false, true)
+		bot.player.teleport_to(exit.to_global(Vector3(0.0, 1.28, -1.4)))
+		await physics_frame
+		_check(not exit.opened, "the refuge exit should be closed before the bot rejoins")
+		team._steer(bot, team.brains[bot.peer_id], host.global_position, 0.5)
+		_check(exit.opened and sectors.active_sector == 1, "the practice bot could not reopen the current sector's exit")
+		team.free()
+	world.get_parent().queue_free()
+	await process_frame
 
 
 func _probe_finale(guest: MayoPlayer, old_street_position: Vector3) -> void:

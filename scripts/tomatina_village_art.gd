@@ -123,6 +123,74 @@ static func build_plaza_waymarks(parent: Node3D) -> Node3D:
 	return root
 
 
+static func build_route_landmarks(parent: Node3D) -> void:
+	var root := Node3D.new()
+	root.name = "TomatinaRouteLandmarks"
+	parent.add_child(root)
+	var cable_material := StandardMaterial3D.new()
+	cable_material.albedo_color = Color("4d3c2c")
+	var floor := TomatinaMap.floor_cells()
+	var signs := [
+		[Vector2(12.0, 165.7), Vector2(0.93, -0.37), "토마토 시장", Color("a6542c"), 6.0, 5.4],
+		[Vector2(24.0, 122.5), Vector2.LEFT, "시장 피난처", Color("276c77"), 5.1, 4.9],
+		[Vector2(34.7, 66.1), Vector2.RIGHT, "축제 본부", Color("753855"), 6.0, 5.4],
+		[Vector2(30.0, 38.5), Vector2.UP, "교회 광장", Color("765839"), 5.6, 5.4],
+		[Vector2(30.0, 22.5), Vector2.UP, "소방차 진입구", Color("903932"), 5.5, 5.0],
+	]
+	for entry in signs:
+		var cell: Vector2 = entry[0]
+		var forward: Vector2 = entry[1]
+		var width: float = entry[4]
+		var panel := MeshInstance3D.new()
+		var cloth := BoxMesh.new()
+		cloth.size = Vector3(width, 1.1, 0.045)
+		var material := StandardMaterial3D.new()
+		material.albedo_color = entry[3]
+		material.roughness = 0.95
+		cloth.material = material
+		panel.mesh = cloth
+		panel.position = TomatinaMap.at_cell(cell) + Vector3.UP * float(entry[5])
+		panel.rotation.y = atan2(-forward.x, -forward.y)
+		root.add_child(panel)
+		var title := Label3D.new()
+		title.text = entry[2]
+		title.font_size = 92
+		title.pixel_size = 0.008
+		title.outline_size = 0
+		title.modulate = Color("fff5d3")
+		title.position.z = 0.03
+		panel.add_child(title)
+		for side: float in [-1.0, 1.0]:
+			var start := Vector3(side * width * 0.5, 0.5, 0.0)
+			var across := panel.basis.x * side
+			var reach := ceili(width * 0.5) + 1
+			while reach < 32 and floor.has(StreetMap.cell_at(panel.position + across * reach)):
+				reach += 1
+			var anchor := panel.position + across * reach
+			var end := Vector3(side * reach, TomatinaMap.ground_height(anchor) + 5.6 - panel.position.y, 0.0)
+			var support := MeshInstance3D.new()
+			var cable := BoxMesh.new()
+			cable.size = Vector3(0.045, 0.045, start.distance_to(end))
+			cable.material = cable_material
+			support.mesh = cable
+			support.transform = Transform3D(Basis.looking_at(end - start), (start + end) * 0.5)
+			panel.add_child(support)
+		if cell == Vector2(12.0, 165.7):
+			var stripes := [Color("aa4933"), Color("e5cb91")]
+			for index in 8:
+				var awning := MeshInstance3D.new()
+				var strip := BoxMesh.new()
+				strip.size = Vector3(width / 8.0, 0.08, 3.9)
+				var canvas := StandardMaterial3D.new()
+				canvas.albedo_color = stripes[index % stripes.size()]
+				canvas.roughness = 0.95
+				strip.material = canvas
+				awning.mesh = strip
+				awning.position = Vector3(width * ((float(index) + 0.5) / 8.0 - 0.5), 0.54, -1.91)
+				awning.rotation.x = -0.07
+				panel.add_child(awning)
+
+
 ## The kit's mesh for a model name, or null.
 func kit_mesh(model: String) -> Mesh:
 	return _meshes.get(model) as Mesh
@@ -188,7 +256,7 @@ func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dicti
 		record_tag = "room:%d" % index
 		_place("RefugeShower", TomatinaMap.refuge_shower_at(index))
 	record_tag = "landmark"
-	_place("Church", TomatinaMap.at_cell(Vector2(36.5, 20.6)), Vector3.BACK, Vector3(17, 15, 9))
+	_place("Church", TomatinaMap.at_cell(Vector2(36.5, 20.6)), Vector3.BACK, Vector3(17, 24, 9))
 	emit_batches(parent)
 
 

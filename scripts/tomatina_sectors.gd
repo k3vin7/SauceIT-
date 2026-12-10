@@ -142,8 +142,12 @@ func room_accessible(room: int) -> bool:
 	return room == active_sector or room + 1 == active_sector
 
 
+func opens_onto_active_sector(door: TomatinaRefuge.Door) -> bool:
+	return _destination(door) == active_sector
+
+
 func door_prompt(door: TomatinaRefuge.Door) -> String:
-	if _destination(door) == active_sector:
+	if opens_onto_active_sector(door):
 		return "%s 문 %s" % [door.route_label(), "닫기" if door.opened else "열기"]
 	if _door_arrivals[door].is_empty():
 		return "이동 지점이 막혀 있습니다"
@@ -193,7 +197,7 @@ func can_enter(door: TomatinaRefuge.Door, player: MayoPlayer) -> bool:
 
 func use_door(index: int, player: MayoPlayer) -> void:
 	var door: TomatinaRefuge.Door = world._refuge_doors[index]
-	if _destination(door) == active_sector:
+	if opens_onto_active_sector(door):
 		door.try_toggle()
 	elif can_enter(door, player):
 		_request_transition(index)
@@ -234,6 +238,10 @@ func receive_begin(new_ticket: int, target: int) -> void:
 		_art.add_child(next_art)
 	if not world._is_authority():
 		world._net.report_fair_sector_ready(ticket, true)
+		return
+	# Offline avatars share this world and its prepared sector, including bots.
+	if not world._net.is_online():
+		receive_finish(ticket, true)
 		return
 	_ready_peers[world._local.peer_id] = true
 	var deadline := Time.get_ticks_msec() + READY_TIMEOUT_MS

@@ -24,6 +24,7 @@ extends Node3D
 enum State { SIEGED, CLEARED, RESCUED }
 
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
+const UI := preload("res://scripts/sauce_ui.gd")
 const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
 const SCREAM := preload("res://assets/audio/tomatina_intro/panic_breath.wav")
 ## The tomato spatter they come out wearing, as the refuges' people wear it.
@@ -46,11 +47,17 @@ const TRAP_CUE := 31
 ## trucks: the brute trucks stand between the second van and the third.
 const SITES := [[2, 0.32], [2, 0.42], [2, 0.65], [2, 0.77]]
 const RING_GRUNTS := 8
+const RING_SIZES := [6, 7, 8, RING_GRUNTS]
+const CRAWLER_VAN := 2
+const SPAWN_RELIEF_RADIUS := 24.0
+const SPAWN_RELIEF_SECONDS := 10.0
 const RING_META := &"truck_siege"
 ## How near a player has to come for the doctor to point the van out, and how
 ## near the door has to be to open it.
 const NOTICE_RANGE := 30.0
+const NOTICE_INTERVAL := 4.0
 const OPEN_RANGE := 4.6
+const SIEGE_RADIUS := 22.0
 const RUN_SPEED := 6.2
 const HORN_EVERY := 2.6
 const SCREAM_EVERY := 5.5
@@ -71,6 +78,7 @@ var vans: Array[Dictionary] = []
 var _radio: Panel
 var _radio_left := 0.0
 var _clock := 0.0
+var _next_notice_at := 0.0
 var _horn: AudioStreamWAV
 
 
@@ -155,8 +163,13 @@ func build() -> void:
 		var door := middle + nose * (reach + 1.0)
 		door.y = TomatinaMap.ground_height(door)
 		var ring: Array[int] = []
-		for spot in ring_spots(box, RING_GRUNTS):
-			var index: int = world._add_tomatina_enemy(MayoTutorial.KIND_TOMATO_GRUNT, spot)
+		var number := vans.size()
+		var spots := ring_spots(box, RING_SIZES[number])
+		for spot_index in spots.size():
+			var spot := spots[spot_index]
+			var kind := MayoTutorial.KIND_CAPRESE_CRAWLER if number == CRAWLER_VAN and spot_index == 0 \
+				else MayoTutorial.KIND_TOMATO_GRUNT
+			var index: int = world._add_tomatina_enemy(kind, spot)
 			if index < 0:
 				continue
 			var enemy: MayoEnemy = world._enemies[index]
@@ -168,7 +181,7 @@ func build() -> void:
 		var van := {"at": middle, "door": door, "nose": nose, "leg": int(site["leg"]),
 			"state": State.SIEGED, "noticed": false, "ring": ring, "lamps": [] as Array[MeshInstance3D],
 			"person": null, "path": PackedVector3Array(), "walked": 0.0,
-			"horn_left": 0.6 + 0.7 * vans.size(), "scream_left": 2.0 + 0.9 * vans.size()}
+			"horn_left": 0.6 + 0.7 * number, "scream_left": 2.0 + 0.9 * number, "relief_until": 0.0}
 		_build_lamps(van, size, reach)
 		# What sauce lands on once the person is out: a stain box like any
 		# other, built now with the roster so its wall index is the same on
@@ -224,6 +237,7 @@ func reset() -> void:
 	for van in vans:
 		van["state"] = State.SIEGED
 		van["noticed"] = false
+		van["relief_until"] = 0.0
 		if is_instance_valid(van["person"]):
 			(van["person"] as Node3D).queue_free()
 		van["person"] = null
@@ -232,6 +246,7 @@ func reset() -> void:
 			stain.global_position = (van["at"] as Vector3) + PARKED
 			stain.restore_cells(stain.TOP_FACE, PackedByteArray())
 	_radio_left = 0.0
+	_next_notice_at = 0.0
 	if is_instance_valid(_radio):
 		_radio.hide()
 
@@ -247,6 +262,14 @@ func rescued_count() -> int:
 ## " · 구조 1/3" for the mission card, or nothing where no van is stranded.
 func objective_suffix() -> String:
 	return "" if vans.is_empty() else " · 구조 %d/%d" % [rescued_count(), vans.size()]
+
+
+func has_spawn_relief(at: Vector3) -> bool:
+	for van in vans:
+		if _clock < float(van["relief_until"]) \
+				and at.distance_squared_to(van["at"]) < SPAWN_RELIEF_RADIUS * SPAWN_RELIEF_RADIUS:
+			return true
+	return false
 
 
 ## Which van this player could open now, or -1: its ring gone, nobody out yet,
@@ -288,14 +311,16 @@ func advance(_delta: float) -> void:
 		if state == State.RESCUED:
 			continue
 		if state == State.SIEGED:
-			if not bool(van["noticed"]) and _within(players, van["at"], NOTICE_RANGE):
+			if _clock >= _next_notice_at and not bool(van["noticed"]) and _within(players, van["at"], NOTICE_RANGE):
+				_next_notice_at = _clock + NOTICE_INTERVAL
 				_send(van, NOTICE_CUE)
 			var standing := false
 			for index: int in van["ring"]:
-				if world._enemies[index].is_alive():
+				var enemy: MayoEnemy = world._enemies[index]
+				if enemy.is_alive() and enemy.global_position.distance_squared_to(van["at"]) < SIEGE_RADIUS * SIEGE_RADIUS:
 					standing = true
 					break
-			if not standing:
+			if not standing and (bool(van["noticed"]) or _within(players, van["at"], NOTICE_RANGE)):
 				_send(van, CLEARED_CUE)
 
 
@@ -331,6 +356,7 @@ func receive(cue: int, at: Vector3) -> void:
 			if bool(van["noticed"]):
 				return
 			van["noticed"] = true
+			van["relief_until"] = _clock + SPAWN_RELIEF_SECONDS
 		CLEARED_CUE:
 			if int(van["state"]) != State.SIEGED:
 				return
@@ -342,7 +368,8 @@ func receive(cue: int, at: Vector3) -> void:
 			van["state"] = State.RESCUED
 			_let_out(van)
 			world._update_stage_objective()
-	_say(cue)
+	if world._local != null and _within([world._local.player], at, HEARD_WITHIN):
+		_say(cue)
 
 
 # --- what is seen and heard -----------------------------------------------------
@@ -388,6 +415,8 @@ func _process(delta: float) -> void:
 	var ear := Vector3.INF
 	if world._local != null:
 		ear = world._local.player.global_position
+	var distress_van: Dictionary = {}
+	var closest_distress := HEARD_WITHIN * HEARD_WITHIN
 	for van in vans:
 		var state := int(van["state"])
 		# Hazard lights: blinking while somebody is inside, out once they are not.
@@ -395,10 +424,14 @@ func _process(delta: float) -> void:
 		for lamp: MeshInstance3D in van["lamps"]:
 			lamp.visible = lit
 		if state == State.SIEGED and ear != Vector3.INF and not world.muted \
-				and world._stage_input_enabled and not world.is_cinematic_active() \
-				and ear.distance_squared_to(van["at"]) < HEARD_WITHIN * HEARD_WITHIN:
-			_advance_distress(van, delta)
+				and world._stage_input_enabled and not world.is_cinematic_active():
+			var distance := ear.distance_squared_to(van["at"])
+			if distance < closest_distress:
+				closest_distress = distance
+				distress_van = van
 		_advance_person(van, delta)
+	if not distress_van.is_empty():
+		_advance_distress(distress_van, delta)
 
 
 ## The horn in two short blasts, and now and then the person inside.
@@ -550,4 +583,7 @@ func _advance_person(van: Dictionary, delta: float) -> void:
 		person.set_meta("safe", true)
 		if animation != null and animation.has_animation("Cheer"):
 			animation.play("Cheer", 0.2)
+		if world._local != null and is_instance_valid(world._health_hud) \
+				and world._local.player.global_position.distance_squared_to(last) < 18.0 ** 2:
+			world._health_hud.notify_action("구조한 주민이 피난처에 도착했어요", UI.GOLD)
 	stain.move_to(_stain_place(person))

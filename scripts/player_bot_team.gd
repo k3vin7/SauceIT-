@@ -346,10 +346,15 @@ func _steer(shooter, brain: Dictionary, goal: Vector3, stop: float, allow_run :=
 	var goal_room := TomatinaMap.safe_room_at(StreetMap.cell_at(goal))
 	if at_room != goal_room:
 		var room := at_room if at_room >= 0 else goal_room
+		var sectors = world._tomatina_sectors
+		var rejoin := not autoplay and at_room >= 0 and is_instance_valid(sectors) \
+			and TomatinaMap.safe_room_at(StreetMap.cell_at(world._local.player.global_position)) != room
 		var entrance: Node3D
 		var shortest := INF
 		for door in world._refuge_doors:
 			if door.room_index != room:
+				continue
+			if rejoin and not sectors.opens_onto_active_sector(door):
 				continue
 			var distance: float = _flat_distance(at, door.global_position) + _flat_distance(door.global_position, goal)
 			if distance < shortest:
@@ -361,6 +366,9 @@ func _steer(shooter, brain: Dictionary, goal: Vector3, stop: float, allow_run :=
 			if entrance.in_reach(at):
 				if autoplay and not entrance.opened:
 					entrance.set_open(true)
+				elif rejoin and not entrance.opened:
+					_aim(shooter, entrance.interaction_point(), brain.slot)
+					world.perform_context_action(shooter.peer_id, "refuge_door", world._refuge_doors.find(entrance))
 				if entrance.is_passable():
 					_move_direction(shooter, brain, entrance.global_position - step - at, false)
 				return

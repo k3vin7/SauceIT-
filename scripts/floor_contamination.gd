@@ -75,6 +75,7 @@ var batch_clean_tiles := false
 var _batches_by_tile: Array[FloorBatch] = []
 var _batch_slots_by_tile := PackedByteArray()
 var _clean_batch_materials: Dictionary[int, ShaderMaterial] = {}
+var _background_paint_tiles: Dictionary[int, MeshInstance3D] = {}
 var _festival_before_attack := false
 var _painted_tiles: Dictionary[int, MeshInstance3D] = {}
 const SPARSE_TILE_MESH_CACHE_SIZE := 32
@@ -283,6 +284,7 @@ func _rebuild_tiles() -> PackedVector3Array:
 	_batches_by_tile.clear()
 	_batch_slots_by_tile.clear()
 	_clean_batch_materials.clear()
+	_background_paint_tiles.clear()
 	for index in grid.tile_count():
 		var region := grid.tile_region(index)
 		var quad := MeshInstance3D.new()
@@ -316,7 +318,22 @@ func _build_clean_batches(tiles: Array[MeshInstance3D]) -> void:
 	clean_material.set_shader_parameter("contour_texture", null)
 	_clean_batch_materials[0] = clean_material
 	var batches: Dictionary[Vector2i, FloorBatch] = {}
+	var background: Dictionary[Vector2i, SurfaceTool] = {}
+	var paving := pavement_mask.get_image() if pavement_mask != null and not paint_only else null
 	for index in tiles.size():
+		if paving != null and not _tile_has_pavement(grid.tile_region(index), paving):
+			var tile := tiles[index]
+			var region := grid.tile_origin(index) / (grid.tile_cells * 8)
+			if not background.has(region):
+				var surface := SurfaceTool.new()
+				surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+				background[region] = surface
+			background[region].append_from(tile.mesh, 0, tile.transform)
+			_background_paint_tiles[index] = tile
+			_batches_by_tile.append(null)
+			_batch_slots_by_tile.append(0)
+			tile.hide()
+			continue
 		var key := grid.tile_origin(index) / (grid.tile_cells * 2)
 		if not batches.has(key):
 			batches[key] = FloorBatch.new()
@@ -348,11 +365,41 @@ func _build_clean_batches(tiles: Array[MeshInstance3D]) -> void:
 		batch.clean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		batch.clean.visible = not paint_only
 		add_child(batch.clean)
+	if not background.is_empty():
+		var dirt := StandardMaterial3D.new()
+		dirt.albedo_color = Color(0.18, 0.135, 0.102).linear_to_srgb()
+		dirt.roughness = 0.92
+		dirt.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for region in background:
+			var ground := MeshInstance3D.new()
+			ground.name = "BackgroundGround_%d_%d" % [region.x, region.y]
+			ground.mesh = background[region].commit()
+			ground.material_override = dirt
+			ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ground.position.y = -0.018
+			add_child(ground)
+
+
+## A dirty tile can still draw over the background. Grid indices and terrain
+## collision come from the original tiles, including those outside the street.
+func _tile_has_pavement(region: Rect2, paving: Image) -> bool:
+	var origin := Vector2(global_position.x, global_position.z) - pavement_bounds.position
+	var pixels_per_metre := Vector2(paving.get_size()) / pavement_bounds.size
+	var first := Vector2i(((region.position + origin) * pixels_per_metre).floor()).max(Vector2i.ZERO)
+	var stop := Vector2i(((region.end + origin) * pixels_per_metre).ceil()).min(paving.get_size())
+	for y in range(first.y, stop.y):
+		for x in range(first.x, stop.x):
+			if paving.get_pixel(x, y).r > 0.0:
+				return true
+	return false
 
 
 func _on_tile_paint_changed(index: int, has_paint: bool) -> void:
 	if grid.sparse:
 		_update_sparse_tile(index, has_paint)
+		return
+	if _background_paint_tiles.has(index):
+		_background_paint_tiles[index].visible = has_paint
 		return
 	var batch := _batches_by_tile[index]
 	var slot := int(_batch_slots_by_tile[index])

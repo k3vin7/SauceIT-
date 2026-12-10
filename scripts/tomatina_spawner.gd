@@ -80,6 +80,7 @@ var world
 ## smashed (its middle), else `Vector3.INF`, and "along", how far down the
 ## street it is in metres.
 var points: Array[Dictionary] = []
+var _points_by_sector: Dictionary[int, PackedInt32Array] = {}
 var _leg_start: Array[float] = []
 ## 1구간 끝 잔해(`TomatinaRubbleGate`)가 길에서 몇 m 지점인가. 잔해가 서 있는 동안
 ## 그 너머의 곳은 쓰지 않는다. 잔해가 없는 맵이면 INF.
@@ -105,6 +106,7 @@ var _smoke_fade: Gradient
 
 func build() -> void:
 	points.clear()
+	_points_by_sector.clear()
 	_rng.seed = TomatinaMap.SEED ^ 0x5BA3
 	var floor := TomatinaMap.floor_cells()
 	var nav: StreetNav = world._nav
@@ -148,10 +150,16 @@ func build() -> void:
 			var eave := behind + facing * (size.z * 0.5 - 0.75) + Vector3.UP * size.y
 			points.push_back({"origin": eave, "land": [cell] as Array[Vector2i],
 				"source": Source.ROOF, "box": Vector3.INF})
-	for point in points:
+	for index in points.size():
+		var point := points[index]
 		var land: Array[Vector2i] = point["land"]
 		point["along"] = along_street(TomatinaMap.at_cell(Vector2(land[0]) + Vector2(0.5, 0.5)))
-		point["sector"] = TomatinaMap.sector_at(point["origin"])
+		var sector := TomatinaMap.sector_at(point["origin"])
+		point["sector"] = sector
+		point["quiet_approach"] = TomatinaMap.MARKET_REFUGE_APPROACH.has_point(land[0])
+		if not _points_by_sector.has(sector):
+			_points_by_sector[sector] = PackedInt32Array()
+		_points_by_sector[sector].append(index)
 	_gate_along = INF
 	if is_instance_valid(world._rubble_gate) and world._rubble_gate.prop != null:
 		_gate_along = along_street(world._rubble_gate.prop.box["position"])
@@ -350,15 +358,20 @@ func _pick_in_band(players: Array, close: bool) -> int:
 	var open: Array[int] = []
 	var weights: Array[float] = []
 	var lead := -1.0
-	for player: MayoPlayer in players:
-		lead = maxf(lead, along_street(player.global_position))
-	for index in points.size():
+	if not close:
+		for player: MayoPlayer in players:
+			lead = maxf(lead, along_street(player.global_position))
+	var candidates: Variant = points.size()
+	if is_instance_valid(world._tomatina_sectors):
+		candidates = _points_by_sector.get(world._tomatina_sectors.active_sector, PackedInt32Array())
+	var rescue: TomatinaTruckRescue = world._truck_rescue
+	for index: int in candidates:
 		if float(_rest.get(index, 0.0)) > _clock:
 			continue
 		var point := points[index]
-		if not _summon_is_active(point):
-			continue
 		var origin: Vector3 = point["origin"]
+		if point["quiet_approach"] or (is_instance_valid(rescue) and rescue.has_spawn_relief(origin)):
+			continue
 		var nearest := INF
 		for player: MayoPlayer in players:
 			nearest = minf(nearest, Vector2(origin.x - player.global_position.x,

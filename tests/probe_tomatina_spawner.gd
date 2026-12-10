@@ -51,7 +51,8 @@ func run() -> void:
 	# around the stranded vans.
 	var placed: int = world.OPENING_GRUNTS
 	for van in world._truck_rescue.vans:
-		placed += (van["ring"] as Array).size()
+		for index: int in van["ring"]:
+			placed += int(world._enemies[index].kind == MayoEnemy.EnemyKind.TOMATO_GRUNT)
 	_check(grunts == placed,
 		"%d grunts were standing on the street before anything was summoned, not %d" % [grunts, placed])
 	_check(others >= 10, "the placed specials are missing (%d)" % others)
@@ -85,6 +86,12 @@ func run() -> void:
 		waited += 1
 	_check(not world.is_cinematic_active(), "the opening never ended")
 
+	# The fixture starts beyond the first encounter. Open its rubble gate before
+	# moving there, otherwise it correctly suppresses all summons in the market.
+	var rubble = world._rubble_gate.prop
+	for hit in TomatinaMap.RUBBLE_GATE_HITS:
+		rubble._hit_block_until = 0
+		rubble.smash(Vector3.RIGHT)
 	# Leg 1, well along it.
 	_place(world, player, 1, 0.45)
 	player.damage_grace = 9999.0

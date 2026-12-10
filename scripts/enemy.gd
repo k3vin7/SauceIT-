@@ -470,6 +470,11 @@ var horde_alert := false:
 		horde_alert = value
 		if value:
 			_request_simulation_wake()
+var plaza_sweep_point := Vector3.INF:
+	set(value):
+		if plaza_sweep_point != value:
+			plaza_sweep_point = value
+			horde_alert = true
 var sense_left := 0.0
 var _visible_target: MayoPlayer
 var _noticed_for := 0.0
@@ -501,6 +506,8 @@ var _ball_velocity := Vector3.ZERO
 var _ball_live := false
 var terrain_height: Callable
 var bowling_lane := Vector3.ZERO
+var bowling_windup := SPECIAL_WINDUP
+var bowling_lane_permission: Callable
 var _ball_left := 0.0
 ## Player instance id -> seconds until the ball may knock them down again.
 var _ball_hit_cooldown: Dictionary = {}
@@ -1204,6 +1211,17 @@ func _start_warning(direction: Vector3, duration := SPECIAL_WINDUP) -> void:
 	special_warning.emit(self, direction, _windup)
 
 
+func show_bowling_windup(duration: float) -> void:
+	var held := _visual_root.get_node_or_null("HeldTomato") as Node3D
+	if held == null:
+		return
+	held.position = Vector3.ZERO
+	var windup := create_tween().bind_node(held)
+	windup.tween_property(held, "position:y", height * 0.33, duration * 0.72) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	windup.tween_property(held, "position:y", 0.0, duration * 0.28)
+
+
 func is_charging() -> bool:
 	return _charge_left > 0.0
 
@@ -1267,10 +1285,12 @@ func _advance_bowler(delta: float, target: MayoPlayer) -> Dictionary:
 		return hold
 	var gap := Vector3(target.global_position.x - global_position.x, 0.0,
 		target.global_position.z - global_position.z)
-	# Authored lanes can fire together because each ball follows its own lane.
+	# Intersecting market lanes alternate their releases.
+	if bowling_lane_permission.is_valid() and not bowling_lane_permission.call():
+		return hold
 	if bowling_lane.is_zero_approx() and attack_permission.is_valid() and not attack_permission.call(self, target):
 		return hold
-	_start_warning(gap.normalized() if bowling_lane.is_zero_approx() else bowling_lane)
+	_start_warning(gap.normalized() if bowling_lane.is_zero_approx() else bowling_lane, bowling_windup)
 	return {"flat": _charge_direction, "pace": 0.0}
 
 
@@ -2656,7 +2676,9 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 
 	# Keep sensing and hit timers running, but a grounded idle grunt has no
 	# movement to resolve. A hit, a remembered target or bait wakes it here.
-	if kind == EnemyKind.TOMATO_GRUNT and target == null and _last_seen == Vector3.INF \
+	var sweep := plaza_sweep_point != Vector3.INF and target == null \
+		and Vector2(global_position.x - plaza_sweep_point.x, global_position.z - plaza_sweep_point.z).length_squared() > 16.0
+	if kind == EnemyKind.TOMATO_GRUNT and target == null and _last_seen == Vector3.INF and not sweep \
 			and not baited and _grounded_at_rest():
 		return pending_hit
 
@@ -2676,7 +2698,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 		flat = _step_toward(bait.global_position, delta) - global_position
 		flat.y = 0.0
 	elif _attack_lock_left <= 0.0:
-		var goal := target.global_position if target != null else _last_seen
+		var goal := target.global_position if target != null else (plaza_sweep_point if sweep else _last_seen)
 		if goal != Vector3.INF:
 			flat = _step_toward(goal, delta) - global_position
 			flat.y = 0.0

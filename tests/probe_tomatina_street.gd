@@ -144,7 +144,7 @@ func _run() -> void:
 	target.y = TomatinaMap.ground_height(target) + 1.28
 	player.finish_respawn(target)
 	bowler._advance_bowler(2.1, player)
-	bowler._advance_bowler(MayoEnemy.SPECIAL_WINDUP + 0.01, player)
+	bowler._advance_bowler(bowler.bowling_windup + 0.01, player)
 	var ball: MayoEnemy = bowler.ball_pool[0]
 	var launch := ball.global_position
 	_check(ball.is_ball_live() and launch.y > ball.stand_height() + 1.5,
@@ -173,8 +173,9 @@ func _run() -> void:
 		player.finish_respawn(crossing)
 		_check(body._has_clear_shot(player, body.global_position + Vector3.UP * (body.height * 0.3)),
 			"the %s cannot see the path it bowls down" % tag)
+		runtime.play_support.market_bowling_ready_at = 0.0
 		body._advance_bowler(2.1, player)
-		body._advance_bowler(MayoEnemy.SPECIAL_WINDUP + 0.01, player)
+		body._advance_bowler(body.bowling_windup + 0.01, player)
 		var cross_ball: MayoEnemy = body.ball_pool[0]
 		_check(cross_ball.is_ball_live() and cross_ball._ball_velocity.normalized().dot(body.bowling_lane) > 0.99,
 			"the %s did not throw down its assigned lane" % tag)
@@ -316,7 +317,7 @@ func _check_bowling_groups(player: MayoPlayer) -> void:
 		"rescue_climb_bowler": Vector2(15.71, 96.78),
 		"cross_street_bowler": Vector2(30.85, 41.72),
 	}
-	var expected := {"market_bowler": 3, "terrace_bowler": 2, "rescue_climb_bowler": 3, "cross_street_bowler": 2}
+	var expected := {"market_bowler": 3, "terrace_bowler": 2, "rescue_climb_bowler": 2, "cross_street_bowler": 2}
 	for group: String in crossings:
 		player.finish_respawn(TomatinaMap.at_cell(crossings[group]) + Vector3.UP * 1.28)
 		var launchers: Array[MayoEnemy] = []
@@ -325,9 +326,10 @@ func _check_bowling_groups(player: MayoPlayer) -> void:
 				launchers.append(_bowler_at(tag))
 		_check(launchers.size() == expected[group], "%s is missing some bowlers" % group)
 		for body in launchers:
+			runtime.play_support.market_bowling_ready_at = 0.0
 			body._advance_bowler(MayoEnemy.BOWLING_INTERVAL + 0.01, player)
 		for body in launchers:
-			body._advance_bowler(MayoEnemy.SPECIAL_WINDUP + 0.01, player)
+			body._advance_bowler(body.bowling_windup + 0.01, player)
 			_check(body.ball_pool[0].is_ball_live(), "%s did not fire with its group" % body.get_meta("bowling_post"))
 		for body in launchers:
 			body.ball_pool[0]._retire_ball()
@@ -365,7 +367,7 @@ func _check_one_truck(player: MayoPlayer, truck: TomatinaBreakout, crossing: Vec
 		_check(not runtime._nav.is_walkable(cell), "navigation enters the intact cargo")
 	runtime._advance_street_breakout(truck, 0.0, [player])
 	_check(truck.windup > 0.0, "%s does not trigger on the main street" % truck.tag)
-	runtime._advance_street_breakout(truck, runtime.BREAKOUT_RATTLE_SECONDS + 0.01, [player])
+	runtime._advance_street_breakout(truck, truck.windup + 0.01, [player])
 	_check(truck.opened and truck.played_break and brute.is_charging() and cab.collision_layer != 0,
 		"the cargo did not break while the cab stayed in place")
 	for cell in truck.parking_cells:

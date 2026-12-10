@@ -97,6 +97,8 @@ const SIDE_ALLEYS := [
 ]
 const MARKET_SHORTCUT := [Vector2(10.1, 166.2), Vector2(13.5, 156.5), Vector2(15.5, 143.5), Vector2(22.5, 132.0), Vector2(28.0, 122.5)]
 const MARKET_GATE_CELL := Vector2(15.0, 146.0)
+const MARKET_REFUGE_APPROACH := Rect2i(19, 119, 11, 7)
+const PLAZA_SWEEP_CELL := Vector2(27.5, 28.5)
 ## 1구간 끝, 급수 마당 바로 앞에서 길을 막는 잔해(`TomatinaRubbleGate`). 동쪽으로 뻗은
 ## 짧은 직선 구간(셀 x=33, y=197~200)을 끝까지 막는다. 소스로는 부서지지 않고 브루트가
 ## 돌진으로 `RUBBLE_GATE_HITS`번 들이받아야 무너진다. 다가오는 길은 서쪽이다.
@@ -262,7 +264,7 @@ const STREET_ELITES := [
 	["TOMATO_BRUTE", STREET_PROFILE.MARKET_AMBUSH, &"market_ambush"],
 	["TOMATO_BRUTE", STREET_PROFILE.TRUCK_AMBUSH, &"truck_ambush"],
 	["KETCHUP_SPITTER", Vector2(29.42, 218.5), &"terrace_spitter"],
-	["KETCHUP_SPITTER", Vector2(15.5, 166.42), &"terrace_spitter"],
+	["KETCHUP_SPITTER", Vector2(13.5, 166.42), &"terrace_spitter"],
 	["KETCHUP_SPITTER", Vector2(35.42, 71.5), &"terrace_spitter"],
 	["KETCHUP_SPITTER", Vector2(33.42, 38.5), &"terrace_spitter"],
 	["BOWLING_TOMATO", STREET_PROFILE.TERRACE_BOWLER, &"terrace_bowler"],
@@ -278,7 +280,6 @@ const STREET_REINFORCEMENTS := [
 	["BOWLING_TOMATO", Vector2(19.09, 163.95), &"market_bowler_south"],
 	["BOWLING_TOMATO", Vector2(27.35, 209.58), &"terrace_bowler_west"],
 	["BOWLING_TOMATO", Vector2(16.26, 91.86), &"rescue_climb_bowler_west"],
-	["BOWLING_TOMATO", Vector2(17.54, 92.47), &"rescue_climb_bowler_east"],
 	["BOWLING_TOMATO", Vector2(31.85, 42.2), &"cross_street_bowler_south"],
 ]
 const BOWLER_TARGETS := {
@@ -291,7 +292,6 @@ const BOWLER_TARGETS := {
 	&"terrace_bowler_west": Vector2(26.04, 215.24),
 	&"rescue_climb_bowler": Vector2(15.5, 97.25),
 	&"rescue_climb_bowler_west": Vector2(15.15, 96.69),
-	&"rescue_climb_bowler_east": Vector2(16.09, 96.95),
 }
 
 const ARCADES := [
@@ -1036,7 +1036,7 @@ static func _fixed_debris_boxes() -> Array[Dictionary]:
 	_rubble(boxes, "Entry", Vector2(31.4, 223.8), Vector2(31.2, 224.5))
 	boxes.push_back(metre_box(Vector2(22.5, 32.0), Vector3(2.6, 1.2, 1.1), "TomatoCrateStackPlazaWest"))
 	boxes.push_back(metre_box(Vector2(36.0, 33.0), Vector3(2.6, 1.2, 1.1), "TomatoCratesPlazaEast"))
-	boxes.push_back(metre_box(Vector2(30.0, 27.0), Vector3(2.6, 1.2, 1.1), "TomatoCratesPlazaCentre"))
+	boxes.push_back(metre_box(Vector2(24.5, 33.0), Vector3(2.6, 1.2, 1.1), "TomatoCratesPlazaWestFlank"))
 	_wrecked_truck(boxes, "Plaza", Vector2(34.5, 34.5), Vector2(35.38, 34.5),
 		Vector2(34.5, 33.5), Vector2(33.2, 33.9))
 	return boxes
@@ -1059,6 +1059,19 @@ static func _add_route_supplies_and_cover(boxes: Array[Dictionary]) -> void:
 				var cell := _alley_side(leg, fraction, side * 1.76)
 				if _try_add_route_prop(boxes, taken, _festival_cover(cell, tank), leg):
 					break
+	# Pockets beside the bowling lane give players distinct places to dodge into.
+	for positions in [
+			[Vector2(11.6, 164.6), Vector2(11.6, 167.1)],
+			[Vector2(15.5, 162.5), Vector2(16.5, 161.5), Vector2(16.5, 166.5),
+				Vector2(14.5, 162.5), Vector2(14.5, 167.5)],
+			[Vector2(19.8, 162.05), Vector2(17.6, 165.55)]]:
+		for cell: Vector2 in positions:
+			if _try_add_route_prop(boxes, taken, _festival_cover(cell, false), 1):
+				break
+	for cell: Vector2 in [Vector2(26.5, 124.0), Vector2(24.5, 124.0), Vector2(22.5, 124.0)]:
+		var stall := metre_box(cell, Vector3(4.4, 1.7, 2.8), "PlazaStallMarketLoading")
+		if _try_add_route_prop(boxes, taken, stall, 1):
+			break
 	# Separate caches along both flanks, with a clear line from the approach to the rescue bay.
 	for cell: Vector2 in [Vector2(23.4, 23.55), Vector2(21.65, 27.2), Vector2(23.6, 30.2),
 			Vector2(25.35, 35.3), Vector2(33.9, 24.55), Vector2(36.25, 28.05),

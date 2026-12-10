@@ -183,18 +183,21 @@ static func bowler(radius: float, height: float) -> Node3D:
 	var root := Node3D.new()
 	root.name = "BowlingTomatoVisual"
 	var key := Vector4(0.0, radius, height, 0.0)
-	if _rigid_meshes.has(key):
-		return _finish_rigid(root, key)
-	_cylinder(root, "Body", Vector3(0.0, -height * 0.1, 0.0), radius, height * 0.8, CRATE)
-	_cylinder(root, "UpperHoop", Vector3(0.0, height * 0.22, 0.0), radius * 1.025,
-		height * 0.09, Color("614731"))
-	_cylinder(root, "LowerHoop", Vector3(0.0, -height * 0.42, 0.0), radius * 1.025,
-		height * 0.09, Color("614731"))
-	_sphere(root, "Held", Vector3(0.0, height * 0.45, -radius * 0.3), radius * 0.55, TOMATO, 0.55)
-	_cylinder(root, "Stem", Vector3(0.0, height * 0.45 + radius * 0.5, -radius * 0.3),
+	if not _rigid_meshes.has(key):
+		_cylinder(root, "Body", Vector3(0.0, -height * 0.1, 0.0), radius, height * 0.8, CRATE)
+		_cylinder(root, "UpperHoop", Vector3(0.0, height * 0.22, 0.0), radius * 1.025,
+			height * 0.09, Color("614731"))
+		_cylinder(root, "LowerHoop", Vector3(0.0, -height * 0.42, 0.0), radius * 1.025,
+			height * 0.09, Color("614731"))
+		_eyes(root, radius, -height * 0.05, -radius * 0.09)
+	_finish_rigid(root, key)
+	var held := Node3D.new()
+	held.name = "HeldTomato"
+	root.add_child(held)
+	_sphere(held, "Fruit", Vector3(0.0, height * 0.45, -radius * 0.3), radius * 0.55, TOMATO, 0.55)
+	_cylinder(held, "Stem", Vector3(0.0, height * 0.45 + radius * 0.5, -radius * 0.3),
 		radius * 0.07, radius * 0.25, STEM)
-	_eyes(root, radius, -height * 0.05, -radius * 0.09)
-	return _finish_rigid(root, key)
+	return root
 
 
 ## The thing it rolls: a tomato and nothing else. Darker, so it reads as a

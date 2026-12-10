@@ -10,6 +10,7 @@ var rows := {}
 var counted := {}
 var special_leases := {}
 var contact_leases := {}
+var market_bowling_ready_at := 0.0
 var _scan_left := 0.0
 var _duck_left := 0.0
 var _last_down := false
@@ -64,6 +65,13 @@ func advance(delta: float) -> void:
 			rows[enemy.hurt_by].kills += 1
 			if enemy.kind != MayoEnemy.EnemyKind.TOMATO_GRUNT:
 				rows[enemy.hurt_by].specials += 1
+
+func request_market_bowling() -> bool:
+	if elapsed < market_bowling_ready_at:
+		return false
+	market_bowling_ready_at = elapsed + 1.8
+	return true
+
 
 func request_special(enemy: MayoEnemy, target: MayoPlayer) -> bool:
 	if target == null or world.tomatina_supply_intro_active():

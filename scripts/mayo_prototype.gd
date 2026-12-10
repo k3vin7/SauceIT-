@@ -1329,8 +1329,8 @@ const TOMATINA_RESCUE_TIME := 1.0
 # Two per plaza side, with the south approach left open.
 const TOMATINA_HOSES := [
 	Vector2(28.5, 24.0), Vector2(31.5, 24.0), # North
-	Vector2(22.0, 26.25), Vector2(22.0, 33.25), # West
-	Vector2(38.0, 26.25), Vector2(38.0, 33.25), # East
+	Vector2(22.0, 26.25), Vector2(24.0, 31.5), # West
+	Vector2(38.0, 26.25), Vector2(35.5, 31.5), # East
 ]
 ## The fire hose, once the truck is in. A toggle rather than a trigger: one
 ## press opens it and it runs until the player closes it, steps off the stand
@@ -1389,6 +1389,7 @@ const HOSE_LINE_UPDATE_DISTANCE := 0.012
 const HOSE_TIP_CULL_MARGIN := 2.0
 ## The first use of water draws one counterattack before the boss arrives.
 const HOSE_WAVE_COUNT := 14
+const HOSE_WAVE_SOLO_COUNT := 7
 ## And how many of them are built in one physics tick. A body is a mesh, its
 ## colliders and a contamination grid; the whole horde in one frame was a
 ## fifth of a second with nothing drawn. Eight a tick has it all in within
@@ -1481,6 +1482,7 @@ const CheeseThread := preload("res://scripts/tomatina_cheese_thread.gd")
 const CHEESE_THROW_RANGE := 11.0
 const CHEESE_ANCHOR_REACH := 10.0
 var _cheese_threads: Dictionary = {}
+var _cheese_snag_sources: Dictionary[int, int] = {}
 var _warning_sound: AudioStreamWAV
 var _siren_label: Label3D
 @export_range(12, 96, 1) var tomatina_active_grunt_cap := 32
@@ -1694,6 +1696,8 @@ func _ready() -> void:
 		for enemy in _enemies:
 			enemy.attack_permission = play_support.request_special
 			enemy.contact_permission = play_support.request_contact
+			if String(enemy.get_meta(&"bowling_post", "")).begins_with("market_bowler"):
+				enemy.bowling_lane_permission = play_support.request_market_bowling
 		if practice_range:
 			_begin_range()
 	if is_instance_valid(_truck_arrival):
@@ -6307,23 +6311,7 @@ func _build_tomatina_route_signs() -> void:
 	if _tomatina_map_nodes != null:
 		return
 	_register_paint_surfaces(TomatinaVillageArt.build_plaza_waymarks(self))
-	var signage := Node3D.new()
-	signage.name = "TomatinaRouteSigns"
-	add_child(signage)
-	var labels := [
-		[Vector2(10.9, 166.0), "지름길 폐쇄 · 큰길 이용"],
-		[Vector2(15.5, 164.8), "시장 큰길 · 볼러 주의"],
-		[Vector2(28.0, 70.5), "큰길 · 광장 방면"],
-	]
-	for entry in labels:
-		var label := Label3D.new()
-		label.text = entry[1]
-		label.position = TomatinaMap.at_cell(entry[0]) + Vector3.UP * 3.8
-		label.pixel_size = 0.012
-		label.font_size = 64
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.modulate = Color("e7f1b1")
-		signage.add_child(label)
+	TomatinaVillageArt.build_route_landmarks(self)
 
 
 func _add_tomatina_supply(box: Dictionary) -> void:
@@ -7041,6 +7029,8 @@ func _build_enemies() -> void:
 			elif TomatinaMap.BOWLER_TARGETS.has(tag):
 				var approach := TomatinaMap.at_cell(TomatinaMap.BOWLER_TARGETS[tag])
 				enemy.bowling_lane = Vector3(approach.x - site.x, 0.0, approach.z - site.z).normalized()
+				if leg > 0:
+					enemy.bowling_windup = 0.85
 				enemy.set_meta("bowling_post", tag)
 			elif (tag == &"market_ambush" or TomatinaMap.is_truck_ambush(tag)) and TomatinaMap.street_profile_enabled():
 				_build_street_breakout(enemy, tag, leg)
@@ -8110,6 +8100,7 @@ func _reset_tomatina_finale() -> void:
 	for thread: CheeseThread in _cheese_threads.values():
 		thread.queue_free()
 	_cheese_threads.clear()
+	_cheese_snag_sources.clear()
 	_free_hose_visuals()
 	_hose_users.clear()
 	_hose_wave_pending = 0
@@ -8246,11 +8237,15 @@ func _advance_press_king_spawn(delta: float) -> void:
 	if not _horde_spawned or _finale_elapsed < FINALE_DURATION or is_instance_valid(_press_king):
 		return
 	_finale_remaining = _horde_pending + _hose_wave_pending
+	var sweep_point := TomatinaMap.at_cell(TomatinaMap.PLAZA_SWEEP_CELL)
+	var sweep_walkable := _nav.is_walkable(StreetMap.cell_at(sweep_point))
 	for enemy in _enemies:
 		if not enemy.get_meta(&"tomatina_suspended", false) \
 				and (enemy.has_meta(&"finale_guard") or enemy.has_meta(&"plaza_reinforcement")) \
 				and (enemy.is_alive() or _overripe_bursts.has(enemy)):
 			_finale_remaining += 1
+			if sweep_walkable and enemy.is_alive() and enemy.move_speed > 0.0:
+				enemy.plaza_sweep_point = sweep_point
 	if _finale_remaining > 0:
 		_press_king_rise_at = Vector3.INF
 		return
@@ -8664,8 +8659,8 @@ func _advance_street_breakout(breakout: TomatinaBreakout, delta: float, players:
 		charge.y = 0.0
 	if not charge.is_zero_approx():
 		breakout.charge = charge
-		breakout.windup = BREAKOUT_RATTLE_SECONDS
-		_emit_breakout_cue(breakout, BREAKOUT_RATTLE_CUE, Vector3.ZERO, BREAKOUT_RATTLE_SECONDS)
+		breakout.windup = 0.75 if breakout.tag == &"truck_ambush" else BREAKOUT_RATTLE_SECONDS
+		_emit_breakout_cue(breakout, BREAKOUT_RATTLE_CUE, Vector3.ZERO, breakout.windup)
 
 
 ## Which brute truck this player is standing at the cargo door of, or -1. One
@@ -13140,10 +13135,11 @@ func wash_under_shower(at: Vector3, reach: float) -> void:
 
 ## The first hose opening calls one announced counterattack before the boss.
 func _queue_hose_wave() -> void:
-	if _hose_wave_called or not _is_authority() or is_instance_valid(_press_king):
+	if _hose_wave_called or not _is_authority() or is_instance_valid(_press_king) \
+			or _press_king_rise_at != Vector3.INF:
 		return
 	_hose_wave_called = true
-	_hose_wave_pending = minion_spawn_count(HOSE_WAVE_COUNT)
+	_hose_wave_pending = HOSE_WAVE_SOLO_COUNT if party_size() == 1 else minion_spawn_count(HOSE_WAVE_COUNT)
 	_hose_wave_wait = 1.2
 	var entry := TomatinaMap.at_cell(TomatinaMap.HORDE_EDGES[2][0])
 	show_combat_warning(entry, Vector3.ZERO, 1.2, HOSE_COUNTERATTACK_CUE)
@@ -13962,13 +13958,19 @@ func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: 
 	var pitch: float = 170.0 if charge else [180.0, 230.0, 110.0, 150.0, 310.0, 420.0, 500.0][cue]
 	var gain_db := LOUD_COMBAT_SFX_GAIN_DB if cue == ESCAPE_SHOVE_CUE else 0.0
 	_play_combat_warning(at, pitch, duration, null, gain_db)
+	if cue == 4 and duration > MayoEnemy.SPECIAL_WINDUP:
+		for enemy in _enemies:
+			if enemy.kind == MayoEnemy.EnemyKind.BOWLING_TOMATO and enemy.is_alive() \
+					and enemy.global_position.distance_squared_to(at) < 2.25:
+				enemy.show_bowling_windup(duration)
+				break
 	if direction.is_zero_approx() or (cue == 3 and duration < 0.15):
 		return
 	var length: float = 22.0 if charge else [0.0, 0.0, 0.0, 9.0, 12.0, 5.0, 10.0][cue]
 	if length <= 0.0:
 		return
 	var marker := MeshInstance3D.new()
-	var width := 3.64 if charge else 0.48
+	var width := 3.64 if charge else (1.9 if cue == 4 and duration > MayoEnemy.SPECIAL_WINDUP else 0.48)
 	if map_kind == MapKind.TOMATINA and _floor.terrain_height.is_valid():
 		marker.mesh = _tomatina_ground_warning(at, direction, length, width)
 	else:
@@ -14098,15 +14100,19 @@ func _try_cast_cheese_thread(index: int, enemy: MayoEnemy, delta: float) -> void
 		return
 	var heading := flat.normalized()
 	var side := heading.cross(Vector3.UP)
-	var retreat := Vector3(target.global_position.x, CheeseThread.HEIGHT, target.global_position.z)
+	var retreat := target.global_position
+	retreat.y = TomatinaMap.ground_height(retreat) + CheeseThread.HEIGHT
 	for distance in [3.4, -2.8]:
 		var centre := retreat + heading * float(distance)
+		centre.y = TomatinaMap.ground_height(centre) + CheeseThread.HEIGHT
 		if not _nav.is_walkable(StreetMap.cell_at(centre)):
 			continue
 		if not _tomatina_static_hit(retreat, centre).is_empty():
 			continue
 		var from := _cheese_anchor(centre, -side)
 		var to := _cheese_anchor(centre, side)
+		from.y = TomatinaMap.ground_height(from) + CheeseThread.HEIGHT
+		to.y = TomatinaMap.ground_height(to) + CheeseThread.HEIGHT
 		if from.distance_squared_to(to) < 4.0 ** 2:
 			continue
 		_add_cheese_thread(index, from, to)
@@ -14125,6 +14131,7 @@ func _cheese_anchor(centre: Vector3, direction: Vector3) -> Vector3:
 func _add_cheese_thread(index: int, from: Vector3, to: Vector3) -> CheeseThread:
 	var thread := CheeseThread.new()
 	add_child(thread)
+	thread.caster = enemy_at(index)
 	thread.configure(from, to)
 	_cheese_threads[index] = thread
 	return thread
@@ -14133,6 +14140,13 @@ func _add_cheese_thread(index: int, from: Vector3, to: Vector3) -> CheeseThread:
 func _remove_cheese_thread(index: int) -> void:
 	var thread: CheeseThread = _cheese_threads[index]
 	_cheese_threads.erase(index)
+	for peer_id: int in thread.tripped:
+		if _cheese_snag_sources.get(peer_id, -1) != index:
+			continue
+		_cheese_snag_sources.erase(peer_id)
+		var shooter: Shooter = _shooters.get(peer_id)
+		if shooter != null:
+			shooter.player.cheese_snag_left = 0.0
 	thread.hide()
 	thread.queue_free()
 
@@ -14151,6 +14165,7 @@ func _advance_cheese_threads(delta: float) -> void:
 		for shooter: Shooter in _shooters.values():
 			if not thread.tripped.has(shooter.peer_id) and thread.snagged(shooter.player):
 				thread.tripped[shooter.peer_id] = true
+				_cheese_snag_sources[shooter.peer_id] = index
 				shooter.player.cheese_snag_left = 0.75
 				_play_combat_warning(shooter.player.global_position, 205.0, 0.14)
 

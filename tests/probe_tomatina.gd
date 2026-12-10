@@ -915,7 +915,8 @@ func _run() -> void:
 	var queued: int = scene._hose_wave_pending
 	scene.tomato_action(peer, 0)
 	# Scaled to the party since the 11-17 revision; a teammate joined above.
-	_check(queued == scene.minion_spawn_count(scene.HOSE_WAVE_COUNT) and scene._hose_wave_pending == queued,
+	var expected: int = scene.HOSE_WAVE_SOLO_COUNT if scene.party_size() == 1 else scene.minion_spawn_count(scene.HOSE_WAVE_COUNT)
+	_check(queued == expected and scene._hose_wave_pending == queued,
 		"reopening the hose queued a second counterattack")
 	player.global_position = hose + Vector3.RIGHT * 6.0
 	scene._advance_fire_hoses(0.016)
