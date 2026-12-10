@@ -428,8 +428,8 @@ godot --headless --path . --script res://tests/probe_lobby_flow.gd            # 
 godot --headless --path . --script res://tests/probe_practice_range.gd       # office firing range, in the room itself: walk in, 3 sauces at the rack, every part at the table, targets respawn, walk out; solo + 2-player loopback
 godot --headless --path . --script res://tests/probe_truck_walk.gd            # real ENet: walking the truck, the hull, hostile lobby input
 godot --headless --path . --script res://tests/probe_tutorial.gd              # a bot finishes every lesson with real inputs
-godot --headless --path . --script res://tests/probe_tutorial_actions.gd      # not doing as told: standing still, dying, wrong sauce, no shaking, early fights
-godot --headless --path . --script res://tests/probe_tutorial_course.gd       # yard geometry: walls, doors, crates, the gap, the spill, respawn spots
+godot --headless --path . --script res://tests/probe_tutorial_actions.gd      # not doing as told: falling short of the gap, seeing through the prank, standing still, dying, wrong sauce, no shaking, early fights; every nozzle
+godot --headless --path . --script res://tests/probe_tutorial_course.gd       # yard geometry: walls, doors, the decks, both gaps, overlapping text, the spill, respawn spots
 godot --headless --path . --script res://tests/probe_tutorial_net.gd          # real ENet: two players and a late joiner see the same lesson
 godot --headless --path . --script res://tests/probe_tutorial_scenes.gd       # tutorial/stage/dev scene isolation, and the app's way in and out of the tutorial
 godot --headless --path . --script res://tests/profile_baseline.gd

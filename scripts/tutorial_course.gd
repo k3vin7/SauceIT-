@@ -22,7 +22,7 @@ enum Yard { WARMUP, MAYO, ALLEY, MUSTARD, KETCHUP, SHAKE, SUPPLY, EXAM, FAREWELL
 ## 마당마다 [앞(+z) 끝, 뒤(-z) 끝, 안쪽 절반 너비, 벽 색, 띠 색]. 벽 색은 그 마당에서 쓰는 소스가
 ## 잘 보이는 색으로 골랐다.
 const YARDS := [
-	[52.0, 34.0, 11.0, Color("4f7387"), Color("f2c14e")],
+	[66.0, 34.0, 11.0, Color("4f7387"), Color("f2c14e")],
 	[34.0, 8.0, 11.0, Color("3f7f86"), Color("fff0a8")],
 	[8.0, -6.0, 2.0, Color("56606f"), Color("fff0a8")],
 	[-6.0, -30.0, 11.0, Color("4a5f93"), Color("e8c53a")],
@@ -46,7 +46,7 @@ const PASSAGES := [
 enum Gate { MAYO, ALLEY, KETCHUP, SHAKE, SUPPLY, FAREWELL }
 
 const FLOOR_WIDTH := 36.0
-const FLOOR_FRONT := 53.0
+const FLOOR_FRONT := 67.0
 const FLOOR_BACK := -149.0
 ## 세 소스가 모두 또렷하게 보이는 어두운 회갈색.
 const FLOOR_COLOR := Color("6a6763")
@@ -72,11 +72,21 @@ const STATIONS := [
 	["ExamKetchupStall", Yard.EXAM, 1.0, -125.0, 2, 3],
 ]
 
-## 달리기·점프 수업의 상자 줄. 몸을 정확히 옆으로 세워도 빠져나갈 틈이 없다.
-const HURDLE_Z := [41.0, 37.8]
-const HURDLE_HEIGHT := 1.0
-## 이 선을 넘으면 상자를 다 넘은 것이다.
-const HURDLE_CLEARED_Z := 36.8
+## 1교시의 발판 둘과 그 사이의 틈. 상자를 딛고 앞 발판에 뛰어오른 다음(점프), 틈을 달려서
+## 뛰어넘는다(달리며 점프). 발판은 바닥에서 한 번에 뛰어오를 수 없게 높다. 한 번 뛰면 걷다가는
+## 약 4 m, 달리다가는 약 8 m를 날므로, 틈은 달려야만 닿는 너비다.
+const STEP_FRONT := 53.6
+const DECK_FRONT := 52.0
+const GAP_NEAR := 46.5
+const GAP_FAR := 40.9
+const DECK_BACK := 37.5
+const STEP_HIGH := 1.1
+const DECK_HIGH := 2.2
+## 틈에 떨어진 사람이 앞 발판으로 되돌아 올라가는 상자. 양쪽 벽에 하나씩 있다.
+const PIT_STEP := Vector3(9.8, STEP_HIGH, GAP_NEAR - 0.6)
+const PIT_STEP_SIZE := Vector3(2.4, STEP_HIGH, 1.2)
+## 여러 번 떨어진 사람에게 놓아 주는 널빤지의 너비.
+const PLANK_WIDE := 2.0
 
 const TARGET_MAYO := Vector3(2.5, 0.0, 16.5)
 const TARGET_KETCHUP := Vector3(1.0, 0.0, -45.0)
@@ -122,6 +132,9 @@ const GAP_FRONT := Vector3(0.0, 0.0, BLOCK_FRONT + 1.0)
 ## 상자가 부서진 뒤 트럭과 창고 사이에 나는 길의 가운데.
 const BREACH_X := 2.5
 
+## 오늘의 시간표 칠판의 안쪽 크기.
+const TIMETABLE_SIZE := Vector2(6.4, 3.1)
+
 const EXIT_DOOR := Vector3(4.2, 0.0, -148.0)
 const FINISH_Z := -145.6
 const PART_RACK := Vector3(-3.4, 1.12, -142.6)
@@ -129,9 +142,10 @@ const PART_RACK_SPACING := 1.15
 const TARGET_FAREWELL := Vector3(-3.4, 0.0, -146.4)
 
 ## 박사 홀로그램이 서는 자리. 단계마다 어디에 서는지는 `MayoTutorial.PLAN`에 있다.
-enum Spot { WARMUP, MAYO, ALLEY, MUSTARD, KETCHUP, SHAKE, SUPPLY, EXAM, FAREWELL }
+enum Spot { WARMUP, GAP, MAYO, ALLEY, MUSTARD, KETCHUP, SHAKE, SUPPLY, EXAM, FAREWELL }
 const SPOTS := [
-	Vector3(0.0, 0.0, 43.6),
+	Vector3(2.9, 0.0, 56.4),
+	Vector3(6.0, DECK_HIGH, 38.6),
 	Vector3(5.4, 0.0, 28.0),
 	Vector3(-5.2, 0.0, 12.6),
 	Vector3(-5.6, 0.0, -11.0),
@@ -144,7 +158,7 @@ const SPOTS := [
 
 ## 쓰러졌을 때 다시 서는 자리(마당별). 골목에서는 골목 앞 마당으로 돌아간다.
 const CHECKPOINTS := [
-	Vector3(0.0, 0.0, 49.4),
+	Vector3(0.0, 0.0, 63.4),
 	Vector3(0.0, 0.0, 31.0),
 	Vector3(0.0, 0.0, 11.4),
 	Vector3(0.0, 0.0, -8.6),
@@ -166,6 +180,9 @@ const LAMP_GREEN := Color("5fe08a")
 const BULBS := [Color("ffd27a"), Color("ff9a6b"), Color("8fe3d0"), Color("ffe9a8")]
 const FLAGS := [Color("f2c14e"), Color("e8604c"), Color("5fb7a5"), Color("fff0d0"), Color("6f8fd0")]
 
+## 널빤지가 틈에 놓였다.
+signal plank_laid
+
 var world: Node3D
 var _materials: Dictionary[String, ShaderMaterial] = {}
 var _frame_meshes: Dictionary[String, ArrayMesh] = {}
@@ -180,6 +197,9 @@ var _container_fall := 0.0
 var _rumble_left := 0.0
 var _breakables: Array[ContaminableObject] = []
 var _barricade_broken := false
+var _plank: ContaminableObject
+var _plank_down := false
+var _plank_wanted := false
 var _impact_left := 0.0
 var _debris: Array[Dictionary] = []
 var _doctor: Node3D
@@ -229,7 +249,29 @@ static func can_stand(at: Vector3) -> bool:
 		return false
 	if at.z < BLOCK_FRONT + 0.8 and at.z > BLOCK_BACK - 0.8:
 		return absf(at.x) <= HALF_GAP
+	if at.z < STEP_FRONT + 0.8 and at.z > DECK_BACK - 0.8:
+		return false
 	return absf(at.x) <= float(yard[2]) - 1.0
+
+
+## 몸이 발판 높이에 올라섰는가. `at`은 몸의 가운데다.
+static func on_deck(at: Vector3) -> bool:
+	return at.z < DECK_FRONT and at.y - MayoPlayer.CAPSULE_HEIGHT * 0.5 > DECK_HIGH - 0.1
+
+
+## 틈 건너편에 닿았는가. 발판이 마당을 다 막고 있어서 이보다 뒤에는 건너온 사람만 있다.
+static func is_across(at: Vector3) -> bool:
+	return at.z < GAP_FAR
+
+
+## 발판 사이 틈의 위나 안.
+static func is_over_gap(at: Vector3) -> bool:
+	return at.z < GAP_NEAR and at.z > GAP_FAR
+
+
+## 틈에 떨어져 있는가. 되돌아 올라가는 상자를 딛고 선 것도 아직 떨어져 있는 것이다.
+static func in_gap(at: Vector3) -> bool:
+	return is_over_gap(at) and at.y - MayoPlayer.CAPSULE_HEIGHT * 0.5 < DECK_HIGH - 0.5
 
 
 ## 햄버거는 팔다리마다 따로 된 충돌체라서 비스듬히 미끄러지면 좁은 틈에 들어가 버린다. 상자가
@@ -289,7 +331,7 @@ func build(new_world: Node3D) -> void:
 	_build_walls()
 	_build_passages()
 	_build_stalls()
-	_build_hurdles()
+	_build_decks()
 	_build_toasters()
 	_build_container()
 	_build_barricade()
@@ -454,18 +496,55 @@ func _big_bottle(at: Vector3, height: float, yaw: float, tint: Color) -> Node3D:
 	return tube
 
 
-func _build_hurdles() -> void:
+## 딛고 오르는 상자 줄, 앞 발판, 틈, 건너편 발판. 모두 마당 너비를 다 채워서 돌아갈 길이 없다.
+func _build_decks() -> void:
 	var half: float = YARDS[Yard.WARMUP][2]
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 0x5A0CE17
-	for row in HURDLE_Z.size():
-		var count := 9
-		var width := half * 2.0 / float(count)
-		for column in count:
-			var high := HURDLE_HEIGHT + (0.0 if column % 3 == 1 else rng.randf_range(-0.12, 0.08))
-			var at := Vector3(-half + width * (float(column) + 0.5), high * 0.5, float(HURDLE_Z[row]))
-			_crate("Hurdle%d_%d" % [row, column], at, Vector3(width - 0.04, high, 1.0),
-				WOOD if (column + row) % 2 == 0 else Color("c9935c"))
+	var count := 9
+	var width := half * 2.0 / float(count)
+	for column in count:
+		_crate("JumpStep%d" % column, Vector3(-half + width * (float(column) + 0.5), STEP_HIGH * 0.5, (STEP_FRONT + DECK_FRONT) * 0.5),
+			Vector3(width, STEP_HIGH, STEP_FRONT - DECK_FRONT), WOOD if column % 2 == 0 else Color("c9935c"))
+	_sign("1교시 · 몸풀기", Vector3(0.0, (STEP_HIGH + DECK_HIGH) * 0.5, DECK_FRONT + 0.1), 0.0, Vector2(4.6, 0.8), YARDS[Yard.WARMUP][4], INK, 0.0105)
+	_build_deck("DeckNear", DECK_FRONT, GAP_NEAR)
+	_build_deck("DeckFar", GAP_FAR, DECK_BACK)
+	for side in [-1.0, 1.0]:
+		_crate("PitStep%s" % ("L" if side < 0.0 else "R"), Vector3(side * PIT_STEP.x, STEP_HIGH * 0.5, PIT_STEP.z),
+			PIT_STEP_SIZE, Color("c9935c"))
+	# 바닥에 하늘을 그려 놓았다. 흰 구름은 마요네즈로 보이므로 파란색으로만 그린다.
+	var middle := (GAP_NEAR + GAP_FAR) * 0.5
+	var wide := GAP_NEAR - GAP_FAR
+	_box(self, Vector3(0.0, 0.012, middle), Vector3(half * 2.0, 0.02, wide), _toon(Color("3f6f9c")))
+	for cloud in [Vector3(-6.4, 0.0, 1.1), Vector3(-1.2, 0.0, -1.3), Vector3(3.6, 0.0, 1.3), Vector3(7.2, 0.0, -1.2)]:
+		for puff in [Vector3(-0.85, 0.0, 0.1), Vector3(0.0, 0.0, -0.2), Vector3(0.9, 0.0, 0.12)]:
+			_rod(self, Vector3(0.0, 0.026, middle) + cloud + puff, 0.62 if puff.x != 0.0 else 0.85, 0.016, _toon(Color("6f9fc6")))
+	_sign("천 길 낭떠러지\n(예산 부족으로 2m)", Vector3(-2.6, 1.12, GAP_FAR + 0.1), 0.0, Vector2(4.6, 1.5), CREAM, Color("b3261e"), 0.0088)
+	_plank = _crate("GapPlank", Vector3(0.0, DECK_HIGH - 0.1, middle), Vector3(PLANK_WIDE, 0.2, wide), Color("c9935c"))
+	_place_plank(false)
+
+
+## 발판 하나. 널빤지 금은 달리는 쪽으로 긋고, 틈을 보는 끝에는 노랗고 검은 띠를 두른다.
+func _build_deck(part: String, front: float, back: float) -> void:
+	var half: float = YARDS[Yard.WARMUP][2]
+	_crate(part, Vector3(0.0, DECK_HIGH * 0.5, (front + back) * 0.5), Vector3(half * 2.0, DECK_HIGH, front - back), Color("a9764a"))
+	var seam := BoxMesh.new()
+	seam.material = _toon(WOOD_DARK)
+	var seams: Array = []
+	var x := -half + 1.1
+	while x < half - 0.5:
+		seams.append([Transform3D(Basis.from_scale(Vector3(0.05, 0.012, front - back - 0.2)),
+			Vector3(x, DECK_HIGH + 0.018, (front + back) * 0.5)), Color.WHITE])
+		x += 1.1
+	_scatter(part + "Seams", seam, seams, false)
+	var edge := back + 0.28 if is_equal_approx(back, GAP_NEAR) else front - 0.28
+	for color in 2:
+		var stripe := BoxMesh.new()
+		stripe.material = _toon(Color("f2c14e") if color == 0 else INK)
+		var stripes: Array = []
+		for step in 20:
+			if step % 2 == color:
+				stripes.append([Transform3D(Basis.from_scale(Vector3(1.1, 0.016, 0.5)),
+					Vector3(-half + 1.1 * (float(step) + 0.5), DECK_HIGH + 0.024, edge)), Color.WHITE])
+		_scatter("%sStripes%d" % [part, color], stripe, stripes, false)
 
 
 func _build_toasters() -> void:
@@ -603,7 +682,7 @@ func _build_farewell() -> void:
 	var wide := PART_RACK_SPACING * 7.0 + 0.5
 	var top := _wall("PartTable", table, Vector3(wide, 0.8, 0.9), Color("8a5f3d"))
 	_frame(top, Vector3(wide, 0.8, 0.9), WOOD_DARK, 0.1)
-	_sign("노즐 체험대 · 하나 골라 끼워 보기", PART_RACK + Vector3(0.0, 1.95, -0.9), 0.0, Vector2(6.4, 0.75), Color("85dac0"), INK, 0.0092)
+	_sign("노즐 체험대 · 하나씩 끼워 보기", PART_RACK + Vector3(0.0, 1.95, -0.9), 0.0, Vector2(6.4, 0.75), Color("85dac0"), INK, 0.0092)
 	for side in [-1.0, 1.0]:
 		_box(self, PART_RACK + Vector3(side * 2.9, 0.4, -0.95), Vector3(0.1, 3.0, 0.1), _toon(WOOD_DARK))
 	# 나가는 문. 걸어가면 수료증을 받는다.
@@ -752,6 +831,42 @@ func barricade_is_broken() -> bool:
 	return _barricade_broken
 
 
+## 틈에 널빤지를 놓거나 치운다. 널빤지는 사람 키보다 낮게 걸리므로, 그 아래에 사람이 있으면 비켜날
+## 때까지 기다렸다가 놓는다.
+func set_plank(down: bool) -> void:
+	_plank_wanted = down
+	_settle_plank()
+
+
+func plank_is_down() -> bool:
+	return _plank_down
+
+
+func _settle_plank() -> void:
+	if _plank_down == _plank_wanted or _plank_wanted and _someone_under_plank():
+		return
+	_place_plank(_plank_wanted)
+	if _plank_down:
+		plank_laid.emit()
+
+
+func _someone_under_plank() -> bool:
+	for shooter in world._shooters.values():
+		var at: Vector3 = shooter.player.global_position
+		if is_over_gap(at) and absf(at.x) < PLANK_WIDE * 0.5 + MayoPlayer.CAPSULE_RADIUS + 0.1 \
+				and at.y - MayoPlayer.CAPSULE_HEIGHT * 0.5 < DECK_HIGH:
+			return true
+	return false
+
+
+func _place_plank(down: bool) -> void:
+	_plank_down = down
+	_plank.visible = down
+	_plank.collision_layer = 1 if down else 0
+	for shape in _plank.find_children("*", "CollisionShape3D", true, false):
+		(shape as CollisionShape3D).disabled = not down
+
+
 ## 햄버거가 틈에 박혔다.
 func play_impact() -> void:
 	_impact_left = 0.7
@@ -790,9 +905,11 @@ func set_doctor_alarmed(alarmed: bool) -> void:
 func open_everything() -> void:
 	for index in _gates.size():
 		set_gate(index, true, true)
+	set_plank(true)
 
 
 func _physics_process(delta: float) -> void:
+	_settle_plank()
 	for gate in _gates:
 		if gate.amount != gate.wanted:
 			gate.amount = move_toward(float(gate.amount), float(gate.wanted), delta / 1.1)
@@ -886,7 +1003,7 @@ func _animate_doctor(delta: float) -> void:
 	var tall := smoothstep(0.35, 1.0, _doctor_scale)
 	_doctor.scale = Vector3(lerpf(0.2, 1.0, smoothstep(0.0, 0.5, _doctor_scale)), maxf(tall, 0.03), 1.0)
 	_doctor_light.light_energy = 1.5 * _doctor_scale
-	_doctor.position.y = 0.04 * sin(_clock * 1.9)
+	_doctor.position.y = (SPOTS[_doctor_spot] as Vector3).y + 0.04 * sin(_clock * 1.9)
 	if world != null and world._local != null:
 		var toward: Vector3 = world._local.player.global_position - _doctor.position
 		_doctor.rotation.y = lerp_angle(_doctor.rotation.y, atan2(toward.x, toward.z), minf(delta * 4.0, 1.0))
@@ -969,10 +1086,11 @@ func _dress() -> void:
 	for side in [-1.0, 1.0]:
 		_box(self, Vector3(side * 5.2, 5.4, 34.3), Vector3(0.18, 0.9, 0.18), _toon(METAL))
 	_timetable()
-	_closed_stall("ClosedStallA", stall_box(Yard.WARMUP, 1.0, 46.6), 0, "금일 휴업")
+	_closed_stall("ClosedStallA", stall_box(Yard.WARMUP, 1.0, 61.2), 0, "금일 휴업")
 	_closed_stall("ClosedStallB", stall_box(Yard.MAYO, 1.0, 21.6), 2, "재료 도망감")
 	_closed_stall("ClosedStallC", stall_box(Yard.KETCHUP, -1.0, -49.0), 0, "주인장 휴가 중")
-	_poster(Vector3(-10.97, 2.5, 38.9), PI * 0.5, "뛰지 마시오\n(마요네즈 위에서)", Color("fff2dd"), Color("b3261e"))
+	# 3교시에 박사가 뛰라고 할 때 속지 않을 실마리.
+	_poster(Vector3(-7.9, 3.3, 34.4), 0.0, "뛰지 마시오\n(마요네즈 위에서)", Color("fff2dd"), Color("b3261e"))
 	_poster(Vector3(-10.97, 2.6, 28.6), PI * 0.5, "먹는 걸로\n장난치지 맙시다\n…취소", Color("cfe8e0"), INK)
 	_poster(Vector3(-10.97, 2.6, 13.0), PI * 0.5, "한 번 구운 토스트는\n두 번 물지 않는다", Color("ffe08a"), INK)
 	_poster(Vector3(10.97, 2.6, -22.0), -PI * 0.5, "느리게\n더 느리게\n머스타드", Color("ffe08a"), Color("7a4f10"))
@@ -983,7 +1101,7 @@ func _dress() -> void:
 	_poster(Vector3(-13.97, 2.6, -118.0), PI * 0.5, "커닝 금지\n(옆에 햄버거뿐임)", Color("ffe08a"), INK)
 	_poster(Vector3(-7.97, 2.6, -138.0), PI * 0.5, "축 졸업\n…아마도", Color("cfe8e0"), INK)
 	for entry in [
-		[Vector3(-9.9, 0.0, 49.6), 0], [Vector3(9.9, 0.0, 30.2), 1], [Vector3(-10.0, 0.0, 10.2), 2],
+		[Vector3(-9.9, 0.0, 63.8), 0], [Vector3(9.9, 0.0, 30.2), 1], [Vector3(-10.0, 0.0, 10.2), 2],
 		[Vector3(9.9, 0.0, -28.2), 1], [Vector3(-9.9, 0.0, -8.0), 0], [Vector3(9.8, 0.0, -51.8), 2],
 		[Vector3(7.0, 0.0, -70.4), 0], [Vector3(12.7, 0.0, -74.2), 1], [Vector3(12.8, 0.0, -97.6), 2],
 		[Vector3(12.7, 0.0, -132.4), 0], [Vector3(6.9, 0.0, -135.8), 1],
@@ -994,16 +1112,32 @@ func _dress() -> void:
 	_skyline()
 
 
+## 교시와 과목을 줄마다 따로, 왼쪽에 맞춰 적는다. 한 덩어리로 가운데에 맞추면 긴 과목이 옆 칸을
+## 덮는다. 칸 너비는 가장 긴 과목(글자 크기 56에서 295)에 맞춘 것이다.
 func _timetable() -> void:
-	var at := Vector3(-10.86, 2.55, 44.6)
-	var turn := Basis(Vector3.UP, PI * 0.5)
-	_box(self, at, Vector3(0.12, 3.5, 4.9), _toon(WOOD_DARK))
-	_box(self, at + Vector3(0.05, 0.0, 0.0), Vector3(0.08, 3.2, 4.6), _toon(Color("2f4a42")))
-	_label("오늘의 시간표", Transform3D(turn, at + Vector3(0.11, 1.25, 0.0)), 0.0088, Color("ffe08a"), Color("22352f"))
-	_label("1교시  몸풀기\n2교시  마요네즈\n3교시  미끄럼 골목\n4교시  머스타드",
-		Transform3D(turn, at + Vector3(0.11, -0.2, 1.1)), 0.0062, CREAM, Color("22352f"))
-	_label("5교시  케찹\n6교시  흔들어 쏘기\n7교시  보충\n기말고사  (비밀)",
-		Transform3D(turn, at + Vector3(0.11, -0.2, -1.2)), 0.0062, CREAM, Color("22352f"))
+	var board := Node3D.new()
+	board.name = "Timetable"
+	board.position = Vector3(-10.86, 2.75, 57.1)
+	board.rotation.y = PI * 0.5
+	add_child(board)
+	_box(board, Vector3.ZERO, Vector3(TIMETABLE_SIZE.x + 0.3, TIMETABLE_SIZE.y + 0.3, 0.12), _toon(WOOD_DARK))
+	_box(board, Vector3(0.0, 0.0, 0.05), Vector3(TIMETABLE_SIZE.x, TIMETABLE_SIZE.y, 0.08), _toon(Color("2f4a42")))
+	var chalk := Color("22352f")
+	const PIXEL := 0.006
+	const ROW := 0.5
+	const FIRST_ROW := 0.33
+	_label("오늘의 시간표", Transform3D(Basis.IDENTITY, Vector3(0.0, 1.08, 0.11)), 0.0088, Color("ffe08a"), chalk, board)
+	_box(board, Vector3(0.0, FIRST_ROW - ROW * 1.5, 0.1), Vector3(0.03, ROW * 3.7, 0.02), _toon(Color("8fa89c")))
+	for entry in [
+		[-2.98, 0, "1교시", "몸풀기"], [-2.98, 1, "2교시", "마요네즈"], [-2.98, 2, "3교시", "미끄럼 골목"], [-2.98, 3, "4교시", "머스타드"],
+		[0.24, 0, "5교시", "케찹"], [0.24, 1, "6교시", "흔들어 쏘기"], [0.24, 2, "7교시", "보충"], [0.24, 3, "기말고사 (비밀)", ""],
+	]:
+		var at := Vector3(entry[0], FIRST_ROW - ROW * float(entry[1]), 0.11)
+		_label(entry[2], Transform3D(Basis.IDENTITY, at), PIXEL, Color("9fd8c4") if entry[3] != "" else Color("ff9c86"), chalk,
+			board, HORIZONTAL_ALIGNMENT_LEFT)
+		if entry[3] != "":
+			_label(entry[3], Transform3D(Basis.IDENTITY, at + Vector3(1.04, 0.0, 0.0)), PIXEL, CREAM, chalk, board,
+				HORIZONTAL_ALIGNMENT_LEFT)
 
 
 func _closed_stall(stall: String, box: Dictionary, variant: int, text: String) -> void:
@@ -1036,6 +1170,9 @@ func _clutter(at: Vector3, kind: int) -> void:
 
 func _floor_marks() -> void:
 	var line := _toon(Color("f4efe2"))
+	# 앞 발판에서 달려 나갈 쪽.
+	for z in [51.0, 49.6, 48.2]:
+		_floor_arrow(Vector3(0.0, DECK_HIGH + 0.03, z), 0.0)
 	# 창 앞 사선과, 케찹 허수아비 둘레의 원. 소스를 가리지 않게 가는 선으로만 그린다.
 	for z in [-WINDOW_WIDTH * 0.5, WINDOW_WIDTH * 0.5]:
 		_box(self, Vector3(-6.9, 0.012, WINDOW_Z + z), Vector3(1.9, 0.02, 0.09), line)
@@ -1072,7 +1209,8 @@ func _garlands() -> void:
 		# 먼 벽의 간판을 가리지 않게 마당 앞쪽에만, 벽보다 높이 건다.
 		var half: float = yard[2]
 		var front := BLOCK_BACK - 1.0 if index == Yard.EXAM else float(yard[0])
-		var length := (front - float(yard[1])) * 0.78
+		# 발판 위에서 뛰는 사람의 얼굴에 걸리지 않게, 1교시 마당은 발판 앞까지만 건다.
+		var length := front - DECK_FRONT if index == Yard.WARMUP else (front - float(yard[1])) * 0.78
 		var count := maxi(2, int(length / 6.0))
 		for step in count:
 			var z := front - length * (float(step) + 0.3) / float(count)
@@ -1304,9 +1442,10 @@ func _sign(text: String, at: Vector3, yaw: float, size: Vector2, board: Color, i
 
 
 func _label(text: String, placed: Transform3D, pixel: float, ink: Color, outline: Color,
-		parent: Node3D = null) -> void:
+		parent: Node3D = null, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
 	var label := Label3D.new()
 	label.text = text
+	label.horizontal_alignment = align
 	label.font_size = 56
 	label.pixel_size = pixel
 	label.modulate = ink

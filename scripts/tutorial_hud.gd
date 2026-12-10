@@ -461,8 +461,10 @@ func _place_paper() -> void:
 static func remark(slips: int, falls: int) -> String:
 	if falls > 0:
 		return "쓰러져도 다시 일어나는 게 재능이라네."
-	if slips > 0:
+	if slips > 1:
 		return "미끄러지는 데 소질이 있군."
+	if slips == 1:
+		return "한 번 미끄러진 건 내 탓으로 해 두지."
 	return "흠잡을 데가 없군. 재미없게."
 
 

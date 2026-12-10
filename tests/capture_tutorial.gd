@@ -5,8 +5,8 @@ extends "res://tests/probe_tutorial.gd"
 ## 폴더를 주지 않으면 reports/에 tutorial_flow_*.png로 남긴다.
 
 ## 박사의 말과 목표를 읽는 시간만큼 멈춰 서서 찍는 단계.
-const CALM := [S.WALK, S.RUN_JUMP, S.GET_SAUCE, S.FIRST_SHOT, S.MAYO_FLOOR, S.GET_MUSTARD,
-	S.GET_KETCHUP, S.WIPE, S.SHAKE, S.REFILL, S.OUTRO]
+const CALM := [S.WALK, S.JUMP, S.RUN_JUMP, S.GET_SAUCE, S.FIRST_SHOT, S.MAYO_DARE, S.MAYO_FLOOR,
+	S.GET_MUSTARD, S.GET_KETCHUP, S.WIPE, S.SHAKE, S.REFILL, S.OUTRO]
 
 var out := "res://reports"
 var _wanted: Array = []
@@ -95,7 +95,8 @@ func _run() -> void:
 		var enemy := nearest_enemy()
 		return enemy != null and flat(enemy.global_position) < gap
 	_wanted = [
-		["40_hurdle", func() -> bool: return tutorial.stage == S.RUN_JUMP and not world._player.is_on_floor()],
+		["39_jump", func() -> bool: return tutorial.stage == S.JUMP and world._player.global_position.y > Course.STEP_HIGH + 1.3],
+		["40_gap", func() -> bool: return tutorial.stage == S.RUN_JUMP and Course.is_over_gap(world._player.global_position)],
 		["41_at_station", func() -> bool: return tutorial.stage == S.GET_SAUCE and world.local_at_station()],
 		["42_first_shot", func() -> bool: return tutorial.stage == S.FIRST_SHOT and tutorial.progress >= 50],
 		["43_toast_cooking", func() -> bool: return tutorial.stage == S.FIRST_FIGHT and _stage_seconds() > 1.3],

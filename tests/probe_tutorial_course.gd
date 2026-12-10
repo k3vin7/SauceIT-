@@ -1,7 +1,8 @@
 extends SceneTree
 
-## 튜토리얼 무대의 모양을 잰다: 새는 벽이 없는지, 문이 막고 여는지, 상자 줄과 장벽의 틈이 맞는지,
-## 다시 서는 자리와 매대 앞이 비어 있는지, 미끄러운 구간이 골목뿐인지. 수업 진행은 보지 않는다.
+## 튜토리얼 무대의 모양을 잰다: 새는 벽이 없는지, 문이 막고 여는지, 발판의 높이와 두 틈의 너비가
+## 맞는지, 글씨가 서로 겹치지 않는지, 다시 서는 자리와 매대 앞이 비어 있는지, 미끄러운 구간이
+## 골목뿐인지. 수업 진행은 보지 않는다.
 
 const Course := preload("res://scripts/tutorial_course.gd")
 
@@ -61,7 +62,8 @@ func _run() -> void:
 		# 문을 열기 전에 견준다.
 		await check_same_everywhere()
 		check_walls()
-		check_hurdles()
+		check_texts()
+		await check_decks()
 		check_window()
 		check_spill()
 		await check_gates()
@@ -95,17 +97,71 @@ func check_walls() -> void:
 	check(guard.get_meta(&"sauce_pass_through", false), "the sky guard stops sauce")
 
 
-## 상자 줄에는 옆으로 빠져나갈 틈이 없고, 뛰면 넘을 수 있다.
-func check_hurdles() -> void:
+## 같은 벽에 붙은 글씨끼리는 조금도 겹치지 않고, 시간표의 글씨는 칠판을 벗어나지 않는다.
+func check_texts() -> void:
+	var labels := course.find_children("*", "Label3D", true, false)
+	check(labels.size() > 20, "only %d texts in the course" % labels.size())
+	for first in labels.size():
+		var one: Label3D = labels[first]
+		var box := one.get_aabb()
+		check(box.size.x > 0.0 and box.size.y > 0.0, "text '%s' has no size" % one.text)
+		for second in range(first + 1, labels.size()):
+			var two: Label3D = labels[second]
+			var between := one.global_transform.affine_inverse() * two.global_transform
+			if absf(between.basis.z.z) < 0.9 or absf(between.origin.z) > 0.5:
+				continue
+			var other := between * two.get_aabb()
+			var shared := Rect2(box.position.x, box.position.y, box.size.x, box.size.y).intersection(
+				Rect2(other.position.x, other.position.y, other.size.x, other.size.y))
+			check(not shared.has_area(), "'%s' and '%s' overlap by %.2v m" % [one.text.get_slice("\n", 0), two.text.get_slice("\n", 0), shared.size])
+	var board: Node3D = course.get_node("Timetable")
+	var edge := Course.TIMETABLE_SIZE * 0.5 - Vector2(0.1, 0.1)
+	for label: Label3D in board.find_children("*", "Label3D", false, false):
+		var box := label.transform * label.get_aabb()
+		check(absf(box.position.x) < edge.x and absf(box.end.x) < edge.x and absf(box.position.y) < edge.y and absf(box.end.y) < edge.y,
+			"'%s' runs off the timetable" % label.text.get_slice("\n", 0))
+
+
+## 발판은 마당 너비를 다 막는다. 바닥에서는 한 번에 오르지 못하고 상자를 딛어야 오르며, 틈은 걷다가
+## 뛰면 모자라고 달리다가 뛰면 넉넉하다.
+func check_decks() -> void:
+	var player: MayoPlayer = world._player
+	var rise := player.jump_speed * player.jump_speed / player.fall_gravity * 0.5
+	var air := player.jump_speed / player.fall_gravity * 2.0
+	check(maxf(Course.STEP_HIGH, Course.DECK_HIGH - Course.STEP_HIGH) < rise - 0.3, "the steps are too high for a %.2f m jump" % rise)
+	check(Course.DECK_HIGH > rise + 0.3, "a %.2f m jump reaches the deck without a step" % rise)
+	var gap := Course.GAP_NEAR - Course.GAP_FAR
+	check(player.walk_speed * air < gap - 1.0, "a walking jump flies %.1f m over a %.1f m gap" % [player.walk_speed * air, gap])
+	check(player.run_speed * air > gap + 2.0, "a running jump flies only %.1f m over a %.1f m gap" % [player.run_speed * air, gap])
+	check(Course.DECK_FRONT - Course.GAP_NEAR > 4.0, "no room to run up to the gap")
 	var half: float = Course.YARDS[Course.Yard.WARMUP][2]
-	for line: float in Course.HURDLE_Z:
+	for plank in [false, true]:
+		course.set_plank(plank)
+		await settle()
+		check(course.plank_is_down() == plank, "the plank does not move")
 		var x := -half + 0.05
 		while x < half:
-			# 상자 사이의 손가락만 한 틈은 길이 아니다.
-			check([x, x + 0.06].any(func(at: float) -> bool: return blocker(Vector3(at, 0.5, line + 1.6), Vector3(at, 0.5, line - 1.6)) != null),
-				"gap in the crates at (%.2f, %.1f)" % [x, line])
-			check(blocker(Vector3(x, 1.2, line + 1.6), Vector3(x, 1.2, line - 1.6)) == null, "crates too high to jump at (%.2f, %.1f)" % [x, line])
+			for y in [0.5, Course.DECK_HIGH - 0.15]:
+				check(blocker(Vector3(x, y, Course.STEP_FRONT + 1.0), Vector3(x, y, Course.GAP_NEAR + 0.2)) != null, "a hole under the first deck at (%.2f, %.1f)" % [x, y])
+				check(blocker(Vector3(x, y, Course.GAP_FAR + 0.2), Vector3(x, y, Course.DECK_BACK - 1.0)) != null, "a hole under the far deck at (%.2f, %.1f)" % [x, y])
+			# 도움닫기부터 건너편의 내려설 자리까지 비어 있다.
+			for y in [0.1, 1.5, 2.6]:
+				check(blocker(Vector3(x, Course.DECK_HIGH + y, Course.STEP_FRONT + 1.0), Vector3(x, Course.DECK_HIGH + y, Course.GAP_FAR - 1.2)) == null,
+					"something stands in the way of a jump at (%.2f, %.1f)" % [x, Course.DECK_HIGH + y])
+			var middle := Vector3(x, Course.DECK_HIGH + 0.5, (Course.GAP_NEAR + Course.GAP_FAR) * 0.5)
+			var bridged := blocker(middle, Vector3(x, 0.3, middle.z)) != null
+			if absf(absf(x) - Course.PLANK_WIDE * 0.5) > 0.1:
+				check(bridged == (plank and absf(x) < Course.PLANK_WIDE * 0.5), "the gap is %s at x=%.2f (plank %s)" % ["bridged" if bridged else "open", x, plank])
 			x += 0.1
+	course.set_plank(false)
+	await settle()
+	for side in [-1.0, 1.0]:
+		check(blocker(Vector3(side * Course.PIT_STEP.x, Course.DECK_HIGH, Course.PIT_STEP.z), Vector3(side * Course.PIT_STEP.x, 0.3, Course.PIT_STEP.z)) != null, "no step out of the gap on side %.0f" % side)
+	for spot: Array in [[Course.DECK_FRONT - 1.0, true, false, false], [Course.GAP_FAR - 1.0, true, true, false], [Course.GAP_NEAR - 2.0, true, false, true]]:
+		var at := Vector3(0.0, Course.DECK_HIGH + MayoPlayer.CAPSULE_HEIGHT * 0.5, spot[0])
+		check([Course.on_deck(at), Course.is_across(at), Course.is_over_gap(at)] == spot.slice(1), "the deck at z=%.1f is mistaken for another part of the yard" % at.z)
+		check(not Course.in_gap(at), "a body above the gap at z=%.1f counts as fallen" % at.z)
+	check(Course.in_gap(Vector3(0.0, MayoPlayer.CAPSULE_HEIGHT * 0.5, Course.GAP_NEAR - 2.0)), "a body on the floor of the gap does not count as fallen")
 
 
 ## 창 너머는 보이고 쏠 수 있지만 들어갈 수는 없다.

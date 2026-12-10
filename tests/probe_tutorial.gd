@@ -18,8 +18,8 @@ var seen_stages: Array[int] = []
 var seen_lines: Array[int] = []
 var stage_times := {}
 var verbose := true
-## 미끄럼 골목을 뛰어서 건널지(넘어진다) 걸어서 건널지.
-var run_in_alley := false
+## 박사가 뛰라고 할 때 속지 않고 골목을 걸어서 건널지.
+var wary := false
 
 var _tick := 0
 var _stage_tick := 0
@@ -90,6 +90,19 @@ func flat(to: Vector3) -> float:
 
 func stop() -> void:
 	world.debug_set_input(Vector2.ZERO, false, false)
+
+
+## `line`(z)을 지나는 순간 한 번 뛰면서 `to`(z)까지 곧장 간다. 1교시의 상자와 틈을 이렇게 넘는다.
+func leap(x: float, lines: Array, to: float, run := false, frames := 600) -> void:
+	for frame in frames:
+		var at: Vector3 = world._player.global_position
+		if at.z < to:
+			break
+		var jump := lines.any(func(line: float) -> bool: return at.z < line and at.z > line - 0.9)
+		world.debug_aim_at(Vector3(x, at.y, at.z - 10.0))
+		world.debug_set_input(Vector2(0, -1), run, false, jump)
+		await step()
+	stop()
 
 
 ## 한 점까지 곧장 걷는다. `give_up`이 참이 되면 그 자리에서 그만둔다.
@@ -208,18 +221,12 @@ func play(stage: int) -> bool:
 		S.IDLE:
 			pass
 		S.WALK:
-			await walk(Vector3(1.4, 0.0, 46.0), false, 0.4, 600, func() -> bool: return reached(S.RUN_JUMP))
+			await walk(Vector3(0.4, 0.0, 58.6), false, 0.4, 600, func() -> bool: return reached(S.JUMP))
+		S.JUMP:
+			await walk(Vector3(-0.6, 0.0, 56.2))
+			await leap(-0.6, [Course.STEP_FRONT + 1.6, Course.DECK_FRONT + 1.0], Course.DECK_FRONT - 1.0)
 		S.RUN_JUMP:
-			await walk(Vector3(2.2, 0.0, 45.0))
-			for frame in 600:
-				if world._player.global_position.z < Course.HURDLE_CLEARED_Z - 0.6 or reached(S.GET_SAUCE):
-					break
-				var z: float = world._player.global_position.z
-				var jump := Course.HURDLE_Z.any(func(line: float) -> bool: return z - line < 2.6 and z - line > 1.0)
-				world.debug_aim_at(Vector3(2.2, world._player.global_position.y, 30.0))
-				world.debug_set_input(Vector2(0, -1), true, false, jump)
-				await step()
-			stop()
+			await leap(-0.6, [Course.GAP_NEAR + 0.8], Course.GAP_FAR - 0.8, true)
 		S.GET_SAUCE, S.GET_MUSTARD, S.GET_KETCHUP:
 			await take_bottle(tutorial._local_station())
 		S.FIRST_SHOT:
@@ -238,15 +245,12 @@ func play(stage: int) -> bool:
 				fight_tick(nearest_enemy())
 				await step()
 			stop()
-		S.MAYO_FLOOR:
+		S.MAYO_DARE:
 			check(await walk(Vector3(0.0, 0.0, 10.4)), "cannot reach the alley")
 			check(await until(func() -> bool: return world._tutorial_course.gate_is_open(Course.Gate.ALLEY), 300), "alley gate never opened")
-			if run_in_alley:
-				# 달리기 키를 놓지 않으면 일어날 때마다 다시 넘어진다.
-				await walk(Vector3(0.0, 0.0, -8.0), true, 0.4, 600, func() -> bool: return reached(S.GET_MUSTARD))
-				check(tutorial.slip_count > 1, "running on the mayo did not trip the player")
-				check(seen_lines.has(MayoTutorial.Say.SLIPPED), "the first fall earned no remark")
-				check(seen_lines.has(MayoTutorial.Say.LET_GO), "nobody told the player to let go of the run key")
+			# 시키는 대로 뛰면 넘어진다. 걸으면 그냥 지나간다.
+			await walk(Vector3(0.0, 0.0, -8.0), not wary, 0.4, 600, func() -> bool: return reached(S.MAYO_FLOOR))
+		S.MAYO_FLOOR:
 			await walk(Vector3(0.0, 0.0, -8.0), false, 0.4, 900, func() -> bool: return reached(S.GET_MUSTARD))
 		S.KETCHUP:
 			await walk(Course.TARGET_KETCHUP + Vector3(0.0, 0.0, 4.4))
@@ -389,16 +393,9 @@ func _run() -> void:
 	check(world._local.sauce == 0.0 and not tutorial.has_bottle(1), "started with a bottle")
 	if await playthrough():
 		check(seen_stages.size() == S.size(), "a lesson was skipped: %s" % str(seen_stages))
-		check(tutorial.slip_count == 0, "walking the alley tripped the player")
-		check(seen_lines.has(MayoTutorial.Say.NO_SLIP), "walking the alley earned no remark")
+		check(tutorial.slip_count == 1, "running into the alley as told tripped the player %d times" % tutorial.slip_count)
+		check(seen_lines.has(MayoTutorial.Say.SLIPPED) and not seen_lines.has(MayoTutorial.Say.NO_SLIP), "the doctor did not laugh at the fall")
+		check(not tutorial.plank_down, "the doctor laid a plank for somebody who never fell")
 	report()
-	await close()
-	# 골목을 뛰어서 건너면 넘어지지만, 막히지는 않는다.
-	run_in_alley = true
-	await fresh(false)
-	for stage in S.GET_MUSTARD:
-		if tutorial.stage == stage and not await play(stage):
-			check(false, "stuck in %s after running into the alley" % stage_name())
-			break
 	await close()
 	finish("MAYO_TUTORIAL_OK")

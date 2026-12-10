@@ -1,9 +1,9 @@
 extends SceneTree
 
 ## 실제 ENet 연결로 튜토리얼을 함께 할 때, 손님의 화면이 방장과 같은 수업을 보여 주는지 본다:
-## 단계와 문, 몸의 번호, 각자 고르는 소스통, 거의 빈 통, 고글, 부서진 상자, 나중에 들어온 사람,
-## 수업 도중에 나간 사람. 수업을 해내는 일은 `probe_tutorial.gd`가 보므로 여기서는 방장이 단계를
-## 바로 넘긴다.
+## 단계와 문, 틈에 놓인 널빤지, 몸의 번호, 각자 고르는 소스통, 박사의 장난, 거의 빈 통, 고글, 부서진
+## 상자, 각자 듣는 노즐 설명, 나중에 들어온 사람, 수업 도중에 나간 사람. 수업을 해내는 일은
+## `probe_tutorial.gd`가 보므로 여기서는 방장이 단계를 바로 넘긴다.
 
 const Course := preload("res://scripts/tutorial_course.gd")
 const S := MayoTutorial.Stage
@@ -58,10 +58,10 @@ func make_world(index: int):
 	return world
 
 
-## 방장이 움직이는 몸을 옮긴다. 손님의 화면은 뒤따라온다.
-func put(peer_id: int, at: Vector3) -> void:
+## 방장이 움직이는 몸을 옮긴다. 손님의 화면은 뒤따라온다. `floor_high`는 딛고 설 바닥의 높이다.
+func put(peer_id: int, at: Vector3, floor_high := 0.0) -> void:
 	var player: MayoPlayer = host.shooter_for(peer_id).player
-	player.global_position = Vector3(at.x, 1.28, at.z)
+	player.global_position = Vector3(at.x, floor_high + 1.28, at.z)
 	player.velocity = Vector3.ZERO
 
 
@@ -99,18 +99,43 @@ func _run() -> void:
 	ht = host.tutorial()
 	gt = guest.tutorial()
 	guest_id = guest._net.local_id()
+	await the_gap()
 	await first_lessons()
+	await the_prank()
 	await other_sauces()
 	await the_burger()
 	await the_end()
 	finish()
 
 
-func first_lessons() -> void:
+## 한 사람만 건너가도 수업은 이어지고, 뒤에 남은 사람은 건너오는 일부터 안내받는다. 여러 번 떨어지면
+## 놓아 주는 널빤지는 두 화면에 함께 놓인다.
+func the_gap() -> void:
 	check(await until(func() -> bool: return ht.stage == S.WALK and gt.stage == S.WALK), "the guest does not see the first lesson")
 	check(not gt.has_bottle(guest_id) and not gt.allows_firing(guest_id), "the guest started with a bottle")
-	ht._enter(S.GET_SAUCE)
-	check(await until(func() -> bool: return same_stage(gt) and guest._tutorial_course.gate_is_open(Course.Gate.MAYO)), "the gate did not open for the guest")
+	put(1, Vector3(1.0, 0.0, Course.DECK_FRONT - 1.0), Course.DECK_HIGH)
+	check(await until(func() -> bool: return ht.stage == S.RUN_JUMP and same_stage(gt)), "the host's jump did not start the running lesson")
+	check("상자를 딛고" in gt.objective_text() and gt.marker_label() == "발판 위로", "the guest on the floor is told to run: %s" % gt.objective_text())
+	check("달리다가" in ht.objective_text(), "the host on the deck is told something else: %s" % ht.objective_text())
+	put(1, Vector3(1.0, 0.0, Course.GAP_FAR - 1.0), Course.DECK_HIGH)
+	check(await until(func() -> bool: return same_stage(gt) and ht.stage == S.GET_SAUCE and guest._tutorial_course.gate_is_open(Course.Gate.MAYO)), "the gate did not open for the guest")
+	check("소스통" in ht.objective_text() and "상자를 딛고" in gt.objective_text(), "the guest behind the gap is sent to the stall: %s" % gt.objective_text())
+	for fall in MayoTutorial.PLANK_FALLS:
+		check(not ht.plank_down and not guest._tutorial_course.plank_is_down(), "the plank came after %d falls" % fall)
+		put(guest_id, Vector3(-3.0, 0.0, Course.DECK_FRONT - 1.0), Course.DECK_HIGH)
+		check(await until(func() -> bool: return "달리다가" in gt.objective_text()), "the guest on the deck is not told to run")
+		put(guest_id, Vector3(-3.0, 0.0, Course.GAP_NEAR - 2.0))
+		check(await until(func() -> bool: return "다시 올라가기" in gt.objective_text() and gt.marker_position().x < 0.0), "the guest in the gap does not see the way up")
+		check(await until(func() -> bool: return gt.current_line_id() in [MayoTutorial.Say.FELL_SHORT, MayoTutorial.Say.PLANK]), "the guest's fall earned no remark")
+	check(await until(func() -> bool: return gt.plank_down and guest._tutorial_course.plank_is_down()), "the guest does not see the plank")
+	check(host._tutorial_course.plank_is_down(), "the host does not see the plank")
+	put(guest_id, Vector3(0.0, 0.0, Course.DECK_FRONT - 1.0), Course.DECK_HIGH)
+	check(await until(func() -> bool: return "널빤지" in gt.objective_text()), "the guest is not told about the plank")
+	put(guest_id, Vector3(0.0, 0.0, Course.GAP_FAR - 1.0), Course.DECK_HIGH)
+	check(await until(func() -> bool: return "소스통 들기" in gt.objective_text()), "the guest across the gap is not sent to the stall")
+
+
+func first_lessons() -> void:
 	# 소스통은 각자 하나씩 든다.
 	put_at_station(1, 0, 0.9)
 	await wait(4)
@@ -133,11 +158,26 @@ func first_lessons() -> void:
 	check(roster(host) == roster(guest), "enemy numbers differ: %s / %s" % [roster(host), roster(guest)])
 	for index in ht.fight_enemies.duplicate():
 		host.enemy_at(index).take_sauce_hit(Vector3.INF, 99999.0)
-	check(await until(func() -> bool: return ht.stage == S.MAYO_FLOOR and same_stage(gt)), "the fight did not end for both")
+	check(await until(func() -> bool: return ht.stage == S.MAYO_DARE and same_stage(gt)), "the fight did not end for both")
 	check(await until(func() -> bool: return roster(host) == roster(guest)), "the guest's toasts are still alive")
 	await wait(3)
 	for index in guest.enemy_count():
 		check(guest.enemy_at(index).is_alive() or guest.enemy_at(index).collision_layer == guest.CORPSE_LAYER, "a corpse blocks the guest's way")
+
+
+## 손님이 뛰라는 말에 속아 넘어져도 두 화면에서 함께 웃는다.
+func the_prank() -> void:
+	check(await until(func() -> bool: return guest._tutorial_course.gate_is_open(Course.Gate.ALLEY)), "the alley is shut for the guest")
+	put(1, Vector3(3.0, 0.0, 14.0))
+	put(guest_id, Vector3(0.0, 0.0, 10.6))
+	await wait(20)
+	guest.debug_aim_at(Vector3(0.0, 1.6, -30.0))
+	guest.debug_set_input(Vector2(0, -1), true, false)
+	check(await until(func() -> bool: return ht.stage == S.MAYO_FLOOR and same_stage(gt), 900), "the guest ran through the alley without a slip")
+	guest.debug_set_input(Vector2.ZERO, false, false)
+	check(ht.slipped == [guest_id], "somebody else is blamed for the fall: %s" % str(ht.slipped))
+	check(await until(func() -> bool: return gt.current_line_id() == MayoTutorial.Say.SLIPPED), "the guest does not hear the doctor laugh")
+	check("걸어서" in gt.objective_text(), "the guest's card still asks for a run")
 
 
 func other_sauces() -> void:
@@ -217,6 +257,7 @@ func late_joiner() -> void:
 	check(late._floor.cells_md5() == host._floor.cells_md5(), "the late player's floor differs")
 	for gate in [Course.Gate.MAYO, Course.Gate.SUPPLY]:
 		check(late._tutorial_course.gate_is_open(gate), "gate %d is shut for the late player" % gate)
+	check(late._tutorial_course.plank_is_down(), "the late player does not see the plank")
 	check(lt.has_bottle(late._net.local_id()), "the late player has no bottle")
 	var said := gt.lines_shown
 	var line := lt.lines_shown
@@ -244,11 +285,28 @@ func the_end() -> void:
 	for world in [host, guest]:
 		for shooter in world._shooters.values():
 			check(shooter.sauce > 0.97, "a bottle was not filled for the nozzles")
+	await the_nozzles()
 	put(guest_id, Vector3(Course.EXIT_DOOR.x, 0.0, Course.FINISH_Z - 0.5))
 	check(await until(func() -> bool: return ht.certificate_open and gt.certificate_open), "the certificate is not on both screens")
 	check(not gt.allows_firing(guest_id), "the guest fires behind the certificate")
 	ht.finish()
 	check(await until(func() -> bool: return ht.is_complete() and gt.is_complete()), "the ending was not replicated")
+
+
+## 노즐 설명은 끼운 사람의 화면에만 나오고, 그 사람의 통은 두 화면에서 다시 찬다.
+func the_nozzles() -> void:
+	var part: int = host.SauceParts.Part.CANNON
+	var line: int = MayoTutorial.Say.NOZZLE_STANDARD + part
+	for world in [host, guest]:
+		for shooter in world._shooters.values():
+			shooter.sauce = 0.2
+	put(guest_id, host._sauce_part_racks[0].get_child(part).global_position + Vector3.BACK * 1.4)
+	await wait(30)
+	guest._net.request_sauce_part(part)
+	check(await until(func() -> bool: return gt.current_line_id() == line, 300), "the guest's nozzle was not explained")
+	check(ht.current_line_id() != line, "the host hears about the guest's nozzle")
+	check(host.shooter_for(guest_id).sauce > 0.97 and guest._local.sauce > 0.97, "the guest's bottle was not filled on both screens: %.2f / %.2f" % [host.shooter_for(guest_id).sauce, guest._local.sauce])
+	check(host._local.sauce < 0.5, "the host's bottle was filled for the guest's nozzle")
 
 
 func finish() -> void:
