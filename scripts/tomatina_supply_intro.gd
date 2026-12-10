@@ -23,6 +23,7 @@ const LAST_SEARCH_DOT := FIRST_SEARCH_DOT + (SEARCH_DOT_COUNT - 1) * SEARCH_DOT_
 const FOUND_LINE := LAST_SEARCH_DOT + 0.60
 const PAN_START := FOUND_LINE + 0.5
 const PAN_DURATION := 1.35
+const PAN_ADVANCE_SPEED := 4.0
 const CRATE_LINE := PAN_START + PAN_DURATION
 const GUIDE_START := CRATE_LINE + 2.5
 const RETURN_START := GUIDE_START + 5.0
@@ -33,7 +34,7 @@ const ENEMY_FOV := 39.0
 const ENEMY_CAMERA_OFFSET := Vector3(1.65, 1.42, 6.9)
 const CRATE_FOV := 50.0
 enum Page { OPENING, REBUKE, SHOUT, SEARCH, FOUND, CRATE, GUIDE }
-const PAGE_END := [REBUKE_LINE, SHOUT_LINE, SEARCH_LINE, FOUND_LINE, PAN_START, GUIDE_START, RETURN_START]
+const PAGE_END := [REBUKE_LINE, SHOUT_LINE, SEARCH_LINE, FOUND_LINE, CRATE_LINE, GUIDE_START, RETURN_START]
 
 var world: Node3D
 var active := false
@@ -153,9 +154,7 @@ func _process(delta: float) -> void:
 		return
 	var previous := _elapsed
 	_elapsed += delta
-	_apply_page_advance()
-	if previous < PAN_START and _elapsed >= PAN_START:
-		_advance.close_page()
+	_apply_page_advance(delta)
 	_advance_dialogue(previous)
 	if previous < GUIDE_START and _elapsed >= GUIDE_START:
 		_radio.hide()
@@ -209,14 +208,17 @@ func _advance_dialogue(previous: float) -> void:
 		_say_page(Page.CRATE, "상자에서 케찹을 채우고 광장으로 가세.", DoctorVoice.AFFIRM)
 
 
-func _apply_page_advance() -> void:
+func _apply_page_advance(delta: float) -> void:
 	if not _advance_votes.is_empty() and _confirmed_page == -1 and _page_is_open(_page) \
 			and _party_voted_to_advance():
 		confirm_page_advance(_page)
 		world._net.broadcast_tomatina_text_advance(_page)
 	if _confirmed_page == -1 or _confirmed_page != _page:
 		return
-	# Only trim the hold on a text card. Keep the full zoom, shake, pan and return.
+	if _page == Page.FOUND:
+		_elapsed = minf(maxf(_elapsed, PAN_START) + delta * (PAN_ADVANCE_SPEED - 1.0), CRATE_LINE)
+		return
+	# Let the opening zoom and shout shake finish before advancing their pages.
 	if (_page == Page.OPENING and _elapsed < ZOOM_DURATION) \
 			or (_page == Page.SHOUT and _elapsed < SHOUT_LINE + SHOUT_SHAKE_DURATION):
 		return
