@@ -1,16 +1,29 @@
 class_name MayoTutorial
 extends Node
 
-const TutorialCourseConfig := preload("res://scripts/tutorial_course.gd")
+## 신입 요원 속성 과정: 튜토리얼의 수업 진행.
+##
+## 방장이 단계(`Stage`)를 올리고, 나머지 화면은 단계를 받아 같은 문을 열고 같은 목표를 띄운다.
+## 이동과 시점은 언제나 플레이어의 것이다. 컷신으로 멈추지 않고, 정해진 행동을 해내면 다음으로
+## 넘어간다. 박사의 말은 진행을 붙잡지 않으며, 지나간 단계의 말은 띄우지 않고 버린다.
+##
+## 무대의 모습과 좌표는 `scripts/tutorial_course.gd`, 화면 표시는 `scripts/tutorial_hud.gd`에 있다.
 
-## Server-owned festival opening. Movement and looking always belong to the
-## player; actions, not locked cutscenes, connect the lessons.
+const Course := preload("res://scripts/tutorial_course.gd")
+const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
+const GameOptions := preload("res://scripts/game_options.gd")
+const CHIME := preload("res://assets/audio/slot/win_small.wav")
+const LEVER := preload("res://assets/audio/slot/lever.wav")
+const LATCH := preload("res://assets/audio/tomatina_intro/bongo_latch.wav")
+
 static var disabled := false
+static var _tinted := {}
 
-enum Stage { IDLE, GET_SAUCE, FIRST_FIGHT, MONSTER_CUE, MONSTER_ARRIVES,
-	RUN, TRAPPED, REFILL, COOP_FIGHT, OUTRO, COMPLETE }
+## 순서가 곧 진행 순서다. 앞 단계의 말을 버리는 일도 이 순서로 정한다.
+enum Stage { IDLE, WALK, RUN_JUMP, GET_SAUCE, FIRST_SHOT, FIRST_FIGHT, MAYO_FLOOR,
+	GET_MUSTARD, MUSTARD, GET_KETCHUP, KETCHUP, WIPE, SHAKE, REFILL,
+	MONSTER_CUE, MONSTER_ARRIVES, RUN, TRAPPED, FINAL_FIGHT, OUTRO, COMPLETE }
 
-const INTRO_DELAY := 0.6
 const KIND_RUSHER := 0
 const KIND_BRUISER := 1
 ## Stage 2 bodies, spawned down the same road (`MayoPrototype.tutorial_add_enemy`)
@@ -22,61 +35,139 @@ const KIND_BOWLING_TOMATO := 4
 const KIND_KETCHUP_SPITTER := 5
 const KIND_CAPRESE_CRAWLER := 6
 const KIND_PRESS_KING := 7
-const MONSTER_BEHIND := 16.0
-const MONSTER_NEAREST := 6.0
-const MONSTER_CLEAR_STEP := 0.8
-const MONSTER_ARC_STEPS := [0.0, 22.0, -22.0, 45.0, -45.0, 70.0, -70.0, 90.0, -90.0]
-const LINE_SECONDS := 3.4
-const LINE_GAP := 0.25
-const URGENT_LINE_SECONDS := 3.6
-const TAG_NONE := 0
-const TAG_RUN_ORDER := 1
-const TAG_OPENING := 2
-const TAG_SHOOT := 3
-const TAG_LOOK := 4
-const TAG_WALK := 5
-const TAG_REFILL := 6
-const TAG_FINISH := 7
-const SAY_GET_SAUCE := 0
-const SAY_TOAST := 1
-const SAY_SERVICE := 2
-const SAY_SAUCE_FIRST := 3
-const SAY_HOLD_STILL := 4
-const SAY_BEHIND_YOU := 5
-const SAY_RUN := 6
-const SAY_TRAPPED := 7
-const SAY_WALK := 8
-const SAY_GO_REFILL := 9
-const SAY_FINISH := 10
-const SAY_RECRUIT := 11
-const SAY_NOT_EATEN := 12
-const SAY_LETS_GO := 13
-const SAY_CROSSED := 14
-const SAY_EARLY_CLEAR := 15
-const SAY_INTRODUCE := 16
+## 수업용 몸. 스테이지의 몸과 번호가 겹치지 않게 음수를 쓴다. 무엇이 다른지는 `prepare_body`.
+const KIND_SCARECROW := -1
+const KIND_STALE_TOAST := -2
+const KIND_BURNT_TOAST := -3
+const KIND_STALE_BURGER := -4
+
+## 모든 화면에서 함께 나는 일(`MayoPrototype.tutorial_effect`).
+const EFFECT_THUMP := 0
+const EFFECT_WEDGE := 1
+## 토스터가 굽기 시작한다. 토스터 번호를 더해 쓴다.
+const EFFECT_COOK := 2
+const EFFECT_LAST := EFFECT_COOK + 2
+
+const INTRO_DELAY := 0.6
+const NEAR_DOCTOR := 3.9
+const RUN_SECONDS := 0.4
+const SHOT_SECONDS := 0.8
+const COOK_SECONDS := 1.7
+const TOAST_GAP := 0.45
+const RING_DROP_HEIGHT := 6.0
+const LOW_BOTTLE := 0.18
+## 창 너머 허수아비에 이만큼 닿으면 맞힌 것으로 친다. 제대로 흔든 한 번이면 채운다.
+const WINDOW_HITS := 30
+const TARGET_REST := 1.2
+const BURGER_HEALTH := 600.0
+## 햄버거의 체력이 이 아래로 떨어지면 상자를 부수고 나온다. 때리지 않아도 시간이 되면 나온다.
+const SMASH_AT := 0.6
+const SMASH_SECONDS := 20.0
+const EXAM_WAVES := 2
+const HINT_SECONDS := 15.0
+const CERTIFICATE_SECONDS := 20.0
+## 이만큼 남으면 가까운 매대를 짚어 준다.
+const NEARLY_EMPTY := 0.15
+## 싸움이 이보다 길어지면 남은 놈이 어디 있는지 짚어 준다.
+const LOST_SECONDS := 18.0
+
+const LESSON_NAMES := ["", "몸풀기", "마요네즈", "미끄럼 골목", "머스타드", "케찹",
+	"흔들어 쏘기", "보충", "기말고사", "졸업"]
+## 단계마다 [몇 교시, 박사가 서는 자리, 다시 서는 마당, 목표].
+## 목표의 `{…}`는 HUD가 키 모양으로 그린다.
+const PLAN := {
+	Stage.IDLE: [0, Course.Spot.WARMUP, Course.Yard.WARMUP, ""],
+	Stage.WALK: [1, Course.Spot.WARMUP, Course.Yard.WARMUP, "{mouse} 둘러보고 {move} 박사에게 걸어가기"],
+	Stage.RUN_JUMP: [1, Course.Spot.WARMUP, Course.Yard.WARMUP, "{run} 누른 채 달리고 {jump} 상자 뛰어넘기"],
+	Stage.GET_SAUCE: [2, Course.Spot.MAYO, Course.Yard.MAYO, "마요네즈 매대 앞에서 {interact} 소스통 들기"],
+	Stage.FIRST_SHOT: [2, Course.Spot.MAYO, Course.Yard.MAYO, "허수아비에게 다가가 {lmb} 꾹 눌러 쏘기"],
+	Stage.FIRST_FIGHT: [2, Course.Spot.MAYO, Course.Yard.MAYO, "{lmb} 토스트에 소스를 뿌려 쓰러뜨리기"],
+	Stage.MAYO_FLOOR: [3, Course.Spot.ALLEY, Course.Yard.ALLEY, "{run} 놓고, 마요네즈 골목을 걸어서 건너기"],
+	Stage.GET_MUSTARD: [4, Course.Spot.MUSTARD, Course.Yard.MUSTARD, "머스타드 매대 앞에서 {interact} 바꿔 들기"],
+	Stage.MUSTARD: [4, Course.Spot.MUSTARD, Course.Yard.MUSTARD, "{lmb} 머스타드로 느리게 만들어 쓰러뜨리기"],
+	Stage.GET_KETCHUP: [5, Course.Spot.KETCHUP, Course.Yard.KETCHUP, "케찹 매대 앞에서 {interact} 바꿔 들기"],
+	Stage.KETCHUP: [5, Course.Spot.KETCHUP, Course.Yard.KETCHUP, "{lmb} 가운데 허수아비만 계속 쏴서 터뜨리기"],
+	Stage.WIPE: [5, Course.Spot.KETCHUP, Course.Yard.KETCHUP, "{wipe} 고글 닦기"],
+	Stage.SHAKE: [6, Course.Spot.SHAKE, Course.Yard.SHAKE, "{rmb} 누른 채 마우스를 흔들고, 놓은 뒤 {lmb} 창 너머 허수아비 맞히기"],
+	Stage.REFILL: [7, Course.Spot.SUPPLY, Course.Yard.SUPPLY, "마음에 드는 매대에서 {interact} 소스 채우기"],
+	Stage.MONSTER_CUE: [7, Course.Spot.SUPPLY, Course.Yard.SUPPLY, "박사의 마무리 말씀 듣기"],
+	Stage.MONSTER_ARRIVES: [8, Course.Spot.SUPPLY, Course.Yard.SUPPLY, "{mouse} 뒤를 보기"],
+	Stage.RUN: [8, Course.Spot.SUPPLY, Course.Yard.SUPPLY, "{run} 트럭 옆 틈으로 달리기"],
+	Stage.TRAPPED: [8, Course.Spot.EXAM, Course.Yard.EXAM, "{lmb} 틈에 낀 햄버거에 소스 쏟아붓기"],
+	Stage.FINAL_FIGHT: [8, Course.Spot.EXAM, Course.Yard.EXAM, "햄버거 쓰러뜨리기 · 등 뒤에서 쏘면 더 아프다"],
+	Stage.OUTRO: [9, Course.Spot.FAREWELL, Course.Yard.FAREWELL, "{interact} 노즐을 끼워 보고, 퇴근하는 문으로 나가기"],
+	Stage.COMPLETE: [9, Course.Spot.FAREWELL, Course.Yard.FAREWELL, ""],
+}
+## 그 단계에서 들고 있어야 하는 소스(`STATION_SAUCES` 번호). 매대 번호와도 같다.
+const STAGE_SAUCE := {Stage.GET_MUSTARD: 1, Stage.MUSTARD: 1, Stage.GET_KETCHUP: 2, Stage.KETCHUP: 2}
+## 쏘다가 통을 비울 수 있는 단계.
+const FIRING_STAGES := [Stage.FIRST_SHOT, Stage.FIRST_FIGHT, Stage.MUSTARD, Stage.KETCHUP,
+	Stage.TRAPPED, Stage.FINAL_FIGHT]
+
+enum Say { HELLO, PLACE, RUN_JUMP, RUN_TOO, GET_SAUCE, FIRST_SHOT, FIRST_FIGHT, FIGHT_TIP, EMPTY,
+	MAYO_FLOOR, SLIPPED, LET_GO, NO_SLIP, GET_MUSTARD, MUSTARD, MUSTARD_FLOOR, MUSTARD_AGAIN,
+	GET_KETCHUP, KETCHUP, KETCHUP_AGAIN, WIPE, WIPE_TEAM, SHAKE, SHAKE_HOW, SHAKE_HARDER, TOP_UP, SHAKE_DONE,
+	REFILL, EXAM_OVER, WHAT_NOISE, BEHIND, RUN, TRAPPED, SMASHED, FOUGHT_EARLY, FELL, ALMOST,
+	PASSED, GIFT, BYE }
+
+const Cue := DoctorDialogue.VoiceCue
+## 박사의 말과 목소리. 번호만 보내고 글은 양쪽이 같은 표에서 찾는다.
 const LINES := [
-	"먹기 전에 소스통부터 골라 들자.",
-	"야, 토스트다.",
-	"음식이 알아서 오네. 서비스 좋다.",
-	"잠깐, 소스부터 뿌리고.",
-	"가만있어 봐. 골고루 안 묻잖아.",
-	"저기요!! 들리시나요? 뒤를 조심해요!!",
-	"Shift를 누르고 포장마차 사이로 뛰세요! 저 덩치는 못 지나올 거예요!",
-	"걸렸다…! 괜찮아요?",
-	"마요네즈 위에서는 뛰지 말고 걸어요!",
-	"저쪽 매대에 가까이 가서 E를 누르면 소스를 보충할 수 있어요!",
-	"새 소스통도 챙겼겠다, 저것부터 치우자.",
-	"다른 먹거리 구역에서도 신고가 들어왔어요. 같이 가주실 수 있나요?",
-	"아, 거긴 아직 못 먹어봤는데.",
-	"빨리 가서 저것들부터 치워요.",
-	"잘 빠져나왔어요! 저 덩치는 걸렸네요.",
-	"벌써 쓰러뜨렸네요…! 일단 새 소스통부터 챙겨요.",
-	"현장 조사 나온 박사예요. 음식이 움직이는 건 저도 처음 보는데… 같이 정리해보죠.",
+	["왔군, 신입! 나는 소세지 박사라네. 홀로그램이라 악수는 못 해.", Cue.CHUCKLE],
+	["여긴 문 닫은 야시장일세. 연구비가 모자라서 훈련장으로 빌렸지. 이리 가까이 와 보게.", Cue.GRUMBLE],
+	["다리는 멀쩡하군! 이번엔 {run} 키를 누른 채 달려서 저 상자들을 뛰어넘게.", Cue.AFFIRM],
+	["넘긴 넘었는데 걸어서 넘었군. {run} 키를 누르고 달리는 것도 보여 주게.", Cue.CURIOUS],
+	["1교시 통과! 저 매대에서 소스통을 하나 들게. 음식 괴물은 소스를 뒤집어써야 쓰러지거든.", Cue.AFFIRM],
+	["허수아비한테 다가가서 꾹 눌러 쏘게. 조준점이 초록빛이 되면 닿는 거리라네.", Cue.CURIOUS],
+	["좋은 손목일세! 그럼 진짜를 굽겠네. 토스트 나가신다!", Cue.CHUCKLE],
+	["소스가 끊기는 건 통이 숨을 고르는 걸세. 계속 누르고 있으면 또 나온다네.", Cue.CURIOUS],
+	["통이 비었군! 매대로 가게. 얼마든지 다시 채워 준다네.", Cue.GRUMBLE],
+	["앞 골목에 마요네즈를 엎질렀네. 청소비가 없어서 그냥 뒀지. 그 위에선 뛰지 말고 걷게.", Cue.GRUMBLE],
+	["껄껄! 그래서 걸으라고 했잖나. 자네가 뿌린 마요네즈도 똑같이 미끄럽다네.", Cue.CHUCKLE],
+	["{run} 키에서 손을 떼게! 천천히 걸으면 안 넘어진다네.", Cue.SCOLD],
+	["한 번도 안 넘어졌어? 나보다 낫군.", Cue.STARTLED],
+	["이번엔 머스타드일세. 저 매대에서 바꿔 들게.", Cue.AFFIRM],
+	["사흘 묵어서 딱딱한 토스트라네. 빠르고 질기니 머스타드로 발부터 묶게!", Cue.URGENT],
+	["봤나? 걸음이 절반으로 느려지지. 바닥에 뿌려 둬도 밟는 놈은 느려진다네. 물론 자네도.", Cue.CURIOUS],
+	["머스타드로 잡아 보라니까! 하나 더 굽겠네.", Cue.SCOLD],
+	["마지막은 케찹. 한 놈한테 몰아 쏘면 부풀다가 펑 터진다네.", Cue.AFFIRM],
+	["가운데 허수아비만 계속 쏘게. 둘러싼 탄 토스트까지 한 번에 날아갈 걸세!", Cue.CURIOUS],
+	["하나씩 잡으면 해 지겠네. 가운데 허수아비를 노리게!", Cue.SCOLD],
+	["대단하지? 대신 가까이 있으면 고글이 그 꼴이 된다네. {wipe} 키로 닦게.", Cue.CHUCKLE],
+	["동료한테 소스를 쏴도 그렇게 되네. 앞에 동료가 있으면 비켜서 쏘게.", Cue.SCOLD],
+	["자네 통을 거의 비워 뒀네. 그대로 저 창 너머 허수아비를 쏴 보게.", Cue.GRUMBLE],
+	["막혔지? 얼마 안 남으면 자꾸 그런다네. 우클릭을 누른 채 마우스를 마구 흔들고, 놓자마자 쏘게!", Cue.URGENT],
+	["살살 말고! 팔이 빠지게 흔들어야 뚫린다네.", Cue.SCOLD],
+	["벌써 다 썼나? 조금 더 부어 주겠네.", Cue.GRUMBLE],
+	["뻥 뚫렸군! 흔들고 쏘면 꽉 찬 통처럼 세게 나간다네. 그 손맛을 기억해 두게.", Cue.CHUCKLE],
+	["이제 통을 채우게. 매대가 셋이니 마음에 드는 소스로 고르게나.", Cue.AFFIRM],
+	["좋아, 이걸로 훈련은 모두 끝…", Cue.AFFIRM],
+	["…방금 무슨 소리였나?", Cue.STARTLED],
+	["뒤! 뒤를 보게! 작년에 두고 간 햄버거가 깨어났어!", Cue.STARTLED],
+	["저건 교육 과정에 없네! {run} 키를 누르고 트럭 옆 틈으로 달리게!", Cue.URGENT],
+	["끼었군! 저 덩치는 그 틈을 못 지나가. 지금 쏘게!", Cue.AFFIRM],
+	["상자가 부서진다! 떨어져! 등 뒤를 노리면 더 아파한다네!", Cue.STARTLED],
+	["도망치라니까 싸우고 있나?! 좋아, 그럼 지금 끝장내게!", Cue.STARTLED],
+	["일어나게! 소스통은 내가 채워 놨네.", Cue.SCOLD],
+	["거의 다 됐어! 그대로 마무리하게!", Cue.URGENT],
+	["…합격! 원래 시험은 필기였는데, 이걸로 치지.", Cue.CHUCKLE],
+	["통을 채워 뒀네. 안에 있는 노즐을 하나 끼워 쏴 보고, 퇴근하는 문으로 나가게.", Cue.CURIOUS],
+	["사무실에서 보세, 신입. 아니, 요원.", Cue.AFFIRM],
 ]
-const DOCTOR_LINES := [SAY_BEHIND_YOU, SAY_RUN, SAY_TRAPPED, SAY_WALK,
-	SAY_GO_REFILL, SAY_RECRUIT, SAY_CROSSED, SAY_EARLY_CLEAR, SAY_INTRODUCE]
+## 한동안 진전이 없으면 다시 하는 말.
+const HINTS := {
+	Stage.WALK: Say.PLACE, Stage.RUN_JUMP: Say.RUN_JUMP, Stage.GET_SAUCE: Say.GET_SAUCE,
+	Stage.FIRST_SHOT: Say.FIRST_SHOT, Stage.FIRST_FIGHT: Say.FIGHT_TIP, Stage.MAYO_FLOOR: Say.MAYO_FLOOR,
+	Stage.GET_MUSTARD: Say.GET_MUSTARD, Stage.GET_KETCHUP: Say.GET_KETCHUP, Stage.KETCHUP: Say.KETCHUP,
+	Stage.WIPE: Say.WIPE, Stage.SHAKE: Say.SHAKE_HOW, Stage.REFILL: Say.REFILL, Stage.RUN: Say.RUN,
+	Stage.OUTRO: Say.GIFT,
+}
+const LINE_GAP := 0.3
+const LINE_FADE := 0.3
+const TAG_ALWAYS := 0
 
 var world: Node3D
+var course: Course
 var stage: int = Stage.IDLE
 var fight_enemies := PackedInt32Array()
 var monster_index := -1
@@ -85,25 +176,70 @@ var supplied: Array[int] = []
 var slipped: Array[int] = []
 var monster_trapped := false
 var trap_position := Vector3.ZERO
+var barricade_broken := false
+## 햄버거보다 먼저 틈을 빠져나간 사람이 있다.
+var gap_crossed := false
+var certificate_open := false
+## 지금 단계의 진척. HUD가 읽는다. 목표가 0이면 표시하지 않는다.
+var progress := 0
+var goal := 0
+## 수료증에 적는 것.
+var play_seconds := 0.0
+var slip_count := 0
+var fall_count := 0
+
 var lines_shown := 0
 var stomps_heard := 0
 var impacts_heard := 0
+
 var _clock := 0.0
 var _stage_clock := 0.0
+var _quiet_clock := 0.0
 var _cue_step := 0
-var _initial_station := -1
 var _station := -1
-var _station_position := Vector3.INF
-var _refill_open := false
-var _hit_reaction := false
+var _run_time := 0.0
+var _hurdles_cleared := false
+var _shot_time := 0.0
+var _hit_this_tick := false
+var _mustard_used := false
+var _wave := 0
+var _toaster := -1
+var _toast_kind := KIND_RUSHER
+var _toast_left := 0
+var _toast_wait := 0.0
+var _toast_slot := 0
+var _ring_left := 0
+var _ring_wait := 0.0
+var _burst_clock := -1.0
+var _window_hits := 0
+var _shake_told := false
+var _scold_wait := 0.0
+var _empty_clock := 0.0
+var _warned_low := false
+var _certificate_clock := 0.0
+var _down: Array[int] = []
+## 허수아비: 몸 번호 → 마지막으로 맞은 뒤 지난 시간.
+var _targets := {}
+var _lure: Marker3D
+var _voice: AudioStreamPlayer
+
 var _line := -1
 var _line_left := 0.0
 var _line_gap := 0.0
-var _line_tag := TAG_NONE
+var _line_tag := TAG_ALWAYS
 var _line_queue: Array[Array] = []
+
 
 func _ready() -> void:
 	name = "Tutorial"
+	_lure = Marker3D.new()
+	_lure.name = "BurgerLure"
+	add_child(_lure)
+	_voice = AudioStreamPlayer.new()
+	_voice.bus = &"SFX"
+	_voice.volume_db = -5.0
+	add_child(_voice)
+
 
 func reset_session() -> void:
 	stage = Stage.IDLE
@@ -114,222 +250,723 @@ func reset_session() -> void:
 	slipped.clear()
 	monster_trapped = false
 	trap_position = Vector3.ZERO
+	barricade_broken = false
+	gap_crossed = false
+	certificate_open = false
+	play_seconds = 0.0
+	slip_count = 0
+	fall_count = 0
 	_clock = 0.0
-	_stage_clock = 0.0
-	_cue_step = 0
-	_refill_open = false
-	_hit_reaction = false
+	_targets.clear()
+	_down.clear()
+	_line_queue.clear()
 	_line = -1
 	_line_left = 0.0
 	_line_gap = 0.0
-	_line_queue.clear()
 	lines_shown = 0
 	stomps_heard = 0
 	impacts_heard = 0
+	_clear_stage_work()
 	choose_station(world.refill_stations())
+	_show_stage(true)
+
+
+## 단계가 바뀔 때마다 지우는 것들.
+func _clear_stage_work() -> void:
+	_stage_clock = 0.0
+	_quiet_clock = 0.0
+	_cue_step = 0
+	_run_time = 0.0
+	_hurdles_cleared = false
+	_shot_time = 0.0
+	_mustard_used = false
+	_wave = 0
+	_toaster = -1
+	_toast_left = 0
+	_toast_wait = 0.0
+	_ring_left = 0
+	_ring_wait = 0.0
+	_burst_clock = -1.0
+	_window_hits = 0
+	_shake_told = false
+	_scold_wait = 0.0
+	_empty_clock = 0.0
+	_warned_low = false
+	_certificate_clock = 0.0
+	progress = 0
+	goal = 0
+
 
 func is_enabled() -> bool:
 	return not disabled
 
+
 func is_running() -> bool:
 	return not disabled and stage != Stage.IDLE
+
 
 func is_complete() -> bool:
 	return stage == Stage.COMPLETE
 
-func allows_movement() -> bool:
-	return true
 
 func allows_looking() -> bool:
 	return true
 
+
 func has_bottle(peer_id: int) -> bool:
 	return disabled or acquired.has(peer_id)
+
 
 func allows_firing(peer_id := 0) -> bool:
 	if peer_id == 0 and world._local != null:
 		peer_id = world._local.peer_id
-	return has_bottle(peer_id)
+	return has_bottle(peer_id) and not certificate_open
 
+
+## 햄버거는 쫓아오기 시작한 뒤에만 아프다. 토스트는 언제나 평소대로다.
 func allows_contact_damage(enemy: MayoEnemy, _player: MayoPlayer) -> bool:
-	# Escape protection belongs only to the tutorial heavy. Once it wedges,
-	# enemy.advance also suppresses knockback and physical attack motion.
-	return enemy != _monster() or stage == Stage.COMPLETE and not monster_trapped
+	return enemy != _monster() or stage in [Stage.RUN, Stage.FINAL_FIGHT]
+
 
 func _is_authority() -> bool:
 	return world != null and world.call("_is_authority")
 
+
+func lesson() -> int:
+	return int(PLAN[stage][0])
+
+
+# ---------------------------------------------------------------------------
+# 진행
+# ---------------------------------------------------------------------------
+
 func advance(delta: float) -> void:
-	if disabled or world == null:
+	if disabled or world == null or course == null:
 		return
 	_clock += delta
 	_stage_clock += delta
+	_quiet_clock += delta
+	if stage != Stage.IDLE and not certificate_open:
+		play_seconds += delta
 	_advance_lines(delta)
+	_clear_corpses()
+	if stage == Stage.SHAKE:
+		_keep_bottles_low(delta)
 	if not _is_authority():
 		return
-	if _monster() != null and not _monster().is_alive():
-		world.tutorial_clear_corpse(monster_index)
+	_scold_wait = maxf(_scold_wait - delta, 0.0)
+	_tend_targets(delta)
+	_note_falls()
+	_note_empty_bottles()
+	_advance_toaster(delta)
+	_advance_ring(delta)
 	match stage:
 		Stage.IDLE:
 			if _clock >= INTRO_DELAY:
-				_enter(Stage.GET_SAUCE)
+				_enter(Stage.WALK)
+		Stage.WALK:
+			if _anyone(func(player: MayoPlayer) -> bool:
+					return _flat_gap(player.global_position, Course.SPOTS[Course.Spot.WARMUP]) < NEAR_DOCTOR \
+						or player.global_position.z < Course.HURDLE_CLEARED_Z):
+				_enter(Stage.RUN_JUMP)
+		Stage.RUN_JUMP:
+			_watch_warmup(delta)
 		Stage.GET_SAUCE:
 			if _everyone_in(acquired):
-				_begin_first_fight()
+				_enter(Stage.FIRST_SHOT)
+		Stage.FIRST_SHOT:
+			_watch_first_shot(delta)
 		Stage.FIRST_FIGHT:
-			_watch_fight()
+			_count_fight()
+			if _fight_over():
+				_enter(Stage.MAYO_FLOOR)
+		Stage.MAYO_FLOOR:
+			if _anyone(func(player: MayoPlayer) -> bool: return player.global_position.z < Course.ALLEY_PASSED_Z):
+				_enter(Stage.GET_MUSTARD)
+		Stage.GET_MUSTARD:
+			if _everyone_holds(STAGE_SAUCE[stage]):
+				_enter(Stage.MUSTARD)
+		Stage.MUSTARD:
+			_watch_mustard()
+		Stage.GET_KETCHUP:
+			if _everyone_holds(STAGE_SAUCE[stage]):
+				_enter(Stage.KETCHUP)
+		Stage.KETCHUP:
+			_watch_ketchup()
+		Stage.WIPE:
+			if _stage_clock > 0.5 and _everyone(func(player: MayoPlayer) -> bool:
+					return player.visor == null or player.visor.painted_cell_count() == 0):
+				_enter(Stage.SHAKE)
+		Stage.SHAKE:
+			_watch_shake()
+		Stage.REFILL:
+			_count_full_bottles()
+			if _everyone_in(supplied) and _everyone(func(player: MayoPlayer) -> bool:
+					return player.global_position.z < Course.CHECKPOINTS[Course.Yard.SUPPLY].z + 1.0):
+				_enter(Stage.MONSTER_CUE)
 		Stage.MONSTER_CUE:
-			if _cue_step == 0 and _stage_clock >= 0.5:
-				_spawn_monster()
-				_effect(0)
-				_cue_step = 1
-			elif _cue_step == 1 and _stage_clock >= 1.45:
-				_effect(0)
-				_cue_step = 2
-			elif _cue_step == 2 and _stage_clock >= 2.3:
-				_enter(Stage.MONSTER_ARRIVES)
+			_watch_cue()
 		Stage.MONSTER_ARRIVES:
-			# Seeing the threat or already escaping advances the lesson. A slow
-			# reader gets a reminder, not an automatic change of instructions.
-			if _monster() == null or not _monster().is_alive():
-				_enter(Stage.TRAPPED)
-			elif _party_sees_monster() or _party_is_escaping():
+			_lead_burger_out()
+			if _stage_clock >= 3.4 or _stage_clock >= 1.3 and (_party_sees_monster() or _party_is_escaping()):
 				_enter(Stage.RUN)
-			elif _stage_clock >= 8.0 and _lines_done():
-				_stage_clock = 0.0
-				_say(SAY_BEHIND_YOU, TAG_LOOK)
 		Stage.RUN:
 			_watch_escape()
 		Stage.TRAPPED:
-			_enter(Stage.REFILL)
-		Stage.REFILL:
-			if _everyone_in(supplied):
-				_enter(Stage.COOP_FIGHT if _monster() != null and _monster().is_alive() else Stage.OUTRO)
-		Stage.COOP_FIGHT:
-			if _monster() == null or not _monster().is_alive():
-				_enter(Stage.OUTRO)
+			_watch_trapped()
+		Stage.FINAL_FIGHT:
+			_watch_final_fight()
 		Stage.OUTRO:
-			if _lines_done():
-				_enter(Stage.COMPLETE)
+			_watch_exit(delta)
+	_hit_this_tick = false
+	_repeat_hint()
+
 
 func _enter(next: int) -> void:
 	if stage == next:
 		return
+	_drop_before(next)
 	stage = next
-	_stage_clock = 0.0
+	_clear_stage_work()
+	fight_enemies.clear()
+	world.tutorial_broadcast_cancel(next)
+	for peer_id in world.shooter_ids():
+		var player: MayoPlayer = world.shooter_for(peer_id).player
+		if player.state != MayoPlayer.State.DEAD:
+			player.heal_to_full()
 	match stage:
+		Stage.WALK:
+			_say(Say.HELLO)
+			_say(Say.PLACE)
+		Stage.RUN_JUMP:
+			_say(Say.RUN_JUMP)
 		Stage.GET_SAUCE:
-			_say(SAY_GET_SAUCE, TAG_OPENING)
+			_add_target(Course.TARGET_MAYO)
+			_say(Say.GET_SAUCE)
+		Stage.FIRST_SHOT:
+			goal = 100
+			_say(Say.FIRST_SHOT)
+		Stage.FIRST_FIGHT:
+			goal = _party() + 1
+			_cook(Course.Toaster.MAYO, KIND_RUSHER, goal)
+			_say(Say.FIRST_FIGHT)
+			_say(Say.FIGHT_TIP)
+		Stage.MAYO_FLOOR:
+			_say(Say.MAYO_FLOOR)
+		Stage.GET_MUSTARD:
+			if slipped.is_empty():
+				_say(Say.NO_SLIP)
+			_say(Say.GET_MUSTARD)
+		Stage.MUSTARD:
+			goal = _party() + 2
+			_say_now(Say.MUSTARD)
+		Stage.GET_KETCHUP:
+			_add_target(Course.TARGET_KETCHUP)
+			_say(Say.GET_KETCHUP)
+		Stage.KETCHUP:
+			goal = 6
+			_ring_left = Course.RING_DEGREES.size()
+			_say_now(Say.KETCHUP)
+		Stage.WIPE:
+			_dirty_goggles()
+			_say_now(Say.WIPE)
+			_say(Say.WIPE_TEAM)
+		Stage.SHAKE:
+			_add_target(Course.TARGET_WINDOW)
+			goal = 100
+			_say(Say.SHAKE)
+		Stage.REFILL:
+			supplied.clear()
+			goal = _party() if _party() > 1 else 0
+			_say_now(Say.SHAKE_DONE, true)
+			_say(Say.REFILL)
 		Stage.MONSTER_CUE:
-			_cancel(TAG_SHOOT)
-			_cue_step = 0
+			_say_now(Say.EXAM_OVER)
 		Stage.MONSTER_ARRIVES:
-			_say_now(SAY_BEHIND_YOU, TAG_LOOK)
+			monster_index = world.tutorial_spawn_enemy(KIND_STALE_BURGER, Course.CONTAINER_AT)
+			_lure.global_position = Course.CONTAINER_EXIT
+			_say_now(Say.BEHIND)
 		Stage.RUN:
-			# Looking/moving advances gameplay immediately, but these two
-			# warnings finish reading in order instead of cancelling each other.
-			_say(SAY_RUN, TAG_RUN_ORDER)
+			# 뒤를 보라는 말이 아직 나오는 중이면 끝까지 듣고 이어서 달리라고 한다.
+			_say(Say.RUN)
 		Stage.TRAPPED:
-			_cancel(TAG_LOOK)
-			_cancel(TAG_RUN_ORDER)
-			_cancel(TAG_WALK)
-			_pick_refill_station()
-			_refill_open = true
-			_say_now((SAY_TRAPPED if not slipped.is_empty() else SAY_CROSSED)
-				if monster_trapped else SAY_EARLY_CLEAR)
-			_say(SAY_GO_REFILL, TAG_REFILL)
-		Stage.COOP_FIGHT:
-			_cancel(TAG_REFILL)
-			_cancel(TAG_WALK)
-			_say(SAY_INTRODUCE)
-			_say(SAY_FINISH, TAG_FINISH)
+			_say_now(Say.TRAPPED)
+		Stage.FINAL_FIGHT:
+			_release_burger()
+			_say_now(Say.SMASHED if barricade_broken else Say.FOUGHT_EARLY)
 		Stage.OUTRO:
-			_cancel(TAG_REFILL)
-			_cancel(TAG_WALK)
-			_cancel(TAG_FINISH)
-			_say(SAY_RECRUIT)
-			_say(SAY_NOT_EATEN)
-			_say(SAY_LETS_GO)
+			_add_target(Course.TARGET_FAREWELL)
+			_say_now(Say.PASSED)
+			_say(Say.GIFT)
+	_show_stage()
 	_push_state()
 
-func _everyone_in(peers: Array[int]) -> bool:
-	var ids: Array = world.shooter_ids()
-	if ids.is_empty():
-		return false
-	for peer_id in ids:
-		if not peers.has(peer_id):
-			return false
-	return true
 
-func _begin_first_fight() -> void:
-	_cancel(TAG_OPENING)
-	stage = Stage.FIRST_FIGHT
-	_stage_clock = 0.0
-	for index in world.party_size() + 1:
-		# Single file beyond the wreck: the party first sees the route being
-		# used by food walking towards them, before needing it to escape.
-		var at: Vector3 = TutorialCourseConfig.first_enemy_position(index)
-		var enemy_id: int = world.tutorial_spawn_enemy(KIND_RUSHER, at)
-		if enemy_id >= 0:
-			fight_enemies.push_back(enemy_id)
-	_say(SAY_TOAST, TAG_SHOOT)
-	_say(SAY_SERVICE, TAG_SHOOT)
-	_say(SAY_SAUCE_FIRST, TAG_SHOOT)
-	_push_state()
+## 단계에 맞게 무대를 맞춘다. 모든 화면이 같은 단계에서 같은 모습을 낸다.
+func _show_stage(instant := false) -> void:
+	if course == null:
+		return
+	course.set_gate(Course.Gate.MAYO, stage >= Stage.GET_SAUCE, instant)
+	course.set_gate(Course.Gate.ALLEY, stage >= Stage.MAYO_FLOOR, instant)
+	course.set_gate(Course.Gate.KETCHUP, stage >= Stage.GET_KETCHUP, instant)
+	course.set_gate(Course.Gate.SHAKE, stage >= Stage.SHAKE, instant)
+	course.set_gate(Course.Gate.SUPPLY, stage >= Stage.REFILL, instant)
+	course.set_gate(Course.Gate.FAREWELL, stage >= Stage.OUTRO, instant)
+	var burst := stage == Stage.MONSTER_ARRIVES and not instant
+	course.set_container_open(stage >= Stage.MONSTER_ARRIVES, instant)
+	var smashed := barricade_broken and not course.barricade_is_broken() and not instant
+	course.set_barricade_broken(barricade_broken, instant)
+	if stage == Stage.OUTRO:
+		# 노즐을 시험해 볼 만큼 채워 준다. 소스 양은 화면마다 따로 센다.
+		for shooter in world._shooters.values():
+			shooter.sauce = 1.0
+	course.move_doctor(PLAN[stage][1] if stage != Stage.IDLE else -1, instant)
+	course.set_doctor_alarmed(stage in [Stage.MONSTER_ARRIVES, Stage.RUN])
+	if burst:
+		_play(LATCH, 0.7)
+		_shake_view(1.6, 0.6, Course.CONTAINER_AT)
+	if smashed:
+		_play(world._placeholder_tone(62.0, 0.7, true))
+		_shake_view(2.0, 0.7, Course.GAP_FRONT)
 
-func _watch_fight() -> void:
+
+func _watch_warmup(delta: float) -> void:
+	for peer_id in world.shooter_ids():
+		var player: MayoPlayer = world.shooter_for(peer_id).player
+		if player.is_running() and player.frame_movement.length() > 0.01:
+			_run_time += delta
+		if player.global_position.z < Course.HURDLE_CLEARED_Z and not _hurdles_cleared:
+			_hurdles_cleared = true
+			if _run_time < RUN_SECONDS:
+				_say_now(Say.RUN_TOO)
+			_push_state()
+	var ran := _run_time >= RUN_SECONDS
+	if int(ran) + int(_hurdles_cleared) != progress:
+		progress = int(ran) + int(_hurdles_cleared)
+		_push_state()
+	if ran and _hurdles_cleared:
+		_enter(Stage.GET_SAUCE)
+
+
+func _watch_first_shot(delta: float) -> void:
+	if _hit_this_tick:
+		_shot_time += delta
+		_quiet_clock = 0.0
+		_set_progress(mini(int(_shot_time / SHOT_SECONDS * 10.0) * 10, 100))
+	if _shot_time >= SHOT_SECONDS:
+		_enter(Stage.FIRST_FIGHT)
+
+
+func _watch_mustard() -> void:
+	_count_fight()
+	if _toast_left > 0 or _alive_in_fight() > 0:
+		return
+	_wave += 1
+	if _wave == 1:
+		_cook(Course.Toaster.MUSTARD, KIND_STALE_TOAST, 1)
+	elif _wave == 2:
+		_say(Say.MUSTARD_FLOOR if _mustard_used else Say.MUSTARD_AGAIN)
+		_cook(Course.Toaster.MUSTARD, KIND_STALE_TOAST, _party() + 1)
+	elif _mustard_used:
+		_enter(Stage.GET_KETCHUP)
+	else:
+		goal += 1
+		_say_now(Say.MUSTARD_AGAIN)
+		_cook(Course.Toaster.MUSTARD, KIND_STALE_TOAST, 1)
+
+
+func _watch_ketchup() -> void:
+	if _burst_clock >= 0.0:
+		if _clock - _burst_clock >= 1.5:
+			for index in fight_enemies:
+				_finish_off(index)
+			_enter(Stage.WIPE)
+		return
+	var target := _target_enemy()
+	if target != null:
+		_set_progress(mini(target.ketchup_stacks, goal))
+	if _ring_left <= 0 and not fight_enemies.is_empty() and _alive_in_fight() == 0:
+		# 하나씩 다 잡아 버렸다: 다시 둘러세우고 가운데를 노리라고 한다.
+		fight_enemies.clear()
+		_ring_left = Course.RING_DEGREES.size()
+		_ring_wait = 1.4
+		_say_now(Say.KETCHUP_AGAIN)
+
+
+## 이 수업에서는 제대로 흔든 발사만 나간다(`clogs`). 쏴 보고 막힌 것을 안 다음에 방법을 알려 준다.
+func _watch_shake() -> void:
+	var clogged := false
+	var weak := false
+	for shooter in world._shooters.values():
+		clogged = clogged or shooter.nozzle == world.Nozzle.CAUGHT
+		weak = weak or (shooter.bottle_boosting and shooter.bottle_boost_strength < world.BOTTLE_UNCLOG_SHARE)
+	if not _shake_told and (clogged or _stage_clock > 9.0):
+		_shake_told = true
+		_scold_wait = 5.0
+		_say_now(Say.SHAKE_HOW)
+	elif weak and _scold_wait <= 0.0:
+		_scold_wait = 6.0
+		_say_now(Say.SHAKE_HARDER)
+	_set_progress(mini(_window_hits * 10 / WINDOW_HITS, 10) * 10)
+	if _window_hits >= WINDOW_HITS:
+		_enter(Stage.REFILL)
+
+
+## 흔들기 수업의 노즐은 흔들기 전까지 막혀 있다. 평소에는 소스가 적을 때 가끔 막힌다.
+func clogs() -> bool:
+	return stage == Stage.SHAKE
+
+
+## 이미 가득 찬 통에는 매대가 더 채워 주지 않는다. 그 사람은 채운 것으로 친다.
+func _count_full_bottles() -> void:
+	for peer_id in world.shooter_ids():
+		if world.shooter_for(peer_id).sauce >= 0.97 and not supplied.has(peer_id):
+			supplied.push_back(peer_id)
+			_push_state()
+
+
+func _watch_cue() -> void:
+	var at := Course.CONTAINER_AT
+	match _cue_step:
+		0:
+			if _stage_clock >= 2.6:
+				_cue_step = 1
+				_effect(EFFECT_THUMP, at)
+		1:
+			if _stage_clock >= 3.7:
+				_cue_step = 2
+				_effect(EFFECT_THUMP, at)
+				_say_now(Say.WHAT_NOISE)
+		2:
+			if _stage_clock >= 5.0:
+				_cue_step = 3
+				_effect(EFFECT_THUMP, at)
+		3:
+			if _stage_clock >= 5.9:
+				_enter(Stage.MONSTER_ARRIVES)
+
+
+func _watch_escape() -> void:
+	var monster := _monster()
+	if monster == null or not monster.is_alive():
+		_enter(Stage.OUTRO)
+		return
+	if not gap_crossed:
+		_lead_burger_out()
+		gap_crossed = _anyone(func(player: MayoPlayer) -> bool: return player.global_position.z < Course.GAP_PASSED_Z)
+		if gap_crossed:
+			# 사람이 어느 쪽으로 비켜서든 햄버거는 틈으로 온다.
+			_lure.global_position = Course.GAP_FRONT
+			monster.bait = _lure
+			_stage_clock = 0.0
+			_push_state()
+		elif monster.health_fraction() <= SMASH_AT:
+			_enter(Stage.FINAL_FIGHT)
+		return
+	var at := monster.global_position
+	var arrived := absf(at.x) < monster.radius + 0.5 and at.z <= Course.BLOCK_FRONT + monster.radius + 0.6
+	if arrived or _stage_clock >= 16.0:
+		monster_trapped = true
+		trap_position = Vector3(at.x, at.y, at.z) if arrived \
+			else Vector3(0.0, monster.stand_height(), Course.BLOCK_FRONT + monster.radius)
+		monster.bait = null
+		monster.set_tutorial_trapped(true, trap_position)
+		_effect(EFFECT_WEDGE, trap_position)
+		_enter(Stage.TRAPPED)
+
+
+func _watch_trapped() -> void:
+	var monster := _monster()
+	if monster == null or not monster.is_alive():
+		_enter(Stage.OUTRO)
+	elif monster.health_fraction() <= SMASH_AT or _stage_clock >= SMASH_SECONDS:
+		barricade_broken = true
+		_enter(Stage.FINAL_FIGHT)
+
+
+func _release_burger() -> void:
+	monster_trapped = false
+	var monster := _monster()
+	if monster == null:
+		return
+	monster.set_tutorial_trapped(false, trap_position)
+
+
+## 이 무대에는 길찾기가 없고, 벽에 정면으로 닿은 몸은 미끄러지지 않고 멈춘다. 장벽 너머의 사람을
+## 곧장 쫓게 두면 햄버거가 트럭에 걸려 서므로, 부서진 상자 자리를 다 지날 때까지 앞길을 잡아 준다.
+## 사람이 그 길목에 서 있으면 놓아 주어 때리게 한다.
+func _lead_through_breach(monster: MayoEnemy) -> void:
+	var at := monster.global_position
+	var prey := _nearest_standing(at)
+	var lead: Node3D = null
+	if barricade_broken and prey != null:
+		const ARMS := MayoEnemy.BURGER_WIDTH * 0.5
+		var goal := prey.global_position
+		var ahead := goal.z < Course.BLOCK_FRONT and at.z > Course.BLOCK_BACK - ARMS if goal.z < at.z \
+			else goal.z > Course.BLOCK_BACK and at.z < Course.BLOCK_FRONT + ARMS
+		var at_hand := _flat_gap(at, goal) < ARMS + 1.6 and absf(goal.x - Course.BREACH_X) < 3.0
+		if ahead and not at_hand:
+			_lure.global_position = Vector3(Course.BREACH_X, 0.0, at.z + 2.0 * signf(goal.z - at.z))
+			lead = _lure
+	if monster.bait != lead:
+		monster.bait = lead
+
+
+func _watch_final_fight() -> void:
+	var monster := _monster()
+	if monster == null or not monster.is_alive():
+		for index in fight_enemies:
+			_finish_off(index)
+		_toast_left = 0
+		_enter(Stage.OUTRO)
+		return
+	_lead_through_breach(monster)
+	if not _warned_low and monster.health_fraction() <= 0.25:
+		_warned_low = true
+		_say_now(Say.ALMOST)
+	if not barricade_broken or _toast_left > 0 or _alive_in_fight() > 0 or _wave >= EXAM_WAVES:
+		return
+	if _stage_clock >= 3.5 + 9.0 * float(_wave):
+		_wave += 1
+		_cook(Course.Toaster.EXAM, KIND_RUSHER, _party() + 1)
+
+
+func _watch_exit(delta: float) -> void:
+	if certificate_open:
+		_certificate_clock += delta
+		if _certificate_clock >= CERTIFICATE_SECONDS:
+			finish()
+		return
+	if _anyone(func(player: MayoPlayer) -> bool:
+			return player.global_position.z < Course.FINISH_Z and absf(player.global_position.x - Course.EXIT_DOOR.x) < 1.9):
+		certificate_open = true
+		_say_now(Say.BYE)
+		_push_state()
+
+
+## 수료증을 닫았다(Space·E 또는 시간이 다 됨).
+func finish() -> void:
+	if _is_authority() and stage == Stage.OUTRO:
+		_enter(Stage.COMPLETE)
+
+
+func _repeat_hint() -> void:
+	if _quiet_clock < HINT_SECONDS or not _lines_done() or certificate_open:
+		return
+	_quiet_clock = 0.0
+	if stage == Stage.RUN_JUMP and _hurdles_cleared:
+		_say(Say.RUN_TOO)
+	elif HINTS.has(stage) and not (stage == Stage.RUN and gap_crossed):
+		_say(HINTS[stage])
+
+
+# ---------------------------------------------------------------------------
+# 수업에 쓰는 몸
+# ---------------------------------------------------------------------------
+
+## `kind`에 맞게 몸을 고친다. 모든 화면이 몸을 만들 때 부른다.
+static func prepare_body(enemy: MayoEnemy, kind: int, at: Vector3, walk_speed: float) -> void:
+	match kind:
+		KIND_SCARECROW:
+			# 쏘는 사람 쪽을 본다: 마당에서는 +z, 창 너머 칸에서는 +x.
+			enemy.facing_yaw = -PI * 0.5 if at.x < Course.YARDS[Course.Yard.SHAKE][2] * -1.0 - 3.0 else PI
+		KIND_STALE_TOAST:
+			_set_health(enemy, 140.0)
+			enemy.contact_damage = 7.0
+			enemy.match_player_speed(walk_speed, 1.25)
+			_tint(enemy, Color(0.72, 0.86, 1.0))
+		KIND_BURNT_TOAST:
+			_set_health(enemy, 10.0)
+			enemy.move_speed = 0.0
+			enemy.sight_range = 0.0
+			enemy.give_up_range = 0.0
+			enemy.shove_speed = 0.0
+			enemy.contact_permission = _never
+			var inward := Course.TARGET_KETCHUP - at
+			enemy.facing_yaw = atan2(-inward.x, -inward.z)
+			_tint(enemy, Color(0.34, 0.27, 0.27))
+		KIND_STALE_BURGER:
+			enemy.solo_health = BURGER_HEALTH
+			_set_health(enemy, BURGER_HEALTH)
+			enemy.match_player_speed(walk_speed, 0.85)
+			enemy.facing_yaw = PI * 0.5
+			_tint(enemy, Color(0.74, 0.84, 1.0))
+	enemy.rotation.y = enemy.facing_yaw
+
+
+static func _never(_enemy: MayoEnemy, _target: MayoPlayer) -> bool:
+	return false
+
+
+static func _set_health(enemy: MayoEnemy, amount: float) -> void:
+	enemy.solo_health = amount
+	enemy.max_health = amount
+	enemy.health = amount
+
+
+## 같은 색으로 물들인 재질은 함께 쓴다(`enemy_ink.gd`처럼).
+static func _tint(enemy: MayoEnemy, tint: Color) -> void:
+	if enemy._visual_root == null:
+		return
+	for view: MeshInstance3D in enemy._visual_root.find_children("*", "MeshInstance3D", true, false):
+		if view.mesh == null:
+			continue
+		for surface in view.mesh.get_surface_count():
+			var ink := view.get_surface_override_material(surface) as ShaderMaterial
+			if ink == null or ink.get_shader_parameter("pigment") == null:
+				continue
+			var key := [ink, tint]
+			if not _tinted.has(key):
+				var own := ink.duplicate() as ShaderMaterial
+				own.set_shader_parameter("pigment", (ink.get_shader_parameter("pigment") as Color) * tint)
+				_tinted[key] = own
+			view.set_surface_override_material(surface, _tinted[key])
+
+
+## 몸 하나가 목록에 붙었다. 모든 화면에서 불린다.
+func body_added(index: int, kind: int, at: Vector3) -> void:
+	if course == null or stage == Stage.IDLE or at.y < 1.0 or kind == KIND_BURNT_TOAST:
+		return
+	# 토스터에서 튀어나왔다.
+	var enemy: MayoEnemy = world.enemy_at(index)
+	enemy.velocity.y = 7.2
+	course.pop_toast(at)
+	_play(world._placeholder_tone(1320.0, 0.5))
+
+
+func _add_target(at: Vector3) -> void:
+	var index: int = world.tutorial_spawn_enemy(KIND_SCARECROW, at)
+	if index >= 0:
+		_targets[index] = 0.0
+
+
+## 지금 수업의 허수아비: 가장 나중에 세운 것.
+func _target_index() -> int:
+	var latest := -1
+	for index: int in _targets:
+		latest = maxi(latest, index)
+	return latest
+
+
+func _target_enemy() -> MayoEnemy:
+	var index := _target_index()
+	return world.enemy_at(index) if index >= 0 else null
+
+
+## 맞지 않고 있으면 허수아비의 체력이 도로 찬다.
+func _tend_targets(delta: float) -> void:
+	for index: int in _targets:
+		_targets[index] = float(_targets[index]) + delta
+		var enemy: MayoEnemy = world.enemy_at(index)
+		if enemy != null and _targets[index] >= TARGET_REST and enemy.health < enemy.max_health:
+			enemy.health = enemy.max_health
+
+
+func _cook(toaster: int, kind: int, count: int) -> void:
+	_toaster = toaster
+	_toast_kind = kind
+	_toast_left = count
+	_toast_wait = COOK_SECONDS
+	_effect(EFFECT_COOK + toaster, Course.TOASTERS[toaster][0])
+
+
+func _advance_toaster(delta: float) -> void:
+	if _toast_left <= 0:
+		return
+	_toast_wait -= delta
+	if _toast_wait > 0.0:
+		return
+	_toast_wait = TOAST_GAP
+	_toast_left -= 1
+	_toast_slot += 1
+	var index: int = world.tutorial_spawn_enemy(_toast_kind, Course.toaster_slot(_toaster, _toast_slot))
+	if index >= 0:
+		fight_enemies.push_back(index)
+		_push_state()
+
+
+func _advance_ring(delta: float) -> void:
+	if _ring_left <= 0:
+		return
+	_ring_wait -= delta
+	if _ring_wait > 0.0:
+		return
+	_ring_wait = 0.13
+	_ring_left -= 1
+	var index: int = world.tutorial_spawn_enemy(KIND_BURNT_TOAST,
+		Course.ring_position(_ring_left) + Vector3.UP * RING_DROP_HEIGHT)
+	if index >= 0:
+		fight_enemies.push_back(index)
+
+
+func _alive_in_fight() -> int:
 	var alive := 0
 	for index in fight_enemies:
 		var enemy: MayoEnemy = world.enemy_at(index)
 		if enemy != null and enemy.is_alive():
 			alive += 1
-			if not _hit_reaction and enemy.health < enemy.max_health:
-				_hit_reaction = true
-				_say_now(SAY_HOLD_STILL, TAG_SHOOT)
-		elif enemy != null:
+	return alive
+
+
+## 스테이지에서는 시신이 벽이다. 여기 문과 틈은 좁아서 길을 막지 않게 한다.
+func _clear_corpses() -> void:
+	for index in world.enemy_count():
+		if not world.enemy_at(index).is_alive():
 			world.tutorial_clear_corpse(index)
-	if alive == 0 and not fight_enemies.is_empty():
-		_enter(Stage.MONSTER_CUE)
 
-func _watch_escape() -> void:
+
+func _count_fight() -> void:
+	_set_progress(fight_enemies.size() - _alive_in_fight())
+
+
+func _fight_over() -> bool:
+	return _toast_left <= 0 and not fight_enemies.is_empty() and _alive_in_fight() == 0
+
+
+func _finish_off(index: int) -> void:
+	var enemy: MayoEnemy = world.enemy_at(index)
+	if enemy != null and enemy.is_alive():
+		enemy.take_sauce_hit(Vector3.INF, 99999.0)
+
+
+func _monster() -> MayoEnemy:
+	return world.enemy_at(monster_index) if monster_index >= 0 else null
+
+
+## 컨테이너 안에서 곧장 걸으면 옆벽에 걸린다: 문 앞까지 나온 다음부터 사람을 쫓는다.
+func _lead_burger_out() -> void:
 	var monster := _monster()
-	# A party that kills it early still gets the refill lesson and the outro.
-	if monster == null or not monster.is_alive():
-		_enter(Stage.TRAPPED)
+	if monster == null:
 		return
-	var crossed := false
-	for peer_id in world.shooter_ids():
-		var player: MayoPlayer = world.shooter_for(peer_id).player
-		if player.global_position.z < TutorialCourseConfig.CENTRE_Z - TutorialCourseConfig.DEPTH * 0.5:
-			crossed = true
-	var mouth := TutorialCourseConfig.CENTRE_Z + TutorialCourseConfig.DEPTH * 0.5
-	# Trigger only on the actual body arriving at the narrow mouth. Waiting
-	# for a player to slip would strand somebody who crossed on foot.
-	if crossed and absf(monster.global_position.x) < monster.radius + 0.5 \
-			and monster.global_position.z <= mouth + monster.radius + 0.6:
-		monster_trapped = true
-		trap_position = monster.global_position
-		monster.set_tutorial_trapped(true, trap_position)
-		_effect(1)
-		_enter(Stage.TRAPPED)
-	elif _stage_clock >= 12.0 and _lines_done():
-		_stage_clock = 0.0
-		if not slipped.is_empty():
-			_say(SAY_WALK, TAG_WALK)
-		else:
-			_say(SAY_RUN, TAG_RUN_ORDER)
+	var inside := monster.global_position.x > Course.CONTAINER_AT.x - Course.CONTAINER_SIZE.x * 0.5 - 1.4
+	monster.bait = _lure if inside else null
 
-func _is_escaping(shooter) -> bool:
-	var player: MayoPlayer = shooter.player
-	return player.global_position.z < TutorialCourseConfig.SPILL_BACK \
-		or (player.state == MayoPlayer.State.NORMAL and player.movement_input().length_squared() > 0.0 \
-			and player.frame_movement.z < -0.01)
+
+func targets_for(enemy: MayoEnemy, targets: Array) -> Array:
+	if enemy != _monster():
+		return targets
+	if monster_trapped:
+		return []
+	if stage != Stage.RUN:
+		return targets
+	# 뒤에 남은 동료보다 앞서 달아나는 사람을 쫓는다.
+	var leading: MayoPlayer
+	for candidate: MayoPlayer in targets:
+		if leading == null or candidate.global_position.z < leading.global_position.z:
+			leading = candidate
+	return [leading] if leading != null else []
+
+
+## 상자가 부서지기 전까지 햄버거는 틈을 지나지 못한다.
+func holds_bruiser(enemy: MayoEnemy) -> bool:
+	return enemy == _monster() and not barricade_broken and enemy.is_alive() and not enemy.tutorial_trapped
+
 
 func _party_is_escaping() -> bool:
-	for peer_id in world.shooter_ids():
-		if _is_escaping(world.shooter_for(peer_id)):
-			return true
-	return false
+	return _anyone(func(player: MayoPlayer) -> bool:
+		return player.state == MayoPlayer.State.NORMAL and player.movement_input().length_squared() > 0.0 \
+			and player.frame_movement.z < -0.01)
+
 
 func _party_sees_monster() -> bool:
 	var monster := _monster()
@@ -339,221 +976,559 @@ func _party_sees_monster() -> bool:
 		var shooter = world.shooter_for(peer_id)
 		var to_monster: Vector3 = monster.global_position - shooter.aim_pivot.global_position
 		var forward := -Basis.from_euler(Vector3(shooter.aim_pitch, shooter.aim_yaw, 0.0)).z
-		if forward.dot(to_monster.normalized()) >= 0.8:
-			var ray := PhysicsRayQueryParameters3D.create(shooter.aim_pivot.global_position,
-				monster.global_position, 1, [shooter.player.get_rid()])
-			var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(ray)
-			if hit.is_empty() or hit.collider == monster:
-				return true
+		if forward.dot(to_monster.normalized()) < 0.8:
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(shooter.aim_pivot.global_position,
+			monster.global_position, 1, [shooter.player.get_rid()])
+		var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty() or hit.collider == monster:
+			return true
 	return false
 
-func note_slip(peer_id: int) -> void:
-	if not _is_authority() or stage not in [Stage.MONSTER_CUE, Stage.MONSTER_ARRIVES,
-			Stage.RUN, Stage.TRAPPED, Stage.REFILL]:
+
+# ---------------------------------------------------------------------------
+# 사람
+# ---------------------------------------------------------------------------
+
+func _party() -> int:
+	return maxi(1, world.party_size())
+
+
+func _anyone(test: Callable) -> bool:
+	for peer_id in world.shooter_ids():
+		if test.call(world.shooter_for(peer_id).player):
+			return true
+	return false
+
+
+func _everyone(test: Callable) -> bool:
+	var ids: Array = world.shooter_ids()
+	for peer_id in ids:
+		if not test.call(world.shooter_for(peer_id).player):
+			return false
+	return not ids.is_empty()
+
+
+func _everyone_in(peers: Array[int]) -> bool:
+	var ids: Array = world.shooter_ids()
+	for peer_id in ids:
+		if not peers.has(peer_id):
+			return false
+	return not ids.is_empty()
+
+
+func _everyone_holds(sauce: int) -> bool:
+	var ids: Array = world.shooter_ids()
+	for peer_id in ids:
+		if world.shooter_for(peer_id).sauce_kind != world.STATION_SAUCES[sauce]:
+			return false
+	return not ids.is_empty()
+
+
+func _nearest_standing(from: Vector3) -> MayoPlayer:
+	var best: MayoPlayer = null
+	for peer_id in world.shooter_ids():
+		var player: MayoPlayer = world.shooter_for(peer_id).player
+		if player.state != MayoPlayer.State.DEAD and (best == null
+				or _flat_gap(from, player.global_position) < _flat_gap(from, best.global_position)):
+			best = player
+	return best
+
+
+static func _flat_gap(from: Vector3, to: Vector3) -> float:
+	return Vector2(from.x - to.x, from.z - to.z).length()
+
+
+func _note_falls() -> void:
+	for peer_id in world.shooter_ids():
+		var player: MayoPlayer = world.shooter_for(peer_id).player
+		var dead := player.state == MayoPlayer.State.DEAD
+		if dead and not _down.has(peer_id):
+			_down.append(peer_id)
+			fall_count += 1
+		elif not dead and _down.has(peer_id):
+			_down.erase(peer_id)
+			_say_now(Say.FELL, true)
+
+
+## 보충은 7교시에 배우지만, 그 전에 통을 비우는 사람도 있다.
+func _note_empty_bottles() -> void:
+	if not stage in FIRING_STAGES or _scold_wait > 0.0:
 		return
-	var shooter = world.shooter_for(peer_id)
-	if shooter != null and not slipped.has(peer_id):
+	for peer_id in world.shooter_ids():
+		if has_bottle(peer_id) and world.shooter_for(peer_id).sauce <= world.spluttering_level:
+			_scold_wait = 20.0
+			_say_now(Say.EMPTY)
+			return
+
+
+## 쓰러진 사람이 다시 서는 자리. 지금 수업의 마당 어귀다.
+func respawn_position(slot: int) -> Vector3:
+	var yard: int = PLAN[stage][2]
+	if stage == Stage.FINAL_FIGHT and not barricade_broken:
+		yard = Course.Yard.SUPPLY
+	var at := Course.checkpoint(yard, slot)
+	if stage == Stage.RUN and _monster() != null:
+		var ahead := Vector3(at.x, at.y, Course.BLOCK_FRONT + 3.2)
+		if _flat_gap(_monster().global_position, ahead) > 9.0:
+			return ahead
+	return at
+
+
+## 터진 케찹을 등지고 있었어도 고글은 더러워진다.
+func _dirty_goggles() -> void:
+	for peer_id in world.shooter_ids():
+		var player: MayoPlayer = world.shooter_for(peer_id).player
+		if player.visor == null or player.visor.coverage() > 0.12:
+			continue
+		for blot: Vector3 in [Vector3(-0.24, 0.1, -0.75), Vector3(0.27, -0.1, -0.75), Vector3(0.05, 0.22, -0.75)]:
+			world._record_visor_splat(player, player.visor.to_global(blot), ContaminationGrid.KIND_KETCHUP)
+
+
+## 흔들기 수업 동안 통은 거의 빈 채로 둔다. 다 비우면 조금 채워 준다. 소스 양은 화면마다 따로
+## 세므로 모두가 같은 규칙을 돌린다.
+func _keep_bottles_low(delta: float) -> void:
+	var empty := false
+	for shooter in world._shooters.values():
+		shooter.sauce = minf(shooter.sauce, LOW_BOTTLE)
+		empty = empty or (shooter.sauce <= world.spluttering_level + 0.005 and not shooter.was_firing)
+	_empty_clock = _empty_clock + delta if empty else 0.0
+	if _empty_clock < 0.8:
+		return
+	_empty_clock = 0.0
+	for shooter in world._shooters.values():
+		shooter.sauce = maxf(shooter.sauce, LOW_BOTTLE)
+	_say_now(Say.TOP_UP)
+
+
+# ---------------------------------------------------------------------------
+# 월드가 알려 주는 일
+# ---------------------------------------------------------------------------
+
+func note_slip(peer_id: int) -> void:
+	if not _is_authority():
+		return
+	slip_count += 1
+	if stage != Stage.MAYO_FLOOR or world.shooter_for(peer_id) == null:
+		return
+	if not slipped.has(peer_id):
 		slipped.push_back(peer_id)
-		_cancel(TAG_RUN_ORDER)
-		_say_now(SAY_WALK, TAG_WALK)
-		# An urgent hint must not swallow a still-needed refill instruction.
-		if refill_is_open() and not _everyone_in(supplied):
-			_say(SAY_GO_REFILL, TAG_REFILL)
+		_say_now(Say.SLIPPED)
 		_push_state()
+	elif _scold_wait <= 0.0:
+		_say_now(Say.LET_GO)
+	else:
+		return
+	_scold_wait = 5.0
 
-func targets_for(enemy: MayoEnemy, targets: Array) -> Array:
-	if enemy == _monster():
-		if stage == Stage.MONSTER_CUE or monster_trapped:
-			return []
-		# Follow the escaping player rather than an idle teammate left behind.
-		var leading: MayoPlayer
-		for candidate in targets:
-			if leading == null or candidate.global_position.z < leading.global_position.z:
-				leading = candidate
-		return [leading] if leading != null else []
-	return targets
 
-func _monster() -> MayoEnemy:
-	return world.enemy_at(monster_index) if monster_index >= 0 else null
+## 소스가 몸에 닿았다(방장만). 초당 백 번 넘게 불린다.
+func note_enemy_hit(enemy: MayoEnemy, sauce: int) -> void:
+	_hit_this_tick = true
+	var target := _target_enemy()
+	if enemy == target:
+		_targets[_target_index()] = 0.0
+		if stage == Stage.SHAKE:
+			_window_hits += 1
+	elif stage == Stage.MUSTARD and sauce == ContaminationGrid.KIND_MUSTARD:
+		_mustard_used = true
 
-func _effect(kind: int) -> void:
-	var at := _monster().global_position if _monster() != null else Vector3.ZERO
+
+## 케찹이 쌓여 몸이 터졌다(방장만).
+func note_burst(_enemy: MayoEnemy) -> void:
+	if stage == Stage.KETCHUP and _burst_clock < 0.0:
+		_burst_clock = _clock
+		_set_progress(goal)
+
+
+func _effect(kind: int, at: Vector3) -> void:
 	world.tutorial_effect(kind, at)
 
+
 func apply_effect(kind: int) -> void:
-	if kind == 0:
-		stomps_heard += 1
-	else:
-		impacts_heard += 1
+	match kind:
+		EFFECT_THUMP:
+			stomps_heard += 1
+			course.rumble()
+		EFFECT_WEDGE:
+			impacts_heard += 1
+		_:
+			course.cook_toast(kind - EFFECT_COOK, true)
+			_play(LEVER)
 
-func choose_station(stations: Array) -> void:
-	_initial_station = world._tutorial_start_station
-	_station = _initial_station
-	if _station >= 0 and _station < stations.size():
-		_station_position = stations[_station]["position"]
 
-func _pick_refill_station() -> void:
-	var best := INF
-	var stations: Array = world.refill_stations()
-	for index in stations.size():
-		var at: Vector3 = stations[index]["position"]
-		if at.z >= TutorialCourseConfig.SPILL_BACK - 1.0:
-			continue
-		var distance := at.distance_squared_to(TutorialCourseConfig.EXIT)
-		if distance < best:
-			best = distance
-			_station = index
-			_station_position = at
+func _play(stream: AudioStream, pitch := 1.0) -> void:
+	_voice.stream = stream
+	_voice.pitch_scale = pitch
+	_voice.play()
+
+
+## 수업 하나를 마쳤다는 소리. HUD가 도장을 찍을 때 부른다.
+func play_chime() -> void:
+	_play(CHIME)
+
+
+func _shake_view(degrees: float, seconds: float, from: Vector3) -> void:
+	var shooter = world._local
+	if shooter == null:
+		return
+	shooter.shake_span = seconds
+	shooter.shake_left = seconds
+	shooter.shake_degrees = degrees
+	shooter.shake_direction = (from - shooter.player.global_position).normalized()
+
+
+# ---------------------------------------------------------------------------
+# 매대
+# ---------------------------------------------------------------------------
+
+func choose_station(_stations: Array) -> void:
+	_station = world._tutorial_start_station
+
 
 func station_index() -> int:
 	return _station
 
-func refill_is_open() -> bool:
-	return stage == Stage.GET_SAUCE or _refill_open and stage in [Stage.TRAPPED, Stage.REFILL]
 
-func note_refill(peer_id: int, station: int) -> void:
+func note_refill(peer_id: int, _station_used: int) -> void:
 	if not _is_authority():
 		return
-	# Picking up a bottle is personal, including a late joiner. Replenishing
-	# at another normal stall must still work even when it is not the objective.
 	if not acquired.has(peer_id):
 		acquired.push_back(peer_id)
-	if _refill_open and refill_is_open() and station == _station and not supplied.has(peer_id):
+	if stage == Stage.REFILL and not supplied.has(peer_id):
 		supplied.push_back(peer_id)
+		if goal > 0:
+			progress = supplied.size()
 	_push_state()
+
 
 func peer_joined(peer_id: int) -> void:
 	if not _is_authority():
 		return
 	var shooter = world.shooter_for(peer_id)
-	if stage in [Stage.IDLE, Stage.GET_SAUCE]:
+	if stage <= Stage.GET_SAUCE:
 		shooter.sauce = 0.0
 	elif not acquired.has(peer_id):
 		acquired.push_back(peer_id)
 	_push_state()
 
+
 func peer_left(peer_id: int) -> void:
 	acquired.erase(peer_id)
 	supplied.erase(peer_id)
 	slipped.erase(peer_id)
+	_down.erase(peer_id)
 	if _is_authority():
 		_push_state()
 
+
+# ---------------------------------------------------------------------------
+# HUD가 읽는 것
+# ---------------------------------------------------------------------------
+
+## 이 화면의 사람이 지금 단계에서 가야 할 매대. 없으면 -1.
+func _local_station() -> int:
+	var shooter = world._local
+	if shooter == null:
+		return -1
+	if stage == Stage.GET_SAUCE:
+		return -1 if acquired.has(shooter.peer_id) else _station
+	if STAGE_SAUCE.has(stage):
+		var sauce: int = STAGE_SAUCE[stage]
+		if shooter.sauce_kind != world.STATION_SAUCES[sauce]:
+			return sauce
+	if stage == Stage.REFILL and not supplied.has(shooter.peer_id):
+		return _nearest_station(Course.Yard.SUPPLY)
+	if stage in FIRING_STAGES and shooter.sauce < NEARLY_EMPTY:
+		return _nearest_station(Course.yard_at(shooter.player.global_position))
+	return -1
+
+
+func _nearest_station(yard: int) -> int:
+	var best := -1
+	var nearest := INF
+	for index in Course.STATIONS.size():
+		if Course.station_yard(index) != yard:
+			continue
+		var gap := _flat_gap(world._local.player.global_position, world.refill_stations()[index]["position"])
+		if gap < nearest:
+			nearest = gap
+			best = index
+	return best
+
+
+## 바꿔 들 소스가 있는가. 채우기만 하면 되는 때는 아니다.
+func _needs_other_sauce() -> bool:
+	return STAGE_SAUCE.has(stage) and world._local != null \
+		and world._local.sauce_kind != world.STATION_SAUCES[STAGE_SAUCE[stage]]
+
+
 func marker_position() -> Vector3:
-	if stage in [Stage.IDLE, Stage.GET_SAUCE]:
-		if world._local != null and acquired.has(world._local.peer_id):
-			return Vector3.INF
-		return _station_position
-	if stage in [Stage.MONSTER_ARRIVES, Stage.RUN]:
-		return TutorialCourseConfig.EXIT + Vector3.UP * 1.2
-	if refill_is_open():
-		if world._local != null and supplied.has(world._local.peer_id):
-			return Vector3.INF
-		return _station_position
+	var station := _local_station()
+	if station >= 0:
+		var front: Dictionary = world.refill_stations()[station]
+		return front["position"]
+	match stage:
+		Stage.WALK:
+			return Course.SPOTS[Course.Spot.WARMUP] + Vector3.UP * 2.7
+		Stage.RUN_JUMP:
+			return Vector3(0.0, 1.5, Course.HURDLE_Z[0] if not _local_past(Course.HURDLE_Z[0]) else Course.HURDLE_Z[1]) \
+				if not _local_past(Course.HURDLE_CLEARED_Z) else Vector3.INF
+		Stage.FIRST_SHOT, Stage.KETCHUP, Stage.SHAKE:
+			var target := _target_enemy()
+			return target.global_position + Vector3.UP * 1.9 if target != null else Vector3.INF
+		Stage.FIRST_FIGHT, Stage.MUSTARD:
+			# 토스트가 어디 박혀 있어도 찾을 수 있게, 오래 걸리면 남은 것을 짚어 준다.
+			return _last_enemy_position() if _stage_clock > LOST_SECONDS else Vector3.INF
+		Stage.FINAL_FIGHT:
+			return _monster().global_position + Vector3.UP * 1.6 \
+				if _stage_clock > LOST_SECONDS and _monster() != null else Vector3.INF
+		Stage.MAYO_FLOOR:
+			return Vector3(0.0, 1.4, Course.ALLEY_PASSED_Z - 0.8)
+		Stage.MONSTER_ARRIVES, Stage.RUN:
+			return Vector3.INF if _local_past(Course.GAP_PASSED_Z) \
+				else Vector3(0.0, 1.5, (Course.BLOCK_FRONT + Course.BLOCK_BACK) * 0.5)
+		Stage.OUTRO:
+			return Course.EXIT_DOOR + Vector3(0.0, 2.2, 0.8)
 	return Vector3.INF
 
+
+func _local_past(z: float) -> bool:
+	return world._local != null and world._local.player.global_position.z < z
+
+
+func _last_enemy_position() -> Vector3:
+	for index in fight_enemies:
+		var enemy: MayoEnemy = world.enemy_at(index)
+		if enemy != null and enemy.is_alive():
+			return enemy.global_position + Vector3.UP
+	return Vector3.INF
+
+
 func marker_label() -> String:
-	if stage in [Stage.IDLE, Stage.GET_SAUCE]:
-		return "소스통 선택 · 1 / 2 / 3"
-	if stage in [Stage.MONSTER_ARRIVES, Stage.RUN]:
-		if world._local != null and slipped.has(world._local.peer_id):
-			return "포장마차 사이로 · 걷기"
-		return "포장마차 사이로 · Shift"
-	return "소스통 교체 · 1 / 2 / 3"
+	var station := _local_station()
+	if station >= 0:
+		return str(world.SAUCE_NAMES[Course.station_sauce(station)]) \
+			if stage == Stage.GET_SAUCE or _needs_other_sauce() else "소스 채우기"
+	match stage:
+		Stage.WALK:
+			return "소세지 박사"
+		Stage.RUN_JUMP:
+			return "뛰어넘기"
+		Stage.FIRST_SHOT, Stage.KETCHUP:
+			return "허수아비"
+		Stage.SHAKE:
+			return "창 너머 허수아비"
+		Stage.FIRST_FIGHT, Stage.MUSTARD:
+			return "남은 토스트"
+		Stage.FINAL_FIGHT:
+			return "햄버거"
+		Stage.MAYO_FLOOR:
+			return "걸어서 건너기"
+		Stage.MONSTER_ARRIVES, Stage.RUN:
+			return "틈으로!"
+		Stage.OUTRO:
+			return "퇴근하는 문"
+	return ""
+
 
 func marker_color() -> Color:
-	return Color("4fc3ff") if stage in [Stage.IDLE, Stage.GET_SAUCE] else Color("8fe38f")
+	var station := _local_station()
+	if station >= 0:
+		var tint: Color = world.SAUCE_TINTS[world.STATION_SAUCES[Course.station_sauce(station)]]
+		return tint.lightened(0.25)
+	return Color("ff8065") if stage in [Stage.MONSTER_ARRIVES, Stage.RUN] else Color("8fe38f")
+
 
 func threat_position() -> Vector3:
-	if stage in [Stage.MONSTER_CUE, Stage.MONSTER_ARRIVES, Stage.RUN] and _monster() != null:
+	if stage in [Stage.MONSTER_ARRIVES, Stage.RUN] and _monster() != null:
 		return _monster().global_position
 	return Vector3.INF
 
-func objective_text() -> String:
-	var interact := preload("res://scripts/game_options.gd").key_label("interact", "E")
-	var run_key := preload("res://scripts/game_options.gd").key_label("run", "Shift")
-	match stage:
-		Stage.IDLE, Stage.GET_SAUCE:
-			if world._local != null and acquired.has(world._local.peer_id):
-				return "소스통을 챙겼습니다 · 동료가 소스통을 고를 때까지 기다리세요"
-			return "앞 포장마차에 가까이 가서 [%s] 소스통 받기" % interact
-		Stage.FIRST_FIGHT:
-			return "마우스 왼쪽 버튼을 눌러 토스트에 소스를 뿌리세요"
-		Stage.MONSTER_CUE, Stage.MONSTER_ARRIVES:
-			return "뒤에서 큰 발소리가 들립니다 · 마우스로 뒤를 확인하세요"
-		Stage.RUN:
-			if world._local != null and slipped.has(world._local.peer_id):
-				return "%s를 놓고 마요네즈 위를 걸어서 빠져나가세요" % run_key
-			return "%s를 누른 채 포장마차 사이로 달리세요" % run_key
-		Stage.TRAPPED:
-			if _refill_open:
-				return "표시된 매대에서 [%s] 소스 보충" % interact
-			return "괴물이 끼었습니다 · 마요네즈 위에서는 걷기" if monster_trapped else "마요네즈 위에서는 걷기"
-		Stage.REFILL:
-			if world._local != null and supplied.has(world._local.peer_id):
-				return "교체 완료 · 동료가 소스통을 고를 때까지 기다리세요 (%d/%d)" % [supplied.size(), world.party_size()]
-			return "표시된 매대에서 [%s] 소스 보충 (%d/%d)" % [interact, supplied.size(), world.party_size()]
-		Stage.COOP_FIGHT:
-			return "소스를 뿌려 포장마차에 낀 괴물을 처치하세요"
-		Stage.OUTRO, Stage.COMPLETE:
-			return "박사와 함께 다음 먹거리 구역으로"
-	return ""
 
-func current_speaker() -> String:
-	if _line in [SAY_BEHIND_YOU, SAY_RUN, SAY_TRAPPED, SAY_WALK, SAY_GO_REFILL, SAY_CROSSED, SAY_EARLY_CLEAR]:
-		return "낯선 목소리"
-	return "박사" if _line in DOCTOR_LINES else "뚱보"
+## 목표 글. `{…}`가 그대로 들어 있다: HUD는 키 모양으로 그리고, 다른 곳은 `objective_text`를 쓴다.
+func objective() -> String:
+	var shooter = world._local
+	if shooter != null and world.party_size() > 1:
+		if stage == Stage.GET_SAUCE and acquired.has(shooter.peer_id) \
+				or stage == Stage.REFILL and supplied.has(shooter.peer_id):
+			return "동료가 소스통을 고를 때까지 기다리기"
+	if stage == Stage.RUN_JUMP and _local_past(Course.HURDLE_CLEARED_Z):
+		return "{run} 누른 채 달려 보기"
+	if stage in [Stage.MUSTARD, Stage.KETCHUP] and _needs_other_sauce():
+		return PLAN[Stage.GET_MUSTARD if stage == Stage.MUSTARD else Stage.GET_KETCHUP][3]
+	if stage == Stage.RUN and _local_past(Course.GAP_PASSED_Z):
+		return "돌아서서 {lmb} 쏠 준비"
+	return PLAN[stage][3]
+
+
+func objective_text() -> String:
+	return spell_keys(objective())
+
+
+static func key_name(token: String) -> String:
+	match token:
+		"run":
+			return GameOptions.key_label("run", "Shift")
+		"jump":
+			return GameOptions.key_label("jump", "Space")
+		"interact":
+			return GameOptions.key_label("interact", "E")
+		"wipe":
+			return GameOptions.key_label("wipe_screen", "R")
+		"move":
+			return " ".join([GameOptions.key_label("move_forward", "W"), GameOptions.key_label("move_left", "A"),
+				GameOptions.key_label("move_backward", "S"), GameOptions.key_label("move_right", "D")])
+		"lmb":
+			return "좌클릭"
+		"rmb":
+			return "우클릭"
+		"mouse":
+			return "마우스"
+	return token
+
+
+static func spell_keys(text: String) -> String:
+	for token in ["run", "jump", "interact", "wipe", "move", "lmb", "rmb", "mouse"]:
+		text = text.replace("{%s}" % token, "[%s]" % key_name(token))
+	return text
+
 
 func current_line_id() -> int:
 	return _line
 
+
 func current_line() -> String:
-	var text: String = LINES[_line] if _line >= 0 and _line < LINES.size() else ""
-	return text.replace("E를", preload("res://scripts/game_options.gd").key_label("interact", "E") + "를")
+	return spell_keys(LINES[_line][0]) if _line >= 0 and _line < LINES.size() else ""
+
+
+func current_voice() -> int:
+	return LINES[_line][1] if _line >= 0 and _line < LINES.size() else Cue.CURIOUS
+
 
 func current_line_alpha() -> float:
-	return clampf(_line_left / 0.35, 0.0, 1.0)
+	return clampf(_line_left / LINE_FADE, 0.0, 1.0)
 
-## Captions may arrive while another line is playing. Recheck when displaying
-## them on each peer. The look/run warnings deliberately finish their duration;
-## completed pickup/refill/fire instructions can still be skipped.
-## Progression itself only uses the authority's actions, never caption timing.
-func _instruction_needed(tag: int) -> bool:
-	if world._local == null:
-		return true
-	var shooter = world._local
-	var player: MayoPlayer = shooter.player
-	match tag:
-		TAG_OPENING:
-			return not acquired.has(shooter.peer_id)
-		TAG_WALK:
-			return slipped.has(shooter.peer_id) and (player.state != MayoPlayer.State.NORMAL \
-				or world._floor.is_slippery_at(player.global_position))
-		TAG_REFILL:
-			return not supplied.has(shooter.peer_id)
-		TAG_FINISH:
-			return _monster() != null and _monster().is_alive() and not shooter.firing
-	return true
+
+# ---------------------------------------------------------------------------
+# 박사의 말
+# ---------------------------------------------------------------------------
+
+## 읽는 데 걸리는 만큼 띄운다.
+static func line_seconds(line_id: int) -> float:
+	return clampf(1.4 + 0.085 * float(str(LINES[line_id][0]).length()), 2.4, 6.5)
+
 
 func _lines_done() -> bool:
 	return _line_queue.is_empty() and _line_left <= 0.0
 
-## Versioned, bounded state. Parse completely before changing the replica so a
-## truncated snapshot cannot partially mutate progression or player ownership.
+
+## `keep`인 말은 단계가 넘어가도 버리지 않는다.
+func _say(line_id: int, keep := false) -> void:
+	if not _is_authority():
+		return
+	var tag := TAG_ALWAYS if keep else stage
+	_line_queue.push_back([line_id, tag])
+	lines_shown += 1
+	world.tutorial_broadcast_line(line_id, false, tag)
+
+
+## 기다릴 수 없는 말. 줄 서 있던 말을 밀어내고 바로 띄운다.
+func _say_now(line_id: int, keep := false) -> void:
+	if not _is_authority():
+		return
+	var tag := TAG_ALWAYS if keep else stage
+	_start_now(line_id, tag)
+	lines_shown += 1
+	world.tutorial_broadcast_line(line_id, true, tag)
+
+
+func _start_now(line_id: int, tag: int) -> void:
+	_line_queue.clear()
+	_line = line_id
+	_line_tag = tag
+	_line_left = line_seconds(line_id)
+	_line_gap = 0.0
+
+
+## `next`보다 앞선 단계의 말을 모두 버린다. 뒤를 보라는 말만은 달리라는 말 앞에서 끝까지 나온다.
+func _drop_before(next: int) -> void:
+	_line_queue = _line_queue.filter(func(entry: Array) -> bool:
+		return int(entry[1]) == TAG_ALWAYS or int(entry[1]) >= next)
+	if _line >= 0 and _line_tag != TAG_ALWAYS and _line_tag < next \
+			and not (next == Stage.RUN and _line_tag == Stage.MONSTER_ARRIVES):
+		_line_left = minf(_line_left, LINE_FADE)
+
+
+func cancel_lines(tag: int) -> void:
+	if not _is_authority():
+		_drop_before(tag)
+
+
+## 방장이 보낸 말. 방장 자신은 `_say`에서 이미 줄에 넣었다.
+func show_line(line_id: int, urgent := false, tag := TAG_ALWAYS) -> void:
+	if _is_authority() or line_id < 0 or line_id >= LINES.size():
+		return
+	lines_shown += 1
+	if urgent:
+		_start_now(line_id, tag)
+	else:
+		_line_queue.push_back([line_id, tag])
+
+
+func _advance_lines(delta: float) -> void:
+	if _line_left > 0.0:
+		_line_left = maxf(_line_left - delta, 0.0)
+		if _line_left <= 0.0:
+			_line = -1
+			_line_gap = LINE_GAP
+		return
+	if _line_gap > 0.0:
+		_line_gap = maxf(_line_gap - delta, 0.0)
+		return
+	if _line_queue.is_empty():
+		return
+	var entry: Array = _line_queue.pop_front()
+	_line = int(entry[0])
+	_line_tag = int(entry[1])
+	_line_left = line_seconds(_line)
+	_quiet_clock = minf(_quiet_clock, HINT_SECONDS * 0.5)
+
+
+# ---------------------------------------------------------------------------
+# 함께 하기
+# ---------------------------------------------------------------------------
+
+func _set_progress(value: int) -> void:
+	if value == progress:
+		return
+	progress = value
+	_quiet_clock = 0.0
+	_push_state()
+
+
+const STATE_VERSION := 3
+const STATE_HEAD := 14
+
+## 길이가 정해진 앞부분 뒤에 [개수, 값…]인 묶음 넷이 온다.
 func state() -> PackedInt32Array:
-	var data := PackedInt32Array([2, stage, monster_index, int(monster_trapped),
-		_station, int(_refill_open), roundi(trap_position.x * 100),
-		roundi(trap_position.y * 100), roundi(trap_position.z * 100)])
+	var flags := int(monster_trapped) | int(barricade_broken) << 1 | int(gap_crossed) << 2 | int(certificate_open) << 3
+	var data := PackedInt32Array([STATE_VERSION, stage, monster_index, flags, _station,
+		roundi(trap_position.x * 100.0), roundi(trap_position.y * 100.0), roundi(trap_position.z * 100.0),
+		progress, goal, int(play_seconds), slip_count, fall_count, _target_index()])
 	for values in [fight_enemies, acquired, supplied, slipped]:
 		data.push_back(values.size())
 		data.append_array(PackedInt32Array(values))
 	return data
 
+
+## 끝까지 읽어 본 다음에야 값을 바꾼다. 잘린 꾸러미가 진행을 반만 바꾸는 일이 없다.
 func apply_state(data: PackedInt32Array) -> void:
-	if data.size() < 13 or data[0] != 2 or data[1] < Stage.IDLE or data[1] > Stage.COMPLETE:
+	if data.size() < STATE_HEAD + 4 or data[0] != STATE_VERSION \
+			or data[1] < Stage.IDLE or data[1] > Stage.COMPLETE:
 		return
 	var groups: Array[Array] = []
-	var cursor := 9
+	var cursor := STATE_HEAD
 	for group in 4:
 		if cursor >= data.size():
 			return
@@ -561,184 +1536,39 @@ func apply_state(data: PackedInt32Array) -> void:
 		cursor += 1
 		if count < 0 or count > 128 or cursor + count > data.size():
 			return
-		var values: Array = []
-		for index in count:
-			values.push_back(data[cursor + index])
-		groups.push_back(values)
+		groups.push_back(Array(data.slice(cursor, cursor + count)))
 		cursor += count
-	var stations: Array = world.refill_stations()
-	if data[4] < 0 or data[4] >= stations.size():
+	if data[4] < 0 or data[4] >= world.refill_stations().size():
 		return
-	if stage != data[1]:
-		stage = data[1]
-		_stage_clock = 0.0
+	var moved := stage != data[1]
+	# 중간에 들어온 사람에게는 문이 열리는 모습 없이 열린 문을 보여 준다.
+	var caught_up := moved and data[1] - stage > 1 and stage == Stage.IDLE
+	stage = data[1]
+	if moved:
+		_clear_stage_work()
 	monster_index = data[2]
-	monster_trapped = data[3] == 1
+	monster_trapped = data[3] & 1 != 0
+	barricade_broken = data[3] & 2 != 0
+	gap_crossed = data[3] & 4 != 0
+	certificate_open = data[3] & 8 != 0
 	_station = data[4]
-	_station_position = stations[_station]["position"]
-	_refill_open = data[5] == 1
-	trap_position = Vector3(data[6], data[7], data[8]) / 100.0
+	trap_position = Vector3(data[5], data[6], data[7]) / 100.0
+	progress = data[8]
+	goal = data[9]
+	play_seconds = float(data[10])
+	slip_count = data[11]
+	fall_count = data[12]
+	if data[13] >= 0 and not _targets.has(data[13]):
+		_targets[data[13]] = 0.0
 	fight_enemies = PackedInt32Array(groups[0])
 	acquired.assign(groups[1])
 	supplied.assign(groups[2])
 	slipped.assign(groups[3])
 	if _monster() != null:
 		_monster().set_tutorial_trapped(monster_trapped, trap_position)
+	if moved:
+		_show_stage(caught_up)
+
 
 func _push_state() -> void:
 	world.tutorial_broadcast_state()
-
-
-func _spawn_monster() -> void:
-	if monster_index >= 0:
-		return
-	var centre := Vector3.ZERO
-	var backs := Vector3.ZERO
-	var counted := 0
-	for peer_id in world.shooter_ids():
-		var shooter = world.call("shooter_for", peer_id)
-		if shooter == null:
-			continue
-		var player: MayoPlayer = shooter.player
-		if player == null or not is_instance_valid(player):
-			continue
-		centre += player.global_position
-		# A body's front is its -z, so its back is +z in its own basis.
-		var back: Vector3 = player.global_basis.z
-		back.y = 0.0
-		if back.length_squared() > 0.000001:
-			backs += back.normalized()
-		counted += 1
-	if counted == 0:
-		return
-	centre /= float(counted)
-	if backs.length_squared() < 0.000001:
-		# Everyone facing exactly opposite ways: fall back to down the street,
-		# which is the way they came in.
-		backs = Vector3.BACK
-	backs = backs.normalized()
-
-	monster_index = world.call("tutorial_spawn_enemy", KIND_BRUISER,
-		_behind_the_party(centre, backs))
-	_push_state()
-
-
-## Somewhere behind `centre`, facing `backs`, that a body can actually stand.
-##
-## Swung around the back arc before being brought closer, so a party with a wall
-## straight behind them gets the burger over their shoulder rather than on top of
-## them. Distance is given up last and never below `MONSTER_NEAREST`: a burger
-## spawned inside the party is worse than one at a slight angle.
-func _behind_the_party(centre: Vector3, backs: Vector3) -> Vector3:
-	var reach := MONSTER_BEHIND
-	while reach >= MONSTER_NEAREST:
-		for degrees in MONSTER_ARC_STEPS:
-			var way: Vector3 = backs.rotated(Vector3.UP, deg_to_rad(degrees))
-			var at: Vector3 = centre + way * reach
-			at.y = 0.0
-			if world.call("tutorial_can_stand_at", at):
-				return at
-		reach -= MONSTER_CLEAR_STEP
-	# Nothing in the whole arc: straight back at the shortest allowed distance,
-	# which at least keeps it off them.
-	var last: Vector3 = centre + backs * MONSTER_NEAREST
-	last.y = 0.0
-	return last
-
-
-func _say(line_id: int, tag := TAG_NONE) -> void:
-	if not _is_authority():
-		return
-	_line_queue.push_back([line_id, tag])
-	lines_shown += 1
-	world.call("tutorial_broadcast_line", line_id, false, tag)
-
-
-## A line that cannot wait its turn.
-##
-## Warnings replace queued banter so the player hears them while the danger is
-## relevant. This changes only captions; movement and aiming stay live.
-func _say_now(line_id: int, tag := TAG_NONE) -> void:
-	if not _is_authority():
-		return
-	_line_queue.clear()
-	_line = line_id
-	_line_tag = tag
-	_line_left = URGENT_LINE_SECONDS
-	_line_gap = 0.0
-	lines_shown += 1
-	if not _instruction_needed(tag):
-		_line = -1
-		_line_left = 0.0
-	world.call("tutorial_broadcast_line", line_id, true, tag)
-
-
-## Withdraws everything queued under `tag`, and takes it off the screen if it is
-## up. Explanations are untagged, so nothing that still needs saying is lost.
-func _cancel(tag: int) -> void:
-	_drop_tag(tag)
-	if _is_authority():
-		world.call("tutorial_broadcast_cancel", tag)
-
-
-## Everyone's side of that, the server's own included.
-func _drop_tag(tag: int) -> void:
-	if tag == TAG_NONE:
-		return
-	var kept: Array[Array] = []
-	for entry in _line_queue:
-		if int(entry[1]) != tag:
-			kept.push_back(entry)
-	_line_queue = kept
-	if _line >= 0 and _line_tag == tag:
-		_line = -1
-		_line_tag = TAG_NONE
-		_line_left = 0.0
-		_line_gap = LINE_GAP
-
-
-func cancel_lines(tag: int) -> void:
-	_drop_tag(tag)
-
-
-## The client's side, and the server's own: a line to put on screen.
-func show_line(line_id: int, urgent := false, tag := TAG_NONE) -> void:
-	if line_id < 0 or line_id >= LINES.size():
-		return
-	if _is_authority():
-		# Already queued by `_say`; the broadcast is for everyone else.
-		return
-	lines_shown += 1
-	if urgent:
-		_line_queue.clear()
-		_line = line_id
-		_line_tag = tag
-		_line_left = URGENT_LINE_SECONDS
-		_line_gap = 0.0
-		return
-	_line_queue.push_back([line_id, tag])
-
-
-func _advance_lines(delta: float) -> void:
-	if _line >= 0 and not _instruction_needed(_line_tag):
-		_line = -1
-		_line_left = 0.0
-		_line_gap = 0.0
-	if _line_left > 0.0:
-		_line_left = maxf(_line_left - delta, 0.0)
-		if _line_left <= 0.0:
-			_line_gap = LINE_GAP
-		return
-	if _line_gap > 0.0:
-		_line_gap = maxf(_line_gap - delta, 0.0)
-		return
-	while not _line_queue.is_empty():
-		var entry: Array = _line_queue.pop_front()
-		if not _instruction_needed(int(entry[1])):
-			continue
-		_line = int(entry[0])
-		_line_tag = int(entry[1])
-		_line_left = LINE_SECONDS
-		return
-	_line = -1
-	_line_tag = TAG_NONE

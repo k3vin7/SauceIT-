@@ -3427,7 +3427,7 @@ func broadcast_tutorial_effect(kind: int, at: Vector3) -> void:
 func _apply_tutorial_effect(kind: int, at: Vector3) -> void:
 	if not _world_ready():
 		return
-	if kind not in [0, 1] or not all_finite([at.x, at.y, at.z]):
+	if kind < 0 or kind > MayoTutorial.EFFECT_LAST or not all_finite([at.x, at.y, at.z]):
 		return
 	world.apply_tutorial_effect(kind, at)
 

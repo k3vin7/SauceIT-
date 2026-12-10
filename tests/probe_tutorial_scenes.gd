@@ -16,11 +16,13 @@ extends SceneTree
 #
 # What is checked here:
 #   * neither scale scene builds a tutorial, and neither grows one over time
-#   * no bodies, no captions, no drone and no tutorial spill in those scenes
+#   * no bodies, no captions, no training yard and no tutorial spill in those scenes
 #   * the scale test's own fixtures still exist: the player, the dummies, the
 #     stopwatch and the reset
 #   * and only `tutorial_world.tscn` starts the sequence; `main.tscn` is now the
 #     preserved festival combat stage used by legacy development harnesses
+#   * in the real app, the title's button opens it, leaving early is not saved as
+#     graduating, and closing the certificate saves and returns to the title
 
 const SCALE_SCENES := [
 	["res://test_scale_227.tscn", 2.27],
@@ -83,7 +85,7 @@ func _run() -> void:
 			"%s built a tutorial despite the scene switching it off" % path)
 		_check(not game.tutorial_enabled,
 			"%s did not carry the scene's tutorial_enabled override" % path)
-		# No bodies of its own, and no captions or drone to go with them. The
+		# No bodies of its own, and no captions or yard to go with them. The
 		# scale scenes place their own dummies; what must not appear is the
 		# sequence's roster, which would be walking at the body being measured.
 		_check(game.enemy_count() == 0,
@@ -93,10 +95,8 @@ func _run() -> void:
 			"%s recorded tutorial spawns" % path)
 		_check(game.get_node_or_null("Tutorial") == null,
 			"%s still has a Tutorial node" % path)
-		_check(game.get_node_or_null("TutorialDrone") == null,
-			"%s has a drone flying in it" % path)
-		_check(game.get_node_or_null("TutorialWreck") == null,
-			"%s has tutorial wreckage blocking its measurements" % path)
+		_check(game.get_node_or_null("TutorialCourse") == null,
+			"%s has the training yard blocking its measurements" % path)
 		# And nothing painted the road behind the measurement's back. The scale
 		# scenes never fire, so any thickness at all here came from the spill.
 		var painted: int = game._floor.grid.painted_cell_count()
@@ -139,15 +139,93 @@ func _run() -> void:
 	_check(tutorial != null, "tutorial_world.tscn built no tutorial")
 	if tutorial != null:
 		await _wait(180)
-		_check(tutorial.stage == MayoTutorial.Stage.GET_SAUCE, "main did not ask for sauce")
-		_check(tutorial.marker_position() != Vector3.INF, "starting stall has no marker")
+		_check(tutorial.stage == MayoTutorial.Stage.WALK, "the tutorial did not start by itself")
+		_check(tutorial.marker_position() != Vector3.INF, "the doctor has no marker")
+		_check(world.has_node("TutorialCourse"), "tutorial has no training yard")
 		_check(world.has_node("TutorialSauceStation"), "tutorial has no starting station")
 		_check(world.enemy_count() == 0, "enemies appeared before sauce pickup")
-		_check(not tutorial.has_bottle(1), "main started with a bottle")
+		_check(not tutorial.has_bottle(1), "the tutorial started with a bottle")
 	world.free()
 	await process_frame
 
+	await _check_app_route()
 	_finish()
+
+
+## The way in and out, through the shipped `app.tscn`. The lessons themselves are
+## `probe_tutorial.gd`'s business, so this one is moved straight to the last yard.
+func _check_app_route() -> void:
+	var save := "user://probe_tutorial_route_%d.cfg" % Time.get_ticks_usec()
+	var app = load("res://app.tscn").instantiate()
+	app.save_path_override = save
+	root.add_child(app)
+	await _wait(2)
+
+	var world = await _open_from_title(app)
+	if world != null:
+		await _press(KEY_ESCAPE)
+		_check(paused, "Esc did not pause the tutorial")
+		await _press(KEY_ESCAPE)
+		_check(not paused, "a second Esc did not resume the tutorial")
+		app._open_pause()
+		_button(app._pause_layer, "타이틀로").pressed.emit()
+		await _wait(2)
+		_check(app.flow == SauceApp.Flow.TITLE, "the pause menu did not leave the tutorial")
+		_check(not _graduated(save), "leaving early was saved as graduating")
+
+	world = await _open_from_title(app)
+	if world != null:
+		var tutorial: MayoTutorial = world.tutorial()
+		tutorial._enter(MayoTutorial.Stage.OUTRO)
+		world._player.global_position = Vector3(TutorialCourse.EXIT_DOOR.x, 1.28, TutorialCourse.FINISH_Z - 0.5)
+		await _wait(90)
+		_check(tutorial.certificate_open, "the exit door gave no certificate")
+		_check(app.flow == SauceApp.Flow.TUTORIAL and not _graduated(save),
+			"the tutorial ended before its certificate was read")
+		await _press(KEY_SPACE)
+		await _wait(2)
+		_check(app.flow == SauceApp.Flow.TITLE, "closing the certificate did not return to the title")
+		_check(_graduated(save), "graduating was not saved")
+		_check(_button(app, "튜토리얼") != null, "the title cannot replay the tutorial")
+	app.free()
+	DirAccess.remove_absolute(save)
+	await process_frame
+
+
+func _open_from_title(app: Node) -> Node:
+	var start := _button(app, "튜토리얼")
+	_check(start != null, "the title has no tutorial button")
+	if start == null:
+		return null
+	start.pressed.emit()
+	await _wait(60)
+	var world: Node = app.current_space
+	_check(app.flow == SauceApp.Flow.TUTORIAL and world != null and world.tutorial() != null,
+		"the title's button did not open the tutorial")
+	return world
+
+
+func _button(node: Node, text: String) -> Button:
+	for child in node.find_children("*", "Button", true, false):
+		if (child as Button).text == text:
+			return child
+	return null
+
+
+func _press(code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		event.keycode = code
+		event.pressed = down
+		root.push_input(event)
+		await _wait(1)
+
+
+func _graduated(save: String) -> bool:
+	var store := SauceSaveStore.new(save)
+	store.load_data()
+	return store.tutorial_completed
 
 
 func _finish() -> void:

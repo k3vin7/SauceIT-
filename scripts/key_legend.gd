@@ -81,6 +81,8 @@ func _rows() -> Array:
 		for entry in [[1, "run"], [2, "jump"], [6, "interact"], [7, "interact"], [8, "wipe_screen"], [9, "shove"]]:
 			stage_rows[entry[0]][0] = settings.key_label(entry[1], stage_rows[entry[0]][0])
 		return stage_rows
+	if world.map_kind == world.MapKind.TUTORIAL_RECTANGLE:
+		rows[5][1] = "매대에서 소스통 들기 · 채우기"
 	if world._local != null:
 		rows[7][2] = world.character_name_for(world._local)
 	rows.append(["E", "파츠 선택대에서 노즐 교체", ""])

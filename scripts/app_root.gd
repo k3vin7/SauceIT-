@@ -260,6 +260,7 @@ func _show_tutorial() -> void:
 	world.tutorial_completed.connect(_on_tutorial_completed)
 	world.menu_requested.connect(_open_pause)
 	space_root.add_child(world)
+	save_store.game_options.apply_world(world)
 	current_space = world
 
 

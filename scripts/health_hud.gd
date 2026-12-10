@@ -518,12 +518,17 @@ func _draw_player() -> void:
 
 func _bottle_status() -> String:
 	var shooter = world._local
-	if world.map_kind != world.MapKind.TOMATINA or not world._input_enabled \
+	if not world.map_kind in [world.MapKind.TOMATINA, world.MapKind.TUTORIAL_RECTANGLE] \
+			or not world._input_enabled or not world.has_sauce_bottle(shooter.peer_id) \
 			or shooter.player.is_incapacitated() or world.selected_item_slot(shooter.peer_id) != 0 \
 			or world._hose_slot_of(shooter.peer_id) >= 0 or world._refuge_shop_room >= 0:
 		return ""
+	const CLOGGED := "노즐 막힘 · 우클릭을 누른 채 마우스 흔들기"
 	if shooter.nozzle == world.Nozzle.CAUGHT:
-		return "노즐 막힘 · 우클릭을 누른 채 마우스 흔들기"
+		return CLOGGED
+	if world._tutorial != null and world._tutorial.clogs():
+		# 흔들기 수업: 흔들 때까지 막혀 있으므로 쏘지 않는 동안에도 알려 준다.
+		return "" if shooter.bottle_boosting or shooter.bottle_charge >= world.BOTTLE_UNCLOG_SHARE else CLOGGED
 	var part: int = shooter.sauce_part
 	if Parts.PROJECTILES.has(part):
 		if shooter.sauce < Parts.PROJECTILES[part].cost and shooter.part_shots_left == 0:

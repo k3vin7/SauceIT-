@@ -1,0 +1,25 @@
+[gd_resource type="Environment" load_steps=4 format=3]
+
+[ext_resource type="Shader" path="res://assets/cartoon/festival_sky.gdshader" id="1_sky"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+resource_name = "Tutorial Late Afternoon Sky"
+shader = ExtResource("1_sky")
+shader_parameter/horizon_color = Color(1, 0.82, 0.64, 1)
+shader_parameter/zenith_color = Color(0.36, 0.53, 0.78, 1)
+shader_parameter/cloud_lit = Color(1, 0.93, 0.83, 1)
+shader_parameter/cloud_shade = Color(0.86, 0.72, 0.76, 1)
+shader_parameter/sun_color = Color(1, 0.84, 0.56, 1)
+
+[sub_resource type="Sky" id="Sky_tutorial"]
+sky_material = SubResource("ShaderMaterial_sky")
+
+[resource]
+resource_name = "Tutorial Late Afternoon"
+background_mode = 2
+sky = SubResource("Sky_tutorial")
+ambient_light_source = 2
+ambient_light_color = Color(0.86, 0.84, 0.94, 1)
+ambient_light_sky_contribution = 0.0
+ambient_light_energy = 0.66
+reflected_light_source = 1

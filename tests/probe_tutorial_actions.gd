@@ -1,127 +1,325 @@
 extends "res://tests/probe_tutorial.gd"
 
-# Small deterministic action fixtures, followed by a real-projectile playthrough.
-# The fixtures isolate timing/queue behavior; the playthrough exercises the floor
-# pollution which direct damage in the staging probe deliberately does not make.
-var _combat_spill_checked := false
+## 시킨 대로 하지 않는 사람도 막히지 않는지 본다: 가만히 서 있기, 쓰러지기, 통 비우기, 다른 소스
+## 들기, 허수아비 대신 둘레부터 잡기, 흔들지 않기, 도망치지 않고 싸우기.
+## 앞 수업은 건너뛰고(`skip_to`) 그 수업만 실제 입력으로 한다.
 
-func step() -> void:
-	await super.step()
-	if world != null and _real_sauce_first_fight and not _combat_spill_checked and tutorial.slipped.has(1):
-		_combat_spill_checked = true
-		check(tutorial.current_line_id() == MayoTutorial.SAY_WALK,
-			"real combat-spill fall did not show walking advice")
 
-func action_fixture() -> void:
-	await fresh()
-	world.set_physics_process(false)
-	world._player.set_physics_process(false)
-	tutorial.advance(1.0)
-	var station: Dictionary = world.refill_stations()[tutorial.station_index()]
-	world._player.global_position = station.position + station.facing * 1.5
-	world._player.global_position.y = 1.28
-	check(world.refill_for(1, 0), "fixture pickup failed")
-	tutorial.advance(0.01)
-	check(tutorial.stage == MayoTutorial.Stage.FIRST_FIGHT, "pickup waited for dialogue")
-	for index in tutorial.fight_enemies:
-		var enemy: MayoEnemy = world.enemy_at(index)
-		while enemy.is_alive():
-			enemy.take_sauce_hit(world._player.global_position)
-	world._player.global_position = Vector3(0, 1.28, -4)
-	world.debug_aim_at(Vector3(0, 1.28, -50))
-	tutorial.advance(0.01)
-	tutorial.advance(0.5)
-	tutorial.advance(1.0)
-	tutorial.advance(1.0)
+## 앞 수업을 마친 것으로 치고 그 단계의 마당 어귀에 세운다.
+func skip_to(stage: int) -> void:
+	await fresh(false)
+	await wait(5)
+	if stage > S.GET_SAUCE:
+		tutorial.acquired.assign([1])
+		world._local.sauce = 1.0
+	if stage == S.FIRST_SHOT:
+		tutorial._add_target(Course.TARGET_MAYO)
+	if stage == S.RUN:
+		tutorial.monster_index = world.tutorial_spawn_enemy(MayoTutorial.KIND_STALE_BURGER, Vector3(2.0, 0.0, -88.0))
+	seen_stages.clear()
+	seen_lines.clear()
+	world._player.global_position = Course.checkpoint(MayoTutorial.PLAN[stage][2], 1)
+	if stage == S.RUN:
+		world._player.global_position = Vector3(0.0, 1.28, -98.0)
+	world._player.velocity = Vector3.ZERO
+	tutorial._enter(stage)
 	await step()
-	check(tutorial.stage == MayoTutorial.Stage.MONSTER_ARRIVES, "missing look lesson")
-	for tick in 20:
-		tutorial.advance(0.5)
-	check(tutorial.stage == MayoTutorial.Stage.MONSTER_ARRIVES, "waiting completed an action")
 
-func action_cases() -> void:
-	await action_fixture()
-	world.debug_aim_at(world.enemy_at(tutorial.monster_index).global_position)
-	tutorial.advance(0.01)
-	check(tutorial.stage == MayoTutorial.Stage.RUN, "looking did not immediately advance")
-	check(tutorial.current_line_id() == MayoTutorial.SAY_BEHIND_YOU,
-		"looking cut off the look warning")
-	# Move outside the authored spill; a fall caused by combat sauce must still
-	# teach walking and replace every on-screen sprint instruction.
-	world._player.global_position = Vector3(0.0, 1.28, 24.0)
-	check(not TutorialCourse.in_spill(world._player.global_position), "slip fixture is in authored spill")
-	world._player.state = MayoPlayer.State.DOWN
-	tutorial.note_slip(1)
-	check(tutorial.slipped.has(1), "combat-spill fall was ignored")
-	check(tutorial.current_line_id() == MayoTutorial.SAY_WALK, "fall did not interrupt with walk advice")
-	check("Shift를 놓고" in tutorial.objective_text(), "objective still orders sprinting")
-	check("걷기" in tutorial.marker_label(), "marker still orders sprinting")
-	world._player.state = MayoPlayer.State.NORMAL
-	# Simulate another peer still displaying the old refill caption. It must
-	# never unlock gameplay locally; only the authority's state does that.
-	tutorial._refill_open = false
-	tutorial._say_now(MayoTutorial.SAY_GO_REFILL, MayoTutorial.TAG_REFILL)
-	check(not tutorial.refill_is_open(), "a caption unlocked refill")
-	tutorial._enter(MayoTutorial.Stage.TRAPPED)
-	check(tutorial.refill_is_open(), "refill waits for narration")
-	var trap_line := tutorial.current_line_id()
-	var station: Dictionary = world.refill_stations()[tutorial.station_index()]
-	world._player.global_position = station.position + station.facing * 1.5
-	world._player.global_position.y = 1.28
-	check(world.refill_for(1, 0), "refill during trap dialogue failed")
-	check(tutorial.supplied.has(1), "early refill was not counted")
-	tutorial.advance(0.01)
-	tutorial.advance(0.01)
-	check(tutorial.stage == MayoTutorial.Stage.COOP_FIGHT, "refill waited for dialogue to end")
-	check(tutorial.current_line_id() == trap_line, "banter was unnecessarily cut")
-	world._local.firing = true
-	for tick in 30:
-		tutorial.advance(0.5)
-		check(tutorial.current_line_id() != MayoTutorial.SAY_GO_REFILL, "completed refill instruction played late")
-		check(tutorial.current_line_id() != MayoTutorial.SAY_FINISH, "shoot instruction played while firing")
-	world.free()
-	world = null
 
-	await action_fixture()
-	# Starting the escape without turning is also valid, including at a walk.
-	world.debug_set_input(Vector2(0, -1), false, false)
-	world._read_local_input()
-	world._player.frame_movement = Vector3(0, 0, -0.1)
-	tutorial.advance(0.01)
-	check(tutorial.stage == MayoTutorial.Stage.RUN, "escape forced a look-back")
-	check(tutorial.current_line_id() == MayoTutorial.SAY_BEHIND_YOU,
-		"moving cut off the look warning")
-	var look_left := tutorial._line_left
-	for tick in int(floor(look_left / 0.1)):
-		tutorial.advance(0.1)
-		check(tutorial.current_line_id() == MayoTutorial.SAY_BEHIND_YOU,
-			"look warning disappeared before its display time")
-	for tick in 10:
-		if tutorial.current_line_id() == MayoTutorial.SAY_RUN:
-			break
-		tutorial.advance(0.1)
-	check(tutorial.current_line_id() == MayoTutorial.SAY_RUN, "run warning never followed look warning")
-	# Starting to sprint must not hide this caption on the following frame.
-	world.debug_set_input(Vector2(0, -1), true, false)
-	world._read_local_input()
-	for tick in 30:
-		tutorial.advance(0.1)
-		check(tutorial.current_line_id() == MayoTutorial.SAY_RUN,
-			"running cut off the run warning before its display time")
-	for tick in 10:
-		tutorial.advance(0.1)
-	check(tutorial.current_line_id() != MayoTutorial.SAY_RUN, "run warning did not expire naturally")
-	world.free()
-	world = null
+func leave(label: String) -> void:
+	print("  ok: " if failures.is_empty() else "  --: ", label)
+	await close()
+
+
+func said(line: int) -> bool:
+	return seen_lines.has(line)
+
 
 func _run() -> void:
-	await action_cases()
-	_real_sauce_first_fight = true
-	await scenario(true)
-	# Whether the live shot happens to leave a deep patch in the route is balance
-	# dependent; the deterministic fixture above covers the notification itself.
-	for failure in failures:
-		push_error(failure)
-	if failures.is_empty():
-		print("MAYO_TUTORIAL_ACTIONS_OK")
-	quit(0 if failures.is_empty() else 1)
+	await walk_the_hurdles()
+	await fire_without_a_bottle()
+	await empty_the_bottle()
+	await die_to_the_toasts()
+	await keep_the_mayo()
+	await burn_the_ring_first()
+	await refuse_to_shake()
+	await stand_still_at_the_burger()
+	await fight_the_burger_early()
+	await drop_the_burger_in_the_gap()
+	await leave_the_burger_stuck()
+	await die_in_the_exam()
+	await try_the_parts()
+	finish("MAYO_TUTORIAL_ACTIONS_OK")
+
+
+## 상자는 걸어서도 넘을 수 있지만, 달리기를 보여 줄 때까지 1교시가 끝나지 않는다.
+func walk_the_hurdles() -> void:
+	await skip_to(S.RUN_JUMP)
+	await walk(Vector3(2.2, 0.0, 45.0))
+	for frame in 900:
+		var z: float = world._player.global_position.z
+		if z < Course.HURDLE_CLEARED_Z - 0.4:
+			break
+		var jump := Course.HURDLE_Z.any(func(line: float) -> bool: return z - line < 1.9 and z - line > 0.9)
+		world.debug_aim_at(Vector3(2.2, world._player.global_position.y, 30.0))
+		world.debug_set_input(Vector2(0, -1), false, false, jump)
+		await step()
+	stop()
+	await wait(60)
+	check(tutorial.stage == S.RUN_JUMP and tutorial.progress == 1, "walking over the crates finished the running lesson")
+	check(said(MayoTutorial.Say.RUN_TOO), "nobody asked for a run")
+	check("달려" in tutorial.objective_text(), "the card does not ask for a run")
+	check(tutorial.marker_position() == Vector3.INF, "the crates are still marked after clearing them")
+	await walk(Vector3(-4.0, 0.0, 35.4), true)
+	await walk(Vector3(4.0, 0.0, 35.4), true)
+	check(await until(func() -> bool: return reached(S.GET_SAUCE), 60), "running afterwards did not finish the lesson")
+	await leave("walk the hurdles")
+
+
+func fire_without_a_bottle() -> void:
+	await skip_to(S.GET_SAUCE)
+	world.debug_set_input(Vector2.ZERO, false, true)
+	for frame in 60:
+		await step()
+		check(world._local.points.is_empty(), "sauce came out before a bottle was taken")
+	stop()
+	check(tutorial.stage == S.GET_SAUCE, "the lesson moved on without a bottle")
+	await play(S.GET_SAUCE)
+	check(reached(S.FIRST_SHOT), "cannot take the bottle after firing empty-handed")
+	await leave("fire without a bottle")
+
+
+## 싸우다 통을 비우면 매대를 짚어 주고, 거기서 다시 채울 수 있다.
+func empty_the_bottle() -> void:
+	await skip_to(S.FIRST_SHOT)
+	check(tutorial.marker_label() == "허수아비", "the scarecrow is not marked")
+	world.debug_aim_at(Vector3(9.0, 1.0, 30.0))
+	world.debug_set_input(Vector2.ZERO, false, true)
+	check(await until(func() -> bool: return said(MayoTutorial.Say.EMPTY), 1500), "nobody mentioned the empty bottle")
+	stop()
+	check(tutorial._local_station() == 0 and tutorial.marker_label() == "소스 채우기", "the stall is not marked for an empty bottle")
+	await take_bottle(0)
+	check(world._local.sauce > 0.97 and tutorial.marker_label() == "허수아비", "the bottle was not filled up")
+	check(await play(S.FIRST_SHOT), "cannot go on after emptying the bottle")
+	await leave("empty the bottle")
+
+
+func die_to_the_toasts() -> void:
+	await skip_to(S.FIRST_FIGHT)
+	world._player.health = 12.0
+	await walk(Vector3(3.0, 0.0, 17.0))
+	check(await until(func() -> bool: return world._player.state == MayoPlayer.State.DEAD, 1800), "toasts never hurt a player who stands still")
+	check(await until(func() -> bool: return world._player.state == MayoPlayer.State.NORMAL, 1200), "the player never got up again")
+	await wait(20)
+	check(tutorial.fall_count == 1, "the fall was counted %d times" % tutorial.fall_count)
+	check(said(MayoTutorial.Say.FELL), "getting up earned no remark")
+	check(Course.yard_at(world._player.global_position) == Course.Yard.MAYO, "respawned outside the yard: %.1v" % world._player.global_position)
+	check(world._local.sauce > 0.97 and tutorial.has_bottle(1), "respawned without a full bottle")
+	check(tutorial.stage == S.FIRST_FIGHT, "dying moved the lesson on")
+	check(await play(S.FIRST_FIGHT), "cannot finish the fight after a respawn")
+	await leave("die to the toasts")
+
+
+## 머스타드를 들었다가 마요네즈로 되돌아가 싸우면, 머스타드를 쓸 때까지 한 놈씩 더 나온다.
+func keep_the_mayo() -> void:
+	await skip_to(S.GET_MUSTARD)
+	check(await play(S.GET_MUSTARD), "cannot take the mustard")
+	world._local.sauce_kind = ContaminationGrid.KIND_MAYO
+	await step()
+	check(tutorial._local_station() == 1 and "머스타드 매대" in tutorial.objective_text(), "the card does not send the player back for the mustard")
+	for frame in 5400:
+		if said(MayoTutorial.Say.MUSTARD_AGAIN) and tutorial._wave >= 3:
+			break
+		world._local.sauce = maxf(world._local.sauce, 0.4)
+		world._player.heal_to_full()
+		fight_tick(nearest_enemy())
+		await step()
+	stop()
+	check(tutorial.stage == S.MUSTARD, "the mustard lesson passed without any mustard")
+	check(said(MayoTutorial.Say.MUSTARD_AGAIN), "nobody asked for the mustard")
+	await take_bottle(1)
+	check(await play(S.MUSTARD), "cannot finish the lesson with the mustard in hand")
+	await leave("keep the mayo")
+
+
+func burn_the_ring_first() -> void:
+	await skip_to(S.GET_KETCHUP)
+	check(await play(S.GET_KETCHUP), "cannot take the ketchup")
+	await until(func() -> bool: return tutorial._ring_left <= 0, 300)
+	await wait(60)
+	check(tutorial.fight_enemies.size() == Course.RING_DEGREES.size(), "the ring has %d toasts" % tutorial.fight_enemies.size())
+	# 탄 토스트만 골라 잡는다. 케찹이 쌓여 터지지 않게 한 놈을 짧게 쏜다.
+	for index in tutorial.fight_enemies.duplicate():
+		var toast: MayoEnemy = world.enemy_at(index)
+		for attempt in 20:
+			if not toast.is_alive() or said(MayoTutorial.Say.KETCHUP_AGAIN):
+				break
+			var inward := (toast.global_position - Course.TARGET_KETCHUP) * Vector3(1, 0, 1)
+			await walk(Course.TARGET_KETCHUP + inward.normalized() * 5.2, false, 0.6, 400)
+			world.debug_aim_at(toast.global_position)
+			world.debug_set_input(Vector2.ZERO, false, true)
+			await wait(14)
+			stop()
+			await wait(20)
+	if tutorial.stage == S.KETCHUP and tutorial._burst_clock < 0.0:
+		check(await until(func() -> bool: return said(MayoTutorial.Say.KETCHUP_AGAIN), 300), "clearing the ring one by one was ignored")
+		check(await until(func() -> bool: return tutorial._alive_in_fight() == Course.RING_DEGREES.size(), 300), "the ring was not set up again")
+	else:
+		check(false, "the ring could not be cleared without setting off the scarecrow")
+	check(await play(S.KETCHUP), "cannot finish the ketchup lesson on the second ring")
+	await leave("burn the ring first")
+
+
+func refuse_to_shake() -> void:
+	await skip_to(S.SHAKE)
+	check(await travel(Vector3(-6.9, 0.0, Course.WINDOW_Z)), "cannot reach the window")
+	check(world._local.sauce <= MayoTutorial.LOW_BOTTLE, "the bottle was not emptied for the lesson")
+	world.debug_aim_at(Course.TARGET_WINDOW + Vector3.UP * 1.2)
+	world.debug_set_input(Vector2.ZERO, false, true)
+	await wait(240)
+	stop()
+	check(tutorial.progress == 0, "sauce came out of the clogged nozzle")
+	check(said(MayoTutorial.Say.SHAKE_HOW), "the clog was not explained")
+	# 살짝만 흔들면 뚫리지 않고, 더 세게 흔들라고 한다.
+	await wait(330)
+	world.debug_input_shake = 1.0
+	await wait(9)
+	world.debug_input_shake = 0.0
+	world.debug_set_input(Vector2.ZERO, false, true)
+	await wait(60)
+	stop()
+	check(tutorial.progress == 0 and tutorial.stage == S.SHAKE, "a half-hearted shake passed")
+	check(said(MayoTutorial.Say.SHAKE_HARDER), "a half-hearted shake earned no remark")
+	# 매대로 돌아가 채워 와도 이 수업을 건너뛰지 못한다.
+	world._local.sauce = 1.0
+	await wait(3)
+	check(world._local.sauce <= MayoTutorial.LOW_BOTTLE, "a refill bypasses the lesson")
+	# 다 써 버리면 다시 조금 채워 준다.
+	world._local.sauce = 0.04
+	check(await until(func() -> bool: return world._local.sauce >= MayoTutorial.LOW_BOTTLE - 0.01, 120), "an empty bottle was left empty")
+	world.debug_aim_at(Course.TARGET_WINDOW + Vector3.UP * 1.2)
+	world.debug_input_shake = 1.0
+	await wait(70)
+	world.debug_input_shake = 0.0
+	world.debug_set_input(Vector2.ZERO, false, true)
+	await wait(70)
+	stop()
+	check(reached(S.REFILL), "a proper shake did not finish the lesson")
+	await leave("refuse to shake")
+
+
+## 설명을 읽느라 서 있어도 햄버거가 나오고, 맞아 쓰러지면 앞쪽에서 다시 서서 달아날 수 있다.
+func stand_still_at_the_burger() -> void:
+	await skip_to(S.MONSTER_ARRIVES)
+	check(await until(func() -> bool: return reached(S.RUN), 300), "looking away kept the burger waiting")
+	var out := func() -> bool: return tutorial._monster().global_position.x < Course.CONTAINER_AT.x - 3.6
+	check(await until(out, 600), "the burger is stuck in the container at %.1v" % tutorial._monster().global_position)
+	world._player.health = 20.0
+	check(await until(func() -> bool: return world._player.state == MayoPlayer.State.DEAD, 1800), "the burger never reached a player who stands still")
+	check(await until(func() -> bool: return world._player.state == MayoPlayer.State.NORMAL, 1200), "no respawn during the chase")
+	await step()
+	check(flat(tutorial._monster().global_position) > 6.0, "respawned into the burger's arms")
+	check(await play(S.RUN), "cannot escape after a respawn")
+	check(tutorial.monster_trapped and tutorial.impacts_heard == 1, "the burger did not wedge in the gap")
+	var health: float = world._player.health
+	await walk(Vector3(0.0, 0.0, Course.BLOCK_BACK - 1.0), false, 0.4)
+	await wait(90)
+	check(world._player.health == health, "the wedged burger hurts")
+	await leave("stand still at the burger")
+
+
+func fight_the_burger_early() -> void:
+	await skip_to(S.MONSTER_ARRIVES)
+	await until(func() -> bool: return reached(S.RUN), 300)
+	for frame in 3600:
+		if reached(S.OUTRO):
+			break
+		world._player.heal_to_full()
+		world._local.sauce = maxf(world._local.sauce, 0.5)
+		var monster := tutorial._monster()
+		var gap := flat(monster.global_position) - monster.radius
+		world.debug_aim_at(monster.global_position + Vector3.UP * 0.08 * gap)
+		world.debug_set_input(Vector2(0, 1) if gap < 3.0 and world._player.global_position.z > -97.0 else Vector2.ZERO, false, gap < 5.4)
+		await step()
+	stop()
+	check(reached(S.OUTRO), "the burger cannot be beaten before the gap")
+	check(not tutorial.barricade_broken, "the crates broke without the burger")
+	check(said(MayoTutorial.Say.FOUGHT_EARLY), "beating it early earned no remark")
+	check(await play(S.OUTRO), "cannot walk out through the gap")
+	await leave("fight the burger early")
+
+
+## 틈 바로 앞에서 쓰러진 햄버거가 나가는 길을 막으면 안 된다.
+func drop_the_burger_in_the_gap() -> void:
+	await skip_to(S.RUN)
+	var monster := tutorial._monster()
+	monster.global_position = Vector3(0.0, monster.global_position.y, Course.BLOCK_FRONT + monster.radius)
+	world._player.global_position = Vector3(0.0, 1.28, -90.0)
+	monster.take_sauce_hit(Vector3.INF, 99999.0)
+	check(await until(func() -> bool: return reached(S.OUTRO), 60), "a dead burger did not end the chase")
+	await wait(150)
+	check(await play(S.OUTRO), "the corpse blocks the gap")
+	await leave("drop the burger in the gap")
+
+
+## 쏘지 않고 보기만 해도 시간이 되면 부수고 나온다.
+func leave_the_burger_stuck() -> void:
+	await skip_to(S.RUN)
+	check(await play(S.RUN), "cannot get through the gap")
+	await walk(Vector3(-2.0, 0.0, -118.0), true)
+	check(await until(func() -> bool: return reached(S.FINAL_FIGHT), 1500), "the burger stayed wedged for good")
+	check(tutorial.barricade_broken and world._tutorial_course.barricade_is_broken(), "the crates are still standing")
+	check(tutorial.marker_position() == Vector3.INF, "the exam points at the burger before anybody could lose it")
+	check(await until(func() -> bool: return tutorial._monster().global_position.z < Course.BLOCK_BACK - 2.0, 400),
+		"the burger is stuck in the broken crates at %.1v" % tutorial._monster().global_position)
+	check(await until(func() -> bool: return not tutorial.fight_enemies.is_empty(), 900), "no toasts joined the exam")
+	# 부서진 자리로 되돌아가도 따라온다.
+	world._player.global_position = Vector3(-6.0, 1.28, -96.0)
+	world._player.heal_to_full()
+	check(await until(func() -> bool: return tutorial._monster().global_position.z > Course.BLOCK_FRONT + 1.0, 1200),
+		"the burger cannot come back through the breach: %.1v" % tutorial._monster().global_position)
+	check(await until(func() -> bool: return tutorial.marker_position().distance_to(tutorial._monster().global_position) < 3.0, 1200),
+		"a long exam never points at the burger")
+	await leave("leave the burger stuck")
+
+
+func die_in_the_exam() -> void:
+	await skip_to(S.RUN)
+	await play(S.RUN)
+	await play(S.TRAPPED)
+	world._player.health = 15.0
+	check(await until(func() -> bool: return world._player.state == MayoPlayer.State.DEAD, 1800), "the freed burger never reached the player")
+	check(await until(func() -> bool: return world._player.state == MayoPlayer.State.NORMAL, 1200), "no respawn in the exam")
+	await step()
+	check(Course.yard_at(world._player.global_position) == Course.Yard.EXAM, "respawned outside the exam yard: %.1v" % world._player.global_position)
+	check(await play(S.FINAL_FIGHT), "cannot finish the exam after a respawn")
+	await leave("die in the exam")
+
+
+## 졸업 마당의 부품은 [E]로 끼우고, 그 부품으로 허수아비를 쏴 볼 수 있다.
+func try_the_parts() -> void:
+	await skip_to(S.OUTRO)
+	var rack: Node3D = world._sauce_part_racks[0]
+	for part in [world.SauceParts.Part.FAN, world.SauceParts.Part.CANNON, world.SauceParts.Part.STANDARD]:
+		var at: Vector3 = rack.get_child(part).global_position
+		check(await walk(Vector3(at.x, 0.0, at.z + 1.5), false, 0.25), "cannot reach part %d" % part)
+		world.debug_aim_at(at)
+		await wait(3)
+		await press("interact")
+		check(world._local.sauce_part == part, "[E] did not fit part %d" % part)
+		var target := tutorial._target_enemy()
+		world.debug_aim_at(target.global_position + Vector3.UP * 0.6)
+		world.debug_set_input(Vector2.ZERO, false, true)
+		await until(func() -> bool: return target.health < target.max_health, 180)
+		stop()
+		check(target.health < target.max_health, "part %d cannot reach the scarecrow behind the table" % part)
+		await wait(100)
+	# 수료증은 가만히 두어도 닫힌다.
+	await walk(Vector3(Course.EXIT_DOOR.x, 0.0, Course.FINISH_Z - 0.6), false, 0.4, 900,
+		func() -> bool: return tutorial.certificate_open)
+	check(await until(func() -> bool: return tutorial.certificate_open, 60), "no certificate at the exit door")
+	check(not tutorial.allows_firing(1), "the bottle still fires behind the certificate")
+	await wait(2)
+	check(world._tutorial_hud._certificate.size == root.get_visible_rect().size, "the certificate does not dim the screen behind it")
+	check(await until(func() -> bool: return tutorial.is_complete(), 1500), "the certificate never closes by itself")
+	await leave("try the parts")

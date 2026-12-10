@@ -57,17 +57,10 @@ func _run() -> void:
 		"tutorial scene did not select the rectangle map")
 	_check(tutorial.tutorial() != null, "tutorial scene did not build progression")
 	_check(tutorial.has_node("TutorialCourse"), "tutorial course was not built")
-	var course: Node = tutorial.get_node_or_null("TutorialCourse")
-	for marker in ["PlayerStart", "SaucePickup", "FirstFight", "EscapeGap",
-			"EscapeTarget", "Refill", "FinalFight"]:
-		_check(course != null and course.has_node(marker), "missing tutorial marker %s" % marker)
-	_check(tutorial.refill_stations().size() == 2, "tutorial does not have pickup and refill stations")
-	_check(tutorial.spawn_position_for(0).z > TutorialCourse.CENTRE_Z,
-		"tutorial spawn is not before the escape obstacle")
-	_check(TutorialCourse.can_stand(Vector3(0.0, 0.0, TutorialCourse.CENTRE_Z)),
-		"player gap is not walkable")
-	_check(not TutorialCourse.can_stand(Vector3(5.0, 0.0, TutorialCourse.CENTRE_Z)),
-		"escape barrier is not configured as blocked")
+	_check(tutorial.refill_stations().size() == TutorialCourse.STATIONS.size(),
+		"tutorial does not have its sauce stations")
+	_check(TutorialCourse.yard_at(tutorial.spawn_position_for(0)) == TutorialCourse.Yard.WARMUP,
+		"tutorial does not spawn in its first yard")
 	tutorial.free()
 	await process_frame
 

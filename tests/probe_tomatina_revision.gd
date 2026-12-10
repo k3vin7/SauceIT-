@@ -110,7 +110,7 @@ func run() -> void:
 	var tutorial := MayoTutorial.new()
 	tutorial.world = scene
 	tutorial.stage = MayoTutorial.Stage.GET_SAUCE
-	check(tutorial.objective_text().contains("소스통 받기") and not tutorial.objective_text().contains("1 마요네즈"), "tutorial still teaches obsolete number keys")
+	check(tutorial.objective_text().contains("소스통 들기") and not tutorial.objective_text().contains("1 마요네즈"), "tutorial still teaches obsolete number keys")
 	tutorial.free()
 	column.queue_free()
 	legacy.queue_free()

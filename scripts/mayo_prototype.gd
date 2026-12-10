@@ -41,11 +41,11 @@ const SAUCE_TUBE_SCENE: PackedScene = preload(
 	"res://assets/props/Production_SauceTube_S1/Production_SauceTube_S1.glb")
 const StallRoofScript := preload("res://scripts/stall_roof.gd")
 const TutorialScript := preload("res://scripts/tutorial.gd")
-const TutorialWreckScript := preload("res://scripts/tutorial_wreck.gd")
 const TutorialCourseScript := preload("res://scripts/tutorial_course.gd")
 const TutorialHudScript := preload("res://scripts/tutorial_hud.gd")
 const FESTIVAL_ENVIRONMENT := preload("res://assets/cartoon/festival_environment.tres")
 const TOMATINA_ENVIRONMENT := preload("res://assets/cartoon/tomatina_environment.tres")
+const TUTORIAL_ENVIRONMENT := preload("res://assets/cartoon/tutorial_environment.tres")
 const FESTIVAL_PROP_SHADER := preload("res://assets/cartoon/festival_prop_toon.tres")
 const HOSE_SHADER := preload("res://assets/cartoon/hose_stream.gdshader")
 const HOSE_IMPACT_FOAM_SHADER := preload("res://assets/cartoon/hose_impact_foam.gdshader")
@@ -1204,7 +1204,7 @@ var _charge_prop_nav_counts: Dictionary[Vector2i, int] = {}
 ## events and nothing else -- every beat it runs is a system that was already
 ## here. See `scripts/tutorial.gd`.
 var _tutorial_start_station := -1
-var _tutorial_wreck: Node3D
+var _tutorial_course: TutorialCourse
 var _tutorial: MayoTutorial
 var _tutorial_hud: MayoTutorialHud
 ## Every enemy the tutorial has asked for, in the order it asked, as
@@ -2628,6 +2628,11 @@ func _decide_nozzle(shooter: Shooter, delta: float, firing: bool) -> void:
 		shooter.catches_in_a_row = 0
 		return
 
+	# 튜토리얼의 흔들기 수업: 흔들 때까지 막혀 있다.
+	if _tutorial != null and _tutorial.clogs():
+		shooter.nozzle = Nozzle.CAUGHT
+		return
+
 	if stage == SauceStage.EMPTY:
 		shooter.nozzle = Nozzle.AIR
 		return
@@ -3510,6 +3515,8 @@ func _build_world() -> void:
 			_floor.terrain_height = TomatinaMap.ground_height
 			_floor.terrain_regions = TomatinaMap.STREET_PROFILE.relief_bounds()
 		TomatinaVillageArt.configure_pavement(_floor)
+	elif map_kind == MapKind.TUTORIAL_RECTANGLE:
+		_floor.clean_color = TutorialCourseScript.FLOOR_COLOR
 	add_child(_floor)
 	if staged_loading:
 		await get_tree().process_frame
@@ -3520,9 +3527,6 @@ func _build_world() -> void:
 	# which also stops a level change from moving a test's target.
 	if map_kind == MapKind.TUTORIAL_RECTANGLE:
 		_build_tutorial_space()
-		for station in _refill_stations:
-			var at: Vector3 = station.position + station.facing * 2.5
-			_build_sauce_part_rack(Vector3(at.x, 1.12, at.z), false)
 	elif map_kind == MapKind.TOMATINA:
 		await _build_tomatina()
 	elif map_kind == MapKind.TEXAS_FAIR:
@@ -3639,7 +3643,9 @@ func spawn_position_for(slot: int) -> Vector3:
 	# inside anyone else -- the capsules are 1.28 m across -- and clear of the
 	# three walls, which a spawn inside leaves the player stuck.
 	if map_kind == MapKind.TUTORIAL_RECTANGLE:
-		return TutorialCourseScript.spawn_position(slot)
+		# 쓰러진 사람은 지금 수업의 마당 어귀에서 다시 선다.
+		return TutorialCourseScript.spawn_position(slot) if _tutorial == null \
+			else _tutorial.respawn_position(slot)
 	if map_kind == MapKind.TOMATINA:
 		return TomatinaMap.spawn_position(slot)
 	if map_kind == MapKind.TEXAS_FAIR:
@@ -4513,7 +4519,8 @@ func _build_range_props() -> void:
 		* PracticeRange.PART_SPACING * (SauceParts.CATALOG.size() - 1) * 0.5, true)
 
 
-func _build_sauce_part_rack(at: Vector3, faces_back_wall: bool) -> void:
+func _build_sauce_part_rack(at: Vector3, faces_back_wall: bool,
+		spacing := PracticeRange.PART_SPACING) -> void:
 	var rack := Node3D.new()
 	rack.name = "SaucePartRack%d" % _sauce_part_racks.size()
 	rack.position = at
@@ -4522,7 +4529,7 @@ func _build_sauce_part_rack(at: Vector3, faces_back_wall: bool) -> void:
 	for part in SauceParts.CATALOG.size():
 		var stand := Node3D.new()
 		stand.name = "RangePart%d" % part
-		stand.position.x = (float(part) - float(SauceParts.CATALOG.size() - 1) * 0.5) * PracticeRange.PART_SPACING
+		stand.position.x = (float(part) - float(SauceParts.CATALOG.size() - 1) * 0.5) * spacing
 		stand.rotation.y = PI if faces_back_wall else 0.0
 		rack.add_child(stand)
 		var tip := SauceParts.build_tip(part, stand, Vector3.ZERO)
@@ -4792,6 +4799,8 @@ func _build_environment() -> void:
 		environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	if map_kind == MapKind.TOMATINA or map_kind == MapKind.TEXAS_FAIR:
 		environment = TOMATINA_ENVIRONMENT
+	elif map_kind == MapKind.TUTORIAL_RECTANGLE:
+		environment = TUTORIAL_ENVIRONMENT
 	world_environment.environment = environment
 	add_child(world_environment)
 
@@ -4810,6 +4819,10 @@ func _build_environment() -> void:
 		sun.light_energy = 0.98
 		sun.directional_shadow_max_distance = 75.0
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	elif map_kind == MapKind.TUTORIAL_RECTANGLE:
+		sun.rotation_degrees = Vector3(-46.0, 34.0, 0.0)
+		sun.light_color = Color("ffe6c0")
+		sun.light_energy = 0.98
 	if map_kind == MapKind.TEXAS_FAIR:
 		sun.shadow_enabled = false
 		sun.directional_shadow_max_distance = 48.0
@@ -5562,50 +5575,14 @@ func _fill_narrow_slots(props: Array, charge_props := {}) -> void:
 var debug_slot_fills := 0
 
 
-## The standalone tutorial is deliberately a small authored rectangle. It uses
-## the same contaminable floor, player, bottle and enemies as the festival
-## stage, but none of StreetMap's roads, stalls or pixel coordinates.
+## 튜토리얼 무대: 소세지 박사의 야시장 훈련장(`scripts/tutorial_course.gd`). 벽과 매대는 다른
+## 스테이지와 같은 함수로 만들고, 파츠는 마지막 졸업 마당 한 곳에만 놓는다.
 func _build_tutorial_space() -> void:
-	var width: float = TutorialCourseScript.WIDTH
-	var length: float = TutorialCourseScript.LENGTH
-	var height: float = TutorialCourseScript.WALL_HEIGHT
-	var thick := 0.6
-	_create_wall("TutorialWallLeft", Vector3(-width * 0.5, height * 0.5, 0.0),
-		Vector3(thick, height, length), Color("46515b"))
-	_create_wall("TutorialWallRight", Vector3(width * 0.5, height * 0.5, 0.0),
-		Vector3(thick, height, length), Color("46515b"))
-	_create_wall("TutorialWallNorth", Vector3(0.0, height * 0.5, -length * 0.5),
-		Vector3(width, height, thick), Color("46515b"))
-	_create_wall("TutorialWallSouth", Vector3(0.0, height * 0.5, length * 0.5),
-		Vector3(width, height, thick), Color("46515b"))
-
-	var station_size := Vector3(3.2, 3.0, 1.2)
-	var start_box := {"position": TutorialCourseScript.START_STATION,
-		"size": station_size, "facing": Vector3.BACK}
-	_create_vending_machine("TutorialSauceStation", start_box)
 	_tutorial_start_station = _refill_stations.size()
-	_add_refill_station(start_box, 0)
-	var refill_box := {"position": TutorialCourseScript.REFILL_STATION,
-		"size": station_size, "facing": Vector3.BACK}
-	_create_vending_machine("TutorialRefillStation", refill_box)
-	_add_refill_station(refill_box, 0)
-
-	# Colour bands on the floor identify the lesson areas without extra UI.
-	for entry in [
-		[TutorialCourseScript.FIRST_FIGHT, Vector3(12.0, 0.04, 12.0), Color(0.55, 0.24, 0.20, 0.18)],
-		[Vector3(0.0, 0.02, TutorialCourseScript.CENTRE_Z), Vector3(8.0, 0.03, 15.0), Color(0.95, 0.83, 0.35, 0.14)],
-		[Vector3(0.0, 0.03, -25.0), Vector3(12.0, 0.04, 12.0), Color(0.23, 0.56, 0.38, 0.16)],
-	]:
-		var zone := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		mesh.size = entry[1]
-		zone.mesh = mesh
-		zone.position = entry[0]
-		var material := StandardMaterial3D.new()
-		material.albedo_color = entry[2]
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		zone.material_override = material
-		add_child(zone)
+	_tutorial_course = TutorialCourseScript.new()
+	add_child(_tutorial_course)
+	_tutorial_course.build(self)
+	_build_sauce_part_rack(TutorialCourseScript.PART_RACK, false, TutorialCourseScript.PART_RACK_SPACING)
 
 
 ## Builds the street from `StreetMap`: the walls that bound it, the stalls
@@ -5661,10 +5638,6 @@ func _build_street() -> void:
 			booth_variants.push_back(cycle_variant)
 	for box in stall_boxes:
 		var variant := booth_variants[index]
-		if tutorial_enabled and not MayoTutorial.disabled \
-				and TutorialWreck.replaces_stall(box):
-			index += 1
-			continue
 		_create_stall("Stall%02d" % index, box, variant, truck_stalls.has(index))
 		_add_refill_station(box)
 		index += 1
@@ -5674,13 +5647,6 @@ func _build_street() -> void:
 		_create_vending_machine("VendingMachine%02d" % index, box)
 		index += 1
 
-	if tutorial_enabled and not MayoTutorial.disabled:
-		var bay := StreetMap.stall_metre(StreetMap.STALL_FOOTPRINT_M)
-		var opening := {"position": Vector3(8.0, 2.8, -6.0),
-			"size": Vector3(bay, 5.6, bay), "facing": Vector3.BACK, "bays": 1}
-		_create_stall("TutorialSauceStall", opening, 1, false)
-		_tutorial_start_station = _refill_stations.size()
-		_add_refill_station(opening, 0)
 	_build_stage()
 	_build_tower()
 	_build_start_marker()
@@ -7019,8 +6985,6 @@ func _build_enemies() -> void:
 			_nav.configure_refuges(_refuge_doors)
 		if not _charge_props.is_empty():
 			_build_charge_prop_navigation()
-		if _tutorial_wreck != null and _tutorial_wreck.has_method("block_navigation"):
-			_tutorial_wreck.call("block_navigation", _nav)
 	else:
 		_nav = null
 	var toast_scene := load(MOLDY_TOAST_RUSHER_SCENE_PATH) as PackedScene
@@ -7192,15 +7156,16 @@ func _build_enemies() -> void:
 ## `MayoTutorial.disabled`, which is process-wide and is what the headless probes
 ## use because they have no scene file to override anything in.
 func _build_tutorial() -> void:
+	if map_kind != MapKind.TUTORIAL_RECTANGLE:
+		return
+	_tutorial_course.seed_floor(_floor)
 	if not tutorial_enabled or MayoTutorial.disabled:
+		_tutorial_course.open_everything()
 		return
 	show_key_legend = false
-	_tutorial_wreck = TutorialCourseScript.new() if map_kind == MapKind.TUTORIAL_RECTANGLE \
-		else TutorialWreckScript.new()
-	add_child(_tutorial_wreck)
-	_tutorial_wreck.call("seed_floor", _floor)
 	_tutorial = TutorialScript.new() as MayoTutorial
 	_tutorial.world = self
+	_tutorial.course = _tutorial_course
 	add_child(_tutorial)
 	_tutorial.choose_station(_refill_stations)
 	_local.sauce = 0.0
@@ -7296,7 +7261,11 @@ func tutorial_add_enemy(kind: int, at: Vector3) -> int:
 	var enemy := MayoEnemy.new()
 	enemy.authority = _is_authority()
 	add_child(enemy)
-	if kind == MayoTutorial.KIND_BRUISER:
+	if kind == MayoTutorial.KIND_SCARECROW:
+		enemy.name = "Tutorial%02d_Scarecrow" % _enemies.size()
+		enemy.build_tomato_grunt(body_cell_size, contamination_brush_radius)
+		_make_range_dummy(enemy)
+	elif kind == MayoTutorial.KIND_BRUISER or kind == MayoTutorial.KIND_STALE_BURGER:
 		enemy.name = "Tutorial%02d_Bruiser" % _enemies.size()
 		enemy.build(body_cell_size, contamination_brush_radius, Color("4d3f6b"))
 		if _local != null:
@@ -7316,8 +7285,13 @@ func tutorial_add_enemy(kind: int, at: Vector3) -> int:
 		enemy.sight_range = 90.0
 		enemy.give_up_range = 120.0
 	enemy.nav = _nav
-	enemy.position = Vector3(at.x, enemy.stand_height(), at.z)
+	# 높이는 토스터 위나 공중에서 나오는 몸에만 쓰인다.
+	enemy.position = at + Vector3.UP * enemy.stand_height()
+	if kind < 0 and _local != null:
+		MayoTutorial.prepare_body(enemy, kind, at, _local.player.walk_speed)
 	_register_enemy(enemy)
+	if _tutorial != null:
+		_tutorial.body_added(_enemies.size() - 1, kind, at)
 	_apply_enemy_sight_rings()
 	# A heavy arriving is scaled to the party that is here to meet it, by the same
 	# pass a joining player triggers.
@@ -8391,6 +8365,8 @@ func tutorial_effect(kind: int, at: Vector3) -> void:
 func apply_tutorial_effect(kind: int, at: Vector3) -> void:
 	if _tutorial != null:
 		_tutorial.apply_effect(kind)
+	if kind > MayoTutorial.EFFECT_WEDGE:
+		return
 	if is_instance_valid(_footstep_voice):
 		_footstep_voice.global_position = at
 		_footstep_voice.stream = _placeholder_tone(46.0 if kind == 0 else 68.0,
@@ -8401,8 +8377,8 @@ func apply_tutorial_effect(kind: int, at: Vector3) -> void:
 		_local.shake_left = _local.shake_span
 		_local.shake_degrees = 0.85 if kind == 0 else 1.8
 		_local.shake_direction = (at - _local.player.global_position).normalized()
-	if kind == 1 and _tutorial_wreck != null and _tutorial_wreck.has_method("play_impact"):
-		_tutorial_wreck.call("play_impact")
+	if kind == MayoTutorial.EFFECT_WEDGE and _tutorial_course != null:
+		_tutorial_course.play_impact()
 
 
 ## Who did how much, for the result screen: one `[peer id, seat, damage,
@@ -8989,9 +8965,7 @@ func _advance_enemies(delta: float) -> void:
 			_update_blast_cell(index, enemy.global_position)
 			for ball_index in enemy.ball_pool.size():
 				_update_blast_cell(index + 1 + ball_index, enemy.ball_pool[ball_index].global_position)
-		if map_kind == MapKind.TUTORIAL_RECTANGLE \
-				and _tutorial != null and _tutorial.stage == MayoTutorial.Stage.RUN \
-				and enemy.grade == MayoEnemy.Grade.HEAVY and not enemy.tutorial_trapped:
+		if _tutorial != null and _tutorial.holds_bruiser(enemy):
 			enemy.global_position = TutorialCourseScript.constrain_bruiser(
 				enemy.global_position, previous_position, enemy.radius)
 		if map_kind == MapKind.TOMATINA:
@@ -10157,6 +10131,8 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		# Credit first: the flinch this hit may cause has to shake the view of
 		# whoever has been hitting it, this shooter included.
 		if damaging and enemy.is_alive():
+			if _tutorial != null:
+				_tutorial.note_enemy_hit(enemy, sauce)
 			_credit_hit(enemy, shooter)
 			# Pushed away from whoever is hosing it, for as long as they keep
 			# doing it. Set per hit rather than accumulated -- see `take_shove`.
@@ -10388,6 +10364,8 @@ func _apply_sauce_look(shooter: Shooter) -> void:
 func _burst_ketchup(enemy: MayoEnemy, shooter: Shooter) -> void:
 	var centre := enemy.global_position
 	enemy.clear_ketchup()
+	if _tutorial != null:
+		_tutorial.note_burst(enemy)
 
 	# **Bodies in the blast, the one that carried it included.** Everything inside
 	# the radius takes the same hit, and the rim is a hard edge.
@@ -12164,7 +12142,8 @@ func _advance_healing_tomatoes(delta: float) -> void:
 	if map_kind == MapKind.TOMATINA:
 		deaths = _pending_healing_deaths.keys()
 		deaths.sort()
-	else:
+	elif map_kind != MapKind.TUTORIAL_RECTANGLE:
+		# 토마토는 토마티나에서 처음 설명한다. 튜토리얼의 몸은 떨어뜨리지 않는다.
 		deaths = range(_enemies.size())
 	for index in deaths:
 		var enemy := _enemies[index]

@@ -9,7 +9,7 @@ The playable application now has a persistent title/tutorial/recruitment/truck/s
 ## Run
 
 1. Open this directory in Godot 4.4 or newer and run the project with `F5`. `app.tscn` is the configured entry scene and opens the **SAUCE IT!** title.
-2. Choose **게임 시작**. A fresh profile enters the rectangular tutorial; completing it writes `tutorial_completed` to `user://sauce_it.cfg` and moves to the recruitment office. Later launches go straight to the office, while **튜토리얼 다시 하기** on the title screen lets a completed profile replay it at any time. Leaving early does not mark it complete.
+2. Choose **튜토리얼** to learn the game in a closed night market the doctor has rented as a training yard. Completing it writes `tutorial_completed` to `user://sauce_it.cfg` and returns to the title, where it can be replayed at any time; leaving early does not mark it complete. **혼자하기** and **같이하기** go to the recruitment office.
 3. In the office, move close to the large screen, look at it, and press `E`. Create a room or join one by host IP, port and admission code. Once authentication and the initial roster sync finish, the player enters the truck.
 4. The host chooses the available stage when creating the room, then presses **시작하기** in the truck. Everyone loads together and combat remains locked until every fixed participant reports ready. Clearing the objective opens the result screen; only the host can return everyone to the same truck session.
 
@@ -29,7 +29,7 @@ All requested baseline values are under **Mayo Stream — Reference Values** and
 
 ### The festival street (stage 1)
 
-The generated street and all of its props are preserved as `stage_1_festival.tscn`. It runs normal combat with a full starting bottle, the initial enemy roster, and a server-authoritative “defeat all target enemies” clear condition. Tutorial dialogue, protection and scripted spawns do not run there. `tutorial_world.tscn` instead reuses the same player, sauce and enemy systems on a small `TutorialCourse` rectangle whose named markers supply the pickup, fights, escape gap, refill and finish positions.
+The generated street and all of its props are preserved as `stage_1_festival.tscn`. It runs normal combat with a full starting bottle, the initial enemy roster, and a server-authoritative “defeat all target enemies” clear condition. Tutorial dialogue, protection and scripted spawns do not run there. `tutorial_world.tscn` instead reuses the same player, sauce and enemy systems in a row of small yards: `scripts/tutorial_course.gd` builds the yards and holds every position, `scripts/tutorial.gd` runs the lessons (moving, mayo, slipping, mustard, ketchup, shaking, refilling, a final exam and a nozzle table), and `scripts/tutorial_hud.gd` draws the lesson card, the doctor and the certificate. Tomatoes never drop there; they are introduced in Tomatina.
 
 `scripts/street_map.gd` builds the level off the Haapsalu *maitsete promenaad* festival map. It is generated rather than authored, and the whole thing is one lattice: a cell is one person wide (the capsule's 1.28 m diameter) times `SCALE`, and every street is declared as `ROAD_CELLS = 8` of them. That is why "the road is eight people wide" stays true — it is the literal statement in the code, not a metre figure copied into six rectangles that drift apart when one is edited. `SCALE` is 3.6, so a cell is 4.61 m and a street is 36.86 m across; the promenade covers 295 × 382 m. **Wall height no longer rides on it** — the streets have been widened twice without the walls being asked to grow with them, so `WALL_HEIGHT` is now stated outright at 12.6 m. The trade is worth knowing: a wider street is a longer sightline over a wall of fixed height, so at some width the far side of the map starts showing above them.
 
@@ -427,9 +427,11 @@ godot --headless --path . --script res://tests/probe_tomatina.gd              # 
 godot --headless --path . --script res://tests/probe_lobby_flow.gd            # real ENet: truck/loading/stage/result, 4-player cap, reconnect
 godot --headless --path . --script res://tests/probe_practice_range.gd       # office firing range, in the room itself: walk in, 3 sauces at the rack, every part at the table, targets respawn, walk out; solo + 2-player loopback
 godot --headless --path . --script res://tests/probe_truck_walk.gd            # real ENet: walking the truck, the hull, hostile lobby input
-godot --headless --path . --script res://tests/probe_tutorial.gd              # complete the rectangular tutorial in solo paths
-godot --headless --path . --script res://tests/probe_tutorial_actions.gd      # pickup/refill/fight gates
-godot --headless --path . --script res://tests/probe_tutorial_scenes.gd       # tutorial/stage/dev scene isolation
+godot --headless --path . --script res://tests/probe_tutorial.gd              # a bot finishes every lesson with real inputs
+godot --headless --path . --script res://tests/probe_tutorial_actions.gd      # not doing as told: standing still, dying, wrong sauce, no shaking, early fights
+godot --headless --path . --script res://tests/probe_tutorial_course.gd       # yard geometry: walls, doors, crates, the gap, the spill, respawn spots
+godot --headless --path . --script res://tests/probe_tutorial_net.gd          # real ENet: two players and a late joiner see the same lesson
+godot --headless --path . --script res://tests/probe_tutorial_scenes.gd       # tutorial/stage/dev scene isolation, and the app's way in and out of the tutorial
 godot --headless --path . --script res://tests/profile_baseline.gd
 
 # Measurement harness
@@ -506,11 +508,11 @@ In:
 * **Enemies** -- hamburger monsters and moldy toast rushers, with sight ranges, chase and gait.
 * **Party** -- health, going down, being revived, and a party health HUD.
 * **Four playable characters**, switched with `C`.
-* **Four spaces** -- rectangular tutorial, local recruitment office, four-seat military truck graybox you can walk around in, and the preserved Haapsalu festival street as stage 1.
+* **Four spaces** -- the tutorial's training yard, local recruitment office, four-seat military truck graybox you can walk around in, and the preserved Haapsalu festival street as stage 1.
 * **Minimap**, key legend, crosshair, sauce audio.
 * **Persistent app flow** -- title, saved options/tutorial progress, office recruitment, truck lobby, coordinated loading, stage result and truck return.
 * **LAN/direct-IP co-op** for up to four players, server-authoritative, with an admission-code handshake and fixed transition roster.
-* **Solo tutorial** on a marker-configured course, separated from the festival stage.
+* **Solo tutorial** -- seven short lessons, an exam and a nozzle table in a closed night market, separated from the festival stage.
 
 Not in:
 
