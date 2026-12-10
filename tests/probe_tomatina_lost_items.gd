@@ -96,6 +96,20 @@ func run() -> void:
 	_check(not victims._held.has(lost.wallet_body), "the wallet's body is still held once the wallet is off it")
 	_check(world._stage_objective.text.contains("이네스의 물건 1/3"), "mission card after the wallet: %s" % world._stage_objective.text)
 	_check(_line(lost, player).begins_with("지갑만요"), "one-item line: %s" % _line(lost, player))
+
+	# 땅에 내려놓으면 임무 카드에서 빠지고, 다시 주우면 돌아온다. 쓰러져 쏟아도 같다.
+	for spill in 2:
+		if spill == 0:
+			world._item_selected[player.peer_id] = slots.find(LuxuryItems.Kind.INES_WALLET)
+			world.tomato_action(player.peer_id, world.PUT_DOWN_ITEM_ACTION)
+		else:
+			world._drop_carried_items(world._local)
+		_check(world._floor_items.items.size() == 1 and lost.carried_by(player.peer_id) == 0, "the wallet was not put down")
+		world._update_stage_objective()
+		_check(world._stage_objective.text.contains("이네스의 물건 0/3"), "mission card with the wallet on the ground: %s" % world._stage_objective.text)
+		world._pick_floor_item(world._local, world._floor_items.items.keys()[0])
+		world._update_stage_objective()
+		_check(world._stage_objective.text.contains("이네스의 물건 1/3"), "mission card after picking it back up: %s" % world._stage_objective.text)
 	coins_before = world._local.coins
 
 	# 하나만 돌려준다. 든 사람만 돌려줄 수 있다: 빈손인 다른 사람에게는 이네스가 묻지 않는다.

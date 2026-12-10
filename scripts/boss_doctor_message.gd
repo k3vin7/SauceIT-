@@ -3,7 +3,7 @@ extends "res://scripts/doctor_dialogue.gd"
 const DISPLAY_SECONDS := 10.0
 const GAP := 8.0
 const MIN_WIDTH := 560.0
-const MESSAGE := "저 갑옷부터 벗겨야 해요! 호스로 보스의 갑옷을 씻어내세요.\n갑옷이 벗겨지면 드러난 약점에 소스를 쏘세요!"
+const MESSAGE := "저 갑옷부터 벗겨야 하네! 호스로 보스의 갑옷을 씻어내게.\n갑옷이 벗겨지면 드러난 약점에 소스를 쏘게!"
 var world
 var seen_boss_id := 0
 var remaining := 0.0

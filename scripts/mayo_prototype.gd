@@ -1275,6 +1275,8 @@ var _overripe_bursts: Dictionary = {}
 ## Juice from an ordinary burst that has not reached its body yet. See
 ## `_splash_enemies` and `chain_burst_delay`.
 const CHAIN_BURST_MIN_DELAY := 0.04
+## On a grunt a brute's charge ran down: that brute's instance id.
+const TRAMPLED_BY := &"trampled_by"
 var _splash_ripples: Array = []
 var _finale_specials_pending: Array[int] = []
 const FINALE_CHECKPOINT_TAG := -998
@@ -7317,6 +7319,7 @@ func _add_tomatina_enemy(kind: int, at: Vector3) -> int:
 			enemy.name = "Tomatina%02d_Brute" % index
 			enemy.build_tomato_brute(body_cell_size, contamination_brush_radius)
 			enemy.burst_radius = 6.0
+			enemy.trampled.connect(_on_grunt_trampled.bind(enemy))
 			speed_fraction = 0.75
 		MayoTutorial.KIND_BOWLING_TOMATO:
 			enemy.name = "Tomatina%02d_Bowler" % index
@@ -7505,6 +7508,9 @@ func _splash_enemies(centre: Vector3, radius: float, damage: float, shooter: Sho
 		_stain_body_with_sauce(other, centre, sauce if sauce >= 0 else ContaminationGrid.KIND_KETCHUP)
 		if damage <= 0.0 or not other.is_alive():
 			continue
+		# A blast knocks a brute out of its charge, so what it tramples must not.
+		if source != null and source.get_meta(TRAMPLED_BY, 0) == other.get_instance_id():
+			continue
 		# **A burst's juice takes a moment to arrive**, longer the further out
 		# the body stands. It is what makes a chain read as one going off after
 		# another rather than as a crowd deleted in a frame: every tomato this
@@ -7629,6 +7635,17 @@ func _finish_tomato_kill(enemy: MayoEnemy, shooter: Shooter) -> void:
 		return
 	_burst_tomato(enemy, Vector3.INF, shooter)
 	_tomato_down(enemy)
+
+
+## Authority: a brute's charge ran this grunt down. It goes like one a splash
+## killed, burst and drops included, to nobody's credit.
+func _on_grunt_trampled(victim: MayoEnemy, brute: MayoEnemy) -> void:
+	victim.hurt_by = 0
+	if not victim.take_sauce_hit(brute.global_position, victim.health):
+		return
+	victim.set_meta(TRAMPLED_BY, brute.get_instance_id())
+	_broadcast_blast_hit(victim)
+	_finish_tomato_kill(victim, null)
 
 
 func _advance_overripe_bursts(delta: float) -> void:
@@ -15127,6 +15144,8 @@ func floor_item_state() -> PackedFloat64Array:
 func apply_floor_item_state(data: PackedFloat64Array) -> void:
 	if not _is_authority() and is_instance_valid(_floor_items):
 		_floor_items.apply_state(data)
+		# 이네스의 물건을 내려놓거나 다시 주우면 임무 카드의 개수가 바뀐다.
+		_update_stage_objective()
 
 
 ## 축제를 마칠 때 팀이 가지고 나가는 물건(`FestivalRewards.settle`): 남아 있는 모두의 2~5번 칸에

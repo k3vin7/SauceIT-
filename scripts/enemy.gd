@@ -452,6 +452,9 @@ var _escape_source: MayoPlayer
 var _escape_collision_left := 0.0
 
 signal special_warning(enemy: MayoEnemy, direction: Vector3, duration: float)
+## A charging brute ran into this grunt. The world puts it down, synchronously,
+## so the charge goes on through where it stood.
+signal trampled(victim: MayoEnemy)
 
 var staged_senses := false
 var skip_idle_ground_motion := false
@@ -1180,12 +1183,24 @@ func _break_props_in_charge(direction: Vector3, delta: float) -> void:
 		for index in collision.get_collision_count():
 			var normal := collision.get_normal(index)
 			var collider := collision.get_collider(index)
-			if normal.dot(direction) < -0.05 and _smash_charge_collider(collider, direction):
+			if normal.dot(direction) < -0.05 \
+					and (_smash_charge_collider(collider, direction) or _trample(collider)):
 				broken = true
 			elif absf(normal.y) < 0.5:
 				blocked = true
 		if blocked or not broken:
 			return
+
+
+## A brute's charge goes through the grunts in its way. True if this was one and
+## it is down.
+func _trample(collider: Object) -> bool:
+	var other := collider as MayoEnemy
+	if kind != EnemyKind.TOMATO_BRUTE or other == null \
+			or other.kind != EnemyKind.TOMATO_GRUNT or not other.is_alive():
+		return false
+	trampled.emit(other)
+	return not other.is_alive()
 
 
 func _smash_charge_collider(collider: Object, direction: Vector3, already_broken := false) -> bool:

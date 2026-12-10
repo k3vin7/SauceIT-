@@ -1,5 +1,7 @@
 extends Panel
 ## The shared presentation and local voice for the doctor's dialogue.
+##
+## 소세지 박사는 어디서나 하게체로 말한다("~하게", "~일세", "~라네", "~군"). 해요체는 쓰지 않는다.
 
 enum VoiceCue { CURIOUS, AFFIRM, URGENT, GRUMBLE, STARTLED, CHUCKLE, SCOLD }
 

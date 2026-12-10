@@ -23,7 +23,8 @@ const LAST_SEARCH_DOT := FIRST_SEARCH_DOT + (SEARCH_DOT_COUNT - 1) * SEARCH_DOT_
 const FOUND_LINE := LAST_SEARCH_DOT + 0.60
 const PAN_START := FOUND_LINE + 0.5
 const PAN_DURATION := 1.35
-const PAN_ADVANCE_SPEED := 4.0
+## A camera move under a page that has been advanced plays this many times faster.
+const CAMERA_ADVANCE_SPEED := 4.0
 const CRATE_LINE := PAN_START + PAN_DURATION
 const GUIDE_START := CRATE_LINE + 2.5
 const RETURN_START := GUIDE_START + 5.0
@@ -215,12 +216,16 @@ func _apply_page_advance(delta: float) -> void:
 		world._net.broadcast_tomatina_text_advance(_page)
 	if _confirmed_page == -1 or _confirmed_page != _page:
 		return
-	if _page == Page.FOUND:
-		_elapsed = minf(maxf(_elapsed, PAN_START) + delta * (PAN_ADVANCE_SPEED - 1.0), CRATE_LINE)
+	# The three camera moves are hurried rather than cut; every other page goes at once.
+	var hurried := delta * (CAMERA_ADVANCE_SPEED - 1.0)
+	if _page == Page.OPENING and _elapsed < ZOOM_DURATION:
+		_elapsed += hurried
 		return
-	# Let the opening zoom and shout shake finish before advancing their pages.
-	if (_page == Page.OPENING and _elapsed < ZOOM_DURATION) \
-			or (_page == Page.SHOUT and _elapsed < SHOUT_LINE + SHOUT_SHAKE_DURATION):
+	if _page == Page.FOUND:
+		_elapsed = minf(maxf(_elapsed, PAN_START) + hurried, CRATE_LINE)
+		return
+	if _page == Page.GUIDE:
+		_elapsed = maxf(_elapsed, RETURN_START) + hurried
 		return
 	_elapsed = maxf(_elapsed, PAGE_END[_page])
 	_confirmed_page = -1
@@ -388,7 +393,8 @@ func _layout() -> void:
 		_radio.set_dialogue(_line, width)
 		if active:
 			_radio.position = Vector2(frame.get_center().x - width * 0.5, frame.end.y - _radio.size.y - 38.0)
-			if _radio.is_reveal_complete() and (_page != Page.SEARCH or _line.ends_with("....")):
+			# The dots the search line trails off into are not waited for.
+			if _radio.is_reveal_complete():
 				_advance.mark_text_complete()
 			_advance.place_below(_radio)
 		else:

@@ -64,10 +64,10 @@ const SCREAM_EVERY := 5.5
 const HEARD_WITHIN := 48.0
 const LINE_SECONDS := 7.0
 const LINES := {
-	NOTICE_CUE: ["저 승합차 안에 사람이 갇혔어요! 둘러싼 토마토부터 처치해 주세요!", DoctorDialogue.VoiceCue.STARTLED],
-	CLEARED_CUE: ["좋아요, 다 치웠어요! 승합차 문을 열어서 꺼내 주세요.", DoctorDialogue.VoiceCue.AFFIRM],
-	OPEN_CUE: ["구조 완료! 지나온 피난처로 대피시켰어요. 잘했어요!", DoctorDialogue.VoiceCue.CHUCKLE],
-	TRAP_CUE: ["아니, 그 트럭엔 사람이 없어요! 피해요!", DoctorDialogue.VoiceCue.SCOLD],
+	NOTICE_CUE: ["저 승합차 안에 사람이 갇혔네! 둘러싼 토마토부터 처치하게!", DoctorDialogue.VoiceCue.STARTLED],
+	CLEARED_CUE: ["좋아, 다 치웠군! 승합차 문을 열어서 꺼내 주게.", DoctorDialogue.VoiceCue.AFFIRM],
+	OPEN_CUE: ["구조 완료! 지나온 피난처로 대피시켰네. 잘했어!", DoctorDialogue.VoiceCue.CHUCKLE],
+	TRAP_CUE: ["아니, 그 트럭엔 사람이 없네! 피하게!", DoctorDialogue.VoiceCue.SCOLD],
 }
 
 var world

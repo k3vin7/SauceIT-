@@ -56,7 +56,7 @@ const DROP_POP_SECONDS := 0.45
 const DROP_POP_HEIGHT := 1.0
 const LINE_SECONDS := 7.0
 const ASK_LINE := "거기 소스 든 분들! 급수 마당에서 여기 오는 길에 지갑, 가방, 열쇠목걸이를 몽땅 잃어버렸어요. 지갑은 그 길에 쓰러진 사람들 틈에 떨어졌고, 가방이랑 열쇠목걸이는 토마토들이 들고 갔고요. 찾아다 주면 수고비 드릴게요."
-const FOUND_ALL_LINE := ["셋 다 찾았어요! 시장 피난처의 이네스 씨에게 돌려줘요.", DoctorDialogue.VoiceCue.CHUCKLE]
+const FOUND_ALL_LINE := ["셋 다 찾았군! 시장 피난처의 이네스 씨에게 돌려주게.", DoctorDialogue.VoiceCue.CHUCKLE]
 ## 늦게 들어온 피어에게 길에 떨어진 물건의 자리를 싣는 꼴(`drop_status`): 물건 번호 뒤에
 ## 칸 좌표 둘(0.01칸 단위)과 높이(0.01m 단위)를 다섯 자리씩 붙인 정수. 물건 번호가 2여도
 ## 3e15 아래라 float64에 정확히 담긴다. 칸 좌표와 높이에는 음수가 나오지 않게 이만큼을 더한다.
@@ -174,6 +174,20 @@ func carried_by(peer: int) -> int:
 	return bits & ~returned
 
 
+## What the mission card counts: in somebody's slots, or handed over. One put
+## down again -- laid down by hand, or spilled by a player who went down -- lies
+## among the world's `FloorItems` and does not count until it is picked up again.
+## Every peer holds that list, so every card says the same.
+func in_hand() -> int:
+	var bits := picked
+	if is_instance_valid(world._floor_items):
+		for lying: Dictionary in world._floor_items.items.values():
+			var index := LuxuryItems.INES.find(int(lying.kind))
+			if index >= 0:
+				bits &= ~(1 << index)
+	return bits
+
+
 ## Inés has something to be given back by this peer.
 func wants_return(survivor: int, peer: int) -> bool:
 	return is_enabled() and survivor == owner_index and carried_by(peer) != 0
@@ -217,7 +231,7 @@ func prompt(index: int) -> String:
 func objective_suffix() -> String:
 	if not is_enabled() or not state_asked or returned == ALL:
 		return ""
-	return " · 이네스의 물건 %d/%d" % [count(picked), ITEMS.size()]
+	return " · 이네스의 물건 %d/%d" % [count(in_hand()), ITEMS.size()]
 
 
 ## What Inés says as `given` is handed over: the count after this hand-over, and
@@ -387,10 +401,12 @@ func receive(cue: int, value: float, at := Vector3.ZERO) -> void:
 			if index == WALLET:
 				_release_wallet_body()
 			_refresh_views()
-			if picked == ALL and returned != ALL:
+			# The one just found counts even where full slots left it on the ground.
+			var found := in_hand() | (1 << index)
+			if found == ALL and returned != ALL:
 				_say(FOUND_ALL_LINE)
 			else:
-				_say(["%s 찾았어요! 이네스 씨에게 가져다줘요. (%d/%d)" % [ITEMS[index], count(picked), ITEMS.size()],
+				_say(["%s 찾았군! 이네스 씨에게 가져다주게. (%d/%d)" % [ITEMS[index], count(found), ITEMS.size()],
 					DoctorDialogue.VoiceCue.AFFIRM])
 		DROP_CUE:
 			var index := int(value)
@@ -401,7 +417,7 @@ func receive(cue: int, value: float, at := Vector3.ZERO) -> void:
 			state_asked = true
 			_pops[index] = 0.0
 			_refresh_views()
-			_say(["이네스 씨 %s! 토마토가 떨어뜨렸어요. 주워요." % ITEMS[index], DoctorDialogue.VoiceCue.STARTLED])
+			_say(["이네스 씨 %s일세! 토마토가 떨어뜨렸군. 어서 줍게." % ITEMS[index], DoctorDialogue.VoiceCue.STARTLED])
 		RETURN_CUE:
 			var packed := int(value)
 			var now := packed % 8

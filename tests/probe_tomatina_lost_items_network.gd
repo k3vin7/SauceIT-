@@ -101,6 +101,17 @@ func _run() -> void:
 	_check(guest_lost.carried_by(peer) == 1 << item and host_lost.carried_by(server_world._local.peer_id) == 0,
 		"who carries it: guest %d, host %d" % [guest_lost.carried_by(peer), host_lost.carried_by(server_world._local.peer_id)])
 
+	# 손님이 땅에 내려놓으면 두 화면의 임무 카드에서 빠지고, 다시 주우면 둘 다 돌아온다.
+	var guest_slot: int = server_world.item_slots(peer).find(code)
+	server_world._item_selected[peer] = guest_slot
+	server_world.tomato_action(peer, server_world.PUT_DOWN_ITEM_ACTION)
+	_check(await _cards_say("0/3"), "put down, the cards say host '%s', guest '%s'"
+		% [server_world._stage_objective.text, client_world._stage_objective.text])
+	if not server_world._floor_items.items.is_empty():
+		server_world._pick_floor_item(guest_on_host, server_world._floor_items.items.keys()[0])
+	_check(await _cards_say("1/3"), "picked back up, the cards say host '%s', guest '%s'"
+		% [server_world._stage_objective.text, client_world._stage_objective.text])
+
 	# 상태 묶음만 받은 손님: 지운 뒤 호스트의 묶음으로 되살린다.
 	host_lost._dry_kills = TomatinaLostItems.DROP_PITY - 1
 	host_lost.queue_kill(street)
@@ -127,6 +138,19 @@ func _run() -> void:
 	if failures.is_empty():
 		print("TOMATINA_LOST_ITEMS_NETWORK_OK")
 	_finish()
+
+
+## Both mission cards come to count Inés's things as `count`. The host's card is
+## refreshed by its physics step, which this probe holds still; the guest's is not touched.
+func _cards_say(count: String) -> bool:
+	for frame in 240:
+		server_world._update_stage_objective()
+		server_world._net.end_of_frame(PackedInt32Array())
+		await physics_frame
+		if [server_world, client_world].all(func(world):
+				return world._stage_objective.text.contains("이네스의 물건 " + count)):
+			return true
+	return false
 
 
 func _standing(at: Vector3) -> Vector3:

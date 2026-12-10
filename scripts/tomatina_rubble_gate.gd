@@ -41,13 +41,13 @@ const ARRIVAL_CLEARANCE := 8.0
 const LINE_SECONDS := 7.0
 const META := &"rubble_gate"
 const LINES := {
-	NOTICE_CUE: ["길이 잔해로 완전히 막혔어요! …뒤에서 큰 토마토가 와요. 잔해를 등지고 섰다가 돌진할 때 옆으로 피해요. 대신 들이받게!", DoctorDialogue.VoiceCue.STARTLED],
-	REINFORCE_CUE: ["또 한 마리 와요! 이번엔 잔해에 박게 해요!", DoctorDialogue.VoiceCue.URGENT],
-	DONE_CUE: ["뚫렸어요! 급수 마당으로 들어가요!", DoctorDialogue.VoiceCue.CHUCKLE],
+	NOTICE_CUE: ["길이 잔해로 꽉 막혔군! …이런, 뒤에서 덩치 큰 토마토가 오네. 잔해를 등지고 섰다가 돌진하면 옆으로 피하게. 놈이 잔해를 대신 들이받을 걸세!", DoctorDialogue.VoiceCue.STARTLED],
+	REINFORCE_CUE: ["또 한 마리 오는군! 이번엔 잔해 앞으로 유인하게!", DoctorDialogue.VoiceCue.URGENT],
+	DONE_CUE: ["뚫렸군! 어서 급수 마당으로 들어가게!", DoctorDialogue.VoiceCue.CHUCKLE],
 }
 const CRACK_LINES := {
-	2: ["금 갔어요! 두 번만 더!", DoctorDialogue.VoiceCue.AFFIRM],
-	1: ["거의 다 됐어요! 한 번만 더!", DoctorDialogue.VoiceCue.AFFIRM],
+	2: ["금이 갔군! 두 번만 더!", DoctorDialogue.VoiceCue.AFFIRM],
+	1: ["거의 다 됐네! 한 번만 더!", DoctorDialogue.VoiceCue.AFFIRM],
 }
 
 var world
