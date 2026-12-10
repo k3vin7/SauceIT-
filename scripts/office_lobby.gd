@@ -76,6 +76,18 @@ const CURTAIN_TIME := 0.45
 ## 피난처 샤워와 같은 0.9 m).
 const OFFICE_REACH := 2.8
 const SHOWER_REACH := 0.9
+## 금고 자리에서 문 앞면까지(금고의 공간). 방 씬의 Safe/Door 위치다.
+const SAFE_DOOR_OFFSET := Vector3(0.0, 0.72, 0.82)
+## 눈에서 대상까지 선이 이보다 먼 곳에서 무언가에 막히면 벽 너머로 보고 쓰지 않는다
+## (`TomatinaPlaySupport._candidate`와 같은 값).
+const SIGHT_SLACK := 0.65
+## 그 대상이 서 있는 방 씬의 노드. 선이 이 안의 것에 닿으면 대상 자체에 닿은 것이다.
+const TARGET_NODES := {
+	Target.MAP: "MapScreen", Target.LOCKER: "Locker", Target.DOCTOR: "DoctorHologram",
+	Target.WORKBENCH: "PartsWorkbench", Target.CURTAIN: "ShowerBooth", Target.CASE: "TrophyShelf",
+	Target.TRANSMITTER: "Transmitter", Target.SAFE: "Safe", Target.RECORDS: "RecordBoard",
+	Target.STORAGE: "Decor/Sideboard",
+}
 
 ## 박사 홀로그램에게 말을 걸면 하는 말. 아무 쓸모 없는 혼잣말이다 -- 말 건 사람의 화면에만
 ## 뜨고, 같은 말을 연달아 하지 않는다.
@@ -817,7 +829,7 @@ func _target() -> int:
 		if facing_piece < 0.55:
 			continue
 		var piece_score := Vector2(mark.x - stand.x, mark.z - stand.z).length() * 0.15 + (1.0 - facing_piece)
-		if piece_score < best_score:
+		if piece_score < best_score and _in_sight(camera.global_position, mark, piece):
 			best_score = piece_score
 			best = Target.PIECE
 			_aimed_piece = id
@@ -842,12 +854,36 @@ func _target() -> int:
 		if alignment < -0.1:
 			continue
 		var score := flat * 0.15 + (1.0 - alignment)
-		if score < best_score:
-			best_score = score
-			best = target
+		if score >= best_score:
+			continue
+		# 벽 너머의 것은 쓰지 않는다(샤워기는 그 바로 아래에 서야 하니 막힐 것이 없다).
+		if target != Target.SHOWER and not _in_sight(camera.global_position, mark,
+				_room.get_node_or_null(TARGET_NODES.get(target, "")) as Node3D if _room != null else null):
+			continue
+		best_score = score
+		best = target
 	if best != Target.PIECE:
 		_aimed_piece = ""
 	return best
+
+
+## 눈에서 그 자리까지 가리는 것이 없는가. 그 자리 가까이나 대상 자체(`owner_node` 안)에 닿은 것은
+## 가린 것이 아니다. 사람의 몸(나와 팀원, 사무실의 몸과 연습장의 몸)은 선이 지나간다: 지도 앞에
+## 여럿이 모여도 뒷사람이 쓸 수 있다.
+func _in_sight(eye: Vector3, mark: Vector3, owner_node: Node3D) -> bool:
+	var query := PhysicsRayQueryParameters3D.create(eye, mark, 1)
+	var exclude: Array[RID] = []
+	for peer_id in _occupants:
+		exclude.push_back((_occupants[peer_id] as CollisionObject3D).get_rid())
+	if is_instance_valid(_range_world):
+		for shooter in _range_world._shooters.values():
+			exclude.push_back((shooter.player as CollisionObject3D).get_rid())
+	query.exclude = exclude
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty() or (hit.position as Vector3).distance_to(mark) <= SIGHT_SLACK:
+		return true
+	var collider := hit.collider as Node
+	return owner_node != null and collider != null and owner_node.is_ancestor_of(collider)
 
 
 # -- 사격 연습장 ------------------------------------------------------------------
@@ -1465,9 +1501,11 @@ func _read_targets() -> void:
 	var pad := _room.get_node_or_null("Transmitter/PadTop") as Node3D
 	if pad != null and _transmitter != null:
 		_transmitter_position = pad.global_position + Vector3.UP * 0.8
-	var door := _room.get_node_or_null("Safe/Door") as Node3D
-	if door != null:
-		_safe_position = door.global_position
+	# 금고 문은 굽는 동안 금고의 다른 상자와 한 덩어리(`BakedDecor`)로 합쳐져 따로 남지 않는다:
+	# 금고 자리에서 문 앞면(`maps/command.tscn`의 Safe/Door)을 잰다.
+	var safe := _room.get_node_or_null("Safe") as Node3D
+	if safe != null:
+		_safe_position = safe.global_transform * SAFE_DOOR_OFFSET
 
 
 ## 사람들이 선 바닥(x, z). 방장은 이 위에 놓지 않는다(`MayoNet.office_bodies`).
