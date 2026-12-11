@@ -1,4 +1,4 @@
-[gd_resource type="VisualShader" load_steps=16 format=3]
+[gd_resource type="VisualShader" format=3 uid="uid://bktao160t5txy"]
 
 [sub_resource type="VisualShaderNodeColorParameter" id="BaseColor"]
 parameter_name = "BaseColor"
@@ -18,11 +18,19 @@ hint = 1
 default_value_enabled = true
 
 [sub_resource type="VisualShaderNodeExpression" id="Paint"]
+size = Vector2(400, 250)
+expression = "albedo = base_color * base_texture * mix(vec3(1.0), vertex_color, vertex_weight);"
 
 [sub_resource type="VisualShaderNodeTexture" id="SampleBaseTexture"]
 source = 5
 
 [sub_resource type="VisualShaderNodeExpression" id="CelBands"]
+size = Vector2(455, 325)
+expression = "float width = max(edge_softness, 0.001);
+float high_edge = max(highlight_edge, midtone_edge + width);
+float mid = smoothstep(midtone_edge - width, midtone_edge + width, facing);
+float high = smoothstep(high_edge - width, high_edge + width, facing);
+diffuse = DIFFUSE_LIGHT + light_color * attenuation * (0.20 * mid + 0.24 * high) / PI;"
 
 [sub_resource type="VisualShaderNodeInput" id="Normal"]
 input_name = "normal"

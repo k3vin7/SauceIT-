@@ -1,8 +1,9 @@
-[gd_resource type="SphereMesh" load_steps=3 format=3]
+[gd_resource type="SphereMesh" format=3 uid="uid://drgba051i7ipi"]
 
-[ext_resource type="Shader" path="res://assets/cartoon/water_effect.gdshader" id="1"]
+[ext_resource type="Shader" uid="uid://bbdjvnklrq38a" path="res://assets/cartoon/water_effect.gdshader" id="1"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_water"]
+render_priority = 0
 shader = ExtResource("1")
 
 [resource]

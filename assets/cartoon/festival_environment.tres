@@ -1,10 +1,15 @@
-[gd_resource type="Environment" load_steps=4 format=3]
+[gd_resource type="Environment" format=3 uid="uid://c1yxj1xjbwc12"]
 
-[ext_resource type="Shader" path="res://assets/cartoon/festival_sky.gdshader" id="1_sky"]
+[ext_resource type="Shader" uid="uid://bx71dunvhg56u" path="res://assets/cartoon/festival_sky.gdshader" id="1_sky"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
 resource_name = "Festival Sky"
 shader = ExtResource("1_sky")
+shader_parameter/horizon_color = Color(0.69, 0.88, 0.91, 1)
+shader_parameter/zenith_color = Color(0.2, 0.52, 0.79, 1)
+shader_parameter/cloud_lit = Color(1, 0.97, 0.91, 1)
+shader_parameter/cloud_shade = Color(0.66, 0.78, 0.89, 1)
+shader_parameter/sun_color = Color(1, 0.92, 0.72, 1)
 
 [sub_resource type="Sky" id="Sky_festival"]
 sky_material = SubResource("ShaderMaterial_sky")
