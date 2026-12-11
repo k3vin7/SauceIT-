@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://maps/texas_fair/shared.tscn" id="1_umdd8"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/sector_0.tscn" id="2_oylxt"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/sector_1.tscn" id="3_b3f3h"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/sector_2.tscn" id="4_5fgkt"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/sector_3.tscn" id="5_l1eif"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/sector_4.tscn" id="6_mbfvp"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/stage_3_midway_festival.tscn" id="7_rvfq4"]
+
+[node name="TexasFairMap" type="Node3D" unique_id=1029425555]
+
+[node name="Shared" type="Node3D" parent="." unique_id=139030267 instance=ExtResource("1_umdd8")]
+
+[node name="Sector0" type="Node3D" parent="." unique_id=598488126 instance=ExtResource("2_oylxt")]
+
+[node name="Sector1" type="Node3D" parent="." unique_id=368376404 instance=ExtResource("3_b3f3h")]
+
+[node name="Sector2" type="Node3D" parent="." unique_id=31074585 instance=ExtResource("4_5fgkt")]
+
+[node name="Sector3" type="Node3D" parent="." unique_id=431104783 instance=ExtResource("5_l1eif")]
+
+[node name="Sector4" type="Node3D" parent="." unique_id=1425650551 instance=ExtResource("6_mbfvp")]
+
+[node name="Stage3_MidwayFestival" type="Node3D" parent="." unique_id=2066536340 instance=ExtResource("7_rvfq4")]

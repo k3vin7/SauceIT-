@@ -21,6 +21,8 @@ const MEADOW_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_meado
 const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
 const MISSION_ROUTES := preload("res://scripts/texas_fair_routes.gd")
 const SECTORS := preload("res://scripts/texas_fair_sectors.gd")
+const SHARED_MAP := SECTORS.MAP_SCENES + "shared.tscn"
+const MIDWAY_MAP := SECTORS.MAP_SCENES + "stage_3_midway_festival.tscn"
 const OVERVIEW_PATH := SECTORS.SCENES + "FairOverview.glb"
 const GARDEN_FENCE := preload("res://scripts/texas_fair_garden_fence.gd")
 const CURBS := preload("res://scripts/texas_fair_curbs.gd")
@@ -95,7 +97,7 @@ func prepare_art() -> void:
 		return
 	var paths := [ART_PATH, DRESSING_PATH, SIDE_SPACES_PATH, AFTERMATH_PATH]
 	if stream_sectors:
-		paths = [SECTORS.SCENES + "Shared.glb", SECTORS.asset(0), OVERVIEW_PATH]
+		paths = [SHARED_MAP, SECTORS.asset(0), OVERVIEW_PATH]
 	for path: String in paths:
 		if ResourceLoader.has_cached(path):
 			_art_resources[path] = load(path) as PackedScene
@@ -121,7 +123,7 @@ func _ready() -> void:
 
 
 func build() -> void:
-	var packed := _art_scene(SECTORS.SCENES + "Shared.glb" if stream_sectors else ART_PATH)
+	var packed := _art_scene(SHARED_MAP if stream_sectors else ART_PATH)
 	assert(packed != null, "Texas Fair Blender export could not be loaded.")
 	art = packed.instantiate()
 	add_child(art)
@@ -232,7 +234,7 @@ func _attach_sector(packed: PackedScene) -> void:
 
 
 func _build_midway_festival() -> void:
-	var festival := _art_scene(MIDWAY_FESTIVAL_PATH).instantiate() as Node3D
+	var festival := _art_scene(MIDWAY_MAP if stream_sectors else MIDWAY_FESTIVAL_PATH).instantiate() as Node3D
 	festival.name = "MidwayFestival"
 	art.add_child(festival)
 	_midway_festival_details = Node3D.new()

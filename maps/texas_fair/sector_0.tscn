@@ -1,0 +1,977 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/level_designer/imported_map_mesh.gd" id="1_mmo2d"]
+[ext_resource type="PackedScene" path="res://assets/props/Stage3_TexasFair/Sectors/Sector0.glb" id="2_r4xmg"]
+
+[node name="Sector0" type="Node3D" unique_id=598488126]
+
+[node name="EntranceBalloons__N1_N2" type="MeshInstance3D" parent="." unique_id=1132868846]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N1_N2")
+
+[node name="EntranceBalloons__N1_N3" type="MeshInstance3D" parent="." unique_id=1544841201]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N1_N3")
+
+[node name="EntranceBalloons__N1_N4" type="MeshInstance3D" parent="." unique_id=1833715708]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N1_N4")
+
+[node name="EntranceBalloons__N2_N2" type="MeshInstance3D" parent="." unique_id=410358034]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N2_N2")
+
+[node name="EntranceBalloons__N3_N1" type="MeshInstance3D" parent="." unique_id=1364894156]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N3_N1")
+
+[node name="EntranceBalloons__N3_N2" type="MeshInstance3D" parent="." unique_id=1498234886]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N3_N2")
+
+[node name="EntranceBalloons__N4_N2" type="MeshInstance3D" parent="." unique_id=894989660]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N4_N2")
+
+[node name="EntranceBalloons__N4_N3" type="MeshInstance3D" parent="." unique_id=171367153]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N4_N3")
+
+[node name="EntranceBalloons__N5_N1" type="MeshInstance3D" parent="." unique_id=1419447498]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N5_N1")
+
+[node name="EntranceBalloons__N5_N2" type="MeshInstance3D" parent="." unique_id=12232663]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N5_N2")
+
+[node name="EntranceBalloons__N5_N3" type="MeshInstance3D" parent="." unique_id=1151348783]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N5_N3")
+
+[node name="EntranceBalloons__N6_N1" type="MeshInstance3D" parent="." unique_id=1831166538]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N6_N1")
+
+[node name="EntranceBalloons__N6_N2" type="MeshInstance3D" parent="." unique_id=615658316]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__N6_N2")
+
+[node name="EntranceBalloons__P0_N1" type="MeshInstance3D" parent="." unique_id=1552559461]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P0_N1")
+
+[node name="EntranceBalloons__P0_N2" type="MeshInstance3D" parent="." unique_id=133478738]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P0_N2")
+
+[node name="EntranceBalloons__P0_N3" type="MeshInstance3D" parent="." unique_id=1091191559]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P0_N3")
+
+[node name="EntranceBalloons__P0_N4" type="MeshInstance3D" parent="." unique_id=1674679728]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P0_N4")
+
+[node name="EntranceBalloons__P1_N2" type="MeshInstance3D" parent="." unique_id=2047483173]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P1_N2")
+
+[node name="EntranceBalloons__P1_P0" type="MeshInstance3D" parent="." unique_id=784209634]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P1_P0")
+
+[node name="EntranceBalloons__P2_N2" type="MeshInstance3D" parent="." unique_id=2080009961]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P2_N2")
+
+[node name="EntranceBalloons__P2_P1" type="MeshInstance3D" parent="." unique_id=307138554]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P2_P1")
+
+[node name="EntranceBalloons__P2_P2" type="MeshInstance3D" parent="." unique_id=362078125]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P2_P2")
+
+[node name="EntranceBalloons__P3_N2" type="MeshInstance3D" parent="." unique_id=353600446]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P3_N2")
+
+[node name="EntranceBalloons__P3_N3" type="MeshInstance3D" parent="." unique_id=2121135339]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P3_N3")
+
+[node name="EntranceBalloons__P3_P3" type="MeshInstance3D" parent="." unique_id=1484845154]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P3_P3")
+
+[node name="EntranceBalloons__P4_N2" type="MeshInstance3D" parent="." unique_id=1617997233]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P4_N2")
+
+[node name="EntranceBalloons__P4_N3" type="MeshInstance3D" parent="." unique_id=795679523]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P4_N3")
+
+[node name="EntranceBalloons__P4_P1" type="MeshInstance3D" parent="." unique_id=727225764]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P4_P1")
+
+[node name="EntranceBalloons__P4_P3" type="MeshInstance3D" parent="." unique_id=353520499]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P4_P3")
+
+[node name="EntranceBalloons__P5_N3" type="MeshInstance3D" parent="." unique_id=935533974]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P5_N3")
+
+[node name="EntranceBalloons__P5_P2" type="MeshInstance3D" parent="." unique_id=73605644]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P5_P2")
+
+[node name="EntranceBalloons__P6_N2" type="MeshInstance3D" parent="." unique_id=246516698]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBalloons__P6_N2")
+
+[node name="EntranceGrove__N1_N3" type="MeshInstance3D" parent="." unique_id=936772028]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceGrove__N1_N3")
+
+[node name="EntranceGrove__N1_N4" type="MeshInstance3D" parent="." unique_id=833135813]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceGrove__N1_N4")
+
+[node name="EntranceGrove__P0_N3" type="MeshInstance3D" parent="." unique_id=16148036]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceGrove__P0_N3")
+
+[node name="EntranceGrove__P0_N4" type="MeshInstance3D" parent="." unique_id=182169520]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceGrove__P0_N4")
+
+[node name="EntranceRoadsideFood__N1_N3" type="MeshInstance3D" parent="." unique_id=167875875]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceRoadsideFood__N1_N3")
+
+[node name="EntranceRoadsideFood__N1_N4" type="MeshInstance3D" parent="." unique_id=1451597596]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceRoadsideFood__N1_N4")
+
+[node name="EntranceRoadsideFood__P0_N3" type="MeshInstance3D" parent="." unique_id=973389011]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceRoadsideFood__P0_N3")
+
+[node name="EntranceRoadsideFood__P0_N4" type="MeshInstance3D" parent="." unique_id=368840121]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceRoadsideFood__P0_N4")
+
+[node name="EntranceTruckCourt" type="MeshInstance3D" parent="." unique_id=173694494]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceTruckCourt")
+
+[node name="EntranceWoodlandFloor__N1_N3" type="MeshInstance3D" parent="." unique_id=566209526]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceWoodlandFloor__N1_N3")
+
+[node name="EntranceWoodlandFloor__N1_N4" type="MeshInstance3D" parent="." unique_id=2009930510]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceWoodlandFloor__N1_N4")
+
+[node name="EntranceWoodlandFloor__N1_N5" type="MeshInstance3D" parent="." unique_id=407726693]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceWoodlandFloor__N1_N5")
+
+[node name="EntranceWoodlandFloor__P0_N3" type="MeshInstance3D" parent="." unique_id=1736787949]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceWoodlandFloor__P0_N3")
+
+[node name="EntranceWoodlandFloor__P0_N4" type="MeshInstance3D" parent="." unique_id=1025638917]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceWoodlandFloor__P0_N4")
+
+[node name="EntranceWoodlandFloor__P0_N5" type="MeshInstance3D" parent="." unique_id=314479454]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceWoodlandFloor__P0_N5")
+
+[node name="GrassBlades_EntranceUnderstoryEast0" type="MeshInstance3D" parent="." unique_id=15787589]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryEast0")
+
+[node name="GrassBlades_EntranceUnderstoryEast1" type="MeshInstance3D" parent="." unique_id=543905191]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryEast1")
+
+[node name="GrassBlades_EntranceUnderstoryEast2" type="MeshInstance3D" parent="." unique_id=135933058]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryEast2")
+
+[node name="GrassBlades_EntranceUnderstoryEast3" type="MeshInstance3D" parent="." unique_id=1180891055]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryEast3")
+
+[node name="GrassBlades_EntranceUnderstoryEast4" type="MeshInstance3D" parent="." unique_id=1272291235]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryEast4")
+
+[node name="GrassBlades_EntranceUnderstoryEast5" type="MeshInstance3D" parent="." unique_id=1418482558]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryEast5")
+
+[node name="GrassBlades_EntranceUnderstoryEast6" type="MeshInstance3D" parent="." unique_id=592229389]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryEast6")
+
+[node name="GrassBlades_EntranceUnderstoryEast7" type="MeshInstance3D" parent="." unique_id=1640803000]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryEast7")
+
+[node name="GrassBlades_EntranceUnderstoryFlowersEast" type="MeshInstance3D" parent="." unique_id=688026046]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryFlowersEast")
+
+[node name="GrassBlades_EntranceUnderstoryFlowersWest" type="MeshInstance3D" parent="." unique_id=1102099892]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryFlowersWest")
+
+[node name="GrassBlades_EntranceUnderstoryWest0" type="MeshInstance3D" parent="." unique_id=1342645364]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryWest0")
+
+[node name="GrassBlades_EntranceUnderstoryWest1" type="MeshInstance3D" parent="." unique_id=425838107]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryWest1")
+
+[node name="GrassBlades_EntranceUnderstoryWest2" type="MeshInstance3D" parent="." unique_id=623467944]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryWest2")
+
+[node name="GrassBlades_EntranceUnderstoryWest3" type="MeshInstance3D" parent="." unique_id=1878596829]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryWest3")
+
+[node name="GrassBlades_EntranceUnderstoryWest4" type="MeshInstance3D" parent="." unique_id=1497917829]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryWest4")
+
+[node name="GrassBlades_EntranceUnderstoryWest5" type="MeshInstance3D" parent="." unique_id=1845308357]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryWest5")
+
+[node name="GrassBlades_EntranceUnderstoryWest6" type="MeshInstance3D" parent="." unique_id=1919766040]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryWest6")
+
+[node name="GrassBlades_EntranceUnderstoryWest7" type="MeshInstance3D" parent="." unique_id=1747621566]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntranceUnderstoryWest7")
+
+[node name="Solid_BigTex" type="MeshInstance3D" parent="." unique_id=421832441]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./Solid_BigTex")
+
+[node name="AmbushCrateBody_EntryLoading" type="MeshInstance3D" parent="." unique_id=1849858303]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./AmbushCrateBody_EntryLoading")
+
+[node name="AmbushCrateLid_EntryLoading" type="MeshInstance3D" parent="." unique_id=893163245]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./AmbushCrateLid_EntryLoading")
+
+[node name="EntranceBoulders" type="MeshInstance3D" parent="." unique_id=2101343917]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceBoulders")
+
+[node name="EntrancePlanting__N1_N3" type="MeshInstance3D" parent="." unique_id=1744981439]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntrancePlanting__N1_N3")
+
+[node name="EntrancePlanting__N1_N4" type="MeshInstance3D" parent="." unique_id=733555350]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntrancePlanting__N1_N4")
+
+[node name="EntrancePlanting__N1_N5" type="MeshInstance3D" parent="." unique_id=1011039375]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntrancePlanting__N1_N5")
+
+[node name="EntrancePlanting__P0_N3" type="MeshInstance3D" parent="." unique_id=569004277]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntrancePlanting__P0_N3")
+
+[node name="EntrancePlanting__P0_N4" type="MeshInstance3D" parent="." unique_id=315393517]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntrancePlanting__P0_N4")
+
+[node name="EntrancePlanting__P0_N5" type="MeshInstance3D" parent="." unique_id=1394873094]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntrancePlanting__P0_N5")
+
+[node name="GrassBlades_EntrancePlanting__N1_N3" type="MeshInstance3D" parent="." unique_id=355221710]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntrancePlanting__N1_N3")
+
+[node name="GrassBlades_EntrancePlanting__N1_N4" type="MeshInstance3D" parent="." unique_id=1776199248]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntrancePlanting__N1_N4")
+
+[node name="GrassBlades_EntrancePlanting__N1_N5" type="MeshInstance3D" parent="." unique_id=420224313]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntrancePlanting__N1_N5")
+
+[node name="GrassBlades_EntrancePlanting__P0_N3" type="MeshInstance3D" parent="." unique_id=337347305]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntrancePlanting__P0_N3")
+
+[node name="GrassBlades_EntrancePlanting__P0_N4" type="MeshInstance3D" parent="." unique_id=1091378119]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntrancePlanting__P0_N4")
+
+[node name="GrassBlades_EntrancePlanting__P0_N5" type="MeshInstance3D" parent="." unique_id=1607684439]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_EntrancePlanting__P0_N5")
+
+[node name="GrassBlades_RefugePlanting__N1_N1" type="MeshInstance3D" parent="." unique_id=942826208]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_RefugePlanting__N1_N1")
+
+[node name="GrassBlades_RefugePlanting__N1_N2" type="MeshInstance3D" parent="." unique_id=355428939]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_RefugePlanting__N1_N2")
+
+[node name="GrassBlades_RefugePlanting__N1_N3" type="MeshInstance3D" parent="." unique_id=1449310320]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_RefugePlanting__N1_N3")
+
+[node name="GrassBlades_RefugePlanting__P0_N1" type="MeshInstance3D" parent="." unique_id=791909721]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_RefugePlanting__P0_N1")
+
+[node name="GrassBlades_RefugePlanting__P0_N2" type="MeshInstance3D" parent="." unique_id=1715730876]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_RefugePlanting__P0_N2")
+
+[node name="GrassBlades_RefugePlanting__P0_N3" type="MeshInstance3D" parent="." unique_id=1012172217]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./GrassBlades_RefugePlanting__P0_N3")
+
+[node name="RefugeFairStreets__N1_N1" type="MeshInstance3D" parent="." unique_id=774486289]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreets__N1_N1")
+
+[node name="RefugeFairStreets__N1_N2" type="MeshInstance3D" parent="." unique_id=957846027]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreets__N1_N2")
+
+[node name="RefugeFairStreets__N1_N3" type="MeshInstance3D" parent="." unique_id=1378837065]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreets__N1_N3")
+
+[node name="RefugeFairStreets__P0_N1" type="MeshInstance3D" parent="." unique_id=922439137]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreets__P0_N1")
+
+[node name="RefugeFairStreets__P0_N2" type="MeshInstance3D" parent="." unique_id=1955928785]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreets__P0_N2")
+
+[node name="RefugeFairStreets__P0_N3" type="MeshInstance3D" parent="." unique_id=993964440]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreets__P0_N3")
+
+[node name="RefugePlanting__N1_N1" type="MeshInstance3D" parent="." unique_id=581082459]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugePlanting__N1_N1")
+
+[node name="RefugePlanting__N1_N2" type="MeshInstance3D" parent="." unique_id=992530180]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugePlanting__N1_N2")
+
+[node name="RefugePlanting__N1_N3" type="MeshInstance3D" parent="." unique_id=2008963984]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugePlanting__N1_N3")
+
+[node name="RefugePlanting__P0_N1" type="MeshInstance3D" parent="." unique_id=1659238120]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugePlanting__P0_N1")
+
+[node name="RefugePlanting__P0_N2" type="MeshInstance3D" parent="." unique_id=268854957]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugePlanting__P0_N2")
+
+[node name="RefugePlanting__P0_N3" type="MeshInstance3D" parent="." unique_id=1039068656]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugePlanting__P0_N3")
+
+[node name="EntranceMarketSideSpaces" type="MeshInstance3D" parent="." unique_id=938977374]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceMarketSideSpaces")
+
+[node name="BigTexPlazaAftermath" type="MeshInstance3D" parent="." unique_id=1345656771]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./BigTexPlazaAftermath")
+
+[node name="EntranceMarketSideSpacesAftermath" type="MeshInstance3D" parent="." unique_id=614765113]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./EntranceMarketSideSpacesAftermath")
+
+[node name="FairFoodWorkersAftermath__N1_N4" type="MeshInstance3D" parent="." unique_id=2139444909]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairFoodWorkersAftermath__N1_N4")
+
+[node name="FairFoodWorkersAftermath__P0_N3" type="MeshInstance3D" parent="." unique_id=2090068688]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairFoodWorkersAftermath__P0_N3")
+
+[node name="FairGuest_082_Grandmother" type="MeshInstance3D" parent="." unique_id=1198696756]
+transform = Transform3D(0.5082255, 0, 0.95583296, 0, 1.0825478, 0, -0.95583296, 0, 0.5082255, -29.289272, 0.13500002, 160.90784)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_082_Grandmother")
+
+[node name="FairGuest_083_Grandmother" type="MeshInstance3D" parent="." unique_id=980944693]
+transform = Transform3D(-1.037843, 0, -0.090799406, 0, 1.0418075, 0, 0.090799406, 0, -1.037843, -44.170273, 0.1349999, 188.88016)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_083_Grandmother")
+
+[node name="FairGuest_084_Woman" type="MeshInstance3D" parent="." unique_id=767396219]
+transform = Transform3D(0.7613957, 0, 0.8758856, 0, 1.1605598, 0, -0.8758856, 0, 0.7613957, 52.72686, 0.0020001193, 165.98383)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_084_Woman")
+
+[node name="FairGuest_085_Woman" type="MeshInstance3D" parent="." unique_id=1848938841]
+transform = Transform3D(0.91833895, 0, -0.2460682, 0, 0.9507344, 0, 0.2460682, 0, 0.9183389, 53.02876, 0.13500002, 196.62102)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_085_Woman")
+
+[node name="FairGuest_086_Grandmother" type="MeshInstance3D" parent="." unique_id=1211448060]
+transform = Transform3D(0.66572756, 0, 0.95075744, 0, 1.1606605, 0, -0.95075744, 0, 0.66572756, -22.245861, 0.1349999, 236.80261)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_086_Grandmother")
+
+[node name="FairGuest_087_Grandmother" type="MeshInstance3D" parent="." unique_id=890721031]
+transform = Transform3D(-0.11161843, 0, 1.0619813, 0, 1.067831, 0, -1.0619813, 0, -0.11161843, 35.081028, 0.1349999, 240.72325)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_087_Grandmother")
+
+[node name="FairGuest_088_Man" type="MeshInstance3D" parent="." unique_id=1484595646]
+transform = Transform3D(1.0937754, 0, -0.173237, 0, 1.1074092, 0, 0.173237, 0, 1.0937754, 66.14828, 0.13500002, 110.41412)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_088_Man")
+
+[node name="FairGuest_089_Grandfather" type="MeshInstance3D" parent="." unique_id=1511617355]
+transform = Transform3D(-1.0160449, 0, 0.41050884, 0, 1.0958396, 0, -0.41050884, 0, -1.0160449, -66.14566, 0.08599975, 73.930695)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_089_Grandfather")
+
+[node name="FairGuest_132_Grandfather" type="MeshInstance3D" parent="." unique_id=1073616076]
+transform = Transform3D(-0.0640857, 0, 1.0447087, 0, 1.0466725, 0, -1.0447087, 0, -0.0640857, 66.58739, 0.13500002, 85.16608)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_132_Grandfather")
+
+[node name="FairGuest_140_Grandmother" type="MeshInstance3D" parent="." unique_id=448390093]
+transform = Transform3D(-1.0576377, 0, 0.09253139, 0, 1.0616777, 0, -0.09253139, 0, -1.0576377, -31.372248, 0.0020001193, 382.4903)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_140_Grandmother")
+
+[node name="FairGuest_141_Woman" type="MeshInstance3D" parent="." unique_id=641918831]
+transform = Transform3D(-0.97686195, 0, 0.08546441, 0, 0.9805933, 0, -0.08546441, 0, -0.97686195, -43.085625, 0.002, 320.95413)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_141_Woman")
+
+[node name="FairGuest_142_Girl" type="MeshInstance3D" parent="." unique_id=479469357]
+transform = Transform3D(-0.72642595, 0, 0.06355409, 0, 0.7292008, 0, -0.06355409, 0, -0.72642595, -32.445053, 0.002, 261.8367)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_142_Girl")
+
+[node name="FairGuest_143_Vendor" type="MeshInstance3D" parent="." unique_id=973012919]
+transform = Transform3D(0.9725551, 0, -0.08508755, 0, 0.9762701, 0, 0.08508755, 0, 0.9725551, 32.445053, 0.001999881, 369.1633)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_143_Vendor")
+
+[node name="FairGuest_144_Man" type="MeshInstance3D" parent="." unique_id=945512383]
+transform = Transform3D(1.1248522, 0, -0.09841182, 0, 1.129149, 0, 0.09841182, 0, 1.1248522, 43.085625, 0.0020001193, 313.04587)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_144_Man")
+
+[node name="FairGuest_145_Woman" type="MeshInstance3D" parent="." unique_id=1857660487]
+transform = Transform3D(0.94505376, 0, -0.08268149, 0, 0.9486637, 0, 0.08268149, 0, 0.94505376, 32.445053, 0.001999881, 251.1633)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_145_Woman")
+
+[node name="FairGuest_166_Grandfather" type="MeshInstance3D" parent="." unique_id=257099962]
+transform = Transform3D(-0.18843666, 0, 1.1382496, 0, 1.1537418, 0, -1.1382496, 0, -0.18843667, -62.18539, 0.002, 149.78687)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_166_Grandfather")
+
+[node name="FairGuest_168_Boy" type="MeshInstance3D" parent="." unique_id=1888972942]
+transform = Transform3D(0.7012141, 0, 0.27713567, 0, 0.753993, 0, -0.27713567, 0, 0.7012141, -52.78579, 0.002, 62.04904)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_168_Boy")
+
+[node name="FairGuest_177_Woman" type="MeshInstance3D" parent="." unique_id=1036492269]
+transform = Transform3D(1.1588845, 0, 0.10138926, 0, 1.1633112, 0, -0.10138926, 0, 1.1588845, -12, 0.039999988, 412)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_177_Woman")
+
+[node name="FairGuest_178_Grandfather" type="MeshInstance3D" parent="." unique_id=228629087]
+transform = Transform3D(-0.63267446, 0, -0.9035528, 0, 1.1030343, 0, 0.9035528, 0, -0.63267446, 13, 0.039999988, 414)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_178_Grandfather")
+
+[node name="FairGuest_179_Woman" type="MeshInstance3D" parent="." unique_id=1733586487]
+transform = Transform3D(0.86334896, 0, 0.6745222, 0, 1.0956056, 0, -0.6745222, 0, 0.86334896, -4.7816787, 0.036999967, 382.51794)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_179_Woman")
+
+[node name="FairGuest_180_Girl" type="MeshInstance3D" parent="." unique_id=1712921293]
+transform = Transform3D(0.64265877, 0, -0.23390867, 0, 0.68390316, 0, 0.23390867, 0, 0.64265877, 6.8217998, 0.036999967, 374.5494)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_180_Girl")
+
+[node name="FairGuest_181_Man" type="MeshInstance3D" parent="." unique_id=717625660]
+transform = Transform3D(-1.0051425, 0, 8.7872344e-08, 0, 1.0051425, 0, -8.7872344e-08, 0, -1.0051425, -6.7, 0.036999967, 357)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_181_Man")
+
+[node name="FairGuest_182_Woman" type="MeshInstance3D" parent="." unique_id=658749621]
+transform = Transform3D(0.9306058, 0, 0.6277015, 0, 1.1225134, 0, -0.6277015, 0, 0.9306058, 6, 0.037000086, 347)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_182_Woman")
+
+[node name="FairGuest_183_Man" type="MeshInstance3D" parent="." unique_id=451372706]
+transform = Transform3D(-1.0445005, 0, -0.48705855, 0, 1.1524787, 0, 0.48705855, 0, -1.0445005, -11.811085, 0.05600014, 328.07767)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_183_Man")
+
+[node name="FairGuest_184_Grandmother" type="MeshInstance3D" parent="." unique_id=30290299]
+transform = Transform3D(0.44710675, 0, -1.0533174, 0, 1.1442823, 0, 1.0533174, 0, 0.44710675, 20, 0.05600014, 318)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_184_Grandmother")
+
+[node name="FairGuest_185_Woman" type="MeshInstance3D" parent="." unique_id=1891633821]
+transform = Transform3D(0.48411584, 0, 0.873368, 0, 0.99856895, 0, -0.873368, 0, 0.48411584, -21, 0.05600014, 304)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_185_Woman")
+
+[node name="FairGuest_186_Grandmother" type="MeshInstance3D" parent="." unique_id=1336020573]
+transform = Transform3D(0.8954577, 0, -0.4367438, 0, 0.9962879, 0, 0.4367438, 0, 0.8954577, 7.0301175, 0.036999967, 296.16843)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_186_Grandmother")
+
+[node name="FairGuest_187_Man" type="MeshInstance3D" parent="." unique_id=453016387]
+transform = Transform3D(-0.8670302, 0, -0.44177404, 0, 0.9730907, 0, 0.44177404, 0, -0.8670302, -6.8, 0.037000086, 280)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_187_Man")
+
+[node name="FairGuest_188_Man" type="MeshInstance3D" parent="." unique_id=1200573211]
+transform = Transform3D(1.0015013, 0, 0.07003179, 0, 1.0039469, 0, -0.07003179, 0, 1.0015013, 7.0471234, 0.036999967, 267.9811)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_188_Man")
+
+[node name="FairGuest_189_Girl" type="MeshInstance3D" parent="." unique_id=733918238]
+transform = Transform3D(-0.5491199, 0, -0.3299445, 0, 0.64062154, 0, 0.3299445, 0, -0.5491199, -6.4, 0.036999967, 254)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_189_Girl")
+
+[node name="FairGuest_190_Grandmother" type="MeshInstance3D" parent="." unique_id=1543511542]
+transform = Transform3D(0.63286763, 0, 0.9382648, 0, 1.1317518, 0, -0.9382648, 0, 0.63286763, 7.023885, 0.04600003, 239.24805)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_190_Grandmother")
+
+[node name="FairGuest_191_Man" type="MeshInstance3D" parent="." unique_id=679464208]
+transform = Transform3D(-0.22820462, 0, -0.9884623, 0, 1.014463, 0, 0.9884623, 0, -0.22820462, -30, 0.04599991, 226)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_191_Man")
+
+[node name="FairGuest_192_Grandmother" type="MeshInstance3D" parent="." unique_id=1367910690]
+transform = Transform3D(-0.23247884, 0, 1.006976, 0, 1.0334636, 0, -1.006976, 0, -0.23247884, 28, 0.04600015, 228)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_192_Grandmother")
+
+[node name="FairGuest_193_Girl" type="MeshInstance3D" parent="." unique_id=107213877]
+transform = Transform3D(0.45971304, 0, 0.45971298, 0, 0.65013236, 0, -0.45971298, 0, 0.45971304, -52, 0.04600015, 209)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_193_Girl")
+
+[node name="FairGuest_194_Woman" type="MeshInstance3D" parent="." unique_id=1528906647]
+transform = Transform3D(-0.2748847, 0, -0.8991076, 0, 0.9401894, 0, 0.8991076, 0, -0.2748847, 49.380085, 0.04600003, 206.7568)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_194_Woman")
+
+[node name="FairGuest_195_Boy" type="MeshInstance3D" parent="." unique_id=1326172707]
+transform = Transform3D(-0.68941194, 0, 0.292638, 0, 0.7489498, 0, -0.292638, 0, -0.68941194, -26, 0.04600003, 172)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_195_Boy")
+
+[node name="FairGuest_196_Grandfather" type="MeshInstance3D" parent="." unique_id=1218026251]
+transform = Transform3D(0.4275229, 0, -0.91682595, 0, 1.0116054, 0, 0.91682595, 0, 0.4275229, 30, 0.04600015, 178)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_196_Grandfather")
+
+[node name="FairGuest_197_Girl" type="MeshInstance3D" parent="." unique_id=627229913]
+transform = Transform3D(0.6221916, 0, 0.054434713, 0, 0.6245683, 0, -0.054434713, 0, 0.6221916, -28, 0.036999848, 135)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_197_Girl")
+
+[node name="FairGuest_198_Man" type="MeshInstance3D" parent="." unique_id=1265908455]
+transform = Transform3D(-0.7561711, 0, -0.81089455, 0, 1.1087582, 0, 0.81089455, 0, -0.7561711, 38, 0.0020001193, 143)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_198_Man")
+
+[node name="FairGuest_279_Vendor" type="MeshInstance3D" parent="." unique_id=548264073]
+transform = Transform3D(0.2524975, 0, -1.0127119, 0, 1.0437146, 0, 1.0127119, 0, 0.2524975, -22, 0.002, 370)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_279_Vendor")
+
+[node name="FairGuest_280_Cook" type="MeshInstance3D" parent="." unique_id=453818270]
+transform = Transform3D(0.7856704, 0, 0.8425284, 0, 1.1520121, 0, -0.8425284, 0, 0.7856704, 22, 0.0559999, 329)
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./FairGuest_280_Cook")
+
+[node name="MainGateAftermath__N1_N3" type="MeshInstance3D" parent="." unique_id=933155466]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./MainGateAftermath__N1_N3")
+
+[node name="MainGateAftermath__N1_N4" type="MeshInstance3D" parent="." unique_id=1962976951]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./MainGateAftermath__N1_N4")
+
+[node name="MainGateAftermath__P0_N3" type="MeshInstance3D" parent="." unique_id=656278165]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./MainGateAftermath__P0_N3")
+
+[node name="MainGateAftermath__P0_N4" type="MeshInstance3D" parent="." unique_id=1371617677]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./MainGateAftermath__P0_N4")
+
+[node name="RefugeFairStreetsAftermath__N1_N1" type="MeshInstance3D" parent="." unique_id=1155024305]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreetsAftermath__N1_N1")
+
+[node name="RefugeFairStreetsAftermath__N1_N2" type="MeshInstance3D" parent="." unique_id=1324657957]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreetsAftermath__N1_N2")
+
+[node name="RefugeFairStreetsAftermath__N1_N3" type="MeshInstance3D" parent="." unique_id=1679547257]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreetsAftermath__N1_N3")
+
+[node name="RefugeFairStreetsAftermath__P0_N1" type="MeshInstance3D" parent="." unique_id=984971590]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreetsAftermath__P0_N1")
+
+[node name="RefugeFairStreetsAftermath__P0_N2" type="MeshInstance3D" parent="." unique_id=1816922203]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreetsAftermath__P0_N2")
+
+[node name="RefugeFairStreetsAftermath__P0_N3" type="MeshInstance3D" parent="." unique_id=2081359201]
+skeleton = NodePath("")
+script = ExtResource("1_mmo2d")
+source = ExtResource("2_r4xmg")
+source_node = NodePath("./RefugeFairStreetsAftermath__P0_N3")

@@ -1,0 +1,48 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/level_designer/imported_map_mesh.gd" id="1_mkc6l"]
+[ext_resource type="PackedScene" path="res://assets/props/Stage3_TexasFair/MidwayFestival/Stage3_MidwayFestival.glb" id="2_ia48j"]
+
+[node name="Stage3_MidwayFestival" type="Node3D" unique_id=2066536340]
+
+[node name="MidwayBalloonAftermath" type="MeshInstance3D" parent="." unique_id=1377166975]
+skeleton = NodePath("")
+script = ExtResource("1_mkc6l")
+source = ExtResource("2_ia48j")
+source_node = NodePath("./MidwayBalloonAftermath")
+
+[node name="MidwayFloatingBalloons" type="MeshInstance3D" parent="." unique_id=154131653]
+skeleton = NodePath("")
+script = ExtResource("1_mkc6l")
+source = ExtResource("2_ia48j")
+source_node = NodePath("./MidwayFloatingBalloons")
+
+[node name="MidwayRidePennants" type="MeshInstance3D" parent="." unique_id=785445147]
+skeleton = NodePath("")
+script = ExtResource("1_mkc6l")
+source = ExtResource("2_ia48j")
+source_node = NodePath("./MidwayRidePennants")
+
+[node name="MidwayRideShip" type="MeshInstance3D" parent="." unique_id=1933797923]
+skeleton = NodePath("")
+script = ExtResource("1_mkc6l")
+source = ExtResource("2_ia48j")
+source_node = NodePath("./MidwayRideShip")
+
+[node name="MidwayRideSwing" type="MeshInstance3D" parent="." unique_id=2101808460]
+skeleton = NodePath("")
+script = ExtResource("1_mkc6l")
+source = ExtResource("2_ia48j")
+source_node = NodePath("./MidwayRideSwing")
+
+[node name="Solid_MidwayRideShip" type="MeshInstance3D" parent="." unique_id=820782332]
+skeleton = NodePath("")
+script = ExtResource("1_mkc6l")
+source = ExtResource("2_ia48j")
+source_node = NodePath("./Solid_MidwayRideShip")
+
+[node name="Solid_MidwayRideSwing" type="MeshInstance3D" parent="." unique_id=746039276]
+skeleton = NodePath("")
+script = ExtResource("1_mkc6l")
+source = ExtResource("2_ia48j")
+source_node = NodePath("./Solid_MidwayRideSwing")

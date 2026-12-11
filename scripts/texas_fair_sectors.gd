@@ -1,6 +1,7 @@
 extends RefCounted
 
 const SCENES := "res://assets/props/Stage3_TexasFair/Sectors/"
+const MAP_SCENES := "res://maps/texas_fair/"
 const NAMES := ["중앙 대피소", "1구역 · 에스플러네이드", "2구역 · 가축관",
 	"3구역 · 미드웨이", "4구역 · 코튼 볼"]
 const SIDE_WALL_X := 40.0
@@ -14,7 +15,7 @@ const REACH := 5.0
 
 
 static func asset(sector: int) -> String:
-	return SCENES + "Sector%d.glb" % sector
+	return MAP_SCENES + "sector_%d.tscn" % sector
 
 
 # Classifies mixed map batches and authored paint by their world XZ coordinates.

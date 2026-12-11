@@ -1,0 +1,453 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/level_designer/imported_map_mesh.gd" id="1_tnt3c"]
+[ext_resource type="PackedScene" path="res://assets/props/Stage3_TexasFair/Sectors/Shared.glb" id="2_nqeqv"]
+
+[node name="Shared" type="Node3D" unique_id=139030267]
+
+[node name="AmbushExit_CottonBowlBeer" type="Node3D" parent="." unique_id=1267542128]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 397.2186, 0.036, -238.7841)
+
+[node name="AmbushExit_CottonBowlQueue" type="Node3D" parent="." unique_id=1328517772]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 387.75583, 0, -142.69777)
+
+[node name="AmbushExit_EntryLoading" type="Node3D" parent="." unique_id=1243862299]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.018103, 0.035, 405.1717)
+
+[node name="AmbushExit_ExhibitLower" type="Node3D" parent="." unique_id=711759164]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -483.21762, 0.05, 302.53622)
+
+[node name="AmbushExit_ExhibitUpper" type="Node3D" parent="." unique_id=921551262]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -638.73944, 0.05, 16.934729)
+
+[node name="AmbushExit_MidwayDrinks" type="Node3D" parent="." unique_id=1164116184]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 610.51215, 0.041, 363.6442)
+
+[node name="AmbushExit_MidwayReceiving" type="Node3D" parent="." unique_id=826609447]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 729.69794, 0, 319.66763)
+
+[node name="AmbushExit_StockService" type="Node3D" parent="." unique_id=1510609363]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -143.17218, 0, -95.41432)
+
+[node name="AmbushExit_StockTack" type="Node3D" parent="." unique_id=772061290]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -208.61256, 0.044, -341.968)
+
+[node name="AmbushExit_StockTransfer" type="Node3D" parent="." unique_id=240043587]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -358.87, 0.044, -325.76108)
+
+[node name="AmbushExit_WaterService" type="Node3D" parent="." unique_id=387358396]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -543.38464, 0.045, -99.34016)
+
+[node name="AmbushInterior_CottonBowlBeer" type="Node3D" parent="." unique_id=1572054710]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 394, 0.116, -237)
+
+[node name="AmbushInterior_CottonBowlQueue" type="Node3D" parent="." unique_id=1622000025]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 386, 0.2, -146)
+
+[node name="AmbushInterior_EntryLoading" type="Node3D" parent="." unique_id=206498908]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -19, 0.235, 402)
+
+[node name="AmbushInterior_ExhibitLower" type="Node3D" parent="." unique_id=567870855]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -482, 0.25, 299)
+
+[node name="AmbushInterior_ExhibitUpper" type="Node3D" parent="." unique_id=444525612]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -635, 0.25, 17)
+
+[node name="AmbushInterior_MidwayDrinks" type="Node3D" parent="." unique_id=6459506]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 610, 0.121, 360)
+
+[node name="AmbushInterior_MidwayReceiving" type="Node3D" parent="." unique_id=1930646298]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 728, 0.2, 323)
+
+[node name="AmbushInterior_StockService" type="Node3D" parent="." unique_id=1455998975]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -144, 0.08, -99)
+
+[node name="AmbushInterior_StockTack" type="Node3D" parent="." unique_id=262844]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -205, 0.244, -341)
+
+[node name="AmbushInterior_StockTransfer" type="Node3D" parent="." unique_id=1005707145]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -357, 0.244, -329)
+
+[node name="AmbushInterior_WaterService" type="Node3D" parent="." unique_id=1497042352]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -543, 0.125, -103)
+
+[node name="AmbushLidPivot_CottonBowlBeer" type="Node3D" parent="." unique_id=1778712088]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 392.97443, 2.916, -236.43152)
+
+[node name="AmbushLidPivot_CottonBowlQueue" type="Node3D" parent="." unique_id=129838708]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 385.30048, 2.56, -147.3156)
+
+[node name="AmbushLidPivot_EntryLoading" type="Node3D" parent="." unique_id=1513688496]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -19.78958, 2.725, 400.73642)
+
+[node name="AmbushLidPivot_ExhibitLower" type="Node3D" parent="." unique_id=740587412]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -481.5149, 2.74, 297.5912)
+
+[node name="AmbushLidPivot_ExhibitUpper" type="Node3D" parent="." unique_id=1453033740]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -633.51025, 2.74, 17.026005)
+
+[node name="AmbushLidPivot_MidwayDrinks" type="Node3D" parent="." unique_id=241579516]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 609.8368, 2.921, 358.8388)
+
+[node name="AmbushLidPivot_MidwayReceiving" type="Node3D" parent="." unique_id=1440776218]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 727.32355, 2.56, 324.3276)
+
+[node name="AmbushLidPivot_StockService" type="Node3D" parent="." unique_id=753558273]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -144.26378, 2.88, -100.14255)
+
+[node name="AmbushLidPivot_StockTack" type="Node3D" parent="." unique_id=131267666]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -203.56078, 2.604, -340.61435)
+
+[node name="AmbushLidPivot_StockTransfer" type="Node3D" parent="." unique_id=750731875]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -356.255, 2.604, -330.29037)
+
+[node name="AmbushLidPivot_WaterService" type="Node3D" parent="." unique_id=184900927]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -542.87744, 2.925, -104.166176)
+
+[node name="BeerSign" type="Node3D" parent="." unique_id=17885317]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 422, 4.48, -235.6)
+
+[node name="BigTex" type="MeshInstance3D" parent="." unique_id=530276481]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./BigTex")
+
+[node name="BigTexCrown" type="Node3D" parent="." unique_id=1480959053]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 41.6, 200)
+
+[node name="BigTexFeet" type="Node3D" parent="." unique_id=244171109]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 200)
+
+[node name="BigTexPlaza" type="MeshInstance3D" parent="." unique_id=222637754]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./BigTexPlaza")
+
+[node name="Entrance" type="MeshInstance3D" parent="." unique_id=1569921715]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./Entrance")
+
+[node name="EntranceFlagSupports" type="MeshInstance3D" parent="." unique_id=470324252]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./EntranceFlagSupports")
+
+[node name="EntrancePennants" type="MeshInstance3D" parent="." unique_id=1335190720]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./EntrancePennants")
+
+[node name="EntranceSpawn" type="Node3D" parent="." unique_id=81280854]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 431)
+
+[node name="FoodRowSign" type="Node3D" parent="." unique_id=2142054494]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.04, 391.585)
+
+[node name="FoodStreetArch" type="MeshInstance3D" parent="." unique_id=1446845495]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./FoodStreetArch")
+
+[node name="FoodStreetLights" type="MeshInstance3D" parent="." unique_id=1441419589]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./FoodStreetLights")
+
+[node name="GateSign" type="Node3D" parent="." unique_id=821442174]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 12.63, 401)
+
+[node name="HotDogSign" type="Node3D" parent="." unique_id=320717558]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 392, 7.82, -226.48)
+
+[node name="HubSign" type="Node3D" parent="." unique_id=862852826]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 13, 116.8)
+
+[node name="HubSupply" type="Node3D" parent="." unique_id=350678757]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.6, 2.15, 99)
+
+[node name="LivestockOrigin" type="Node3D" parent="." unique_id=668207167]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 125)
+
+[node name="LivestockSign" type="Node3D" parent="." unique_id=1444747179]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -232, 4, -161)
+
+[node name="MidwayRadioLoopWaypoint00" type="Node3D" parent="." unique_id=893727498]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 729, 0, 118)
+
+[node name="MidwayRadioLoopWaypoint01" type="Node3D" parent="." unique_id=1792207136]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 741, 0, 117)
+
+[node name="MidwayRadioLoopWaypoint02" type="Node3D" parent="." unique_id=1260300967]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 742, 0, 133)
+
+[node name="MidwayRadioLoopWaypoint03" type="Node3D" parent="." unique_id=1718303558]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 731, 0, 137)
+
+[node name="MidwayRadioLoopWaypoint04" type="Node3D" parent="." unique_id=930383661]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 721, 0, 135)
+
+[node name="MidwayRadioLoopWaypoint05" type="Node3D" parent="." unique_id=1515170725]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 718, 0, 122)
+
+[node name="MidwayRadioLoopWaypoint06" type="Node3D" parent="." unique_id=2083569552]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 729, 0, 118)
+
+[node name="MidwayRideAlleyWaypoint00" type="Node3D" parent="." unique_id=942753548]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 718, 0, 122)
+
+[node name="MidwayRideAlleyWaypoint01" type="Node3D" parent="." unique_id=1614734729]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 703, 0, 124)
+
+[node name="MidwayRideAlleyWaypoint02" type="Node3D" parent="." unique_id=226148671]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 688, 0, 143)
+
+[node name="MidwayRideAlleyWaypoint03" type="Node3D" parent="." unique_id=463437864]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 664, 0, 152)
+
+[node name="MidwayRideAlleyWaypoint04" type="Node3D" parent="." unique_id=803302573]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 638, 0, 157)
+
+[node name="MidwayVendorAlleyWaypoint00" type="Node3D" parent="." unique_id=1721473781]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 731, 0, 137)
+
+[node name="MidwayVendorAlleyWaypoint01" type="Node3D" parent="." unique_id=1004240351]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 735, 0, 153)
+
+[node name="MidwayVendorAlleyWaypoint02" type="Node3D" parent="." unique_id=592627251]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 737, 0, 178)
+
+[node name="MidwayVendorAlleyWaypoint03" type="Node3D" parent="." unique_id=706826042]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 731, 0, 196)
+
+[node name="MidwayVendorAlleyWaypoint04" type="Node3D" parent="." unique_id=1393413602]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 714, 0, 197)
+
+[node name="MidwayVendorAlleyWaypoint05" type="Node3D" parent="." unique_id=597059061]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 697, 0, 187)
+
+[node name="PaintGroundSurface" type="MeshInstance3D" parent="." unique_id=1203318557]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./PaintGroundSurface")
+
+[node name="PaintWalk_CottonBowlBowl" type="MeshInstance3D" parent="." unique_id=601856918]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./PaintWalk_CottonBowlBowl")
+
+[node name="ParkGround__Wide" type="MeshInstance3D" parent="." unique_id=2058583758]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./ParkGround__Wide")
+
+[node name="ParkHorizon" type="MeshInstance3D" parent="." unique_id=188742067]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./ParkHorizon")
+
+[node name="PowerObjective" type="Node3D" parent="." unique_id=810755801]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -139, 2.05, -403)
+
+[node name="RadioObjective" type="Node3D" parent="." unique_id=479985997]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 729, 2.05, 120.7)
+
+[node name="Refuge" type="MeshInstance3D" parent="." unique_id=145765009]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./Refuge")
+
+[node name="StadiumCart" type="Node3D" parent="." unique_id=1534178299]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 440, 1.93, -237.6)
+
+[node name="StadiumDrinks" type="Node3D" parent="." unique_id=1505159746]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 422, 1.93, -232.6)
+
+[node name="StadiumExit" type="Node3D" parent="." unique_id=741536355]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 386.00427, 2.02, -254.8236)
+
+[node name="StadiumGate" type="Node3D" parent="." unique_id=1416799326]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 341.36078, 0, -201.5547)
+
+[node name="StadiumHotDogs" type="Node3D" parent="." unique_id=1029721142]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 390, 1.93, -232.6)
+
+[node name="StadiumSign" type="Node3D" parent="." unique_id=450293601]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 340.44794, 15, -199.83156)
+
+[node name="StockBarnThroughWaypoint00" type="Node3D" parent="." unique_id=2027246650]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -232, 0, -235)
+
+[node name="StockBarnThroughWaypoint01" type="Node3D" parent="." unique_id=734804537]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -213, 0, -235)
+
+[node name="StockBarnThroughWaypoint02" type="Node3D" parent="." unique_id=1099957754]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -190, 0, -235)
+
+[node name="StockBarnThroughWaypoint03" type="Node3D" parent="." unique_id=1812308761]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -190, 0, -315)
+
+[node name="StockBarnThroughWaypoint04" type="Node3D" parent="." unique_id=1704813505]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -190, 0, -334)
+
+[node name="StockBarnThroughWaypoint05" type="Node3D" parent="." unique_id=67424223]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -187, 0, -346)
+
+[node name="StockBarnThroughWaypoint06" type="Node3D" parent="." unique_id=611888986]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -195, 0, -356)
+
+[node name="StockEastWalkWaypoint00" type="Node3D" parent="." unique_id=935256947]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -118, 0, -400)
+
+[node name="StockEastWalkWaypoint01" type="Node3D" parent="." unique_id=748294150]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -122, 0, -361)
+
+[node name="StockEastWalkWaypoint02" type="Node3D" parent="." unique_id=1297011331]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -104, 0, -339)
+
+[node name="StockEastWalkWaypoint03" type="Node3D" parent="." unique_id=1367705016]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -100, 0, -282)
+
+[node name="StockEastWalkWaypoint04" type="Node3D" parent="." unique_id=1215754441]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -102, 0, -238)
+
+[node name="StockEastWalkWaypoint05" type="Node3D" parent="." unique_id=1787761625]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -124, 0, -240)
+
+[node name="StockPenThroughWaypoint00" type="Node3D" parent="." unique_id=1774774435]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -195, 0, -356)
+
+[node name="StockPenThroughWaypoint01" type="Node3D" parent="." unique_id=283703965]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -225, 0, -361)
+
+[node name="StockPenThroughWaypoint02" type="Node3D" parent="." unique_id=1129308625]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -263, 0, -361)
+
+[node name="StockPenThroughWaypoint03" type="Node3D" parent="." unique_id=1022898882]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -263, 0, -396)
+
+[node name="StockPenThroughWaypoint04" type="Node3D" parent="." unique_id=1681210249]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -263, 0, -416)
+
+[node name="StockPenThroughWaypoint05" type="Node3D" parent="." unique_id=1649452271]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -212, 0, -416)
+
+[node name="StockPenThroughWaypoint06" type="Node3D" parent="." unique_id=1322525300]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -168, 0, -417)
+
+[node name="StockPenWalkWaypoint00" type="Node3D" parent="." unique_id=1823861208]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -173, 0, -393)
+
+[node name="StockPenWalkWaypoint01" type="Node3D" parent="." unique_id=140462309]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -195, 0, -384)
+
+[node name="StockPenWalkWaypoint02" type="Node3D" parent="." unique_id=1355357685]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -195, 0, -356)
+
+[node name="StockPenWalkWaypoint03" type="Node3D" parent="." unique_id=418331108]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -215, 0, -344)
+
+[node name="StockPenWalkWaypoint04" type="Node3D" parent="." unique_id=1351105980]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -238, 0, -337)
+
+[node name="StockPenWalkWaypoint05" type="Node3D" parent="." unique_id=580156350]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -250, 0, -307)
+
+[node name="StockPenWalkWaypoint06" type="Node3D" parent="." unique_id=1630255976]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -250, 0, -261)
+
+[node name="StockPenWalkWaypoint07" type="Node3D" parent="." unique_id=1305513556]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -232, 0, -235)
+
+[node name="StockPowerLoopWaypoint00" type="Node3D" parent="." unique_id=1341488872]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -139, 0, -400)
+
+[node name="StockPowerLoopWaypoint01" type="Node3D" parent="." unique_id=227703758]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -118, 0, -400)
+
+[node name="StockPowerLoopWaypoint02" type="Node3D" parent="." unique_id=1139343891]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -110, 0, -423)
+
+[node name="StockPowerLoopWaypoint03" type="Node3D" parent="." unique_id=2085124233]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -142, 0, -426)
+
+[node name="StockPowerLoopWaypoint04" type="Node3D" parent="." unique_id=545157730]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -168, 0, -417)
+
+[node name="StockPowerLoopWaypoint05" type="Node3D" parent="." unique_id=783591453]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -173, 0, -393)
+
+[node name="StockPowerLoopWaypoint06" type="Node3D" parent="." unique_id=954223258]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -160, 0, -389)
+
+[node name="StockPowerLoopWaypoint07" type="Node3D" parent="." unique_id=586098823]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -139, 0, -400)
+
+[node name="TruckCourtSign" type="Node3D" parent="." unique_id=660490577]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.04, 339.585)
+
+[node name="Walk_ParkGround" type="MeshInstance3D" parent="." unique_id=1772159929]
+skeleton = NodePath("")
+script = ExtResource("1_tnt3c")
+source = ExtResource("2_nqeqv")
+source_node = NodePath("./Walk_ParkGround")
+
+[node name="WaterEastAccessWaypoint00" type="Node3D" parent="." unique_id=845565331]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -526, 0, -93)
+
+[node name="WaterEastAccessWaypoint01" type="Node3D" parent="." unique_id=692269247]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -550, 0, -95)
+
+[node name="WaterEastAccessWaypoint02" type="Node3D" parent="." unique_id=1683771218]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -556, 0, -106)
+
+[node name="WaterObjective" type="Node3D" parent="." unique_id=1030088461]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -575, 2.05, -111)
+
+[node name="WaterPumpLoopWaypoint00" type="Node3D" parent="." unique_id=2003152026]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -575, 0, -108)
+
+[node name="WaterPumpLoopWaypoint01" type="Node3D" parent="." unique_id=848807145]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -599, 0, -106)
+
+[node name="WaterPumpLoopWaypoint02" type="Node3D" parent="." unique_id=690392690]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -608, 0, -125)
+
+[node name="WaterPumpLoopWaypoint03" type="Node3D" parent="." unique_id=1977883726]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -588, 0, -137)
+
+[node name="WaterPumpLoopWaypoint04" type="Node3D" parent="." unique_id=757809175]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -558, 0, -134)
+
+[node name="WaterPumpLoopWaypoint05" type="Node3D" parent="." unique_id=919785504]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -549, 0, -116)
+
+[node name="WaterPumpLoopWaypoint06" type="Node3D" parent="." unique_id=1888172860]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -556, 0, -106)
+
+[node name="WaterPumpLoopWaypoint07" type="Node3D" parent="." unique_id=401306285]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -575, 0, -108)
+
+[node name="WaterWestAccessWaypoint00" type="Node3D" parent="." unique_id=844585580]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -635, 0, -98)
+
+[node name="WaterWestAccessWaypoint01" type="Node3D" parent="." unique_id=2031886878]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -622, 0, -102)
+
+[node name="WaterWestAccessWaypoint02" type="Node3D" parent="." unique_id=1996474841]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -599, 0, -106)
+
+[node name="FairGuestSlots" type="Node3D" parent="." unique_id=738747093]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 287, 0)
