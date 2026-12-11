@@ -21,6 +21,8 @@ var kind := "TOMATO_GRUNT":
 		_refresh()
 ## 비워 두면 일반 적. 골목 매복 그룹이나 거리 특수 적 역할을 지정할 수 있다.
 @export var tag := ""
+## Dynamic encounters keep their authored standing spawns in addition to summoned packs.
+@export var always_spawn := false
 
 static var _meshes := {}
 
@@ -44,6 +46,10 @@ func to_entry(xf: Transform3D) -> Array:
 			if tag == String(role[2]):
 				entry.append(role[2])
 				break
+	if always_spawn:
+		if entry.size() == 2:
+			entry.append(&"")
+		entry.append(true)
 	return entry
 
 

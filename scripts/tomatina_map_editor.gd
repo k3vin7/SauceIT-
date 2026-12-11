@@ -2,59 +2,81 @@
 class_name TomatinaMapEditor
 extends Node3D
 
-## 노드로 편집하는 토마티나 맵의 루트. 구성과 규칙은 `TomatinaAuthoredMap` 머리말 참고.
-## 편집 중인 맵은 stage_2_tomatina_editable.tscn을 열고 F6으로 미리 본다.
-## 출격 메뉴는 TomatinaMap과 TomatinaVillageArt를 사용하는 stage_2_tomatina.tscn을 연다.
-##
-## 벽·집·담장·소품·장식이 전부 노드로 들어 있어서 그대로 옮기고 지우고 복제하면 된다.
-## 바닥(Floor)을 크게 다시 칠했다면 아래 버튼으로 벽 충돌 상자와 길가 건물(Art/Streets)을
-## 새 바닥에 맞춰 다시 만들 수 있다. 그 두 폴더를 손으로 고친 내용은 덮어써진다(되돌리기 없음).
-
-@export_tool_button("바닥 기준으로 Walls + Art/Streets 다시 만들기 (덮어씀)", "Reload")
-var regenerate_button := regenerate_walls_and_streets
-
+## 토마티나 맵 데이터의 루트. 노드 구조는 TomatinaAuthoredMap 참고.
 const NAMED_REGIONS := ["Leg0", "Leg1", "Leg2", "Leg3"]
+const ART_PIECE := preload("res://addons/level_designer/tomatina_art_piece.tscn")
+const FLOOR_SHADER := preload("res://scripts/contamination.gdshader")
+const PREVIEW_CHUNK := 32.0
+
+var _floor_preview: MeshInstance3D
+var _preview_data: TomatinaAuthoredMap
+var _preview_cooldown := 0.0
 
 
-func regenerate_walls_and_streets() -> void:
-	var data := TomatinaAuthoredMap.from_root(self)
-	data.has_walls = false
-	var previous_layout = StreetMap.layout_override
-	var previous_map = TomatinaMap.authored
-	TomatinaMap.use_authored(data)
-	StreetMap.layout_override = TomatinaMap.new()
-	var art := TomatinaVillageArt.new()
-	art.load_kit()
-	art.recording = true
-	art.record_tag = "street"
-	art._build_frontages()
-	var walls := reset_folder(self, "Walls")
-	add_walls(walls, TomatinaMap.boundary_boxes())
-	walls.visible = false
-	var art_root := get_node_or_null("Art") as Node3D
-	if art_root == null:
-		art_root = reset_folder(self, "Art")
-	add_street_pieces(reset_folder(art_root, "Streets"), art.recorded)
-	StreetMap.layout_override = previous_layout
-	TomatinaMap.use_authored(previous_map)
-	_own(self)
-	print("토마티나 맵: 벽 %d개, 길가 조각 %d개를 다시 만들었다" % [walls.get_child_count(), art.recorded.size()])
+func _ready() -> void:
+	set_process(Engine.is_editor_hint())
 
 
-## `parent` 아래 `folder_name` 폴더를 비우고(없으면 만들고) 돌려준다.
-static func reset_folder(parent: Node, folder_name: String) -> Node3D:
-	var old := parent.get_node_or_null(folder_name)
-	var index := -1
-	if old != null:
-		index = old.get_index()
-		parent.remove_child(old)
-		old.free()
-	var folder := Node3D.new()
-	folder.name = folder_name
-	parent.add_child(folder)
-	if index >= 0:
-		parent.move_child(folder, index)
-	return folder
+func _process(delta: float) -> void:
+	var grid := get_node_or_null("Floor") as GridMap
+	if grid == null or grid.visible:
+		if is_instance_valid(_floor_preview):
+			_floor_preview.hide()
+		return
+	if is_instance_valid(_floor_preview):
+		_floor_preview.show()
+	_preview_cooldown -= delta
+	if _preview_cooldown > 0.0:
+		return
+	_preview_cooldown = 0.25
+	var ground := TomatinaAuthoredMap.read_ground(self)
+	if _preview_data != null and ground.floor_legs == _preview_data.floor_legs \
+			and ground.safe_rooms == _preview_data.safe_rooms \
+			and ground.ground_edits == _preview_data.ground_edits \
+			and ground.street_profile_enabled == _preview_data.street_profile_enabled:
+		return
+	_preview_data = ground
+	_rebuild_floor_preview(ground)
+
+
+func _rebuild_floor_preview(ground: TomatinaAuthoredMap) -> void:
+	var bounds := ground.floor_bounds()
+	if not bounds.has_area():
+		if is_instance_valid(_floor_preview):
+			_floor_preview.mesh = null
+		return
+	if not is_instance_valid(_floor_preview):
+		_floor_preview = MeshInstance3D.new()
+		_floor_preview.name = "TerrainPreview"
+		_floor_preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_floor_preview, false, Node.INTERNAL_MODE_BACK)
+	var pavement := TomatinaVillageArt.pavement_bounds(bounds)
+	var area := pavement.grow(StreetMap.CELL * StreetMap.FLOOR_MARGIN_CELLS)
+	var relief := ground.relief_bounds()
+	var mesh_spacing := 2.0 if ground.ground_edits.is_empty() else 1.0
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in ceili(area.size.y / PREVIEW_CHUNK):
+		for column in ceili(area.size.x / PREVIEW_CHUNK):
+			var corner := area.position + Vector2(column, row) * PREVIEW_CHUNK
+			var region := Rect2(corner, (area.end - corner).min(Vector2.ONE * PREVIEW_CHUNK))
+			var detail := false
+			for region_bounds in relief:
+				if region.grow(1.0).intersects(region_bounds):
+					detail = true
+					break
+			var tile := FloorContamination.terrain_tile(region, detail,
+				Vector3.ZERO, ground.ground_height, mesh_spacing)
+			surface.append_from(tile, 0, Transform3D.IDENTITY)
+	var material := ShaderMaterial.new()
+	material.shader = FLOOR_SHADER
+	material.set_shader_parameter("clean_color", Color("5c5c5c"))
+	material.set_shader_parameter("paved", true)
+	material.set_shader_parameter("pavement_mask", TomatinaVillageArt.make_pavement_mask(ground.floor_legs, bounds))
+	material.set_shader_parameter("pavement_origin", pavement.position)
+	material.set_shader_parameter("pavement_size", pavement.size)
+	_floor_preview.mesh = surface.commit()
+	_floor_preview.material_override = material
 
 
 static func add_walls(parent: Node3D, boxes: Array[Dictionary]) -> void:
@@ -94,7 +116,7 @@ static func add_street_pieces(parent: Node3D, recorded: Array) -> void:
 
 
 static func make_piece(key: String, xf: Transform3D, piece_name: String) -> TomatinaArtPiece:
-	var piece := TomatinaArtPiece.new()
+	var piece := ART_PIECE.instantiate() as TomatinaArtPiece
 	piece.name = piece_name
 	piece.model = key
 	piece.transform = xf
@@ -102,6 +124,8 @@ static func make_piece(key: String, xf: Transform3D, piece_name: String) -> Toma
 
 
 static func _street_category(key: String, tag: String) -> String:
+	if tag == "arcade":
+		return "Arcades"
 	if key == "BoundaryWall":
 		return "BoundaryWalls"
 	if key in TomatinaVillageArt.HOUSES:
@@ -126,8 +150,15 @@ static func _region(at: Vector3) -> String:
 	return NAMED_REGIONS[best] if best < NAMED_REGIONS.size() else "Leg%d" % best
 
 
-func _own(node: Node) -> void:
-	for child in node.get_children():
-		if child.owner == null:
-			child.owner = self
-		_own(child)
+
+static func can_regenerate(piece: TomatinaArtPiece, zone: Node3D) -> bool:
+	var category := piece.get_parent() as Node3D
+	if category == null or category.get_parent() != zone or piece.owner != zone:
+		return false
+	if piece.has_meta(&"map_locked") or category.has_meta(&"map_locked") or zone.has_meta(&"map_locked"):
+		return false
+	return piece.has_meta(&"generated_path") and zone.get_path_to(piece) == piece.get_meta(&"generated_path") \
+		and piece.transform.is_equal_approx(piece.get_meta(&"generated_transform")) \
+		and piece.model == piece.get_meta(&"generated_model") \
+		and piece.visible == piece.get_meta(&"generated_visible") and piece.get_child_count() == 0 \
+		and category.transform.is_equal_approx(Transform3D.IDENTITY)

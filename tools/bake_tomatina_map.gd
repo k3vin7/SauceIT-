@@ -3,7 +3,7 @@ extends SceneTree
 ## 원래 코드로 만든 토마티나 맵(TomatinaMap + TomatinaVillageArt)을 그대로 노드 씬으로 굽는다.
 ##   <godot> --headless --path . --script res://tools/bake_tomatina_map.gd
 ## 기본 출력은 res://.godot/tomatina_map_bake/ 아래에 둔다.
-## 손으로 편집한 씬과 리소스를 새로 굽는 경우에만 -- --replace-editable 을 넘긴다.
+## -- --create-production 은 비어 있는 maps/tomatina에 최초 변환 결과를 만든다.
 
 const BAKE_DIR := "res://.godot/tomatina_map_bake"
 const SCENE_FILE := "tomatina_map_editable.tscn"
@@ -12,16 +12,13 @@ const BUNTING_FILE := "tomatina_festival_bunting.res"
 const TILE_NAMES := ["구간0 출발~급수마당", "구간1 급수마당~시장", "구간2 시장~축제본부",
 	"구간3 축제본부~광장", "피난처 바닥"]
 const TILE_COLORS := [Color("d98f4e"), Color("5b8fd9"), Color("a46ad1"), Color("d9c24e"), Color("4fbf86")]
-## mayo_prototype._build_tomatina_route_signs 의 길 표지 글자.
-const ROUTE_LABELS := [
-	[Vector2(10.9, 166.0), "지름길 폐쇄 · 큰길 이용"],
-	[Vector2(15.5, 164.8), "시장 큰길 · 볼러 주의"],
-	[Vector2(28.0, 70.5), "큰길 · 광장 방면"],
-]
-
-
 func _initialize() -> void:
-	var output_dir := "res://maps" if OS.get_cmdline_user_args().has("--replace-editable") else BAKE_DIR
+	var production := OS.get_cmdline_user_args().has("--create-production")
+	var output_dir := "res://maps/tomatina" if production else BAKE_DIR
+	if production and DirAccess.dir_exists_absolute(output_dir):
+		push_error("Choose an empty output directory. The production map may contain manual edits.")
+		quit(1)
+		return
 	var directory_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_dir))
 	if directory_error != OK:
 		push_error("Could not create Tomatina bake directory: %s" % error_string(directory_error))
@@ -40,10 +37,14 @@ func _initialize() -> void:
 	var root := TomatinaMapEditor.new()
 	root.name = "TomatinaMap"
 	root.set_meta(&"tomatina_street_profile", true)
+	if production:
+		root.set_meta(&"tomatina_production_map", true)
 
 	# --- 바닥 칸 -------------------------------------------------------------
+	tiles.take_over_path(tiles_path)
 	var floor_map := GridMap.new()
 	floor_map.name = "Floor"
+	floor_map.visible = not production
 	floor_map.mesh_library = tiles
 	floor_map.cell_size = Vector3(StreetMap.CELL, 0.1, StreetMap.CELL)
 	floor_map.cell_center_y = false
@@ -128,7 +129,7 @@ func _initialize() -> void:
 		var key: String = entry[0]
 		var xf: Transform3D = entry[1]
 		var tag: String = entry[2]
-		if tag == "street" or tag == "backlot":
+		if tag in ["street", "backlot", "arcade"]:
 			streets.append(entry)
 			continue
 		var owner_node: Node3D = landmarks
@@ -145,7 +146,16 @@ func _initialize() -> void:
 		# 소품·피난처 노드의 자식으로: 그 노드를 옮기면 모델도 따라간다.
 		owner_node.add_child(TomatinaMapEditor.make_piece(key, owner_node.transform.affine_inverse() * xf,
 			"Art_%s_%03d" % [key, number]))
-	TomatinaMapEditor.add_street_pieces(_folder(art_root, "Streets"), streets)
+	var street_root := _folder(art_root, "Streets")
+	TomatinaMapEditor.add_street_pieces(street_root, streets)
+	if production:
+		var split_error := _save_street_zones(street_root, output_dir)
+		if split_error != OK:
+			push_error("Could not save Tomatina street zones: %s" % error_string(split_error))
+			holder.free()
+			root.free()
+			quit(1)
+			return
 
 	for child in holder.get_children():
 		if child is MeshInstance3D and child.name == "FestivalBunting":
@@ -157,6 +167,7 @@ func _initialize() -> void:
 				root.free()
 				quit(1)
 				return
+			child.mesh.take_over_path(output_dir.path_join(BUNTING_FILE))
 			holder.remove_child(child)
 			art_root.add_child(child)
 		elif child.is_in_group("tomatina_fire"):
@@ -170,29 +181,17 @@ func _initialize() -> void:
 	holder.free()
 
 	var signs := _folder(art_root, "Signs")
-	var waymark_holder := Node3D.new()
-	TomatinaVillageArt.build_plaza_waymarks(waymark_holder)
-	for child in waymark_holder.get_children():
-		waymark_holder.remove_child(child)
-		signs.add_child(child)
-	var waymarks := signs.get_node("PlazaWaymarks")
+	var waymarks := TomatinaVillageArt.build_plaza_waymarks(signs)
 	for index in waymarks.get_child_count():
 		var plaque := waymarks.get_child(index)
 		plaque.name = "Plaque%d" % index
 		for part in plaque.get_children():
-			part.name = "Lettering" if part is Label3D else "Face"
-	waymark_holder.free()
-	for index in ROUTE_LABELS.size():
-		var entry: Array = ROUTE_LABELS[index]
-		var label := Label3D.new()
-		label.name = "RouteLabel%d" % index
-		label.text = entry[1]
-		label.position = TomatinaMap.at_cell(entry[0]) + Vector3.UP * 3.8
-		label.pixel_size = 0.012
-		label.font_size = 64
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.modulate = Color("e7f1b1")
-		signs.add_child(label)
+			if part is Label3D:
+				part.name = "Lettering"
+			elif part is MeshInstance3D:
+				part.name = "Face"
+	TomatinaVillageArt.build_route_landmarks(signs)
+	_name_generated_children(signs)
 
 	# --- 쓰러진 사람 -------------------------------------------------------------
 	var victims := _folder(root, "Victims")
@@ -240,7 +239,7 @@ func _initialize() -> void:
 	var packed := PackedScene.new()
 	var error := packed.pack(root)
 	if error == OK:
-		error = ResourceSaver.save(packed, output_dir.path_join(SCENE_FILE))
+		error = ResourceSaver.save(packed, output_dir.path_join("tomatina_map.tscn" if production else SCENE_FILE))
 	print("BAKE_TOMATINA_MAP %s floor=%d walls=%d props=%d art=%d victims=%d enemies=%d" % [
 		"OK" if error == OK else "ERROR %d" % error, floor_legs.size(),
 		TomatinaMap.boundary_boxes().size(), count + 1, art.recorded.size(), placements.size(), roster.size()])
@@ -323,7 +322,48 @@ func _folder(parent: Node, folder_name: String) -> Node3D:
 	return folder
 
 
+func _name_generated_children(parent: Node) -> void:
+	for child in parent.get_children():
+		if String(child.name).begins_with("@"):
+			child.name = "%s%d" % [child.get_class(), child.get_index()]
+		_name_generated_children(child)
+
+
+func _save_street_zones(streets: Node3D, output_dir: String) -> Error:
+	for leg in TomatinaMapEditor.NAMED_REGIONS:
+		var zone := Node3D.new()
+		zone.name = leg
+		zone.set_meta(&"tomatina_street_zone", leg)
+		for original_group in streets.get_children():
+			var original_leg := original_group.get_node_or_null(leg)
+			if original_leg == null:
+				continue
+			var category := _folder(zone, original_group.name)
+			for piece in original_leg.get_children():
+				piece.reparent(category, false)
+				piece.set_meta(&"generated_path", zone.get_path_to(piece))
+				piece.set_meta(&"generated_transform", piece.transform)
+				piece.set_meta(&"generated_model", piece.model)
+				piece.set_meta(&"generated_visible", piece.visible)
+		_own(zone, zone)
+		var scene := PackedScene.new()
+		var error := scene.pack(zone)
+		zone.free()
+		if error != OK:
+			return error
+		var path := output_dir.path_join("streets_%s.tscn" % leg.to_lower())
+		error = ResourceSaver.save(scene, path)
+		if error != OK:
+			return error
+		streets.add_child((load(path) as PackedScene).instantiate())
+	for group in streets.get_children():
+		if not group.has_meta(&"tomatina_street_zone"):
+			group.free()
+	return OK
+
+
 func _own(node: Node, owner_node: Node) -> void:
 	for child in node.get_children():
 		child.owner = owner_node
-		_own(child, owner_node)
+		if child.scene_file_path.is_empty():
+			_own(child, owner_node)

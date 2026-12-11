@@ -552,6 +552,10 @@ var _texas_encounters: TexasFairEncounters
 @export var map_kind: MapKind = MapKind.FESTIVAL_STREET
 ## 토마티나 전용: 노드로 편집한 맵 씬(루트 = TomatinaMapEditor). 비워 두면 원래 코드 맵.
 @export var tomatina_map_scene: PackedScene
+@export var festival_street_map_scene: PackedScene
+const FestivalLayout := preload("res://scripts/festival_street_layout.gd")
+var _festival_street_map: Node3D
+var _festival_layout: FestivalLayout
 ## Whether this world runs the opening sequence.
 ##
 ## **Per world, not per process.** A scene that embeds `main.tscn` to get a real
@@ -1700,6 +1704,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _festival_layout != null and StreetMap.layout_override == _festival_layout:
+		StreetMap.layout_override = null
 	if _enabled_stage_occlusion:
 		get_viewport().use_occlusion_culling = false
 	if is_instance_valid(external_net) and external_net.world == self:
@@ -3439,6 +3445,10 @@ func _build_world() -> void:
 		if practice_range:
 			TomatinaMap.use_authored(PracticeRange.map_data())
 	StreetMap.layout_override = TomatinaMap.new() if map_kind == MapKind.TOMATINA else null
+	if map_kind == MapKind.FESTIVAL_STREET and festival_street_map_scene != null:
+		_festival_street_map = festival_street_map_scene.instantiate() as Node3D
+		_festival_layout = FestivalLayout.new(_festival_street_map)
+		StreetMap.layout_override = _festival_layout
 	if map_kind == MapKind.TOMATINA:
 		_tomato_rng.seed = TomatinaMap.SEED
 	if not embedded:
@@ -3484,9 +3494,11 @@ func _build_world() -> void:
 		_floor.ground_layer_mesh = _texas_fair.ground_paint_tile
 	if map_kind == MapKind.TOMATINA:
 		_floor.clean_color = Color("5c5c5c")
-		if TomatinaMap.street_profile_enabled():
+		var ground_regions := TomatinaMap.ground_relief_bounds()
+		if not ground_regions.is_empty():
 			_floor.terrain_height = TomatinaMap.ground_height
-			_floor.terrain_regions = TomatinaMap.STREET_PROFILE.relief_bounds()
+			_floor.terrain_regions = ground_regions
+			_floor.terrain_mesh_spacing = TomatinaMap.ground_mesh_spacing()
 		TomatinaVillageArt.configure_pavement(_floor)
 	elif map_kind == MapKind.TUTORIAL_RECTANGLE:
 		_floor.clean_color = TutorialCourseScript.FLOOR_COLOR
@@ -5550,6 +5562,9 @@ func _build_tutorial_space() -> void:
 ## lining it, and the vending machines. The boss arena is walled and empty --
 ## the boss itself is deliberately not here yet.
 func _build_street() -> void:
+	if _festival_street_map != null:
+		_attach_festival_street()
+		return
 	var wall_color := Color("6f7a84")
 	var index := 0
 	for box in StreetMap.wall_boxes():
@@ -5611,6 +5626,33 @@ func _build_street() -> void:
 	_build_stage()
 	_build_tower()
 	_build_start_marker()
+
+
+func _attach_festival_street() -> void:
+	var ground := _festival_street_map.get_node("Ground") as GridMap
+	ground.hide()
+	var walls := _festival_street_map.find_children("*", "StaticBody3D", true, false)
+	for target in walls:
+		if target is ContaminableObject:
+			target.cell_size = grid_cell_size
+			target.brush_radius = contamination_brush_radius
+			target.collision_corner_cut = target.get_meta(&"street_corner_cut", 0.0)
+	add_child(_festival_street_map)
+	for target in walls:
+		if target is ContaminableObject:
+			_walls.append(target)
+		elif target is StallRoof:
+			target.visible_surface = false
+			target.build(target.get_meta(&"street_roof_radius"), target.get_meta(&"street_roof_height"),
+				body_cell_size, contamination_brush_radius, Color("3fc3d4"))
+			_roofs.append(target)
+	for model in _festival_street_map.find_children("Food*", "Node3D", true, false):
+		if model.is_in_group("food_booth_visual") or model.is_in_group("food_truck_visual"):
+			_apply_festival_prop_materials(model)
+	for marker in _festival_street_map.find_children("*", "Marker3D", true, false):
+		if marker.has_meta(&"street_sauce"):
+			_refill_stations.append({"position": marker.global_position,
+				"facing": marker.global_basis.z.normalized(), "sauce": marker.get_meta(&"street_sauce")})
 
 
 ## Stage 2: Buñol as a greybox, off `TomatinaMap`. The walls fall out of the
@@ -6008,9 +6050,14 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
 	for piece in pieces:
 		piece.get_parent().remove_child(piece)
 		piece.free()
-	art.add_arcades()
+	if not TomatinaMap.authored.production_map:
+		art.add_arcades()
 	art.emit_batches(self)
 	map.name = "TomatinaMapNodes"
+	if TomatinaMap.authored.production_map:
+		for stain in map.find_children("WaymarkSauce", "StaticBody3D", true, false):
+			stain.paint_only = true
+			stain.lazy_paint = true
 	add_child(map)
 	# 장식 줄은 원래처럼 월드 바로 아래에서 찾을 수 있게 옮긴다.
 	var bunting := map.get_node_or_null("Art/FestivalBunting")
@@ -6152,9 +6199,8 @@ func _build_tomatina() -> void:
 	if _tomatina_map_nodes != null and not _tomatina_map_nodes.is_inside_tree():
 		_tomatina_map_nodes.free()
 		_tomatina_map_nodes = null
-	# The gate and the party truck stand where the code map puts its entrance.
-	# A node map lays out its own start, so it has neither -- and so no intro.
-	if TomatinaMap.authored == null:
+	# The production layout retains the entrance and arrival sequence.
+	if TomatinaMap.uses_festival_entrance():
 		_tomatina_entrance = preload("res://scripts/tomatina_entrance.gd").new()
 		_tomatina_entrance.name = "FestivalEntrance"
 		add_child(_tomatina_entrance)
@@ -6266,6 +6312,13 @@ func _apply_refuge_shower(peer: int, room: int) -> void:
 func _build_tomatina_route_signs() -> void:
 	# 노드 맵은 안내판·표지를 Art/Signs 노드로 가지고 있다.
 	if _tomatina_map_nodes != null:
+		var waymarks := _tomatina_map_nodes.get_node_or_null("Art/Signs/PlazaWaymarks")
+		if waymarks != null and TomatinaMap.authored.production_map:
+			waymarks.reparent(self)
+			_register_paint_surfaces(waymarks)
+			var landmarks := _tomatina_map_nodes.get_node_or_null("Art/Signs/TomatinaRouteLandmarks")
+			if landmarks != null:
+				landmarks.reparent(self)
 		return
 	_register_paint_surfaces(TomatinaVillageArt.build_plaza_waymarks(self))
 	TomatinaVillageArt.build_route_landmarks(self)
@@ -6949,7 +7002,7 @@ func _build_enemies() -> void:
 			var gate := TomatinaMap.entrance_position()
 			var by_gap: Array = []
 			for slot in roster.size():
-				if roster[slot][0] != "TOMATO_GRUNT":
+				if roster[slot][0] != "TOMATO_GRUNT" or roster[slot].size() > 3:
 					continue
 				var stood := TomatinaMap.at_cell(roster[slot][1])
 				if stood.z < gate.z:
@@ -6960,7 +7013,8 @@ func _build_enemies() -> void:
 		for slot in roster.size():
 			var entry: Array = roster[slot]
 			# Summoned as the party goes instead -- see `TomatinaSpawner`.
-			if summoned and entry[0] == "TOMATO_GRUNT" and not opening_grunts.has(slot):
+			if summoned and entry[0] == "TOMATO_GRUNT" and not opening_grunts.has(slot) \
+					and entry.size() < 4:
 				continue
 			var site := TomatinaMap.at_cell(entry[1])
 			var tag: Variant = entry[2] if entry.size() > 2 else null
@@ -7028,8 +7082,20 @@ func _build_enemies() -> void:
 		_apply_enemy_sight_rings()
 		rescale_enemies()
 		return
-	for index in ENEMY_SPAWNS.size():
-		var spawn: Array = ENEMY_SPAWNS[index]
+	var spawn_points: Array[Vector3] = []
+	var fry_spawns: Array[Vector3] = []
+	if _festival_street_map != null:
+		for marker in _festival_street_map.get_node("EnemySpawns").get_children():
+			if marker is Marker3D:
+				if marker.name.begins_with("FryStalker"):
+					fry_spawns.append(marker.global_position)
+				else:
+					spawn_points.append(marker.global_position)
+	else:
+		for spawn in ENEMY_SPAWNS:
+			spawn_points.append(StreetMap.from_pixels(spawn[0], spawn[1]))
+		fry_spawns.append(StreetMap.from_pixels(FRY_STALKER_SPAWN[0], FRY_STALKER_SPAWN[1]))
+	for index in spawn_points.size():
 		var enemy := MayoEnemy.new()
 		enemy.name = "Enemy%02d_Bruiser" % index
 		enemy.authority = _is_authority()
@@ -7038,8 +7104,7 @@ func _build_enemies() -> void:
 		enemy.nav = _nav
 		if _local != null:
 			enemy.match_player_speed(_local.player.walk_speed, enemy_speed_fraction)
-		enemy.position = StreetMap.from_pixels(spawn[0], spawn[1]) \
-			+ Vector3(0.0, enemy.stand_height(), 0.0)
+		enemy.position = spawn_points[index] + Vector3.UP * enemy.stand_height()
 		_register_enemy(enemy)
 		for pair_index in TOAST_RUSHER_PAIR_OFFSETS.size():
 			var rusher := MayoEnemy.new()
@@ -7056,19 +7121,18 @@ func _build_enemies() -> void:
 				+ Vector3(TOAST_RUSHER_PAIR_OFFSETS[pair_index], 0.0, 0.0)
 			rusher.position.y = rusher.stand_height()
 			_register_enemy(rusher)
-	var fry_stalker := MayoEnemy.new()
-	fry_stalker.name = "Enemy_FryStalker"
-	fry_stalker.authority = _is_authority()
-	add_child(fry_stalker)
-	fry_stalker.build_fry_stalker(body_cell_size, contamination_brush_radius)
-	fry_stalker.nav = _nav
-	if _local != null:
-		fry_stalker.match_player_speed(_local.player.walk_speed,
-			fry_stalker_speed_fraction)
-	fry_stalker.position = StreetMap.from_pixels(
-		FRY_STALKER_SPAWN[0], FRY_STALKER_SPAWN[1]) \
-		+ Vector3(0.0, fry_stalker.stand_height(), 0.0)
-	_register_enemy(fry_stalker)
+	for spawn in fry_spawns:
+		var fry_stalker := MayoEnemy.new()
+		fry_stalker.name = "Enemy_FryStalker"
+		fry_stalker.authority = _is_authority()
+		add_child(fry_stalker)
+		fry_stalker.build_fry_stalker(body_cell_size, contamination_brush_radius)
+		fry_stalker.nav = _nav
+		if _local != null:
+			fry_stalker.match_player_speed(_local.player.walk_speed,
+				fry_stalker_speed_fraction)
+		fry_stalker.position = spawn + Vector3.UP * fry_stalker.stand_height()
+		_register_enemy(fry_stalker)
 	_apply_enemy_sight_rings()
 	# Scale them to the party that exists now. Offline that is one player and
 	# the multiplier is 1, so a solo game is untouched.
@@ -7123,7 +7187,8 @@ func tutorial() -> MayoTutorial:
 ## Whether this world summons its grunts as the party goes. The node-edited map
 ## keeps the bodies somebody placed on it by hand.
 func dynamic_spawns_enabled() -> bool:
-	return tomatina_dynamic_spawns and map_kind == MapKind.TOMATINA and not practice_range 		and TomatinaMap.authored == null
+	return tomatina_dynamic_spawns and map_kind == MapKind.TOMATINA and not practice_range \
+		and TomatinaMap.uses_festival_entrance()
 
 
 ## Takes a summoned body out of the fight without killing it: no burst, no

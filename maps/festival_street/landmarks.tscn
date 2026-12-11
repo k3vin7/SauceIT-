@@ -1,0 +1,108 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/contaminable_object.gd" id="1_6oolu"]
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_1rvje"]
+height = 26.0
+radius = 3.2
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_7hxur"]
+albedo_color = Color(0.5529412, 0.52156866, 0.46666667, 1)
+roughness = 0.85
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_svnte"]
+top_radius = 2.752
+bottom_radius = 3.2
+height = 26.0
+radial_segments = 16
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bv2ba"]
+albedo_color = Color(0.48235294, 0.23137255, 0.20392157, 1)
+roughness = 0.7
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ysdvv"]
+top_radius = 0.0
+bottom_radius = 3.68
+height = 7.04
+radial_segments = 16
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_q83f1"]
+shading_mode = 0
+albedo_color = Color(0.9411765, 0.64705884, 0, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_jbx25"]
+size = Vector3(3.96, 0.04, 15.12)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_2sm6b"]
+top_radius = 0.0
+bottom_radius = 5.4
+height = 0.04
+radial_segments = 4
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ui0uj"]
+albedo_color = Color(0.14117648, 0.12156863, 0.16862746, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_v10ag"]
+material = SubResource("StandardMaterial3D_ui0uj")
+size = Vector3(9, 1.1, 7)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ohggg"]
+albedo_color = Color(0.7529412, 0.22352941, 0.16862746, 1)
+emission_enabled = true
+emission = Color(0.7529412, 0.22352941, 0.16862746, 1)
+emission_energy_multiplier = 0.8
+
+[sub_resource type="QuadMesh" id="QuadMesh_aaapq"]
+size = Vector2(9, 0.55)
+
+[node name="Landmarks" type="Node3D" unique_id=439048688]
+
+[node name="KodanikeTorn" type="StaticBody3D" parent="." unique_id=972758439]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 50.688, 13, -158.976)
+metadata/street_blocking_size = Vector3(6.4, 26, 6.4)
+
+[node name="TowerCollision" type="CollisionShape3D" parent="KodanikeTorn" unique_id=159799203]
+shape = SubResource("CylinderShape3D_1rvje")
+
+[node name="Shaft" type="MeshInstance3D" parent="KodanikeTorn" unique_id=159453614]
+material_override = SubResource("StandardMaterial3D_7hxur")
+mesh = SubResource("CylinderMesh_svnte")
+
+[node name="Roof" type="MeshInstance3D" parent="KodanikeTorn" unique_id=1780101845]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 16.52, 0)
+material_override = SubResource("StandardMaterial3D_bv2ba")
+mesh = SubResource("CylinderMesh_ysdvv")
+
+[node name="StartArrow" type="Node3D" parent="." unique_id=1164556043]
+
+[node name="Shaft" type="MeshInstance3D" parent="StartArrow" unique_id=1228125525]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 10.8)
+material_override = SubResource("StandardMaterial3D_q83f1")
+cast_shadow = 0
+mesh = SubResource("BoxMesh_jbx25")
+
+[node name="Head" type="MeshInstance3D" parent="StartArrow" unique_id=1714592688]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 0, 0.02, 1.44)
+material_override = SubResource("StandardMaterial3D_q83f1")
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_2sm6b")
+
+[node name="StagePlatform" type="Node3D" parent="." unique_id=226697760]
+
+[node name="Stage" type="StaticBody3D" parent="StagePlatform" unique_id=1322204403]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30.8736, 0.55, -181.0944)
+script = ExtResource("1_6oolu")
+size = Vector3(9, 1.1, 7)
+body_color = Color(0.14117648, 0.12156863, 0.16862746, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StagePlatform/Stage" unique_id=1396531086]
+mesh = SubResource("BoxMesh_v10ag")
+
+[node name="StageLip" type="MeshInstance3D" parent="StagePlatform" unique_id=301113626]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30.8736, 0.82500005, -177.5744)
+material_override = SubResource("StandardMaterial3D_ohggg")
+mesh = SubResource("QuadMesh_aaapq")

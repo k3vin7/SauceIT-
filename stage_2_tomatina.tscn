@@ -1,10 +1,13 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/mayo_prototype.gd" id="1_world"]
+
+[ext_resource type="PackedScene" path="res://maps/tomatina/tomatina_map.tscn" id="2_map"]
 
 [node name="Stage2Tomatina" type="Node3D"]
 script = ExtResource("1_world")
 map_kind = 2
+tomatina_map_scene = ExtResource("2_map")
 grid_cell_size = 0.05
 body_cell_size = 0.025
 tutorial_enabled = false

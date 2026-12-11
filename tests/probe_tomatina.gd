@@ -61,7 +61,7 @@ func _run() -> void:
 	root.add_child(scene)
 	await _frames(2)
 	scene.set_process_unhandled_input(false)
-	_check(scene.tomatina_map_scene == null and scene.has_stage_intro(),
+	_check(scene.tomatina_map_scene != null and scene.has_stage_intro(),
 		"the shipped stage needs its entrance and intro")
 	_probe_debug_refuges(scene)
 	_probe_bottle_notice(scene)
@@ -1033,7 +1033,7 @@ func _run() -> void:
 	var festival = load("res://stage_1_festival.tscn").instantiate()
 	root.add_child(festival)
 	await _frames(2)
-	_check(StreetMap.layout_override == null, "stage 1 is still carrying the Tomatina design")
+	_check(StreetMap.layout_override is FestivalStreetLayout, "stage 1 did not select its saved street design")
 	_check(StreetMap.floor_cells().size() == festival_cells,
 		"stage 1's street changed after stage 2 was built")
 	_check(festival.enemy_count() > 0 and festival.enemy_at(0).kind == MayoEnemy.EnemyKind.BRUISER,

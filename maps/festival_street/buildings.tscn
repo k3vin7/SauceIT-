@@ -1,0 +1,705 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/contaminable_object.gd" id="1_m55x0"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_fxgax"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_qd5f3"]
+material = SubResource("StandardMaterial3D_fxgax")
+size = Vector3(313.344, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_qysag"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_5gra4"]
+material = SubResource("StandardMaterial3D_qysag")
+size = Vector3(9.216, 12.6, 46.08)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_37o65"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_08lq2"]
+material = SubResource("StandardMaterial3D_37o65")
+size = Vector3(9.216, 12.6, 46.08)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_st3qo"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ssls5"]
+material = SubResource("StandardMaterial3D_st3qo")
+size = Vector3(96.768, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mv8v8"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_cs7ac"]
+material = SubResource("StandardMaterial3D_mv8v8")
+size = Vector3(142.848, 12.6, 4.608)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_vs4ym"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_btam3"]
+material = SubResource("StandardMaterial3D_vs4ym")
+size = Vector3(133.632, 12.6, 4.608)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_h4wdd"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_76mxr"]
+material = SubResource("StandardMaterial3D_h4wdd")
+size = Vector3(9.216, 12.6, 18.432)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dtsov"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_rgq2j"]
+material = SubResource("StandardMaterial3D_dtsov")
+size = Vector3(18.432, 12.6, 4.608)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_lkwpf"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_05kfp"]
+material = SubResource("StandardMaterial3D_lkwpf")
+size = Vector3(13.824, 12.6, 4.608)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pvgx7"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_2obom"]
+material = SubResource("StandardMaterial3D_pvgx7")
+size = Vector3(4.608, 12.6, 50.688)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_s6nhj"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_416fq"]
+material = SubResource("StandardMaterial3D_s6nhj")
+size = Vector3(13.824, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_yaa1r"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_qe4ws"]
+material = SubResource("StandardMaterial3D_yaa1r")
+size = Vector3(4.608, 12.6, 147.456)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_s72cy"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_sxbij"]
+material = SubResource("StandardMaterial3D_s72cy")
+size = Vector3(9.216, 12.6, 41.472)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_haa0b"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_e602n"]
+material = SubResource("StandardMaterial3D_haa0b")
+size = Vector3(4.608, 12.6, 115.2)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_vrfu5"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_sbkkc"]
+material = SubResource("StandardMaterial3D_vrfu5")
+size = Vector3(4.608, 12.6, 23.04)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_lwpa8"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_fd20p"]
+material = SubResource("StandardMaterial3D_lwpa8")
+size = Vector3(4.608, 12.6, 18.432)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_juqpu"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ungit"]
+material = SubResource("StandardMaterial3D_juqpu")
+size = Vector3(4.608, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_j0wv1"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_7ur0w"]
+material = SubResource("StandardMaterial3D_j0wv1")
+size = Vector3(4.608, 12.6, 18.432)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wifpg"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_md11p"]
+material = SubResource("StandardMaterial3D_wifpg")
+size = Vector3(4.608, 12.6, 13.824)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_iavxe"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_k7yvy"]
+material = SubResource("StandardMaterial3D_iavxe")
+size = Vector3(9.216, 12.6, 23.04)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kouic"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_fkulf"]
+material = SubResource("StandardMaterial3D_kouic")
+size = Vector3(18.432, 12.6, 18.432)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_lmi85"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_5liqd"]
+material = SubResource("StandardMaterial3D_lmi85")
+size = Vector3(46.08, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dd1m4"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_3cqyb"]
+material = SubResource("StandardMaterial3D_dd1m4")
+size = Vector3(9.216, 12.6, 105.984)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_gkprn"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_drdyk"]
+material = SubResource("StandardMaterial3D_gkprn")
+size = Vector3(41.472, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_moy72"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_he7x8"]
+material = SubResource("StandardMaterial3D_moy72")
+size = Vector3(9.216, 12.6, 46.08)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bw84k"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ypb7d"]
+material = SubResource("StandardMaterial3D_bw84k")
+size = Vector3(41.472, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_td0f8"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_s0lki"]
+material = SubResource("StandardMaterial3D_td0f8")
+size = Vector3(50.688, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_svgd8"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_uu6u4"]
+material = SubResource("StandardMaterial3D_svgd8")
+size = Vector3(23.04, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_vv166"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_v0nax"]
+material = SubResource("StandardMaterial3D_vv166")
+size = Vector3(9.216, 12.6, 87.552)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_6vrcc"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_g11ec"]
+material = SubResource("StandardMaterial3D_6vrcc")
+size = Vector3(9.216, 12.6, 87.552)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_xkrfp"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_6lcr0"]
+material = SubResource("StandardMaterial3D_xkrfp")
+size = Vector3(32.256, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_w6sc2"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pmpxu"]
+material = SubResource("StandardMaterial3D_w6sc2")
+size = Vector3(64.512, 12.6, 9.216)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_b1nf1"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_3ebys"]
+material = SubResource("StandardMaterial3D_b1nf1")
+size = Vector3(9.216, 12.6, 46.08)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hsihy"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_qukgq"]
+material = SubResource("StandardMaterial3D_hsihy")
+size = Vector3(9.216, 12.6, 46.08)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_6clj7"]
+albedo_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_kid4s"]
+material = SubResource("StandardMaterial3D_6clj7")
+size = Vector3(133.632, 12.6, 9.216)
+
+[node name="Buildings" type="Node3D" unique_id=2077196634]
+
+[node name="StreetWall00" type="StaticBody3D" parent="." unique_id=1138157780]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 23.039993, 6.3, -368.63998)
+script = ExtResource("1_m55x0")
+size = Vector3(313.344, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall00" unique_id=1465766320]
+mesh = SubResource("BoxMesh_qd5f3")
+
+[node name="StreetWall01" type="StaticBody3D" parent="." unique_id=1194556412]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -129.024, 6.3, -340.992)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 46.08)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall01" unique_id=276953243]
+mesh = SubResource("BoxMesh_5gra4")
+
+[node name="StreetWall02" type="StaticBody3D" parent="." unique_id=684793025]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 175.104, 6.3, -340.992)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 46.08)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall02" unique_id=1544558543]
+mesh = SubResource("BoxMesh_08lq2")
+
+[node name="StreetWall03" type="StaticBody3D" parent="." unique_id=1782950329]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -76.032, 6.3, -322.56)
+script = ExtResource("1_m55x0")
+size = Vector3(96.768, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall03" unique_id=543177521]
+mesh = SubResource("BoxMesh_ssls5")
+
+[node name="StreetWall04" type="StaticBody3D" parent="." unique_id=591206408]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 99.07201, 6.3, -324.864)
+script = ExtResource("1_m55x0")
+size = Vector3(142.848, 12.6, 4.608)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall04" unique_id=27501767]
+mesh = SubResource("BoxMesh_cs7ac")
+
+[node name="StreetWall05" type="StaticBody3D" parent="." unique_id=701311376]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 103.68, 6.3, -320.256)
+script = ExtResource("1_m55x0")
+size = Vector3(133.632, 12.6, 4.608)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall05" unique_id=746472008]
+mesh = SubResource("BoxMesh_btam3")
+
+[node name="StreetWall06" type="StaticBody3D" parent="." unique_id=1427586678]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -32.255997, 6.3, -308.736)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 18.432)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall06" unique_id=2132356864]
+mesh = SubResource("BoxMesh_76mxr")
+
+[node name="StreetWall07" type="StaticBody3D" parent="." unique_id=32183484]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 50.688, 6.3, -315.648)
+script = ExtResource("1_m55x0")
+size = Vector3(18.432, 12.6, 4.608)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall07" unique_id=357164363]
+mesh = SubResource("BoxMesh_rgq2j")
+
+[node name="StreetWall08" type="StaticBody3D" parent="." unique_id=2011718454]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 52.992, 6.3, -311.04)
+script = ExtResource("1_m55x0")
+size = Vector3(13.824, 12.6, 4.608)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall08" unique_id=565895408]
+mesh = SubResource("BoxMesh_05kfp")
+
+[node name="StreetWall09" type="StaticBody3D" parent="." unique_id=1319334575]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -39.168, 6.3, -283.392)
+script = ExtResource("1_m55x0")
+size = Vector3(4.608, 12.6, 50.688)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall09" unique_id=451218464]
+mesh = SubResource("BoxMesh_2obom")
+
+[node name="StreetWall10" type="StaticBody3D" parent="." unique_id=1435767273]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 57.6, 6.3, -304.128)
+script = ExtResource("1_m55x0")
+size = Vector3(13.824, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall10" unique_id=1941303357]
+mesh = SubResource("BoxMesh_416fq")
+
+[node name="StreetWall11" type="StaticBody3D" parent="." unique_id=815663612]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34.559998, 6.3, -225.79199)
+script = ExtResource("1_m55x0")
+size = Vector3(4.608, 12.6, 147.456)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall11" unique_id=1222263965]
+mesh = SubResource("BoxMesh_qe4ws")
+
+[node name="StreetWall12" type="StaticBody3D" parent="." unique_id=771539251]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 59.904, 6.3, -278.784)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 41.472)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall12" unique_id=283685256]
+mesh = SubResource("BoxMesh_sxbij")
+
+[node name="StreetWall13" type="StaticBody3D" parent="." unique_id=1368896000]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -29.952, 6.3, -209.664)
+script = ExtResource("1_m55x0")
+size = Vector3(4.608, 12.6, 115.2)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall13" unique_id=765809765]
+mesh = SubResource("BoxMesh_e602n")
+
+[node name="StreetWall14" type="StaticBody3D" parent="." unique_id=1815670597]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 52.992, 6.3, -255.744)
+script = ExtResource("1_m55x0")
+size = Vector3(4.608, 12.6, 23.04)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall14" unique_id=1896151872]
+mesh = SubResource("BoxMesh_sbkkc")
+
+[node name="StreetWall15" type="StaticBody3D" parent="." unique_id=1595383165]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 48.384003, 6.3, -248.832)
+script = ExtResource("1_m55x0")
+size = Vector3(4.608, 12.6, 18.432)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall15" unique_id=1515935141]
+mesh = SubResource("BoxMesh_fd20p")
+
+[node name="StreetWall16" type="StaticBody3D" parent="." unique_id=941145674]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 57.600002, 6.3, -253.44)
+script = ExtResource("1_m55x0")
+size = Vector3(4.608, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall16" unique_id=1391923590]
+mesh = SubResource("BoxMesh_ungit")
+
+[node name="StreetWall17" type="StaticBody3D" parent="." unique_id=297867300]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.776, 6.3, -244.224)
+script = ExtResource("1_m55x0")
+size = Vector3(4.608, 12.6, 18.432)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall17" unique_id=73999611]
+mesh = SubResource("BoxMesh_7ur0w")
+
+[node name="StreetWall18" type="StaticBody3D" parent="." unique_id=2052296422]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 39.168, 6.3, -241.92)
+script = ExtResource("1_m55x0")
+size = Vector3(4.608, 12.6, 13.824)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall18" unique_id=1289322415]
+mesh = SubResource("BoxMesh_md11p")
+
+[node name="StreetWall19" type="StaticBody3D" parent="." unique_id=1737595813]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 32.256, 6.3, -232.704)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 23.04)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall19" unique_id=1748735568]
+mesh = SubResource("BoxMesh_k7yvy")
+
+[node name="StreetWall20" type="StaticBody3D" parent="." unique_id=1302942824]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.432, 6.3, -230.4)
+script = ExtResource("1_m55x0")
+size = Vector3(18.432, 12.6, 18.432)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall20" unique_id=1699303355]
+mesh = SubResource("BoxMesh_fkulf")
+
+[node name="StreetWall21" type="StaticBody3D" parent="." unique_id=1814696713]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 59.904, 6.3, -225.79199)
+script = ExtResource("1_m55x0")
+size = Vector3(46.08, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall21" unique_id=2089537831]
+mesh = SubResource("BoxMesh_5liqd")
+
+[node name="StreetWall22" type="StaticBody3D" parent="." unique_id=802690512]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 78.336, 6.3, -168.192)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 105.984)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall22" unique_id=1159185136]
+mesh = SubResource("BoxMesh_3cqyb")
+
+[node name="StreetWall23" type="StaticBody3D" parent="." unique_id=341074250]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -57.6, 6.3, -156.672)
+script = ExtResource("1_m55x0")
+size = Vector3(41.472, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall23" unique_id=1272432742]
+mesh = SubResource("BoxMesh_drdyk")
+
+[node name="StreetWall24" type="StaticBody3D" parent="." unique_id=154527899]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -73.728, 6.3, -129.02399)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 46.08)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall24" unique_id=2068974060]
+mesh = SubResource("BoxMesh_he7x8")
+
+[node name="StreetWall25" type="StaticBody3D" parent="." unique_id=1371876876]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 52.992, 6.3, -119.808)
+script = ExtResource("1_m55x0")
+size = Vector3(41.472, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall25" unique_id=852148861]
+mesh = SubResource("BoxMesh_ypb7d")
+
+[node name="StreetWall26" type="StaticBody3D" parent="." unique_id=713673741]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -43.776, 6.3, -110.591995)
+script = ExtResource("1_m55x0")
+size = Vector3(50.688, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall26" unique_id=544704171]
+mesh = SubResource("BoxMesh_s0lki")
+
+[node name="StreetWall27" type="StaticBody3D" parent="." unique_id=316057456]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 29.952, 6.3, -110.591995)
+script = ExtResource("1_m55x0")
+size = Vector3(23.04, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall27" unique_id=671550690]
+mesh = SubResource("BoxMesh_uu6u4")
+
+[node name="StreetWall28" type="StaticBody3D" parent="." unique_id=221931265]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -23.04, 6.3, -62.208)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 87.552)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall28" unique_id=2018062112]
+mesh = SubResource("BoxMesh_v0nax")
+
+[node name="StreetWall29" type="StaticBody3D" parent="." unique_id=1449651428]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 23.039999, 6.3, -62.208)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 87.552)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall29" unique_id=957532302]
+mesh = SubResource("BoxMesh_g11ec")
+
+[node name="StreetWall30" type="StaticBody3D" parent="." unique_id=273818367]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -43.776, 6.3, -23.04)
+script = ExtResource("1_m55x0")
+size = Vector3(32.256, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall30" unique_id=1845620723]
+mesh = SubResource("BoxMesh_6lcr0")
+
+[node name="StreetWall31" type="StaticBody3D" parent="." unique_id=951461849]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 59.904, 6.3, -23.04)
+script = ExtResource("1_m55x0")
+size = Vector3(64.512, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall31" unique_id=2059874548]
+mesh = SubResource("BoxMesh_pmpxu")
+
+[node name="StreetWall32" type="StaticBody3D" parent="." unique_id=188686276]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -55.295998, 6.3, 4.6080017)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 46.08)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall32" unique_id=1984034181]
+mesh = SubResource("BoxMesh_3ebys")
+
+[node name="StreetWall33" type="StaticBody3D" parent="." unique_id=1099555248]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 87.552, 6.3, 4.6080017)
+script = ExtResource("1_m55x0")
+size = Vector3(9.216, 12.6, 46.08)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall33" unique_id=1332327554]
+mesh = SubResource("BoxMesh_qukgq")
+
+[node name="StreetWall34" type="StaticBody3D" parent="." unique_id=1244402664]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.128002, 6.3, 23.039999)
+script = ExtResource("1_m55x0")
+size = Vector3(133.632, 12.6, 9.216)
+body_color = Color(0.43529412, 0.47843137, 0.5176471, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.0
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="StreetWall34" unique_id=358231209]
+mesh = SubResource("BoxMesh_kid4s")

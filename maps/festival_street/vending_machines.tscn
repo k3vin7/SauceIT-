@@ -1,0 +1,99 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/contaminable_object.gd" id="1_4itvp"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_8wvtb"]
+albedo_color = Color(0.13725491, 0.15686275, 0.18039216, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_7a56c"]
+material = SubResource("StandardMaterial3D_8wvtb")
+size = Vector3(1.15, 2.05, 0.82)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_4fw3j"]
+albedo_color = Color(0.8862745, 0.28235295, 0.23529412, 1)
+emission_enabled = true
+emission = Color(0.8862745, 0.28235295, 0.23529412, 1)
+emission_energy_multiplier = 1.6
+
+[sub_resource type="QuadMesh" id="QuadMesh_q47cf"]
+size = Vector2(0.89699996, 1.189)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mju4l"]
+albedo_color = Color(0.047058824, 0.05490196, 0.0627451, 1)
+
+[sub_resource type="QuadMesh" id="QuadMesh_dttfa"]
+size = Vector2(0.69, 0.205)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_jp7pa"]
+albedo_color = Color(0.13725491, 0.15686275, 0.18039216, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_5bkyc"]
+material = SubResource("StandardMaterial3D_jp7pa")
+size = Vector3(1.15, 2.05, 0.82)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hhl4s"]
+albedo_color = Color(0.8862745, 0.28235295, 0.23529412, 1)
+emission_enabled = true
+emission = Color(0.8862745, 0.28235295, 0.23529412, 1)
+emission_energy_multiplier = 1.6
+
+[sub_resource type="QuadMesh" id="QuadMesh_e75y5"]
+size = Vector2(0.89699996, 1.189)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_2kogq"]
+albedo_color = Color(0.047058824, 0.05490196, 0.0627451, 1)
+
+[sub_resource type="QuadMesh" id="QuadMesh_868xp"]
+size = Vector2(0.69, 0.205)
+
+[node name="VendingMachines" type="Node3D" unique_id=208307144]
+
+[node name="VendingMachine00" type="Node3D" parent="." unique_id=139916586]
+
+[node name="Chassis" type="StaticBody3D" parent="VendingMachine00" unique_id=2003196249]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 85.248, 1.025, -363.622)
+script = ExtResource("1_4itvp")
+size = Vector3(1.15, 2.05, 0.82)
+body_color = Color(0.13725491, 0.15686275, 0.18039216, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.1
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="VendingMachine00/Chassis" unique_id=42976503]
+mesh = SubResource("BoxMesh_7a56c")
+
+[node name="Display" type="MeshInstance3D" parent="VendingMachine00" unique_id=1008378004]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 85.248, 1.271, -363.202)
+material_override = SubResource("StandardMaterial3D_4fw3j")
+mesh = SubResource("QuadMesh_q47cf")
+
+[node name="Slot" type="MeshInstance3D" parent="VendingMachine00" unique_id=1672211396]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 85.248, 0.41, -363.202)
+material_override = SubResource("StandardMaterial3D_mju4l")
+mesh = SubResource("QuadMesh_dttfa")
+
+[node name="VendingMachine01" type="Node3D" parent="." unique_id=580494849]
+
+[node name="Chassis" type="StaticBody3D" parent="VendingMachine01" unique_id=643928551]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34.559998, 1.025, -151.65399)
+script = ExtResource("1_4itvp")
+size = Vector3(1.15, 2.05, 0.82)
+body_color = Color(0.13725491, 0.15686275, 0.18039216, 1)
+cell_size = 0.05
+brush_radius = 0.2
+metadata/street_corner_cut = 0.1
+metadata/_edit_group_ = true
+
+[node name="EditorPreview" type="MeshInstance3D" parent="VendingMachine01/Chassis" unique_id=1848894695]
+mesh = SubResource("BoxMesh_5bkyc")
+
+[node name="Display" type="MeshInstance3D" parent="VendingMachine01" unique_id=2074164984]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34.559998, 1.271, -151.234)
+material_override = SubResource("StandardMaterial3D_hhl4s")
+mesh = SubResource("QuadMesh_e75y5")
+
+[node name="Slot" type="MeshInstance3D" parent="VendingMachine01" unique_id=939787482]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34.559998, 0.41, -151.234)
+material_override = SubResource("StandardMaterial3D_2kogq")
+mesh = SubResource("QuadMesh_868xp")

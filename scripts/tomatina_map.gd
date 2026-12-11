@@ -211,13 +211,15 @@ const SPAWNS := [
 
 static func start_arrow() -> Vector3:
 	if authored != null:
-		return authored.start_arrow
+		var at: Vector3 = authored.start_arrow
+		return at + Vector3.UP * authored.ground_delta(at)
 	return entrance_position() + Vector3.FORWARD * 1.7
 
 
 static func spawn_position(slot: int) -> Vector3:
 	if authored != null and not authored.spawns.is_empty():
-		return authored.spawns[slot % authored.spawns.size()]
+		var at: Vector3 = authored.spawns[slot % authored.spawns.size()]
+		return at + Vector3.UP * authored.ground_delta(at)
 	return SPAWNS[slot % SPAWNS.size()] + entrance_position()
 
 
@@ -229,9 +231,13 @@ static func party_truck_position() -> Vector3:
 	return entrance_position() + Vector3(7.1, 0.0, 7.4)
 
 
+static func uses_festival_entrance() -> bool:
+	return authored == null or authored.production_map
+
+
 static func entrance_obstacles() -> Array[Dictionary]:
 	# 노드 맵에는 축제 입구(문·봉고)가 없다: 그 자리는 맵 씬이 정한다.
-	if authored != null:
+	if not uses_festival_entrance():
 		return []
 	var gate := entrance_position()
 	var truck := party_truck_position()
@@ -858,7 +864,17 @@ static func at_cell(cell: Vector2) -> Vector3:
 
 
 static func ground_height(at: Vector3) -> float:
-	return STREET_PROFILE.height_at(at, safe_rooms()) if street_profile_enabled() else 0.0
+	if authored != null:
+		return authored.ground_height(at)
+	return STREET_PROFILE.height_at(at, SAFE_ROOMS)
+
+
+static func ground_mesh_spacing() -> float:
+	return 1.0 if authored != null and not authored.ground_edits.is_empty() else 2.0
+
+
+static func ground_relief_bounds() -> Array[Rect2]:
+	return authored.relief_bounds() if authored != null else STREET_PROFILE.relief_bounds()
 
 
 static func street_profile_enabled() -> bool:

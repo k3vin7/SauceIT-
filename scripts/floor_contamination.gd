@@ -19,6 +19,7 @@ var pavement_mask: Texture2D
 var pavement_bounds := Rect2()
 var terrain_height: Callable
 var terrain_regions: Array[Rect2] = []
+var terrain_mesh_spacing := 2.0
 ## Two disjoint sheets share the network address space. The first is ground,
 ## the second is the elevated deck/ramp/stands wherever it overlaps.
 var raised_layer_width := 0.0
@@ -283,7 +284,8 @@ func _rebuild_tiles() -> PackedVector3Array:
 		var quad := MeshInstance3D.new()
 		quad.name = "FloorTile%03d" % index
 		if terrain_height.is_valid():
-			var mesh := _terrain_tile(region, _tile_has_relief(region))
+			var mesh := terrain_tile(region, _tile_has_relief(region),
+				global_position, terrain_height, terrain_mesh_spacing)
 			quad.mesh = mesh
 			faces.append_array(mesh.get_faces())
 		else:
@@ -471,9 +473,10 @@ func _tile_has_relief(region: Rect2) -> bool:
 	return false
 
 
-func _terrain_tile(region: Rect2, has_relief: bool) -> ArrayMesh:
-	var columns := maxi(1, ceili(region.size.x / 2.0)) if has_relief else 1
-	var rows := maxi(1, ceili(region.size.y / 2.0)) if has_relief else 1
+static func terrain_tile(region: Rect2, has_relief: bool, origin: Vector3,
+		sample_height: Callable, mesh_spacing: float) -> ArrayMesh:
+	var columns := maxi(1, ceili(region.size.x / mesh_spacing)) if has_relief else 1
+	var rows := maxi(1, ceili(region.size.y / mesh_spacing)) if has_relief else 1
 	var stride := columns + 1
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -483,15 +486,15 @@ func _terrain_tile(region: Rect2, has_relief: bool) -> ArrayMesh:
 		for column in range(columns + 1):
 			var uv := Vector2(float(column) / columns, float(row) / rows)
 			var flat := region.position + uv * region.size
-			var at := Vector3(flat.x, -global_position.y, flat.y)
+			var at := Vector3(flat.x, -origin.y, flat.y)
 			var normal := Vector3.UP
 			if has_relief:
-				var sample := at + global_position
-				at.y += float(terrain_height.call(sample))
-				var rise_x: float = terrain_height.call(sample + Vector3.RIGHT) \
-					- terrain_height.call(sample + Vector3.LEFT)
-				var rise_z: float = terrain_height.call(sample + Vector3.BACK) \
-					- terrain_height.call(sample + Vector3.FORWARD)
+				var sample := at + origin
+				at.y += float(sample_height.call(sample))
+				var rise_x: float = sample_height.call(sample + Vector3.RIGHT) \
+					- sample_height.call(sample + Vector3.LEFT)
+				var rise_z: float = sample_height.call(sample + Vector3.BACK) \
+					- sample_height.call(sample + Vector3.FORWARD)
 				normal = Vector3(-rise_x, 2.0, -rise_z).normalized()
 			vertices.push_back(at)
 			normals.push_back(normal)

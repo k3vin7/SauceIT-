@@ -9,6 +9,7 @@ extends RefCounted
 ## 맵 씬 구성 (루트 바로 아래 이름으로 찾는다):
 ##   Floor      GridMap. 칠한 칸 = 걸을 수 있는 바닥(적 길찾기·바닥 오염 범위).
 ##              아이템 0~3 = 도로 구간(leg), 4 = 피난처 바닥.
+##   GroundHeights  도로 높이와 반경을 지정하는 마커.
 ##   Walls      TomatinaMapWall들. 벽 충돌 상자. (없으면 바닥 둘레에 자동 생성)
 ##   Art        TomatinaArtPiece들(집, 담장, 창문, 등불 ...), 장식 줄, 길 안내판. 그림만, 충돌 없음.
 ##   Victims    TomatinaMapVictim들. 쓰러진 축제 참가자(뒤지기). (없으면 자동 배치)
@@ -21,8 +22,12 @@ extends RefCounted
 ##   Siren      Marker3D. 발전기(사이렌) 위치.
 
 const FLOOR_SAFE_ITEM := 4
+const GROUND_POINT := preload("res://scripts/tomatina_ground_point.gd")
+const STREET_PROFILE := preload("res://scripts/tomatina_street_profile.gd")
 
 var floor_legs := {}
+# X/Z centre, height delta, radius.
+var ground_edits: Array[Vector4] = []
 var route_points: Array = []
 var safe_rooms: Array[Rect2i] = []
 var safe_room_names: Array = []
@@ -38,6 +43,7 @@ var walls: Array[Dictionary] = []
 var has_victims := false
 var victims: Array[Dictionary] = []
 var street_profile_enabled := false
+var production_map := false
 
 
 static func from_scene(scene: PackedScene) -> TomatinaAuthoredMap:
@@ -48,16 +54,7 @@ static func from_scene(scene: PackedScene) -> TomatinaAuthoredMap:
 
 
 static func from_root(root: Node) -> TomatinaAuthoredMap:
-	var data := TomatinaAuthoredMap.new()
-	data.street_profile_enabled = bool(root.get_meta(&"tomatina_street_profile", false))
-	var floor_map := root.get_node_or_null("Floor") as GridMap
-	if floor_map != null:
-		# GridMap을 옮겨 놓았으면 그만큼 칸을 민다(칸 단위로 반올림).
-		var shift := (floor_map.position - TomatinaMap.at_cell(Vector2.ZERO)) / StreetMap.CELL
-		var offset := Vector2i(roundi(shift.x), roundi(shift.z))
-		for used: Vector3i in floor_map.get_used_cells():
-			var item := floor_map.get_cell_item(used)
-			data.floor_legs[Vector2i(used.x, used.z) + offset] = item if item < FLOOR_SAFE_ITEM else -1
+	var data := read_ground(root)
 
 	var routes := root.get_node_or_null("Routes")
 	if routes != null:
@@ -72,21 +69,13 @@ static func from_root(root: Node) -> TomatinaAuthoredMap:
 					points.append(world_to_cell(xf * curve.get_point_position(index)))
 			data.route_points.append(points)
 
-	var rooms := root.get_node_or_null("SafeRooms")
-	if rooms != null:
-		for room in rooms.get_children():
-			if not room is TomatinaMapRoom:
-				continue
-			var rect: Rect2i = room.cell_rect(relative_transform(room, root))
-			data.safe_rooms.append(rect)
-			data.safe_room_names.append(room.room_name)
-			for y in range(rect.position.y, rect.end.y):
-				for x in range(rect.position.x, rect.end.x):
-					data.floor_legs[Vector2i(x, y)] = -1
 
 	var props := root.get_node_or_null("Props")
 	if props != null:
-		for prop in props.find_children("*", "", true, false):
+		var entries := props.find_children("*", "", true, false)
+		if data.production_map:
+			entries.sort_custom(func(a: Node, b: Node) -> bool: return String(a.name).naturalnocasecmp_to(String(b.name)) < 0)
+		for prop in entries:
 			if not prop is TomatinaMapProp:
 				continue
 			var box: Dictionary = prop.to_box(relative_transform(prop, root))
@@ -135,6 +124,79 @@ static func from_root(root: Node) -> TomatinaAuthoredMap:
 	if siren != null:
 		data.siren_cell = world_to_cell(relative_transform(siren, root).origin)
 	return data
+
+
+static func read_ground(root: Node) -> TomatinaAuthoredMap:
+	var data := TomatinaAuthoredMap.new()
+	data.production_map = root.has_meta(&"tomatina_production_map")
+	data.street_profile_enabled = bool(root.get_meta(&"tomatina_street_profile", false))
+	var floor_map := root.get_node_or_null("Floor") as GridMap
+	if floor_map != null:
+		# GridMap을 옮겨 놓았으면 그만큼 칸을 민다(칸 단위로 반올림).
+		var shift := (floor_map.position - StreetMap.cell_corner(Vector2i.ZERO)) / StreetMap.CELL
+		var offset := Vector2i(roundi(shift.x), roundi(shift.z))
+		for used: Vector3i in floor_map.get_used_cells():
+			var item := floor_map.get_cell_item(used)
+			data.floor_legs[Vector2i(used.x, used.z) + offset] = item if item < FLOOR_SAFE_ITEM else -1
+
+	var rooms := root.get_node_or_null("SafeRooms")
+	if rooms != null:
+		for room in rooms.get_children():
+			if not room is TomatinaMapRoom:
+				continue
+			var rect: Rect2i = room.cell_rect(relative_transform(room, root))
+			data.safe_rooms.append(rect)
+			data.safe_room_names.append(room.room_name)
+			for y in range(rect.position.y, rect.end.y):
+				for x in range(rect.position.x, rect.end.x):
+					data.floor_legs[Vector2i(x, y)] = -1
+
+	var heights := root.get_node_or_null("GroundHeights")
+	if heights != null:
+		for marker in heights.get_children():
+			if not marker is GROUND_POINT:
+				continue
+			var at := relative_transform(marker, root).origin
+			var delta := at.y - data.base_ground_height(at)
+			if not is_zero_approx(delta):
+				data.ground_edits.append(Vector4(at.x, at.z, delta, maxf(marker.radius, 4.0)))
+	return data
+
+
+func base_ground_height(at: Vector3) -> float:
+	return STREET_PROFILE.height_at(at, safe_rooms) if street_profile_enabled else 0.0
+
+
+func ground_height(at: Vector3) -> float:
+	return base_ground_height(at) + ground_delta(at)
+
+
+func ground_delta(at: Vector3) -> float:
+	var weighted_delta := 0.0
+	var total_weight := 0.0
+	for edit in ground_edits:
+		var distance := Vector2(at.x - edit.x, at.z - edit.y).length()
+		if distance < edit.w:
+			var weight := 1.0 - smoothstep(edit.w * 0.15, edit.w, distance)
+			weighted_delta += weight * edit.z
+			total_weight += weight
+	return weighted_delta / maxf(1.0, total_weight)
+
+
+func relief_bounds() -> Array[Rect2]:
+	var regions: Array[Rect2] = STREET_PROFILE.relief_bounds() if street_profile_enabled else []
+	for edit in ground_edits:
+		var radius := Vector2.ONE * edit.w
+		regions.append(Rect2(Vector2(edit.x, edit.y) - radius, radius * 2.0))
+	return regions
+
+
+func floor_bounds() -> Rect2i:
+	var bounds := Rect2i()
+	for cell: Vector2i in floor_legs:
+		var tile := Rect2i(cell, Vector2i.ONE)
+		bounds = bounds.merge(tile) if bounds.has_area() else tile
+	return bounds
 
 
 ## 루트 기준 변환. 씬을 트리에 넣지 않고 읽으므로 global_transform 대신 직접 곱한다.

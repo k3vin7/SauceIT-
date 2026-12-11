@@ -59,13 +59,21 @@ static var _merged_victim_meshes: Dictionary[String, Mesh] = {}
 
 static func configure_pavement(floor_body: FloorContamination) -> void:
 	var bounds := TomatinaMap.bounds()
+	floor_body.pavement_mask = make_pavement_mask(TomatinaMap.floor_cells(), bounds)
+	floor_body.pavement_bounds = pavement_bounds(bounds)
+
+
+static func make_pavement_mask(cells: Dictionary, bounds: Rect2i) -> ImageTexture:
 	var mask := Image.create_empty(bounds.size.x, bounds.size.y, false, Image.FORMAT_R8)
-	for cell: Vector2i in TomatinaMap.floor_cells():
+	for cell: Vector2i in cells:
 		var pixel := cell - bounds.position
 		mask.set_pixel(pixel.x, pixel.y, Color.WHITE)
-	var corner := TomatinaMap.at_cell(Vector2(bounds.position))
-	floor_body.pavement_mask = ImageTexture.create_from_image(mask)
-	floor_body.pavement_bounds = Rect2(Vector2(corner.x, corner.z), Vector2(bounds.size) * StreetMap.CELL)
+	return ImageTexture.create_from_image(mask)
+
+
+static func pavement_bounds(bounds: Rect2i) -> Rect2:
+	var corner := StreetMap.cell_corner(bounds.position)
+	return Rect2(Vector2(corner.x, corner.z), Vector2(bounds.size) * StreetMap.CELL)
 
 
 ## Returns the root so the world can register the plaques' sauce boxes.
@@ -228,8 +236,8 @@ func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dicti
 		fire_truck: Dictionary, prop_art := {}) -> void:
 	record_tag = "street"
 	_build_frontages()
-	if not recording:
-		add_arcades()
+	record_tag = "arcade"
+	add_arcades()
 	FESTIVAL_DECOR.build(parent, _facades)
 	var ember_mesh := _make_ember_mesh()
 	var ember_process := _make_ember_process()
@@ -257,7 +265,8 @@ func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dicti
 		_place("RefugeShower", TomatinaMap.refuge_shower_at(index))
 	record_tag = "landmark"
 	_place("Church", TomatinaMap.at_cell(Vector2(36.5, 20.6)), Vector3.BACK, Vector3(17, 24, 9))
-	emit_batches(parent)
+	if not recording:
+		emit_batches(parent)
 
 
 ## Per prop box, the [model, world transform] of each art piece drawn for it,

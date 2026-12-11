@@ -1,10 +1,13 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/mayo_prototype.gd" id="1_world"]
+
+[ext_resource type="PackedScene" path="res://maps/festival_street/festival_street_map.tscn" id="2_map"]
 
 [node name="Stage1Festival" type="Node3D"]
 script = ExtResource("1_world")
 map_kind = 0
+festival_street_map_scene = ExtResource("2_map")
 tutorial_enabled = false
 stage_mode = true
 network_ui_enabled = false
