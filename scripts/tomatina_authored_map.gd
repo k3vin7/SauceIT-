@@ -184,7 +184,9 @@ func ground_delta(at: Vector3) -> float:
 
 
 func relief_bounds() -> Array[Rect2]:
-	var regions: Array[Rect2] = STREET_PROFILE.relief_bounds() if street_profile_enabled else []
+	var regions: Array[Rect2] = []
+	if street_profile_enabled:
+		regions = STREET_PROFILE.relief_bounds()
 	for edit in ground_edits:
 		var radius := Vector2.ONE * edit.w
 		regions.append(Rect2(Vector2(edit.x, edit.y) - radius, radius * 2.0))

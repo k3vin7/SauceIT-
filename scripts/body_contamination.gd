@@ -157,6 +157,8 @@ func _carry_over(kept: PackedByteArray, kept_width: int, kept_height: int) -> vo
 ## Captured here, once, rather than pushed every frame.
 var _deferred_overlays := {}
 var _deferred_overlay_visible := false
+## A rolling body uses the visible ball as its paint coordinate frame.
+var projection_frame: Node3D
 
 
 func add_visual_overlay(visual_root: Node, only_when_painted := false) -> void:
@@ -180,6 +182,8 @@ func add_visual_overlay(visual_root: Node, only_when_painted := false) -> void:
 		var own := _visual_overlay.duplicate() as ShaderMaterial
 		own.set_shader_parameter("rest_to_body",
 			into_body * mesh_instance.global_transform)
+		own.set_shader_parameter("bind_radius",
+			float(mesh_instance.get_meta(&"tomatina_bind_radius", 0.0)))
 		if only_when_painted:
 			_deferred_overlays[mesh_instance] = own
 		else:
@@ -272,13 +276,14 @@ func debug_to_grid(world_position: Vector3, world_normal: Vector3) -> Vector2:
 
 
 func _to_grid(world_position: Vector3, world_normal := Vector3.ZERO) -> Vector2:
-	var local := _body.to_local(world_position)
+	var frame := projection_frame if projection_frame != null else _body
+	var local := frame.to_local(world_position)
 	var about := local - axis_offset
 	var across := atan2(about.x, about.z) / TAU * (TAU * radius)
 	if cap_depth <= 0.0:
 		return Vector2(across, about.y)
 	# Which way the surface faces, in the body's own space.
-	var facing := _body.global_transform.basis.inverse() * world_normal
+	var facing := frame.global_transform.basis.inverse() * world_normal
 	if absf(facing.y) < cap_normal_cut:
 		return Vector2(across, about.y)
 	# A cap: the radius out from the axis takes the place of the height, so

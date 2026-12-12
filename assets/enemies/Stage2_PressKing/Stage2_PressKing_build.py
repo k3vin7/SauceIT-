@@ -103,11 +103,11 @@ def model():
     for i, s in enumerate((-1, 1)):
         suffix = ("R", "L")[i]
         upper, arm, fist = (f"Upper.{suffix}", f"Forearm.{suffix}", f"Fist.{suffix}")
-        flesh("Eye_" + suffix, "Torso", (s * .64, -1.29, 3.83), (.54, .35, .38), "Ivory")
-        flesh("Pupil_" + suffix, "Torso", (s * .57, -1.585, 3.80), (.213, .12, .235), "Ink")
-        flesh("Glint_" + suffix, "Torso", (s * .53, -1.69, 3.89), (.060, .036, .062), "Ivory")
-        plank("Brow_" + suffix, "Torso", (s * .68, -1.44, 4.08),
-              (1.02, .36, .24), "Lid", "Body", (0, -s * .34, s * .13), .085)
+        flesh("Eye_" + suffix, "Torso", (s * .64, -1.29, 3.83), (.58, .35, .30), "Ivory")
+        flesh("Pupil_" + suffix, "Torso", (s * .49, -1.585, 3.75), (.163, .12, .178), "Ink")
+        flesh("Glint_" + suffix, "Torso", (s * .49 - .045, -1.69, 3.81), (.044, .036, .048), "Ivory")
+        plank("Brow_" + suffix, "Torso", (s * .65, -1.47, 4.15),
+              (1.17, .34, .235), "Lid", "Body", (0, -s * .43, s * .13), .085)
         flesh("Shoulder_" + suffix, upper, (s * 1.58, -.08, 3.45), (.57, .60, .64), "Cheek")
         limb("Upper_arm_" + suffix, upper, (s * 1.51, -.07, 3.50),
              (s * 2.08, -.24, 2.57), .50, .37, "Skin")

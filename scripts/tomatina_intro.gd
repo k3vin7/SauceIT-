@@ -75,9 +75,11 @@ var street := TomatinaMap.at_cell(Vector2(29.25, 222.25))
 var square := TomatinaMap.at_cell(Vector2(30.3, 29.3))
 var crate_at: Vector3
 var truck_at: Vector3
-var crate_monster: Node3D
-var truck_monster: Node3D
-var truck_grunt: Node3D
+const IntroTomatoRig := preload("res://scripts/tomatina_enemy_rig.gd")
+const IntroEnemyInk := preload("res://scripts/enemy_ink.gd")
+var crate_monster: IntroTomatoRig
+var truck_monster: IntroTomatoRig
+var truck_grunt: IntroTomatoRig
 var crate_planks: Array[MeshInstance3D] = []
 var hose_cloud: MultiMeshInstance3D
 var water_core := []
@@ -414,29 +416,19 @@ func _build_square() -> void:
 	_add_guest(square, Vector3(-.09, 0, -8.5), .6, "Throw", 1.05, Vector2(-.15, -1))
 	_add_toss(pitcher, onlooker, 7.82, 8.49)
 	_add_toss(close_pitcher, victim, 9.52, 10.11)
-	crate_monster = TomatoVisuals.brute(1.06)
-	truck_monster = TomatoVisuals.brute(1.37)
-	truck_grunt = TomatoVisuals.grunt(.71, 1)
-	for monster in [crate_monster, truck_monster, truck_grunt]:
-		performers.add_child(monster)
-		monster.hide()
-	_set_brute_glare(crate_monster)
-	_set_brute_glare(truck_monster)
+	crate_monster = _add_intro_tomato(IntroTomatoRig.BRUTE, 1.06, IntroTomatoRig.BRUTE_HEIGHT)
+	truck_monster = _add_intro_tomato(IntroTomatoRig.BRUTE, 1.37, IntroTomatoRig.BRUTE_HEIGHT)
+	truck_grunt = _add_intro_tomato(IntroTomatoRig.GRUNT, .71, IntroTomatoRig.GRUNT_HEIGHT)
 	_build_water()
 
 
-func _set_brute_glare(monster: Node3D) -> void:
-	monster.get_node("CrookedGrin/Tongue").hide()
-	for side in ["L", "R"]:
-		var eye := monster.get_node("Eye" + side) as Node3D
-		eye.scale.y *= .71
-		for feature in ["Pupil", "Glint"]:
-			var part := monster.get_node(feature + side) as Node3D
-			part.position.y = lerpf(part.position.y, eye.position.y, .67)
-		var brow := monster.get_node("Brow" + side) as Node3D
-		brow.scale *= Vector3(1.22, 1.6, 1.1)
-		brow.rotation.z = -.48 if side == "L" else .48
-		brow.position.y = lerpf(brow.position.y, eye.position.y, .41)
+func _add_intro_tomato(model: PackedScene, radius: float, height: float) -> IntroTomatoRig:
+	var monster := IntroTomatoRig.new()
+	monster.build(model, radius, radius * height * 0.5)
+	performers.add_child(monster)
+	IntroEnemyInk.apply(monster, true)
+	monster.hide()
+	return monster
 
 
 func _add_guest(anchor: Vector3, offset: Vector3, yaw: float, action: String, phase: float,
@@ -680,10 +672,12 @@ func _animate_monsters(time: float) -> void:
 		+ Vector3.UP * (1.05 + 1.94 * sin(jump * PI)))
 	crate_monster.rotation.y = lerp_angle(2.15, -2.4, smoothstep(.18, .9, jump))
 	crate_monster.rotation.x = -.29 * sin(jump * PI)
-	crate_monster.scale = Vector3(1, 1.0 - .28 * exp(-pow((first - 1.24) / .12, 2)), 1)
 	if first > 1.25:
 		var step_time := first - 1.25
-		crate_monster.position += Vector3(-.75, absf(sin(step_time * 7)) * .49, 1.05) * minf(step_time, 2.4)
+		crate_monster.position += Vector3(-.75, 0, 1.05) * minf(step_time, 2.4)
+		crate_monster.sample(&"Lumber", fposmod(step_time * 1.65, 1.0))
+	else:
+		crate_monster.sample(&"Windup", jump)
 	for index in crate_planks.size():
 		var plank := crate_planks[index]
 		var burst := clampf(first - .38, 0, .92)
@@ -694,20 +688,19 @@ func _animate_monsters(time: float) -> void:
 	var second := time - TRUCK_ATTACK
 	_truck_jump(truck_monster, second - .22, Vector3(-3.8, .98, 4.6), 2.3, 1.58)
 	_truck_jump(truck_grunt, second - .64, Vector3(-5.8, .70, 1.3), 2.75, .98)
+	truck_grunt.sample(&"Crawl", fposmod(maxf(second - .64, 0.0) * 2.2, 1.0))
 	if time >= PANIC_CHASE - .1:
 		var chase := time - PANIC_CHASE
 		var reach := smoothstep(-.1, .58, chase)
 		var gap := lerpf(6.0, 2.8, smoothstep(.0, 1.8, chase))
 		var hunt_at := runner.actor.position - runner.escape * gap + Vector3(2.1, 1.31, 0)
-		hunt_at.y = 1.26 + .49 * absf(sin(chase * 9))
+		hunt_at.y = TomatinaMap.ground_height(hunt_at) + 1.37 * IntroTomatoRig.BRUTE_HEIGHT * 0.5
 		truck_monster.position = truck_monster.position.lerp(hunt_at, reach)
 		var hunt := runner.actor.position - truck_monster.position
 		truck_monster.rotation.y = lerp_angle(truck_monster.rotation.y, atan2(-hunt.x, -hunt.z), reach)
-		truck_monster.rotation.z = .14 * sin(chase * 8)
-		for index in 2:
-			var arm := truck_monster.get_node("ShoulderL" if index == 0 else "ShoulderR") as Node3D
-			arm.rotation.x = reach * (.65 + .57 * sin(chase * 11 + index * PI))
-			arm.rotation.z = reach * (.2 if index == 0 else -.2)
+		truck_monster.sample(&"Charge", fposmod(chase * 2.4, 1.0))
+	else:
+		truck_monster.sample(&"Lumber", fposmod(maxf(second - .22, 0.0) * 1.7, 1.0))
 
 
 func _truck_jump(monster: Node3D, time: float, toward: Vector3, height: float, start_height: float) -> void:

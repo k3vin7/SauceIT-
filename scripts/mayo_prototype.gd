@@ -7377,7 +7377,9 @@ func _add_tomatina_enemy(kind: int, at: Vector3) -> int:
 		MayoTutorial.KIND_TOMATO_GRUNT:
 			var deal := _deal_grunt_burst(index)
 			enemy.name = "Tomatina%02d_Grunt" % index
-			enemy.build_tomato_grunt(body_cell_size, contamination_brush_radius, int(deal["tier"]))
+			# Keep cosmetics deterministic across peers and independent of burst rolls.
+			var appearance := hash(Vector2i(TomatinaMap.SEED, index)) % MayoEnemy.TomatinaEnemyRig.GRUNTS.size()
+			enemy.build_tomato_grunt(body_cell_size, contamination_brush_radius, int(deal["tier"]), appearance)
 			enemy.burst_radius = float(deal["radius"])
 			speed_fraction = 1.15
 		MayoTutorial.KIND_TOMATO_BRUTE:
@@ -7684,6 +7686,49 @@ func _is_overripe(enemy: MayoEnemy) -> bool:
 	return enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT and enemy.burst_tier >= 2
 
 
+func _prime_nearby_overripe(enemy: MayoEnemy, targets: Array) -> bool:
+	if not enemy.authority or not enemy.is_alive() or enemy._player_detection_blocked or enemy.tutorial_trapped:
+		return false
+	var at := enemy.global_position
+	for player: MayoPlayer in targets:
+		if not is_instance_valid(player) or player.state == MayoPlayer.State.DEAD:
+			continue
+		if at.distance_squared_to(player.global_position) > enemy.burst_radius * enemy.burst_radius:
+			continue
+		if not _tomato_blast_reaches(at, player):
+			continue
+		enemy.hurt_by = 0
+		if enemy.take_sauce_hit(Vector3.INF, enemy.health):
+			_finish_tomato_kill(enemy, null)
+			return true
+	return false
+
+
+func _paint_crawl_trail(enemy: MayoEnemy, previous: Vector3) -> void:
+	if not enemy.is_on_floor() or not enemy.is_alive() or enemy.undying:
+		return
+	var travel := enemy.global_position - previous
+	travel.y = 0.0
+	var distance := travel.length()
+	if distance < 0.001 or distance > enemy.radius:
+		return
+	var spacing := _floor.brush_radius * 1.8
+	enemy.crawl_trail_distance += distance
+	if enemy.crawl_trail_distance < spacing:
+		return
+	enemy.crawl_trail_distance = fmod(enemy.crawl_trail_distance, spacing)
+	# Stamp inside the trailing edge, using the same directional brush on peers.
+	var at := enemy.global_position - travel / distance * enemy.radius * 0.88
+	if _floor.thickness_at(at) > 0:
+		return
+	var local := _floor.global_basis.inverse() * travel
+	var brush := ContaminationGrid.stroke_brush(Vector2(local.x, local.z))
+	var impact := _floor.paint_impact(at, -1, ContaminationGrid.KIND_KETCHUP, brush)
+	if impact.x >= 0:
+		_pending_splats.append_array(PackedInt32Array([
+			_splat_code(SPLAT_FLOOR, ContaminationGrid.KIND_KETCHUP, impact.z), -1, impact.x, impact.y]))
+
+
 func _finish_tomato_kill(enemy: MayoEnemy, shooter: Shooter) -> void:
 	if enemy.has_meta("kill_finished"):
 		return
@@ -7694,6 +7739,7 @@ func _finish_tomato_kill(enemy: MayoEnemy, shooter: Shooter) -> void:
 		var at := enemy.global_position
 		_overripe_bursts[enemy] = {"at": at, "left": OVERRIPE_BURST_DELAY, "peer": shooter.peer_id if shooter != null else -1}
 		enemy.vanish()
+		enemy.show_tomatina_fuse(0.0)
 		show_overripe_burst(at, enemy.burst_radius, true)
 		if is_instance_valid(_net) and _net.is_online():
 			_net.broadcast_overripe_burst(at, enemy.burst_radius, true)
@@ -7716,18 +7762,21 @@ func _on_grunt_trampled(victim: MayoEnemy, brute: MayoEnemy) -> void:
 func _advance_overripe_bursts(delta: float) -> void:
 	var processed := 0
 	for enemy: MayoEnemy in _overripe_bursts.keys():
+		if not is_instance_valid(enemy):
+			_overripe_bursts.erase(enemy)
+			continue
 		if enemy.get_meta(&"tomatina_suspended", false):
 			continue
 		var fuse: Dictionary = _overripe_bursts[enemy]
 		fuse.left -= delta
+		enemy.show_tomatina_fuse(clampf(1.0 - float(fuse.left) / OVERRIPE_BURST_DELAY, 0.0, 1.0))
 		if fuse.left > 0.0:
 			continue
 		if processed >= 6:
 			continue
 		processed += 1
 		_overripe_bursts.erase(enemy)
-		if not is_instance_valid(enemy):
-			continue
+		enemy.show_tomatina_fuse(-1.0)
 		_burst_tomato(enemy, fuse.at, _shooters.get(fuse.peer))
 		_shake_from_blast(fuse.at, enemy.burst_radius)
 		_leave_debris(fuse.at, enemy.radius, TomatoVisuals.OVERRIPE)
@@ -7744,15 +7793,6 @@ func show_overripe_burst(at: Vector3, radius: float, priming: bool) -> void:
 	_play_combat_warning(at, 490.0, OVERRIPE_BURST_DELAY)
 	var ground: float = _floor.terrain_height.call(at) if _floor.terrain_height.is_valid() else 0.0
 	_pulse_blast_radius(Vector3(at.x, ground, at.z), radius, OVERRIPE_BURST_DELAY, Color("ffe0a3"))
-	_prepare_tomatina_blast_effects()
-	var swelling: Node3D = _overripe_warnings.pop_back() if not _overripe_warnings.is_empty() \
-		else _make_overripe_warning()
-	swelling.scale = Vector3.ONE
-	swelling.global_position = at
-	swelling.show()
-	var pulse := create_tween()
-	pulse.tween_property(swelling, "scale", Vector3.ONE * 1.35, OVERRIPE_BURST_DELAY).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	pulse.tween_callback(_release_blast_effect.bind(swelling, _overripe_warnings))
 
 
 ## Burst bodies leave debris. Other bodies leave the path clear for movement.
@@ -8908,6 +8948,8 @@ func _advance_enemies(delta: float) -> void:
 			if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
 				if enemy.vanished or enemy._rested:
 					continue
+				if enemy.burst_tier >= 2 and _prime_nearby_overripe(enemy, chasing):
+					continue
 				var reach := enemy.sight_range + 1.0
 				var can_sense := not chasing.is_empty() and (room >= 0 \
 					or encounter_bounds[leg].grow(reach).has_point(Vector2(at.x, at.z)))
@@ -8961,6 +9003,8 @@ func _advance_enemies(delta: float) -> void:
 			enemy.global_position = TutorialCourseScript.constrain_bruiser(
 				enemy.global_position, previous_position, enemy.radius)
 		if map_kind == MapKind.TOMATINA:
+			if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT or enemy.kind == MayoEnemy.EnemyKind.TOMATO_BRUTE:
+				_paint_crawl_trail(enemy, previous_position)
 			if enemy.kind == MayoEnemy.EnemyKind.CAPRESE_CRAWLER:
 				_try_cast_cheese_thread(index, enemy, delta)
 			var burst_at: Vector3 = enemy.take_burst_request()
@@ -13915,12 +13959,6 @@ func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: 
 	var pitch: float = 170.0 if charge else [180.0, 230.0, 110.0, 150.0, 310.0, 420.0, 500.0][cue]
 	var gain_db := LOUD_COMBAT_SFX_GAIN_DB if cue == ESCAPE_SHOVE_CUE else 0.0
 	_play_combat_warning(at, pitch, duration, null, gain_db)
-	if cue == 4 and duration > MayoEnemy.SPECIAL_WINDUP:
-		for enemy in _enemies:
-			if enemy.kind == MayoEnemy.EnemyKind.BOWLING_TOMATO and enemy.is_alive() \
-					and enemy.global_position.distance_squared_to(at) < 2.25:
-				enemy.show_bowling_windup(duration)
-				break
 	if direction.is_zero_approx() or (cue == 3 and duration < 0.15):
 		return
 	var length: float = 22.0 if charge else [0.0, 0.0, 0.0, 9.0, 12.0, 5.0, 10.0][cue]
@@ -14938,7 +14976,6 @@ var _blast_marker_pool: Array[MeshInstance3D] = []
 const BLAST_EFFECT_POOL_LIMIT := 12
 var _blast_effects: Array[Node3D] = []
 var _blast_hits: Array[Node3D] = []
-var _overripe_warnings: Array[Node3D] = []
 var _blast_material: StandardMaterial3D
 var _blast_sphere: SphereMesh
 var _blast_hit_sphere: SphereMesh
@@ -14969,7 +15006,6 @@ func _prepare_tomatina_blast_effects() -> void:
 	for _index in 4:
 		_blast_effects.append(_make_blast_effect())
 		_blast_hits.append(_make_blast_hit())
-		_overripe_warnings.append(_make_overripe_warning())
 
 
 func _blast_mesh(mesh: Mesh, tint: Material) -> MeshInstance3D:
@@ -14999,14 +15035,6 @@ func _make_blast_effect() -> Node3D:
 	effect.hide()
 	add_child(effect)
 	return effect
-
-
-func _make_overripe_warning() -> Node3D:
-	var swelling := TomatoVisuals.grunt(0.91, 2)
-	swelling.name = "OverripeWarning"
-	swelling.hide()
-	add_child(swelling)
-	return swelling
 
 
 func _release_blast_effect(effect: Node3D, pool: Array[Node3D]) -> void:

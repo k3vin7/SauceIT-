@@ -389,8 +389,13 @@ func _run() -> void:
 	var planned_grunts := TomatinaMap.grunt_cells().size()
 	if summoned:
 		planned_grunts = scene.OPENING_GRUNTS
-		for van: Dictionary in scene._truck_rescue.vans:
-			planned_grunts += (van["ring"] as Array).size()
+		for van_index in scene._truck_rescue.vans.size():
+			var ring: Array = scene._truck_rescue.vans[van_index]["ring"]
+			planned_grunts += ring.size()
+			if van_index == TomatinaTruckRescue.CRAWLER_VAN and not ring.is_empty():
+				_check(scene.enemy_at(ring[0]).kind == MayoEnemy.EnemyKind.CAPRESE_CRAWLER,
+					"the rescue van is missing its crawler")
+				planned_grunts -= 1
 		_check(scene._truck_rescue.vans.size() == TomatinaTruckRescue.SITES.size(),
 			"a stranded van is missing")
 	_check(int(counts.get(MayoEnemy.EnemyKind.TOMATO_GRUNT, 0)) == planned_grunts, "encounter pack grunt count differs from plan")
@@ -635,21 +640,24 @@ func _run() -> void:
 
 	# A lethal hit primes an overripe body, then releases exactly one explosion.
 	var ripe_at := TomatinaMap.at_cell(Vector2(30.5, 224.5))
-	var ripe: MayoEnemy = scene.enemy_at(scene.tutorial_add_enemy(MayoTutorial.KIND_TOMATO_GRUNT, ripe_at))
-	ripe.burst_tier = 2
+	var ripe := MayoEnemy.new()
+	scene.add_child(ripe)
+	ripe.build_tomato_grunt(scene.body_cell_size, scene.contamination_brush_radius, 2)
+	ripe.position = ripe_at + Vector3.UP * ripe.stand_height()
+	scene._register_enemy(ripe)
 	ripe.burst_radius = 5.5
 	ripe.take_sauce_hit(Vector3.INF, ripe.max_health)
 	scene._pending_splats.clear()
-	var warning = scene._overripe_warnings.back()
 	scene._finish_tomato_kill(ripe, scene._local)
-	_check(warning.visible and ripe.vanished,
+	_check(ripe._visual_root.visible and ripe.vanished and ripe._tomatina_rig._clip == &"Fuse",
 		"the overripe tomato did not show its warning")
 	scene._advance_overripe_bursts(0.5)
 	_check(scene._overripe_bursts.has(ripe) and scene._pending_splats.is_empty(),
 		"the overripe tomato exploded before its warning ended")
 	scene._burst_ground_budget = scene.TOMATO_BURST_TICK_CAP
 	scene._advance_overripe_bursts(0.16)
-	_check(not scene._overripe_bursts.has(ripe) and not scene._pending_splats.is_empty(),
+	_check(not scene._overripe_bursts.has(ripe) and not ripe._visual_root.visible
+		and not scene._pending_splats.is_empty(),
 		"the overripe tomato did not explode after its warning")
 
 	# Finish a second blast in a simulated physics tick. It schedules the
@@ -1112,9 +1120,7 @@ func _probe_resting_grunt() -> void:
 	grunt.authority = false
 	_check(grunt.is_processing(), "a guest grunt lost render interpolation")
 	grunt.authority = true
-	grunt.burst_tier = 2
-	_check(grunt.is_processing(), "an overripe grunt lost its render animation")
-	grunt.burst_tier = 0
+	_check(not grunt.is_processing(), "the host kept interpolation active")
 	grunt.position.y = grunt.stand_height() + 0.08
 	for tick in 20:
 		await physics_frame

@@ -40,10 +40,24 @@ func run() -> void:
 			bombs += 1
 	check(bombs > 25 and bombs < 75, "explosive mix is not near 22 percent")
 	var count := 0
+	var grunt_models := {}
 	for enemy in scene._enemies:
 		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
 			count += 1
-	check(count >= 220, "main-road enemy density dropped below the approved encounter plan")
+			if enemy.burst_tier < 2:
+				grunt_models[enemy._tomatina_rig.get_child(0).scene_file_path] = true
+	check(grunt_models.size() == 5, "missing grunt designs in initial stage roster")
+	# Dynamic mode reserves untagged street packs for the spawner.
+	var planned := TomatinaMap.grunt_cells().size()
+	var expected := planned
+	if scene.dynamic_spawns_enabled():
+		expected = scene.OPENING_GRUNTS
+		for van in scene._truck_rescue.vans:
+			for index in van["ring"]:
+				if scene.enemy_at(index).kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
+					expected += 1
+	check(count == expected, "initial grunt roster does not match spawn mode")
+	check(planned >= 220, "main-road enemy density dropped below the approved encounter plan")
 	var first = scene._enemies[0]
 	var second = scene._enemies[1]
 	scene.play_support.special_leases.clear()

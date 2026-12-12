@@ -49,6 +49,9 @@ uniform vec3 axis_offset = vec3(0.0);
 // several charts per splat, and the splat is what travels over the wire.
 uniform float cap_depth = 0.0;
 uniform float cap_normal_cut = 0.7;
+// Tomatina's continuous skins store Blender bind coordinates in both UV sets.
+// Use them instead of the skinned vertex so the paint follows the squash.
+uniform float bind_radius = 0.0;
 
 // The chart's own v, in metres, for a point and the way it faces.
 vec2 chart_uv(vec3 about, float up, float height_of_body) {
@@ -75,6 +78,10 @@ varying float ketchup_gloss;
 
 void vertex() {
 	body_position = (rest_to_body * vec4(VERTEX, 1.0)).xyz;
+	if (bind_radius > 0.0) {
+		vec3 bind_vertex = vec3(UV.x * 4.0 - 2.0, UV2.x * 4.0, (1.0 - UV.y) * 6.0 - 3.0);
+		body_position = (rest_to_body * vec4(bind_vertex, 1.0)).xyz;
+	}
 	body_normal = (rest_to_body * vec4(NORMAL, 0.0)).xyz;
 }
 

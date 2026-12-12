@@ -17,7 +17,7 @@ const FryStalkerVisualScript := preload("res://scripts/fry_stalker_visual.gd")
 const TomatoVisualsScript := preload("res://scripts/tomato_visuals.gd")
 const ScarecrowVisualScript := preload("res://scripts/scarecrow_visual.gd")
 const EnemyInk := preload("res://scripts/enemy_ink.gd")
-const TomatoBruteMotion := preload("res://scripts/tomato_brute_motion.gd")
+const TomatinaEnemyRig := preload("res://scripts/tomatina_enemy_rig.gd")
 const HAMBURGER_MONSTER := preload(
 	"res://assets/enemies/hamburger_monster/hamburger_monster.glb")
 ## The authored crawler, measured off its meshes at scale 1: fingertip to
@@ -111,7 +111,7 @@ var solo_health := 240.0
 	set(value):
 		show_sight_rings = value
 		_refresh_sight_rings()
-		_update_grunt_frame_processing()
+		_update_enemy_frame_processing()
 @export var sight_ring_color := Color(0.95, 0.15, 0.15, 0.85)
 @export var give_up_ring_color := Color(0.95, 0.45, 0.15, 0.35)
 
@@ -286,7 +286,7 @@ var authority := true:
 			# New guests can receive their first pose before the next frame.
 			set_process(true)
 		else:
-			_update_grunt_frame_processing()
+			_update_enemy_frame_processing()
 var contamination: BodyContamination
 ## Half the silhouette's width: the arms reach this far out, so it is also the
 ## capsule that the unwrap wraps around.
@@ -361,8 +361,10 @@ var _attack_animation_active := false
 var _attack_target: MayoPlayer
 var _attack_impact_left := 0.0
 var _fry_visual: Node
-var _brute_motion: TomatoBruteMotion
-var _brute_walking := false
+var _tomatina_rig: TomatinaEnemyRig
+var _tomatina_contact_left := 0.0
+var _fuse_progress := -1.0
+var crawl_trail_distance := 0.0
 var _remote_brute_charging := false
 var _attack_lock_left := 0.0
 ## How far through the flinch it is, in seconds, counting down. The flinch is
@@ -418,7 +420,7 @@ var burst_radius := 0.0
 var burst_tier := 0:
 	set(value):
 		burst_tier = value
-		_update_grunt_frame_processing()
+		_update_enemy_frame_processing()
 ## Set by `vanish`: the body is out of the world, in pieces on the road.
 var vanished := false
 ## A bowled tomato that met a wall asks the world to burst it here; INF when
@@ -441,6 +443,13 @@ const BRUTE_WALL_STUN := 1.25
 # Brutes pack the charge flag above the valid fall-angle range in snapshots.
 const BRUTE_CHARGE_POSE_FLAG := 8.0
 const BRUTE_ALERT_POSE_FLAG := 16.0
+const BRUTE_WINDUP_POSE_FLAG := 32.0
+# The live bowler's pose carries a quantized animation phase above its pitch.
+# The gap between codes leaves room for the full signed flinch angle.
+const BOWLER_POSE_STRIDE := 8.0
+const BOWLER_ROLL_CODES := 60
+const BOWLER_REGROW_CODES := 149
+const BOWLER_REGROW_SECONDS := 2.47
 var _charge_left := 0.0
 var _charge_cooldown := 0.0
 var _charge_direction := Vector3.ZERO
@@ -477,7 +486,6 @@ var _player_detection_blocked := false
 var _remote_position := Vector3.INF
 var _direct_left := 0.0
 var near_visuals := true
-var _grunt_model: MeshInstance3D
 var _direct_goal := Vector3.INF
 var _direct_route := false
 var _direct_offset := Vector3.ZERO
@@ -500,6 +508,7 @@ var _ball_live := false
 var terrain_height: Callable
 var bowling_lane := Vector3.ZERO
 var bowling_windup := SPECIAL_WINDUP
+var _bowler_windup_total := SPECIAL_WINDUP
 var bowling_lane_permission: Callable
 var _ball_left := 0.0
 ## Player instance id -> seconds until the ball may knock them down again.
@@ -524,7 +533,7 @@ var cheese_cast_left := 0.7
 
 func _ready() -> void:
 	_refresh_sight_rings()
-	_update_grunt_frame_processing()
+	_update_enemy_frame_processing()
 	add_to_group("mayo_enemy")
 	# What the strand looks for. Being in this group is what makes sauce stick.
 	add_to_group("mayo_contaminable")
@@ -852,8 +861,6 @@ func become_scarecrow() -> void:
 	impact_lift_speed = 0.0
 	if _visual_root != null:
 		_visual_root.visible = false
-	if _grunt_model != null:
-		_grunt_model.visible = false
 	var figure: Node3D = ScarecrowVisualScript.build(radius)
 	add_child(figure)
 	if contamination != null:
@@ -866,6 +873,10 @@ func become_scarecrow() -> void:
 		trunk.height = radius * (1.0 + ScarecrowVisualScript.TOP)
 		body.shape = trunk
 		body.position = Vector3(0.0, radius * (ScarecrowVisualScript.TOP - 1.0) * 0.5, 0.0)
+		body.rotation = Vector3.ZERO
+		var flank := get_node_or_null("MantleFlank") as CollisionShape3D
+		if flank != null:
+			flank.disabled = true
 
 
 # --- La Tomatina builders ------------------------------------------------------
@@ -888,9 +899,10 @@ func _finish_primitive_body(cell_size: float, brush_radius: float, mask: Mesh,
 	contamination.brush_radius = brush_radius
 	add_child(contamination)
 	contamination.configure(self, _body_mesh, radius, height, skin)
-	EnemyInk.apply(_visual_root)
+	EnemyInk.apply(_visual_root, _tomatina_rig != null or kind == EnemyKind.TOMATO_BALL)
 	if use_overlay:
 		contamination.add_visual_overlay(_visual_root, true)
+	_update_enemy_frame_processing()
 
 
 func _add_sphere_collider(sphere_radius: float, at := Vector3.ZERO) -> void:
@@ -929,17 +941,45 @@ static func _sphere_mask(sphere_radius: float) -> SphereMesh:
 const TOMATO_SCALE := 0.7
 
 
-func build_tomato_grunt(cell_size: float, brush_radius: float, tier := 0) -> void:
+func _add_tomatina_body(wide_mantle: bool) -> Mesh:
+	var shape := TomatinaEnemyRig.body_capsule(radius, height)
+	# Rounded horizontal capsules keep the mantle low and let crowds slide
+	# along the street without solving arbitrary convex hull contacts.
+	var offset := maxf(radius * 0.96 - shape.radius, 0.0) if wide_mantle else 0.0
+	var body := CollisionShape3D.new()
+	body.name = "Body"
+	body.shape = shape
+	body.position.x = -offset
+	body.rotation.x = PI * 0.5
+	add_child(body)
+	if offset > 0.0:
+		var flank := CollisionShape3D.new()
+		flank.name = "MantleFlank"
+		flank.shape = shape
+		flank.position.x = offset
+		flank.rotation.x = body.rotation.x
+		add_child(flank)
+	return shape.get_debug_mesh()
+
+
+func _build_tomatina_rig(model: PackedScene) -> Node3D:
+	_tomatina_rig = TomatinaEnemyRig.new()
+	_tomatina_rig.build(model, radius, stand_height())
+	return _tomatina_rig
+
+
+func build_tomato_grunt(cell_size: float, brush_radius: float, tier := 0, appearance := 0) -> void:
 	kind = EnemyKind.TOMATO_GRUNT
 	grade = Grade.MINION
-	# The round horde bodies can resolve the floor, a wall, and another
+	# The horde bodies can resolve the floor, a wall, and another
 	# enemy in one tick. Let steering handle the rest of a crowded corner.
 	max_slides = 3
 	flinch_thresholds = []
 	burst_tier = tier
-	var size := 1.3 if tier >= 2 else 1.0
+	var size := 1.43 if tier >= 2 else 1.0
 	radius = 1.0 * size * TOMATO_SCALE
-	height = radius * 2.0
+	var model := TomatinaEnemyRig.OVERRIPE if tier >= 2 else TomatinaEnemyRig.GRUNTS[appearance]
+	height = radius * (TomatinaEnemyRig.OVERRIPE_HEIGHT if tier >= 2 else TomatinaEnemyRig.GRUNT_HEIGHT)
 	_rest_radius = radius
 	max_health = 40.0
 	solo_health = max_health
@@ -956,10 +996,8 @@ func build_tomato_grunt(cell_size: float, brush_radius: float, tier := 0) -> voi
 	impact_lift_speed = 1.5
 	shove_speed = 8.0
 	shove_needs_party = false
-	_add_sphere_collider(radius)
-	var visual := TomatoVisualsScript.grunt(radius, tier)
-	_grunt_model = visual.get_node("Body") as MeshInstance3D
-	_finish_primitive_body(cell_size, brush_radius, _sphere_mask(radius), visual, TomatoVisualsScript.TOMATO)
+	_finish_primitive_body(cell_size, brush_radius, _add_tomatina_body(true),
+		_build_tomatina_rig(model), TomatoVisualsScript.OVERRIPE if tier >= 2 else TomatoVisualsScript.TOMATO)
 
 
 ## The brute: the tank. Three hundred health and a telegraphed charge
@@ -970,7 +1008,7 @@ func build_tomato_brute(cell_size: float, brush_radius: float) -> void:
 	flinch_thresholds = [0.25, 0.5, 0.75]
 	burst_tier = 2
 	radius = 1.8 * TOMATO_SCALE
-	height = radius * 2.0
+	height = radius * TomatinaEnemyRig.BRUTE_HEIGHT
 	_rest_radius = radius
 	max_health = 150.0
 	solo_health = max_health
@@ -987,19 +1025,17 @@ func build_tomato_brute(cell_size: float, brush_radius: float) -> void:
 	impact_lift_speed = 4.0
 	shove_speed = 4.8
 	shove_needs_party = true
-	_add_sphere_collider(radius)
-	var visual := TomatoVisualsScript.brute(radius)
-	var torso := Node3D.new()
-	torso.name = "Torso"
-	for part in visual.get_children():
-		visual.remove_child(part)
-		torso.add_child(part)
-	visual.add_child(torso)
-	_brute_motion = TomatoBruteMotion.new()
-	_brute_motion.build(radius, [torso.get_node("ShoulderL"), torso.get_node("ShoulderR")], torso)
-	visual.add_child(_brute_motion)
-	_finish_primitive_body(cell_size, brush_radius, _sphere_mask(radius),
-		visual, TomatoVisualsScript.OVERRIPE)
+	var mask := _add_tomatina_body(false)
+	for side in [-1.0, 1.0]:
+		var hand := SphereShape3D.new()
+		hand.radius = radius * 0.33
+		var collision := CollisionShape3D.new()
+		collision.name = "FistLeft" if side < 0.0 else "FistRight"
+		collision.shape = hand
+		collision.position = Vector3(side * 1.07, 0.33 - TomatinaEnemyRig.BRUTE_HEIGHT * 0.5, -0.89) * radius
+		add_child(collision)
+	_finish_primitive_body(cell_size, brush_radius, mask,
+		_build_tomatina_rig(TomatinaEnemyRig.BRUTE), TomatoVisualsScript.TOMATO)
 
 
 ## The bowler: stands at the end of a straight and rolls giant tomatoes down
@@ -1010,7 +1046,7 @@ func build_bowling_tomato(cell_size: float, brush_radius: float) -> void:
 	grade = Grade.HEAVY
 	flinch_thresholds = [0.25, 0.5, 0.75]
 	radius = 1.2 * TOMATO_SCALE
-	height = 3.0 * TOMATO_SCALE
+	height = TomatinaEnemyRig.BARREL_HEIGHT * radius
 	_rest_radius = radius
 	# 저격 노즐 한 발(55)에 쓰러지지 않을 만큼(2026-11-28, 32 -> 60).
 	max_health = 60.0
@@ -1025,13 +1061,14 @@ func build_bowling_tomato(cell_size: float, brush_radius: float) -> void:
 	give_up_range = 60.0
 	shove_speed = 2.0
 	shove_needs_party = true
-	_add_cylinder_collider(radius, height)
+	var barrel_radius := radius * TomatinaEnemyRig.BARREL_RADIUS
+	_add_cylinder_collider(barrel_radius, height)
 	var mask := CylinderMesh.new()
-	mask.top_radius = radius
-	mask.bottom_radius = radius
+	mask.top_radius = barrel_radius
+	mask.bottom_radius = barrel_radius
 	mask.height = height
 	_finish_primitive_body(cell_size, brush_radius, mask,
-		TomatoVisualsScript.bowler(radius, height), TomatoVisualsScript.CRATE)
+		_build_tomatina_rig(TomatinaEnemyRig.BOWLER), TomatoVisualsScript.CRATE)
 
 
 ## The ball: what the bowler rolls. A body so the packet carries it, but not a
@@ -1053,8 +1090,12 @@ func build_tomato_ball(cell_size: float, brush_radius: float, owner: MayoEnemy) 
 	contact_damage = 0.0
 	shove_speed = 0.0
 	_add_sphere_collider(radius)
-	_finish_primitive_body(cell_size, brush_radius, _sphere_mask(radius),
-		TomatoVisualsScript.ball(radius), Color("c0281a"))
+	var roll := Node3D.new()
+	var fruit := TomatinaEnemyRig.BALL.instantiate() as Node3D
+	fruit.scale = Vector3.ONE * radius
+	roll.add_child(fruit)
+	_finish_primitive_body(cell_size, brush_radius, _sphere_mask(radius), roll, Color("c0281a"))
+	contamination.projection_frame = roll
 
 
 ## The spitter: the one that blinds you from range and leaves a puddle under
@@ -1213,18 +1254,10 @@ func _smash_charge_collider(collider: Object, direction: Vector3, already_broken
 func _start_warning(direction: Vector3, duration := SPECIAL_WINDUP) -> void:
 	_charge_direction = direction
 	_windup = duration
+	if kind == EnemyKind.BOWLING_TOMATO:
+		_bowler_windup_total = duration
+		_sample_bowler()
 	special_warning.emit(self, direction, _windup)
-
-
-func show_bowling_windup(duration: float) -> void:
-	var held := _visual_root.get_node_or_null("HeldTomato") as Node3D
-	if held == null:
-		return
-	held.position = Vector3.ZERO
-	var windup := create_tween().bind_node(held)
-	windup.tween_property(held, "position:y", height * 0.33, duration * 0.72) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	windup.tween_property(held, "position:y", 0.0, duration * 0.28)
 
 
 func is_charging() -> bool:
@@ -1276,10 +1309,14 @@ func _advance_bowler(delta: float, target: MayoPlayer) -> Dictionary:
 		if _windup <= 0.0:
 			var ball := _free_ball()
 			if ball != null:
+				facing_yaw = atan2(-_charge_direction.x, -_charge_direction.z)
+				_apply_pose()
 				ball.launch(global_position + _charge_direction * (radius + ball.radius + 0.3),
 					_charge_direction)
 			_launch_cooldown = BOWLING_INTERVAL
+		_sample_bowler()
 		return {"flat": _charge_direction, "pace": 0.0}
+	_sample_bowler()
 	if target == null or _launch_cooldown > 0.0:
 		return hold
 	var ball := _free_ball()
@@ -1297,6 +1334,17 @@ func _advance_bowler(delta: float, target: MayoPlayer) -> Dictionary:
 		return hold
 	_start_warning(gap.normalized() if bowling_lane.is_zero_approx() else bowling_lane, bowling_windup)
 	return {"flat": _charge_direction, "pace": 0.0}
+
+
+func _sample_bowler() -> void:
+	if not near_visuals:
+		return
+	if _windup > 0.0:
+		_tomatina_rig.sample(&"Roll", 1.0 - _windup / _bowler_windup_total)
+	elif _launch_cooldown > BOWLING_INTERVAL - BOWLER_REGROW_SECONDS:
+		_tomatina_rig.sample(&"Regrow", (BOWLING_INTERVAL - _launch_cooldown) / BOWLER_REGROW_SECONDS)
+	else:
+		_tomatina_rig.sample(&"Idle", 0.0)
 
 
 ## 누구에게 굴릴지: 굴릴 수 있는 자리에 있는 사람 가운데 서 있는 사람이 먼저고, 그중 가장
@@ -1460,6 +1508,7 @@ func _retire_ball() -> void:
 	_ball_live = false
 	_ball_velocity = Vector3.ZERO
 	velocity = Vector3.ZERO
+	contamination.clear()
 	global_position = BALL_PARK
 
 
@@ -1477,6 +1526,8 @@ func launch(from: Vector3, direction: Vector3) -> void:
 	_ball_left = BALL_LIFETIME
 	_ball_hit_cooldown.clear()
 	fall_angle = 0.0
+	facing_yaw = atan2(-flat.x, -flat.z)
+	_visual_root.transform = Transform3D.IDENTITY
 	_apply_pose()
 
 
@@ -1540,6 +1591,10 @@ func _set_locomotion_animation(moving: bool) -> void:
 
 
 func _play_attack_animation() -> void:
+	if _tomatina_rig != null and _tomatina_rig.has_clip(&"Contact"):
+		_tomatina_contact_left = 0.36
+		if near_visuals:
+			_tomatina_rig.sample(&"Contact", 0.0)
 	if _fry_visual != null:
 		_fry_visual.play_slam(attack_lock_seconds)
 	if _animation_player == null or _attack_animation.is_empty():
@@ -1578,8 +1633,8 @@ func _refuge_contact_clear(player: MayoPlayer) -> bool:
 
 func _play_death_animation() -> void:
 	_attack_animation_active = false
-	if _brute_motion != null:
-		_brute_motion.reset_pose()
+	if _tomatina_rig != null:
+		_tomatina_rig.reset_pose()
 	_attack_lock_left = 0.0
 	_attack_target = null
 	_attack_impact_left = 0.0
@@ -1763,12 +1818,22 @@ func is_alive() -> bool:
 ## `TomatoDebris`, in pieces, where it fell.
 func vanish() -> void:
 	collision_layer = 0
-	if _visual_root != null:
+	if _visual_root != null and _fuse_progress < 0.0:
 		_visual_root.visible = false
 	var body := get_node_or_null("Body") as CollisionShape3D
 	if body != null:
 		body.set_deferred("disabled", true)
 	vanished = true
+
+
+func show_tomatina_fuse(progress: float) -> void:
+	if _tomatina_rig == null or not _tomatina_rig.has_clip(&"Fuse"):
+		return
+	_fuse_progress = progress
+	_visual_root.visible = progress >= 0.0
+	_tomatina_rig.set_pulsing(progress >= 0.0 and near_visuals)
+	if progress >= 0.0 and near_visuals:
+		_tomatina_rig.sample(&"Fuse", progress)
 
 
 func health_fraction() -> float:
@@ -1946,7 +2011,7 @@ func open_escape_clearance(source: MayoPlayer) -> void:
 	add_collision_exception_with(source)
 	source.add_collision_exception_with(self)
 	_escape_collision_left = 0.45
-	_update_grunt_frame_processing()
+	_update_enemy_frame_processing()
 
 
 func _update_escape_clearance(delta: float) -> void:
@@ -2117,25 +2182,23 @@ func _refresh_sight_rings() -> void:
 		_give_up_ring = _make_ring("GiveUpRing", give_up_range, 0.2, give_up_ring_color)
 
 
-## Ordinary host grunts are posed by their physics tick. Remote smoothing,
-## overripe swelling and the debug ranges still have per-frame work.
-func _update_grunt_frame_processing() -> void:
-	if is_inside_tree() and kind == EnemyKind.TOMATO_GRUNT:
+## The Tomatina rigs are sampled by gameplay and snapshots. Only smoothing
+## and the optional range markers need a render-frame callback.
+func _update_enemy_frame_processing() -> void:
+	if is_inside_tree() and (kind == EnemyKind.TOMATO_GRUNT or _tomatina_rig != null):
 		set_process(not authority and (_remote_position != Vector3.INF or _escape_collision_left > 0.0)
-			or near_visuals and burst_tier >= 2 and is_alive() or show_sight_rings)
+			or show_sight_rings)
 
 
 func update_visual_distance(distance_squared: float, grunt_shadow_distance: float) -> void:
 	var near := distance_squared <= 65.0 ** 2
 	if near_visuals != near:
 		near_visuals = near
-		_update_grunt_frame_processing()
-	if _grunt_model != null:
-		var shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if distance_squared <= grunt_shadow_distance * grunt_shadow_distance:
-			shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		if _grunt_model.cast_shadow != shadow:
-			_grunt_model.cast_shadow = shadow
+		if _tomatina_rig != null:
+			_tomatina_rig.set_pulsing(near and (is_alive() or _fuse_progress >= 0.0))
+		_update_enemy_frame_processing()
+	if _tomatina_rig != null and kind == EnemyKind.TOMATO_GRUNT:
+		_tomatina_rig.set_shadow(distance_squared <= grunt_shadow_distance * grunt_shadow_distance)
 
 
 func _process(delta: float) -> void:
@@ -2147,21 +2210,9 @@ func _process(delta: float) -> void:
 			else:
 				global_position = global_position.lerp(_remote_position, minf(delta * 24.0, 1.0))
 		_update_escape_clearance(delta)
-		_update_grunt_frame_processing()
+		_update_enemy_frame_processing()
 	if not near_visuals and _sight_ring == null:
 		return
-	if _brute_motion != null and is_alive():
-		var charging := is_charging() if authority else _remote_brute_charging
-		_brute_motion.advance_pose(delta, _brute_walking, charging)
-		_brute_motion.advance_expression(delta, _alerted)
-	if kind == EnemyKind.TOMATO_GRUNT and burst_tier >= 2 and is_alive():
-		var danger := clampf((0.42 - health_fraction()) / 0.42, 0.0, 1.0)
-		var swell := 1.0
-		if danger > 0.0:
-			swell += danger * (0.12 + sin(float(Time.get_ticks_msec()) * 0.022) * 0.07)
-		var visual_scale := Vector3.ONE * swell
-		if _visual_root.scale != visual_scale:
-			_visual_root.scale = visual_scale
 	if _sight_ring == null:
 		return
 	# Flat on the ground under the body, whatever the body is doing. A little
@@ -2251,8 +2302,10 @@ func _advance_fall(delta: float) -> void:
 func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
 	var covered := Vector2(step.x, step.z).length()
 	_ground_covered += covered
-	if _brute_motion != null:
-		_brute_walking = walking and covered > 0.001
+	if _tomatina_rig != null and kind != EnemyKind.BOWLING_TOMATO and is_alive():
+		_tomatina_contact_left = maxf(0.0, _tomatina_contact_left - delta)
+		if near_visuals:
+			_sample_tomatina_gait(walking and covered > 0.001)
 	if _fry_visual != null:
 		_fry_visual.set_motion(_ground_covered, walking and _attack_lock_left <= 0.0)
 	if _animation_player != null and not _attack_animation_active and is_alive():
@@ -2265,6 +2318,25 @@ func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
 			if kind == EnemyKind.MOLDY_TOAST_RUSHER:
 				pace = clampf(pace * 2.6, 0.25, 3.0)
 		_animation_player.speed_scale = pace
+
+
+func _sample_tomatina_gait(walking: bool) -> void:
+	if kind == EnemyKind.TOMATO_BRUTE:
+		var charging := is_charging() if authority else _remote_brute_charging
+		if charging:
+			_tomatina_rig.sample(&"Charge", fposmod(_ground_covered / (radius * 2.4), 1.0))
+			return
+		if _windup > 0.0:
+			_tomatina_rig.sample(&"Windup", clampf(1.0 - _windup / SPECIAL_WINDUP, 0.0, 1.0))
+			return
+	if _tomatina_contact_left > 0.0:
+		_tomatina_rig.sample(&"Contact", 1.0 - _tomatina_contact_left / 0.36)
+	elif walking:
+		var clip := &"Lumber" if kind == EnemyKind.TOMATO_BRUTE else &"Crawl"
+		var stride := (1.8 if kind == EnemyKind.TOMATO_BRUTE else 2.05) * radius
+		_tomatina_rig.sample(clip, fposmod(_ground_covered / stride, 1.0))
+	else:
+		_tomatina_rig.sample(&"Idle", 0.0)
 
 
 ## Writes `facing_yaw` and `fall_angle` onto the node. The yaw is applied first
@@ -2461,6 +2533,8 @@ func paint_mayo(world_position: Vector3, world_normal: Vector3,
 
 func paint_mayo_cell(cell: Vector2i, kind := ContaminationGrid.KIND_MAYO,
 		brush := ContaminationGrid.BRUSH_POOL) -> void:
+	if self.kind == EnemyKind.TOMATO_BALL and global_position.y < -40.0:
+		return
 	if contamination != null:
 		contamination.paint_mayo_cell(cell, kind, brush)
 
@@ -2497,10 +2571,22 @@ func network_state() -> Array:
 
 func network_pose() -> float:
 	var pose := fall_angle
+	if _fuse_progress >= 0.0:
+		return 8.0 + _fuse_progress
+	if kind == EnemyKind.BOWLING_TOMATO and is_alive():
+		if _windup > 0.0:
+			var roll := 1.0 - _windup / _bowler_windup_total
+			return pose + BOWLER_POSE_STRIDE * (1 + roundi(roll * (BOWLER_ROLL_CODES - 1)))
+		if _launch_cooldown > BOWLING_INTERVAL - BOWLER_REGROW_SECONDS:
+			var grow := (BOWLING_INTERVAL - _launch_cooldown) / BOWLER_REGROW_SECONDS
+			var code := BOWLER_ROLL_CODES + 1 + roundi(grow * (BOWLER_REGROW_CODES - 1))
+			return pose + BOWLER_POSE_STRIDE * code
 	if kind == EnemyKind.TOMATO_BRUTE and is_alive() and is_charging():
 		pose += BRUTE_CHARGE_POSE_FLAG
 	if kind == EnemyKind.TOMATO_BRUTE and is_alive() and _alerted:
 		pose += BRUTE_ALERT_POSE_FLAG
+	if kind == EnemyKind.TOMATO_BRUTE and is_alive() and _windup > 0.0:
+		pose += BRUTE_WINDUP_POSE_FLAG * maxi(1, roundi(_windup / SPECIAL_WINDUP * 32.0))
 	return pose
 
 
@@ -2526,9 +2612,33 @@ func apply_network_state(new_position: Vector3, yaw: float, new_health: float,
 		max_health = new_max_health
 	var was_alive := is_alive()
 	var step := new_position - global_position
+	var pose_step := new_position - (_remote_position if _remote_position != Vector3.INF else global_position)
 	var walking := Vector2(step.x, step.z).length_squared() > 0.000001
 	facing_yaw = yaw
+	var priming := kind == EnemyKind.TOMATO_GRUNT and new_health <= 0.0 and new_fall_angle >= 8.0
+	var fuse := new_fall_angle - 8.0 if priming else -1.0
+	if priming:
+		new_fall_angle = 0.0
+	if kind == EnemyKind.BOWLING_TOMATO and new_health > 0.0:
+		var code := roundi(new_fall_angle / BOWLER_POSE_STRIDE)
+		new_fall_angle -= code * BOWLER_POSE_STRIDE
+		if code > BOWLER_ROLL_CODES:
+			_windup = 0.0
+			var grow := float(code - BOWLER_ROLL_CODES - 1) / float(BOWLER_REGROW_CODES - 1)
+			_launch_cooldown = BOWLING_INTERVAL - BOWLER_REGROW_SECONDS * grow
+		elif code > 0:
+			_bowler_windup_total = bowling_windup
+			_windup = bowling_windup * (1.0 - float(code - 1) / float(BOWLER_ROLL_CODES - 1))
+			# Keep the terminal release pose until the host hands the fruit off.
+			_windup = maxf(_windup, 0.00001)
+		else:
+			_windup = 0.0
+			_launch_cooldown = 0.0
+		_sample_bowler()
 	if kind == EnemyKind.TOMATO_BRUTE:
+		var windup_code := floori((new_fall_angle + 4.0) / BRUTE_WINDUP_POSE_FLAG)
+		_windup = float(windup_code) * SPECIAL_WINDUP / 32.0
+		new_fall_angle -= float(windup_code) * BRUTE_WINDUP_POSE_FLAG
 		_alerted = new_health > 0.0 and new_fall_angle >= BRUTE_ALERT_POSE_FLAG
 		if _alerted:
 			new_fall_angle -= BRUTE_ALERT_POSE_FLAG
@@ -2558,8 +2668,13 @@ func apply_network_state(new_position: Vector3, yaw: float, new_health: float,
 		_play_death_animation()
 	elif is_alive():
 		# A client never runs `_advance_ball`; the packet's step is its roll.
-		if kind == EnemyKind.TOMATO_BALL and step.length_squared() < 16.0:
-			_roll_ball_visual(Vector2(step.x, step.z).length())
+		if kind == EnemyKind.TOMATO_BALL:
+			if step.length_squared() < 16.0:
+				_roll_ball_visual(Vector2(step.x, step.z).length())
+			else:
+				_visual_root.transform = Transform3D.IDENTITY
+				if new_position.y < -40.0:
+					contamination.clear()
 		_set_locomotion_animation(walking)
 		# Clients do not simulate enemies; this packet is the only ground distance
 		# they see. Feed it through the same odometer as the authority so planted
@@ -2569,8 +2684,13 @@ func apply_network_state(new_position: Vector3, yaw: float, new_health: float,
 		# and the enemy state packet is `unreliable_ordered`. The ground covered is
 		# a distance and so stays right when one is dropped; the speed read off it
 		# is not. Wants the real interval between packets.
-		_advance_gait(step, walking, 1.0 / float(Engine.physics_ticks_per_second))
-	_update_grunt_frame_processing()
+		if _tomatina_rig != null and pose_step.length_squared() < 16.0:
+			_advance_gait(pose_step, walking, 1.0 / float(Engine.physics_ticks_per_second))
+		elif _tomatina_rig == null:
+			_advance_gait(step, walking, 1.0 / float(Engine.physics_ticks_per_second))
+	if priming or _fuse_progress >= 0.0:
+		show_tomatina_fuse(fuse)
+	_update_enemy_frame_processing()
 
 
 func _notification(what: int) -> void:

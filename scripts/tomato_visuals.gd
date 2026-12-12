@@ -237,7 +237,7 @@ static func spitter(radius: float, height: float) -> Node3D:
 	_sphere(root, "Head", Vector3(0.0, head_y, 0.0), radius * 0.62, TOMATO, 0.55)
 	_cylinder(root, "Nozzle", Vector3(0.0, head_y, -radius * 0.7), radius * 0.16, radius * 0.6, CAP,
 		Vector3(deg_to_rad(90.0), 0.0, 0.0))
-	_eyes(root, radius * 0.62, head_y)
+	_eyes(root, radius * 0.62, head_y, 0.0, "aim")
 	return _finish_rigid(root, key)
 
 
@@ -259,7 +259,7 @@ static func caprese(segment_radius: float, count: int, spacing: float) -> Node3D
 	# A thread of mozzarella along the spine, so the chain reads as one animal.
 	_capsule(root, "Spine", Vector3(0.0, 0.0, -total * 0.5), Vector3(0.0, 0.0, total * 0.5),
 		segment_radius * 0.3, MOZZARELLA)
-	_eyes(root, segment_radius * 1.15, 0.0, -total * 0.5)
+	_eyes(root, segment_radius * 1.15, 0.0, -total * 0.5, "stalk")
 	return _finish_rigid(root, key)
 
 
@@ -365,9 +365,26 @@ static func _calyx(parent: Node3D, radius: float, overripe: bool) -> void:
 
 
 ## Front-facing cream eyes and inward-sloped brows read at street distance.
-static func _eyes(parent: Node3D, radius: float, y := 0.0, z := 0.0) -> void:
+static func _eyes(parent: Node3D, radius: float, y := 0.0, z := 0.0, expression := "") -> void:
 	for side in [-1.0, 1.0]:
 		var suffix := "L" if side < 0.0 else "R"
+		if not expression.is_empty():
+			var aim := expression == "aim"
+			var opening := (0.15 if side < 0.0 else 0.24) if aim else 0.19
+			var center := Vector3(0, y, z) + Vector3(side * 0.38, 0.32 if aim else 0.20, -0.86) * radius
+			var slope: float = side * (0.20 if aim else 0.43)
+			var white := _sphere(parent, "Eye" + suffix, center, radius * 0.27, EYE_WHITE)
+			white.scale = Vector3(1, opening / 0.27, 0.68)
+			white.rotation.z = slope * 0.55
+			var gaze := center + Vector3(-side * 0.057, -0.022 if aim else 0.022, -0.16) * radius
+			_sphere(parent, "Pupil" + suffix, gaze, radius * (0.087 if aim else 0.115), EYE).scale.z = 0.6
+			_sphere(parent, "Glint" + suffix, gaze + Vector3(0.025, 0.03, -0.05) * radius,
+				0.03 * radius, EYE_WHITE)
+			var lid := _sphere(parent, "Brow" + suffix,
+				center + Vector3(0, opening * 0.74, -0.124) * radius, radius * 0.30, EYE)
+			lid.scale = Vector3(1.0, 0.22, 0.30)
+			lid.rotation.z = slope
+			continue
 		var eye := Vector3(side * radius * 0.35, y + radius * 0.25, z - radius * 0.89)
 		_sphere(parent, "Eye" + suffix, eye, radius * 0.22, EYE_WHITE).scale = Vector3(1.0, 0.80, 0.70)
 		var pupil := eye + Vector3(-side * 0.045, -0.02, -0.13) * radius
