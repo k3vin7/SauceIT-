@@ -38,7 +38,8 @@ const DEFAULT_PORT := 24565
 ## is still one a tick and a flood is still dropped.
 const INPUT_PACKETS_PER_TICK := 3
 ## Floats in one player's office-range state (`MayoPrototype.EMBEDDED_STATE_SIZE`).
-const RANGE_STATE_SIZE := 20
+## 23 since protocol 58: the item in hand, the tomato's charge and the throwing arm.
+const RANGE_STATE_SIZE := 23
 ## How often one peer may be sent the office's marks, and the largest surface accepted.
 const RANGE_SNAPSHOT_INTERVAL := 3.0
 const RANGE_GRID_MAX_BYTES := 8 * 1024 * 1024
@@ -121,7 +122,9 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## stands there, its keys arriving at a method that throws them away. The tag
 ## rides in the handshake payload so the mismatch is turned away with a reason
 ## before it can become a player.
-const PROTOCOL_VERSION := 57
+## 58 (2026-12-13): the office state carries what is in hand, and the face wipe
+## travels as its own splat (`MayoPrototype.SPLAT_FACE_WIPE`).
+const PROTOCOL_VERSION := 58
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -3065,6 +3068,12 @@ func _submit_range_body_splats(data: PackedInt32Array) -> void:
 		# 4는 안경을 닦아 낸 것: 자기 안경만 닦을 수 있다.
 		if surface == 4:
 			if data[i] != 4 or data[i + 1] != sender or data[i + 2] != 0 or data[i + 3] != 0:
+				return
+			continue
+		# 14는 안경을 닦은 손이 훔친 얼굴의 칸(`MayoPrototype.SPLAT_FACE_WIPE`): 자기 얼굴만 훔칠 수 있다.
+		if surface == 14:
+			if data[i] != 14 or data[i + 1] != sender or data[i + 2] < 0 or data[i + 2] > 512 \
+					or data[i + 3] < 0 or data[i + 3] > 512:
 				return
 			continue
 		if surface not in [2, 3] or data[i] < 0 or data[i] > 0x7ffff or not _slots.has(data[i + 1]) \

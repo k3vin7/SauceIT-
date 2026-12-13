@@ -46,6 +46,9 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 		_rebuild()
 	var item:Node3D=world.held_object(shooter.peer_id) if world.selected_item_slot(shooter.peer_id)>0 else null
 	var tomato:bool=is_instance_valid(item) and world.item_slots(shooter.peer_id)[world.selected_item_slot(shooter.peer_id)]==1
+	# 오른손에 든 것(토마토, 명품)이 있으면 빈 왼손이 안경을 닦는다: 든 것은 오른손에 그대로 있다.
+	var wiping:bool=shooter.player.wipe_timer>0.0
+	var wiper:int=0 if is_instance_valid(item) and not hose and not bottle else 1
 	transform=world.first_person_visual_transform(shooter) if bottle else Transform3D.IDENTITY
 	var sway:Transform3D=shooter.weapon_sway.transform if bottle else Transform3D.IDENTITY
 	var size:float=world.bottle_length/1.05 if bottle else .50
@@ -75,6 +78,17 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 		var reaching:bool=j==1 and is_instance_valid(motion) and motion.reach_left>0
 		if j==1:
 			hand=_action_hand(hand)
+		var wipe:bool=wiping and j==wiper
+		if wipe:
+			if bottle:
+				# 병을 든 오른손: 병의 공간에서 잡은 예전 자리 그대로(눈앞 약 38 cm).
+				hand=Vector3(-.20 + sin(Time.get_ticks_msec() * .018) * .12, .12, -.12)
+			else:
+				# 그 밖에는 이 노드가 카메라 자체다: 병의 공간에서와 같은 곳을 카메라의 공간으로 준다.
+				# 예전에는 병의 공간의 값을 그대로 써서 손이 화면 위 바깥, 카메라 코앞(가까운 면 안쪽)에
+				# 가 팔이 화면 끝에서 잘려 보였다.
+				hand=to_local(get_parent_node_3d().to_global(Vector3(-.01 + sin(Time.get_ticks_msec() * .018) * .10, .02, -.38)))
+				close=Grasp.WIPE_CURL
 		if reaching:
 			if motion.reach_kind==1 and is_instance_valid(item):
 				var rest:=Vector3(.248,-.218,-.402)
@@ -95,12 +109,16 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 				palm=Basis(Vector3.UP,across*.32)*Basis(Vector3.RIGHT,1.68)*frame
 				if j==1:
 					palm*=Basis(Vector3.UP,-.65)
+		if wipe and not bottle:
+			# 펼친 손바닥이 눈(카메라)을 향하고 손가락은 위로.
+			palm=frame*Grasp.wipe_palm(j==0)
 		if reaching:
 			elbow=elbow.lerp(shoulder.lerp(hand,.5)+Vector3(.04,-.045,0),motion.reach_weight())
 			palm=palm.slerp(Basis(Vector3.RIGHT,1.32)*Basis(Vector3.UP,PI),motion.reach_weight())
 		Grasp.fit(_rig,side,shoulder/size,elbow/size,hand/size,palm)
 		Grasp.curl(_rig,side,close,bottle and not reaching)
 
+## 오른손의 먹기·던지기. 안경 닦기는 `refresh_pose`가 닦는 손(`wiper`)에 따로 준다.
 func _action_hand(hand: Vector3) -> Vector3:
 	var motion = shooter.procedural_motion
 	if is_instance_valid(motion):
@@ -108,6 +126,4 @@ func _action_hand(hand: Vector3) -> Vector3:
 			hand = hand.lerp(Vector3(-.15, .08, .05), sin(motion.eat_left / .48 * PI))
 		var throw_left: float = world._item_throw_time.get(shooter.peer_id, 0.0)
 		hand.z -= sin(clampf(throw_left / .30, 0.0, 1.0) * PI) * .22
-	if shooter.player.wipe_timer > 0.0:
-		return Vector3(-.20 + sin(Time.get_ticks_msec() * .018) * .12, .12, -.12)
 	return hand

@@ -506,6 +506,7 @@ func _party() -> void:
 		"the host did not receive the guest's rear hit")
 	guest_world.perform_context_action(1, "range_part", 5)
 	_check(guest_world._local.sauce_part == 0, "a part was fitted from across the room")
+	await _held_tomato_and_face_wipe(guest_world, host_world, guest_id, mirror_layer)
 
 	# 늦게 들어온 사람: 그 전에 묻은 소스를 방장에게서 받는다. 참가자의 자국을 전부 지우고
 	# (방금 들어온 화면처럼) 다시 청한다 -- 바닥도 벽도 방장의 것과 같아져야 한다.
@@ -536,3 +537,77 @@ func _party() -> void:
 	_check(guest_office.in_range() and guest_world.is_embedded_active(), "the guest lost the bottle in the hall")
 	_check(host.session.can_start_stage(), "the office is not ready to set out after the range")
 	print("party: guest walks in -> host sees it -> guest walks out with the bottle OK")
+
+
+## 참가자가 토마토를 들고 얼굴을 닦는다(2026-12-13). 방장의 화면에서도 참가자의 손에 토마토가 있고, 참가자의
+## 거울에 비친 것과 같은 자리다. 참가자의 눈앞의 토마토는 1인칭 팔의 층에만 있어 거울에 떠 보이지 않는다.
+## 닦으면 얼굴의 자국이 두 화면에서 같이 지워진다.
+func _held_tomato_and_face_wipe(guest_world, host_world, guest_id: int, mirror_layer: int) -> void:
+	await _stand(guest_world, Vector3(14.0, 0.0, 17.0), Vector3(30.0, 1.0, 17.0))
+	var guest_peer: int = guest_world._local.peer_id
+	var proxy_id: int = host_world.EMBEDDED_PEER_BASE + guest_id
+	var proxy = host_world.shooter_for(proxy_id)
+	if proxy == null:
+		_check(false, "the host's range has no body for the guest to hold a tomato")
+		return
+	guest_world.item_slots(guest_peer)[1] = 1
+	guest_world._item_selected[guest_peer] = 1
+	guest_world._held_tomatoes[guest_peer] = guest_world._make_healing_tomato(guest_world._local.player.global_position)
+	_check(await _until(func(): return host_world._held_tomatoes.has(proxy_id) \
+		and is_instance_valid(host_world._held_tomatoes[proxy_id]) and host_world._held_tomatoes[proxy_id].visible, 600),
+		"the host does not see the tomato in the guest's hand")
+	for frame in 12:
+		await physics_frame
+	var eye_tomato: MeshInstance3D = guest_world._held_tomatoes[guest_peer]
+	var mirror_tomato = guest_world._mirror_items.get(guest_peer)
+	var viewmodel_layer: int = preload("res://scripts/player_viewmodel_arms.gd").VIEWMODEL_LAYER
+	_check(eye_tomato.get_layer_mask_value(viewmodel_layer) and not eye_tomato.get_layer_mask_value(1) \
+		and not eye_tomato.get_layer_mask_value(mirror_layer),
+		"the tomato before the guest's eyes is not kept out of the mirror (layers %d)" % eye_tomato.layers)
+	_check(is_instance_valid(mirror_tomato) and mirror_tomato.visible \
+		and mirror_tomato.get_layer_mask_value(mirror_layer) and not mirror_tomato.get_layer_mask_value(1),
+		"the guest's mirror shows no tomato in the reflected hand")
+	var host_tomato: MeshInstance3D = host_world._held_tomatoes.get(proxy_id)
+	var gap: float = host_tomato.global_position.distance_to(mirror_tomato.global_position) \
+		if is_instance_valid(host_tomato) and is_instance_valid(mirror_tomato) else INF
+	print("guest's tomato: the host draws it %.3f m from where the guest's mirror shows it" % gap)
+	_check(is_instance_valid(host_tomato) and host_tomato.get_layer_mask_value(1) and gap < 0.15,
+		"the host draws the guest's tomato %.2f m from where the guest's mirror shows it" % gap)
+	_check(not host_world._mirror_items.has(proxy_id) or not host_world._mirror_items[proxy_id].visible,
+		"the host made a mirror copy of the guest's tomato")
+
+	# 방장이 참가자의 얼굴에 소스를 묻힌다: 두 화면의 몸에 같은 자국.
+	var guest_body: BodyContamination = guest_world._local.player.contamination
+	var proxy_body: BodyContamination = proxy.player.contamination
+	guest_body.clear()
+	proxy_body.clear()
+	var top: Transform3D = proxy.face_anchor.global_transform * proxy.face_frame
+	var forward: Vector3 = (top.basis * Vector3.FORWARD).normalized()
+	var face_at: Vector3 = top.origin + Vector3.DOWN * proxy.face_width * proxy.player_visual.scale.x * 0.28
+	host_world._record_splat(proxy.player, face_at, forward, host_world._local, true,
+		ContaminationGrid.KIND_MAYO, -1.0, -forward)
+	_check(await _until(func(): return (guest_body.painted_cell_count() > 0
+		and guest_body.cells_md5() == proxy_body.cells_md5()), 180),
+		"the sauce on the guest's face is not the same on both screens")
+	var before: int = guest_body.painted_cell_count()
+	# 참가자가 토마토를 든 채 닦는다: 닦기는 참가자의 월드가 정하고, 지운 칸이 방장에게 간다.
+	guest_world._request_wipe()
+	_check(await _until(func(): return guest_world._local.player.is_wiping(), 60), "the guest could not wipe")
+	_check(await _until(func(): return (not guest_world._local.player.is_wiping()
+		and guest_body.painted_cell_count() < before and guest_body.cells_md5() == proxy_body.cells_md5()), 300),
+		"the wipe did not take the sauce off the guest's face on both screens (guest %d -> %d cells, host %d)" % [
+			before, guest_body.painted_cell_count(), proxy_body.painted_cell_count()])
+	print("guest's face: %d cells before the wipe, %d after on the guest's screen, %d on the host's" % [
+		before, guest_body.painted_cell_count(), proxy_body.painted_cell_count()])
+
+	# 토마토를 내려놓는다: 방장의 화면에서도 손에서 사라진다.
+	guest_world.item_slots(guest_peer)[1] = 0
+	guest_world._item_selected[guest_peer] = 0
+	if is_instance_valid(guest_world._held_tomatoes.get(guest_peer)):
+		guest_world._held_tomatoes[guest_peer].queue_free()
+	guest_world._held_tomatoes.erase(guest_peer)
+	_check(await _until(func(): return not host_world._held_tomatoes.has(proxy_id), 600),
+		"the guest put the tomato away and the host still sees it")
+	_check(await _until(func(): return (not guest_world._mirror_items.has(guest_peer)
+		or not guest_world._mirror_items[guest_peer].visible), 60),
+		"the guest's mirror still shows a tomato after it was put away")

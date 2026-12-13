@@ -455,6 +455,24 @@ func _run() -> void:
 	# the server's: whether it starts, how long it runs, and the clear at the end.
 	var b_player_host = server_world.shooter_for(client_id).player
 	var b_player_client = client_world.shooter_for(client_id).player
+	# Sauce on B's face, where the glasses sit: the wiping hand takes this off
+	# too (2026-12-13). The host marks it and B's screen is sent the same cells.
+	var b_shooter_host = server_world.shooter_for(client_id)
+	var b_top: Transform3D = b_shooter_host.face_anchor.global_transform * b_shooter_host.face_frame
+	var b_forward: Vector3 = (b_top.basis * Vector3.FORWARD).normalized()
+	server_world._record_splat(b_player_host, b_top.origin + Vector3.DOWN * b_shooter_host.face_width
+		* b_shooter_host.player_visual.scale.x * 0.28, b_forward, server_world.shooter_for(1), false,
+		ContaminationGrid.KIND_MAYO, -1.0, -b_forward)
+	# A wipe only starts on dirty glasses (`begin_wipe`). If the spray above
+	# missed them -- that is its own check, further up -- the same mark goes on
+	# both copies of the glasses here, so the wipe itself is still tested.
+	if b_player_host.visor.painted_cell_count() == 0:
+		b_player_host.visor.paint_from_hit(Vector3(0.0, 0.25, -1.0))
+		b_player_client.visor.paint_from_hit(Vector3(0.0, 0.25, -1.0))
+	await _until(func() -> bool:
+		return client_world.body_md5(client_id) == server_world.body_md5(client_id) \
+			and b_player_host.visor.cells_md5() == b_player_client.visor.cells_md5())
+	var b_body_before_wipe: int = b_player_host.contamination.painted_cell_count()
 	client_world._request_wipe()
 	# Waited for rather than counted out in frames. The request goes client ->
 	# server and the answer comes back in a state packet, and packets arrive one
@@ -511,10 +529,17 @@ func _run() -> void:
 	_check(not fired_while_wiping, "B kept firing while wiping their glasses")
 	_check(b_visor_host.painted_cell_count() == 0, "the host still has B's lenses dirty")
 	_check(b_visor_client.painted_cell_count() == 0, "B's own lenses were never cleared")
+	# The hand that wipes the glasses wipes the face under them too (2026-12-13):
+	# the host decides the cells and B's screen is sent the same ones.
+	await _until(func() -> bool:
+		return server_world.body_md5(client_id) == client_world.body_md5(client_id))
+	var b_body_after_wipe: int = b_player_host.contamination.painted_cell_count()
+	print("  B's body: %d cells before the wipe, %d after" % [b_body_before_wipe, b_body_after_wipe])
 	_check(server_world.body_md5(client_id) == client_world.body_md5(client_id),
 		"the two screens disagree about B's body after the wipe")
-	_check(server_world.shooter_for(client_id).player.contamination.painted_cell_count() > 0,
-		"wiping B's glasses washed the stain off their body as well")
+	_check(b_body_after_wipe < b_body_before_wipe,
+		"wiping B's glasses left the sauce on B's face (%d cells before, %d after)" % [
+			b_body_before_wipe, b_body_after_wipe])
 
 	# --- both screens see the same unreliable bottle ---
 	# The point of putting the level and the nozzle in the state packet. A catch
