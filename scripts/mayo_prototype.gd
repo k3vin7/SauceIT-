@@ -4130,13 +4130,27 @@ func _build_crosshair() -> void:
 		objective_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		objective_content.custom_minimum_size.x = 318.0
 		_objective_card.add_child(objective_content)
-		objective_content.add_child(UI.eyebrow("임무 목표"))
+		var festival := map_kind == MapKind.TOMATINA and not practice_range
+		if festival:
+			var blank := StyleBoxEmpty.new()
+			blank.content_margin_top = 30
+			blank.content_margin_bottom = 8
+			blank.content_margin_left = 16
+			blank.content_margin_right = 16
+			_objective_card.add_theme_stylebox_override("panel",blank)
+			_objective_card.draw.connect(preload("res://scripts/tomatina_hud_art.gd").mission.bind(_objective_card))
+			_objective_card.resized.connect(_objective_card.queue_redraw)
+		else:
+			objective_content.add_child(UI.eyebrow("임무 목표"))
 		_stage_objective = Label.new()
 		_stage_objective.name = "StageObjective"
 		_stage_objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_stage_objective.add_theme_font_size_override("font_size", 19)
 		objective_content.add_child(_stage_objective)
 		_refuge_status_label = UI.eyebrow("", UI.GOLD)
+		if festival:
+			_stage_objective.add_theme_color_override("font_color",Color("291b24"))
+			_refuge_status_label.add_theme_color_override("font_color",Color("a22918"))
 		_refuge_status_label.hide()
 		objective_content.add_child(_refuge_status_label)
 		if map_kind in [MapKind.TOMATINA, MapKind.TEXAS_FAIR]:
@@ -8855,7 +8869,7 @@ func _update_stage_objective(alive := -1) -> void:
 			_objective_phase = phase
 			if _objective_pulse != null and _objective_pulse.is_valid():
 				_objective_pulse.kill()
-			_stage_objective.modulate = Color("8cebd9")
+			_stage_objective.modulate = Color("ffbd72")
 			_objective_pulse = _stage_objective.create_tween()
 			_objective_pulse.tween_property(_stage_objective, "modulate", Color.WHITE, 0.75)
 		_stage_objective.text = objective

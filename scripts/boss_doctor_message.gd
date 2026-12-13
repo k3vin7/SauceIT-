@@ -9,6 +9,7 @@ var seen_boss_id := 0
 var remaining := 0.0
 
 func _ready() -> void:
+	festival = true
 	super._ready()
 	name = "BossDoctorMessage"
 	hide()

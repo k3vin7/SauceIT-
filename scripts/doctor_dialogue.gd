@@ -23,6 +23,7 @@ const PORTRAIT_SIZE := 72.0
 const TEXT_X := 101.0
 const PADDING := 14.0
 
+var festival := false
 var speaker_name := "소세지 박사 · 무전"
 var _message := Label.new()
 var _reveal: Tween
@@ -39,6 +40,9 @@ func _ready() -> void:
 	add_theme_stylebox_override("panel", shell)
 	var panel_filter := ShaderMaterial.new()
 	panel_filter.shader = PANEL_CRT
+	if festival:
+		add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		resized.connect(queue_redraw)
 	material = panel_filter
 
 	var monitor := Panel.new()
@@ -117,6 +121,13 @@ func _on_visibility_changed() -> void:
 
 
 func _draw() -> void:
+	if festival:
+		const Art := preload("res://scripts/tomatina_hud_art.gd")
+		Art.signboard(self,Rect2(Vector2(1,4),size),Art.INK,7,3)
+		Art.signboard(self,Rect2(Vector2.ZERO,size),Color("b6e7f8"),7,3)
+		for i in 3:
+			Art.signboard(self,Rect2(size.x-46+9*i,13,8,14),Art.RED,5,0)
+		return
 	# The faint bars frame the dialogue signal.
 	draw_line(Vector2(TEXT_X, 8.0), Vector2(size.x - PADDING, 8.0), Color("e4f9ff80"))
 	draw_line(Vector2(TEXT_X, size.y - 8.0), Vector2(size.x - PADDING, size.y - 8.0),

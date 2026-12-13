@@ -1,6 +1,7 @@
 class_name Minimap
 extends Control
 
+const Art := preload("res://scripts/tomatina_hud_art.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 
 ## The street map in the top-right corner, scrolling under the player.
@@ -46,10 +47,21 @@ var _landmark_cells := PackedVector2Array()
 var _plate := UI.box(Color(0.07, 0.11, 0.14, 0.93), UI.EDGE, 10)
 var _player_marker: PlayerMarker
 var _map_refresh_left := 0.0
+var _labels: Array[Rect2] = []
+var _label_names: Array[String] = []
+var _label_colors: Array[Color] = []
 
 
 class PlayerMarker extends Node2D:
+	var festival := false
+
 	func _draw() -> void:
+		if festival:
+			var arrow := PackedVector2Array([Vector2(11,0),Vector2(-7,7),Vector2(-4,0),Vector2(-7,-7)])
+			draw_colored_polygon(arrow, Art.SUN)
+			arrow.append(arrow[0])
+			draw_polyline(arrow,Art.INK,2,true)
+			return
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(MARK_SIZE * 3.4, 0.0),
 			Vector2(0.0, MARK_SIZE * 1.5),
@@ -73,6 +85,8 @@ func _ready() -> void:
 ## Bakes the street picture and the marker positions. Called once, after the
 ## world is built, because it reads the map's own cell set.
 func build() -> void:
+	_player_marker.festival = world.map_kind == world.MapKind.TOMATINA and not world.practice_range
+	_player_marker.queue_redraw()
 	var bounds := StreetMap.bounds()
 	# Padded by a full window so the region drawn each frame is always inside
 	# the image, whatever corner of the map the player walks into. Without it
@@ -212,14 +226,28 @@ func _draw() -> void:
 		Vector2(frame.end.x - SIZE - MARGIN - 7.0, frame.position.y + MARGIN + 29.0 + top_inset),
 		Vector2(SIZE, SIZE))
 	var card := Rect2(box.position - Vector2(7.0, 27.0), box.size + Vector2(14.0, 34.0))
-	draw_style_box(_plate, card)
-	draw_string(ThemeDB.fallback_font, card.position + Vector2(10.0, 18.0),
-		"주변 지도", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, UI.CREAM)
-	if world._shooters.size() > 1:
-		draw_circle(Vector2(card.end.x - 55.0, card.position.y + 13.0), 3.0, UI.MINT)
-		draw_string(ThemeDB.fallback_font, Vector2(card.end.x - 46.0, card.position.y + 18.0),
-			"팀원", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
-	draw_rect(box, BACKING, true)
+	var tomatina: bool = world.map_kind == world.MapKind.TOMATINA and not world.practice_range
+	if tomatina:
+		_labels.clear()
+		_label_names.clear()
+		_label_colors.clear()
+		box.position.y -= 12
+		draw_rect(box.grow(8), Art.INK)
+		draw_rect(box.grow(5), Art.PAPER)
+		draw_rect(box, Color("35272c"))
+		for i in range(1,10):
+			var p := box.position + Vector2.ONE * (i * SIZE / 10)
+			draw_line(Vector2(p.x,box.position.y),Vector2(p.x,box.end.y),Color("ffedd011"))
+			draw_line(Vector2(box.position.x,p.y),Vector2(box.end.x,p.y),Color("ffedd011"))
+	else:
+		draw_style_box(_plate, card)
+		draw_string(ThemeDB.fallback_font, card.position + Vector2(10.0, 18.0),
+			"주변 지도", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, UI.CREAM)
+		if world._shooters.size() > 1:
+			draw_circle(Vector2(card.end.x - 55.0, card.position.y + 13.0), 3.0, UI.MINT)
+			draw_string(ThemeDB.fallback_font, Vector2(card.end.x - 46.0, card.position.y + 18.0),
+				"팀원", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
+		draw_rect(box, BACKING, true)
 
 	var per_cell := box.size.x / (VIEW_CELLS * 2.0)
 	var centre := _cell_of(player.global_position)
@@ -236,7 +264,6 @@ func _draw() -> void:
 	for cell in _landmark_cells:
 		_draw_mark(box, centre, per_cell, cell, mark * 1.4, LANDMARK)
 
-	var tomatina: bool = world.map_kind == world.MapKind.TOMATINA and not world.practice_range
 	if tomatina:
 		_draw_guide(box, centre, per_cell)
 		if is_instance_valid(world._truck_arrival) and world._truck_arrival.arrived:
@@ -272,7 +299,24 @@ func _draw() -> void:
 	_player_marker.position = box.get_center()
 	_player_marker.show()
 
-	draw_rect(box, EDGE, false, 2.0)
+	if tomatina:
+		# Labels stay above moving dots, leaving the centre arrow clear.
+		for i in _labels.size():
+			var r := _labels[i]
+			draw_rect(r, Art.INK)
+			Art.lettering(self, _label_names[i], r.position + Vector2(0,13), 12,
+				_label_colors[i], r.size.x, HORIZONTAL_ALIGNMENT_CENTER, 0)
+		draw_rect(box, Art.INK, false, 2.0)
+		draw_set_transform(box.position + Vector2(9,7),-0.62)
+		draw_rect(Rect2(-27,-6,54,12), Color("ffce53ee"))
+		draw_set_transform(Vector2.ZERO)
+		Art.lettering(self, "N", box.position + Vector2(SIZE-20,19),15,Art.PAPER)
+		if world._shooters.size() > 1:
+			Art.signboard(self, Rect2(box.position.x+SIZE-62,box.end.y-13,65,23), Art.INK)
+			draw_circle(box.end - Vector2(49,2),4,UI.MINT)
+			Art.lettering(self,"팀원",box.end - Vector2(39,-3),13,Art.PAPER)
+	else:
+		draw_rect(box, EDGE, false, 2.0)
 
 
 func _draw_landmark(box: Rect2, centre: Vector2, unit: float, at: Vector3, text: String, color: Color) -> void:
@@ -281,9 +325,29 @@ func _draw_landmark(box: Rect2, centre: Vector2, unit: float, at: Vector3, text:
 		return
 	draw_circle(pos, 5.5, BACKING)
 	draw_circle(pos, 3.5, color)
-	var label := (pos + Vector2(-22, -18)).clamp(box.position, box.end - Vector2(44, 15))
-	draw_rect(Rect2(label, Vector2(44, 15)), BACKING)
-	draw_string(ThemeDB.fallback_font, label + Vector2(0, 12), text, HORIZONTAL_ALIGNMENT_CENTER, 44, 11, color)
+	var size := Vector2(30 if text.begins_with("P") else (49 if text.length() > 2 else 36), 17)
+	var direction := 1 if pos.y >= box.get_center().y or text.begins_with("P") else -1
+	var label := Rect2(Vector2.ZERO, size)
+	var centre_marker := Rect2(box.get_center() - Vector2(12,12), Vector2(24,24))
+	var margin := box.grow(-3)
+	for distance in [18, 37, 56, 75]:
+		for sign_y in [direction, -direction]:
+			var corner := pos + Vector2(-size.x * 0.5, distance * sign_y - size.y * 0.5)
+			label.position = corner.round().clamp(margin.position, margin.end - size)
+			if label.intersects(centre_marker) or label.grow(5).has_point(pos):
+				continue
+			var free := true
+			for occupied in _labels:
+				if label.grow(2).intersects(occupied):
+					free = false
+					break
+			if free:
+				if distance > 18:
+					draw_line(pos, label.get_center(), color, 1.5, true)
+				_labels.append(label)
+				_label_names.append(text)
+				_label_colors.append(color)
+				return
 
 
 func _draw_mark(box: Rect2, centre: Vector2, per_cell: float, cell: Vector2,
@@ -294,7 +358,11 @@ func _draw_mark(box: Rect2, centre: Vector2, per_cell: float, cell: Vector2,
 	if absf(offset.x) > box.size.x * 0.5 or absf(offset.y) > box.size.y * 0.5:
 		return
 	var at := box.get_center() + offset
-	draw_rect(Rect2(at - Vector2(size, size) * 0.5, Vector2(size, size)), color, true)
+	if _player_marker.festival and (color == ENEMY or color == UI.MINT):
+		draw_circle(at, size * 0.55 + 1, Art.INK)
+		draw_circle(at, size * 0.55, color)
+	else:
+		draw_rect(Rect2(at - Vector2(size, size) * 0.5, Vector2(size, size)), color, true)
 
 
 ## World position to lattice cell, keeping the fraction: the map has to slide

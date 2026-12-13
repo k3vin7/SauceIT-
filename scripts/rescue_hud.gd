@@ -114,8 +114,19 @@ func _draw_standing(state: Dictionary) -> void:
 			else:
 				screen = camera.unproject_position(at)
 			screen = screen.clamp(frame.position + Vector2(90.0, 110.0), frame.end - Vector2(90.0, 140.0))
-			var tag := "P%d  ·  %.0fm  ·  %d초" % [entry.seat, camera.global_position.distance_to(at), ceili(float(entry["left"]))]
-			_text(screen, tag, TAG_SIZE, RESCUE if entry.get("in_reach", false) else DOWN)
+			var seconds := ceili(float(entry["left"]) - world.TOMATINA_RESCUE_TIME)
+			if seconds <= 0:
+				continue
+			var tag := "P%d · %.0fm · %d초" % [entry.seat, camera.global_position.distance_to(at), seconds]
+			const Art := preload("res://scripts/tomatina_hud_art.gd")
+			var text_width := ceilf(ThemeDB.fallback_font.get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,TAG_SIZE).x)
+			var strip := Rect2(screen - Vector2((text_width + 44)*0.5,38), Vector2(text_width + 44,29))
+			Art.signboard(self, strip, Art.INK)
+			var tint := Art.LIME if entry.get("in_reach",false) else Art.RED
+			draw_circle(strip.position + Vector2(16,14),10,tint)
+			draw_line(strip.position + Vector2(10,14),strip.position + Vector2(22,14),Art.PAPER,3)
+			draw_line(strip.position + Vector2(16,8),strip.position + Vector2(16,20),Art.PAPER,3)
+			Art.lettering(self,tag,strip.position + Vector2(29,20),TAG_SIZE,Art.PAPER,-1,HORIZONTAL_ALIGNMENT_LEFT,0)
 	var centre := frame.get_center()
 	var rescue := float(state.get("rescue_progress", -1.0))
 	var loot := float(state.get("loot_progress", -1.0))

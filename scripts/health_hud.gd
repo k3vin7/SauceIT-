@@ -1,6 +1,7 @@
 class_name HealthHud
 extends Control
 
+const Art := preload("res://scripts/tomatina_hud_art.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
 const PressKingScript := preload("res://scripts/tomatina_press_king.gd")
@@ -175,8 +176,14 @@ func _start_rich(gain: int) -> void:
 		})
 
 
+func _festival() -> bool:
+	return world.map_kind == world.MapKind.TOMATINA and not world.practice_range
+
+
 ## 코인 숫자가 적힌 자리(동전이 날아가 닿는 곳).
 func _coin_counter_at() -> Vector2:
+	if _festival():
+		return Vector2(frame.end.x - 60, frame.end.y - 112)
 	return Vector2(frame.get_center().x + HUD_WIDTH * 0.5 - 34.0, frame.end.y - 108.0 + 14.0)
 
 
@@ -291,10 +298,16 @@ func _draw() -> void:
 			action = search_hint
 	if not action.is_empty():
 		_draw_action_chip(action)
-	var controls := "R 고글 닦기   ·   V 밀치기   ·   F4 조작표" if world.map_kind == world.MapKind.TOMATINA else "1–5 장비 선택 · F4 조작표"
+	var controls := "1–5 장비 선택 · F4 조작표"
+	var regular_keys: bool = _festival() and not world.local_holds_item() and not world.local_holds_tomato()
 	if world.map_kind == world.MapKind.TOMATINA:
 		var options := preload("res://scripts/game_options.gd")
-		controls = "%s 고글 닦기 · %s 밀치기 · F4 조작표" % [options.key_label("wipe_screen", "R"), options.key_label("shove", "V")]
+		var wipe := options.key_label("wipe_screen", "R")
+		var shove := options.key_label("shove", "V")
+		if regular_keys:
+			_draw_key_hints([wipe, shove, "F4"])
+		else:
+			controls = "%s 고글 닦기 · %s 밀치기 · F4 조작표" % [wipe, shove]
 	if world.local_holds_item():
 		var held: int = world.item_slots(world._local.peer_id)[world.selected_item_slot(world._local.peer_id)]
 		controls = "%s   ·   좌클릭: 발밑에 내려놓기   ·   1: 소스통" % LuxuryItems.name_of(held)
@@ -306,10 +319,31 @@ func _draw() -> void:
 			_draw_bar(meter, charge, UI.GOLD, UI.ACCENT, 1.0)
 	if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
 		_draw_coin_effects()
+	if regular_keys:
+		return
+	if _festival():
+		Art.lettering(self, controls, Vector2(frame.get_center().x - 215, frame.end.y - 14), 14, Art.PAPER, 430, HORIZONTAL_ALIGNMENT_CENTER)
+		return
 	var footer := Rect2(frame.get_center().x - 210.0, frame.end.y - 30.0, 420.0, 22.0)
 	draw_style_box(_slot_idle, footer)
 	draw_string(ThemeDB.fallback_font, footer.position + Vector2(0.0, 16.0), controls,
 		HORIZONTAL_ALIGNMENT_CENTER, footer.size.x, 14, UI.CREAM)
+
+
+func _draw_key_hints(keys: Array) -> void:
+	const ACTIONS := ["고글 닦기", "밀치기", "조작표"]
+	var font := ThemeDB.fallback_font
+	var total := 0.0
+	var widths := Vector3.ZERO
+	for i in 3:
+		widths[i] = maxf(22, ceilf(font.get_string_size(keys[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 11)
+		total += widths[i] + (65 if i == 0 else 48)
+	var at := Vector2(roundf(frame.get_center().x - (total + 18) * 0.5), frame.end.y - 29)
+	for i in 3:
+		Art.signboard(self, Rect2(at, Vector2(widths[i], 20)), Art.PAPER, 2)
+		Art.lettering(self, keys[i], at + Vector2(0,15), 13, Art.INK, widths[i], HORIZONTAL_ALIGNMENT_CENTER, 0)
+		Art.lettering(self, ACTIONS[i], at + Vector2(widths[i] + 6,15), 14, Art.PAPER)
+		at.x += widths[i] + (74 if i == 0 else 57)
 
 
 func _draw_team() -> void:
@@ -318,25 +352,22 @@ func _draw_team() -> void:
 		return
 	var players: Array = world._shooters.values()
 	players.sort_custom(func(a, b): return a.spawn_slot < b.spawn_slot)
-	var top := frame.position.y + 104.0
+	var top := frame.position.y + 84.0
 	if is_instance_valid(world._objective_card):
 		top = maxf(top, world._objective_card.position.y + world._objective_card.size.y + 12.0)
 	var practice: bool = world.get_meta("bot_practice", false)
-	var panel := Rect2(frame.position.x + 20, top, 270, 34 + players.size() * 40 + (24 if practice else 0))
-	draw_style_box(_plate, panel)
+	var panel := Rect2(frame.position.x + 20, top, 239, players.size() * 39 + (24 if practice else 0))
 	var font := ThemeDB.fallback_font
-	draw_string(font, panel.position + Vector2(12, 21), "팀 상태", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UI.MUTED)
 	for index in players.size():
 		var shooter = players[index]
-		var at := panel.position + Vector2(12, 34 + index * 40)
+		var at := panel.position + Vector2(0, index * 39)
 		var own: bool = shooter == world._local
 		var hp: float = shooter.player.health_fraction()
 		var down: bool = shooter.player.state == MayoPlayer.State.DEAD
-		draw_string(font, at + Vector2(0, 14), "P%d" % (shooter.spawn_slot + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UI.MINT if own else UI.CREAM)
 		var status := "체력 %d" % ceili(shooter.player.health)
-		var tint := PLAYER_LOW if hp < LOW_AT else UI.CREAM
+		var tint := Color("ff9884") if hp < LOW_AT else UI.CREAM
 		var info := "케찹 %d%%" % roundi(shooter.sauce * 100)
-		var accent := UI.GOLD if shooter.sauce < 0.25 else UI.MUTED
+		var accent := Art.SUN if shooter.sauce < 0.25 else Art.PAPER
 		if down:
 			var remaining: float = maxf(0.0, world.TOMATINA_RESCUE_WINDOW - world.TOMATINA_RESCUE_TIME - shooter.player.state_time())
 			var left := ceili(remaining)
@@ -355,7 +386,7 @@ func _draw_team() -> void:
 			tint = UI.GOLD
 		elif world._hose_slot_of(shooter.peer_id) >= 0:
 			info = "호스 사용 중"
-			accent = UI.MINT
+			accent = Art.BLUE
 		elif is_instance_valid(world._truck_arrival) and world._truck_arrival.arrived:
 			info = "집결 완료" if TomatinaMap.in_rect(world._fire_truck_zone, shooter.player.global_position) else "이동 중"
 			accent = UI.MINT if info == "집결 완료" else UI.GOLD
@@ -364,9 +395,17 @@ func _draw_team() -> void:
 			if room >= 0 and room == TomatinaMap.safe_room_at(StreetMap.cell_at(shooter.player.global_position)):
 				status = "집결 · %d" % ceili(shooter.player.health)
 				tint = UI.MINT
-		draw_string(font, at + Vector2(40, 12), status, HORIZONTAL_ALIGNMENT_LEFT, 112, 13, tint)
-		draw_string(font, at + Vector2(158, 12), info, HORIZONTAL_ALIGNMENT_RIGHT, 88, 13, accent)
-		_draw_bar(Rect2(at + Vector2(40, 20), Vector2(206, 7)), hp, UI.GOLD if down else PLAYER_FULL, PLAYER_LOW, 1.0)
+		var tag := Art.RED if down else (Art.SUN if own else Art.BLUE)
+		Art.signboard(self, Rect2(at + Vector2(9,2),Vector2(222,32)), Art.PLATE, 5)
+		Art.signboard(self, Rect2(at,Vector2(43,34)), tag, 5, 3)
+		Art.lettering(self, "P%d" % (shooter.spawn_slot + 1), at + Vector2(1,23), 17,
+			Art.PAPER if down else Art.INK, 40, HORIZONTAL_ALIGNMENT_CENTER, 0)
+		draw_string(font, at + Vector2(49, 18), status, HORIZONTAL_ALIGNMENT_LEFT, 96, 13, Art.SUN if down else tint)
+		draw_string(font, at + Vector2(139, 18), info, HORIZONTAL_ALIGNMENT_RIGHT, 79, 13, Art.SUN if down else accent)
+		var bar := Rect2(at + Vector2(48,23), Vector2(169,5))
+		draw_rect(bar, Color("694b46"))
+		bar.size.x *= clampf(hp,0,1)
+		draw_rect(bar, Art.SUN if down else (Art.RED if hp < LOW_AT else Art.LIME))
 	if practice:
 		draw_string(font, Vector2(panel.position.x + 12, panel.end.y - 10), "F6 내 자동조작 %s" % ("ON" if world.get_meta("bot_autoplay", false) else "OFF"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.MUTED)
 
@@ -374,27 +413,50 @@ func _draw_team() -> void:
 func _draw_slots() -> void:
 	var slots: Array = world.item_slots(world._local.peer_id)
 	var selected: int = world.selected_item_slot(world._local.peer_id)
-	var width := 62.0
+	var festival := _festival()
+	var width := 52.0 if festival else 62.0
 	var gap := 8.0
 	var left := frame.get_center().x - (width * 5.0 + gap * 4.0) * 0.5
+	var y := frame.end.y - (88.0 if festival else 163.0)
 	for slot in 5:
-		var rect := Rect2(left + slot * (width + gap), frame.end.y - 163.0, width, 48.0)
-		draw_style_box(_slot_active if selected == slot else _slot_idle, rect)
-		if selected == slot:
-			draw_style_box(_slot_outline, rect.grow(1.0))
-			draw_line(rect.position + Vector2(10, 44), rect.position + Vector2(width - 10, 44), UI.MINT, 3.0, true)
-		draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 14.0), str(slot + 1),
-			HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UI.ACCENT if selected == slot else UI.MUTED)
+		var rect := Rect2(left + slot * (width + gap), y, width, 48.0)
+		if festival:
+			var active := selected == slot
+			if active:
+				rect.position.y -= 6
+			var rim := Art.SUN if active else Art.PAPER
+			Art.signboard(self, rect.grow(2), Art.INK, 4, 3)
+			Art.signboard(self, rect, rim, 4, 0)
+			Art.signboard(self, rect.grow(-3 if active else -2), Color("aa2e1d") if active else Color("443438"), 4, 0)
+			var tab := rect.position + Vector2(-2, -3)
+			Art.signboard(self, Rect2(tab, Vector2(18, 18)), rim, 2)
+			Art.lettering(self, str(slot + 1), tab + Vector2(0,14), 13, Art.INK, 18, HORIZONTAL_ALIGNMENT_CENTER, 0)
+		else:
+			draw_style_box(_slot_active if selected == slot else _slot_idle, rect)
+			if selected == slot:
+				draw_style_box(_slot_outline, rect.grow(1.0))
+				draw_line(rect.position + Vector2(10, 44), rect.position + Vector2(width - 10, 44), UI.MINT, 3.0, true)
+			draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 14.0), str(slot + 1),
+				HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UI.ACCENT if selected == slot else UI.MUTED)
 		if slot == 0:
-			_draw_bottle_icon(rect.get_center() + Vector2(5.0, 0.0))
+			if festival:
+				Art.bottle(self,rect.get_center() + Vector2(4,2),0.81)
+			else:
+				_draw_bottle_icon(rect.get_center() + Vector2(5.0, 0.0))
 		elif slots[slot] == 1:
 			_draw_tomato_icon(rect.get_center() + Vector2(5.0, 2.0))
 		elif LuxuryItems.is_item(int(slots[slot])):
 			_draw_item_icon(rect.get_center() + Vector2(5.0, 2.0), int(slots[slot]))
+		elif festival:
+			var mid := rect.get_center() + Vector2(2, 2)
+			draw_line(mid - Vector2(5,0), mid + Vector2(5,0), Color("8c7470"), 2)
 		else:
 			draw_line(rect.get_center() + Vector2(-3.0, 1.0), rect.get_center() + Vector2(7.0, 1.0),
 				UI.EDGE, 1.0, true)
-	_draw_case_room(Vector2(left + width * 5.0 + gap * 4.0 + 12.0, frame.end.y - 163.0))
+	if festival:
+		_draw_case_room(Vector2(frame.end.x - 176, frame.position.y + 229))
+	else:
+		_draw_case_room(Vector2(left + width * 5.0 + gap * 4.0 + 12.0, y))
 
 
 ## 다섯 칸 오른쪽: 사무실 진열장에 빈칸이 몇 개인지. 팀이 든 물건이 그보다 많으면 넘치는 수를
@@ -406,6 +468,8 @@ func _draw_case_room(at: Vector2) -> void:
 	if free < 0:
 		return
 	var carried: int = world.carried_item_codes().size()
+	if _festival():
+		Art.signboard(self,Rect2(at - Vector2(12,-2),Vector2(164,42 if carried > 0 else 24)),Art.PLATE)
 	var font := ThemeDB.fallback_font
 	draw_string(font, at + Vector2(0.0, 20.0), "진열장 빈칸 %d" % free, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12,
 		UI.CREAM if carried <= free else UI.GOLD)
@@ -488,39 +552,70 @@ static func _closed(points: PackedVector2Array) -> PackedVector2Array:
 
 func _draw_player() -> void:
 	var player: MayoPlayer = world._local.player
-	var panel := Rect2(frame.get_center().x - HUD_WIDTH * 0.5, frame.end.y - 108.0, HUD_WIDTH, 73.0)
-	draw_style_box(_plate, panel)
 	var font := ThemeDB.fallback_font
-	var at := panel.position + Vector2(12.0, 19.0)
 	var part: int = world._local.sauce_part
 	var level: float = world.local_sauce()
 	var cannon := part == Parts.Part.CANNON
-	draw_string(font, at, Parts.CATALOG[part][0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UI.CREAM)
-	if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
-		# 코인을 하나 셀 때마다 숫자가 잠깐 커지고 밝아진다.
-		draw_string(font, at + Vector2(215.0, 0.0), LuxuryItems.money_text(shown_coins()),
-			HORIZONTAL_ALIGNMENT_RIGHT, HUD_WIDTH - 239.0, 14 + roundi(4.0 * _coin_pulse),
-			UI.GOLD.lerp(Color.WHITE, _coin_pulse * 0.7))
-
+	var panel := Rect2(frame.get_center().x - HUD_WIDTH * 0.5, frame.end.y - 108.0, HUD_WIDTH, 73.0)
+	var at := panel.position + Vector2(12.0, 19.0)
 	var hp := Rect2(panel.position + Vector2(57.0, 27.0), Vector2(207.0, 15.0))
 	var tank := Rect2(hp.position + Vector2(0.0, 22.0), hp.size)
-	var sauce_color: Color = [UI.CREAM, UI.GOLD, UI.ACCENT][clampi(world.local_sauce_kind(), 0, 2)]
-	_draw_bar(hp, player.health_fraction(), PLAYER_FULL, PLAYER_LOW, 1.0)
-	_draw_bar(tank, level, UI.GOLD if level < 0.25 else sauce_color, sauce_color.darkened(0.35), 1.0)
-	var markers: Array = [0.25, 0.5, 0.75] if cannon else [world.get("burst_midpoint")]
-	for fraction: float in markers:
-		var notch := tank.position.x + tank.size.x * fraction
-		draw_line(Vector2(notch, tank.position.y + 1.0), Vector2(notch, tank.end.y - 1.0), UI.INK, 1.0)
-	draw_string(font, at + Vector2(0.0, 19.0), "체력", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
-	draw_string(font, at + Vector2(0.0, 41.0), "소스", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
-	var health := "%d / %d" % [ceili(player.health), ceili(player.max_health)]
 	var sauce := "%d / 4발" % floori(level * 4.0) if cannon else "%d%%" % roundi(level * 100.0)
-	draw_string(font, at + Vector2(256.0, 19.0), health, HORIZONTAL_ALIGNMENT_RIGHT, 64.0, 13, UI.CREAM)
-	draw_string(font, at + Vector2(256.0, 41.0), sauce, HORIZONTAL_ALIGNMENT_RIGHT, 64.0, 13, sauce_color)
+	var markers: Array = [0.25, 0.5, 0.75] if cannon else [world.get("burst_midpoint")]
+	if _festival():
+		var length := clampf(frame.size.x * 0.5 - 252.0, 118.0, 176.0)
+		var base := Vector2(frame.position.x + 81, frame.end.y - 45)
+		hp = Rect2(base, Vector2(length, 17))
+		tank = Rect2(Vector2(frame.end.x - 73 - length, base.y), hp.size)
+		var fraction := player.health_fraction()
+		Art.signboard(self, Rect2(base + Vector2(-9,-35),Vector2(146,39)), Art.PLATE, 9)
+		Art.signboard(self, Rect2(tank.position + Vector2(-3,-35),Vector2(length+20,39)), Art.PLATE, 8)
+		Art.meter(self,hp,fraction,Art.RED if fraction < LOW_AT else Art.LIME,[0.25,0.5,0.75])
+		Art.portrait(self, base + Vector2(-27,-4), world._local.character_index, fraction < LOW_AT)
+		Art.lettering(self, str(ceili(player.health)), base + Vector2(9,-8), 30, Art.PAPER)
+		var digits := font.get_string_size(str(ceili(player.health)), HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+		Art.lettering(self, "/ %d" % ceili(player.max_health), base + Vector2(16 + digits,-9), 16, Color("efcfa9"))
+		Art.meter(self,tank,level,Art.SUN if level < 0.25 else Art.RED,markers)
+		Art.bottle(self,Vector2(tank.end.x + 28, base.y - 6),1.45)
+		var compact := length < 160
+		Art.lettering(self,sauce,tank.position + Vector2(-2,-9),19 if cannon else 26,Art.SUN if level < 0.25 else Art.PAPER,length,HORIZONTAL_ALIGNMENT_RIGHT)
+		var nozzle_at := tank.position + (Vector2(-18,-46) if compact else Vector2(6,-12))
+		Art.lettering(self,Parts.CATALOG[part][0],nozzle_at,13 if cannon else 14,Art.SUN)
+		var coin := _coin_counter_at()
+		var cash := LuxuryItems.money_text(shown_coins())
+		var cash_px := 17 + roundi(4*_coin_pulse)
+		var cash_width := font.get_string_size(cash,HORIZONTAL_ALIGNMENT_LEFT,-1,cash_px).x
+		Art.signboard(self, Rect2(coin + Vector2(2 - cash_width,-13),Vector2(47 + cash_width,26)), Art.PLATE, 5)
+		_draw_coin(coin + Vector2(21 - cash_width,0),9,0)
+		Art.lettering(self,cash,coin + Vector2(37 - cash_width,6),cash_px,Art.SUN)
+		at = tank.position - Vector2(160,61 if not compact else 79)
+	else:
+		draw_style_box(_plate, panel)
+		draw_string(font, at, Parts.CATALOG[part][0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UI.CREAM)
+		if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
+			# 코인을 하나 셀 때마다 숫자가 잠깐 커지고 밝아진다.
+			draw_string(font, at + Vector2(215.0, 0.0), LuxuryItems.money_text(shown_coins()),
+				HORIZONTAL_ALIGNMENT_RIGHT, HUD_WIDTH - 239.0, 14 + roundi(4.0 * _coin_pulse),
+				UI.GOLD.lerp(Color.WHITE, _coin_pulse * 0.7))
+		var sauce_color: Color = [UI.CREAM, UI.GOLD, UI.ACCENT][clampi(world.local_sauce_kind(), 0, 2)]
+		_draw_bar(hp, player.health_fraction(), PLAYER_FULL, PLAYER_LOW, 1.0)
+		_draw_bar(tank, level, UI.GOLD if level < 0.25 else sauce_color, sauce_color.darkened(0.35), 1.0)
+		for fraction: float in markers:
+			var notch := tank.position.x + tank.size.x * fraction
+			draw_line(Vector2(notch, tank.position.y + 1.0), Vector2(notch, tank.end.y - 1.0), UI.INK, 1.0)
+		draw_string(font, at + Vector2(0.0, 19.0), "체력", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
+		draw_string(font, at + Vector2(0.0, 41.0), "소스", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
+		var health := "%d / %d" % [ceili(player.health), ceili(player.max_health)]
+		draw_string(font, at + Vector2(256.0, 19.0), health, HORIZONTAL_ALIGNMENT_RIGHT, 64.0, 13, UI.CREAM)
+		draw_string(font, at + Vector2(256.0, 41.0), sauce, HORIZONTAL_ALIGNMENT_RIGHT, 64.0, 13, sauce_color)
 	var status := _bottle_status()
 	if not status.is_empty():
 		var notice := Rect2(panel.position.x, frame.end.y - PLAYER_HUD_TOP_OFFSET, HUD_WIDTH, 25.0)
-		draw_style_box(_plate, notice)
+		if _festival():
+			notice.position.y = frame.end.y - 135
+			Art.signboard(self, notice, Art.INK)
+		else:
+			draw_style_box(_plate, notice)
 		var color := UI.ACCENT if status.begins_with("소스 부족") else UI.GOLD
 		draw_string(font, notice.position + Vector2(0.0, 17.0), status,
 			HORIZONTAL_ALIGNMENT_CENTER, notice.size.x, 14, color)
@@ -547,6 +642,9 @@ func _draw_player() -> void:
 			note = "강화 감소 중 %d%%" % roundi(charge.x * 100.0)
 		draw_rect(strip, BACKING, true)
 		draw_rect(Rect2(strip.position, Vector2(strip.size.x * clampf(fill, 0.0, 1.0), strip.size.y)), tint, true)
+		if _festival():
+			Art.lettering(self,note,at + Vector2(104,0),14,Art.PAPER)
+			return
 		draw_string(font, at + Vector2(104.0, 0.0), note,
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, tint)
 
@@ -597,12 +695,12 @@ func _draw_held_hose(slot: int) -> void:
 	var limit: float = world._hose_tether()
 	var left := clampf(limit - position3.distance_to(world.hose_reel(slot)), 0.0, limit)
 	var tint := UI.GOLD if left < 1.0 else Color("8ee9ff")
-	var panel := Rect2(frame.get_center().x - 171.0, frame.end.y - 203.0, 342.0, 33.0)
-	draw_style_box(_plate, panel)
+	var panel := Rect2(frame.get_center().x - 171.0, frame.end.y - 140.0, 342.0, 33.0)
+	Art.signboard(self, panel, Art.INK, 7)
 	var key_width := clampf(font.get_string_size(key_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x + 14.0, 24.0, 82.0)
 	var key := Rect2(panel.position + Vector2(7, 5), Vector2(key_width, 23))
-	draw_style_box(_slot_active, key)
-	draw_string(font, key.position + Vector2(0, 17), key_label, HORIZONTAL_ALIGNMENT_CENTER, key_width, 14, UI.CREAM)
+	Art.signboard(self, key, Art.BLUE, 3)
+	draw_string(font, key.position + Vector2(0, 17), key_label, HORIZONTAL_ALIGNMENT_CENTER, key_width, 14, Art.INK)
 	draw_string(font, Vector2(key.end.x + 8, panel.position.y + 22), "호스 놓기", HORIZONTAL_ALIGNMENT_LEFT, 76, 15, UI.CREAM)
 	var rail := Rect2(panel.position + Vector2(174, 14), Vector2(74, 5))
 	draw_rect(rail, Color("3c4e58"))
@@ -610,7 +708,7 @@ func _draw_held_hose(slot: int) -> void:
 	draw_string(font, panel.position + Vector2(251, 22), "여유 %.1fm" % left, HORIZONTAL_ALIGNMENT_RIGHT, 81, 14, tint)
 
 
-## Every prompt is drawn beside the thing it acts on, at twice the old size.
+## Draw the prompt beside the thing it acts on.
 ## Off screen it is not drawn -- the thing is not in view, so neither is what
 ## to do with it -- except the hose being held, whose stand the holder walks
 ## away from: that one falls back to the bottom of the screen.
@@ -622,7 +720,7 @@ func _draw_action_chip(text: String) -> void:
 			_draw_held_hose(slot)
 			return
 	var anchor: Vector3 = target.get("anchor", Vector3.INF)
-	var zoom := 2.0
+	var zoom := 1.35 if _festival() else 2.0
 	var at := Vector2.INF
 	var camera := world.get("_camera") as Camera3D
 	if anchor.is_finite():
@@ -647,9 +745,15 @@ func _draw_action_chip(text: String) -> void:
 			# The tent is the thing itself, and big: the prompt sits on it.
 			card.position = at - chip_size * 0.5
 		card.position = card.position.clamp(frame.position, frame.end - chip_size)
-	draw_style_box(_plate, card)
+	if _festival():
+		Art.signboard(self, card, Art.PLATE, 6)
+	else:
+		draw_style_box(_plate, card)
 	var key := Rect2(card.position + Vector2(8.0, 7.0) * zoom, Vector2(25.0, 24.0) * zoom)
-	draw_style_box(_slot_active, key)
+	if _festival():
+		Art.signboard(self, key, Art.RED)
+	else:
+		draw_style_box(_slot_active, key)
 	draw_string(font, key.position + Vector2(0.0, 17.0 * zoom), key_label, HORIZONTAL_ALIGNMENT_CENTER,
 		key.size.x, roundi(15 * zoom), UI.CREAM)
 	draw_string(font, card.position + Vector2(43.0, 25.0) * zoom, message,
@@ -681,7 +785,9 @@ func _draw_enemies() -> void:
 			if enemy.kind == MayoEnemy.EnemyKind.PRESS_KING:
 				var boss := enemy as PressKingScript
 				var card := Rect2(frame.get_center().x - 158.0, frame.position.y + 18.0, 316.0, 52.0)
-				draw_style_box(_plate, card)
+				if is_instance_valid(world._objective_card):
+					card.position.x = maxf(card.position.x,world._objective_card.position.x + world._objective_card.size.x + 12)
+				Art.signboard(self,card,Art.PLATE,7,3)
 				draw_string(ThemeDB.fallback_font, card.position + Vector2(12.0, 21.0),
 					"토마토 압착왕", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, UI.CREAM)
 				var meter := Rect2(card.position + Vector2(12.0, 32.0), Vector2(292.0, 9.0))
@@ -694,7 +800,7 @@ func _draw_enemies() -> void:
 					if boss.exposed_left < 2.0:
 						phase = UI.GOLD
 				draw_string(ThemeDB.fallback_font, card.position + Vector2(156, 21), armor, HORIZONTAL_ALIGNMENT_RIGHT, 148, 14, phase)
-				_draw_bar(meter, boss.health_fraction(), phase, ENEMY_LOW, 1.0)
+				Art.meter(self, meter, boss.health_fraction(), phase, [0.25,0.5,0.75])
 				continue
 			if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
 				var to_enemy := enemy.global_position - camera_pose.origin

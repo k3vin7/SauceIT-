@@ -17,6 +17,7 @@ var _last_down := false
 var _distress := {}
 var _seen_room := -1
 var _radio
+var _radio_frame := Rect2()
 var _radio_left := 0.0
 var _armor_state := 0
 var _signals := {}
@@ -179,16 +180,26 @@ func _watch_party(delta: float) -> void:
 			continue
 		if not is_instance_valid(_radio):
 			_radio = preload("res://scripts/doctor_dialogue.gd").new()
+			_radio.festival = not world.practice_range
 			world._hud_layer.add_child(_radio)
-		var view: Rect2 = world._view_layout
-		_radio.set_dialogue("P%d 대원이 쓰러졌네!\n어서 구해 주게!" % (shooter.spawn_slot + 1), minf(420.0, view.size.x * 0.4))
-		_radio.position = view.end - _radio.size - Vector2(24, 198)
+		_radio.set_dialogue("P%d 대원이 쓰러졌네!\n어서 구해 주게!" % (shooter.spawn_slot + 1), 380.0)
+		_place_radio(world._view_layout)
 		_radio.reveal_dialogue()
 		if not world.muted:
 			_radio.play_voice(_radio.VoiceCue.URGENT)
 		_radio_left = 3.0
 	if is_instance_valid(_radio) and (_radio_left <= 0 or _distress.is_empty()):
 		_radio.hide()
+	elif rescue_radio_active() and _radio_frame != world._view_layout:
+		_place_radio(world._view_layout)
+
+
+func _place_radio(view: Rect2) -> void:
+	_radio_frame = view
+	var factor := minf(1.0, view.size.x * 0.38 / _radio.size.x)
+	_radio.scale = Vector2.ONE * factor
+	_radio.position = view.end - _radio.size * factor - Vector2(24, 156)
+
 
 var _context := {}
 var _context_results := {}
