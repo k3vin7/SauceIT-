@@ -145,11 +145,16 @@ func _process_modification() -> void:
 	else:
 		var pitch:float=-clampf(shooter.aim_pitch,-.7,.7)*.056
 		sk.set_bone_pose_rotation(head,sk.get_bone_pose_rotation(head)*Quaternion(Vector3.RIGHT,pitch))
-	var held:Node3D=world.held_object(peer) if slot>0 else null
+	var held:Node3D=world.held_object_on_body(peer) if slot>0 else null
 	var tomato:bool=is_instance_valid(held) and world.item_slots(peer)[slot]==1
+	# 든 것은 몸과 같이 보간해서 그려진다(`_item_drawn_in_hand`). 손은 물리의 자리로 풀어야 같이 그려진다.
+	var hold:Vector3=world.body_hold_point(shooter,held.global_position) if is_instance_valid(held) else Vector3.ZERO
+	# 오른손에 든 것이 있으면 빈 왼손이 안경을 닦는다(1인칭과 같다): 든 것은 오른손에 그대로 있다.
+	var wiping:bool=body.wipe_timer>0
+	var wiper:=body_wiper()
 	var draw:=smoothstep(0,.50,world.tomato_charge_fraction(peer)) if tomato else 0.0
 	var throwing:float=world._item_throw_time.get(peer,0.0)
-	var pitching:=throwing>0 and hoses.is_empty() and not bottle and not is_instance_valid(held)
+	var pitching:=throwing>0 and not wiping and hoses.is_empty() and not bottle and not is_instance_valid(held)
 	var elapsed:=.30-throwing
 	var swing:=smoothstep(0,.145,elapsed)
 	var recover:=smoothstep(.145,.30,elapsed)
@@ -204,37 +209,38 @@ func _process_modification() -> void:
 			frame=pose.basis*Grasp.palm_frame(j==0)
 			grabbing=true
 		elif j==1 and is_instance_valid(held):
-			at=held.global_position+sk.global_basis*Vector3(-.18,.034,-.124)
+			at=hold+sk.global_basis*Vector3(-.18,.034,-.124)
 			if tomato:
-				at=held.global_position+sk.global_basis*Vector3(-.235,-.145,-.202)
+				at=hold+sk.global_basis*Vector3(-.235,-.145,-.202)
 				frame=Basis(Vector3.UP,.32)*Basis(Vector3.RIGHT,-1.56)*Basis(Vector3.UP,-.65)
 			grabbing=true
-		var blend:float=move_toward(grip[j],1.0 if grabbing else 0.0,dt*9)
+		var wipe:=wiping and j==wiper
+		var blend:float=move_toward(grip[j],Grasp.WIPE_CURL if wipe else 1.0 if grabbing else 0.0,dt*9)
 		grip[j]=blend
-		var active:=grabbing
+		var active:=grabbing or wipe
+		if wipe:
+			at=sk.to_global(_wipe_point(sk))
+			frame=Grasp.wipe_palm(j==0)
 		if j==1:
-			if pitching or eat_left>0 or body.wipe_timer>0 or reach_left>0:
+			if pitching or eat_left>0 or reach_left>0:
 				active=true
 			if pitching:
 				var wrist:=pitch_wrist(elapsed,false)
 				at=sk.to_global(wrist).lerp(at,recover)
 				frame=Basis(Vector3.RIGHT,-2.68+1.63*swing).slerp(frame,recover)
 				blend=1.0-smoothstep(.065,.105,elapsed)
-			if eat_left>0:
+			if eat_left>0 and not wipe:
 				at=at.lerp(sk.to_global(sk.get_bone_global_pose(bones["Oral"]).origin),sin(PI*eat_left/.48))
-			if body.wipe_timer>0:
-				var eye:=sk.get_bone_global_pose(bones["Eye1"]).origin
-				at=sk.to_global(Vector3(.16*sin(clock*18),eye.y+.08,eye.z+.19))
 			if reach_left>0:
 				if reach_kind==1 and is_instance_valid(held):
 					var offset := axes*Vector3(-.292,.119,-.31)*held.global_basis.x.length()
-					at=tomato_hand(sk.to_global(neutral.origin),held.global_position+offset,at)
+					at=tomato_hand(sk.to_global(neutral.origin),hold+offset,at)
 				else:
 					at=reaching_hand(at,axes*Vector3(-.08,.08,-.115))
 				frame=frame.slerp(Basis(Vector3.RIGHT,-1.14),reach_weight())
 				blend=lerpf(blend,pickup_grip(),smoothstep(0,.08,reach_left))
 		var point:=draw if tomato else 1.0-smoothstep(0,.13,elapsed) if pitching else 0.0
-		if j==0 and point>0:
+		if j==0 and point>0 and not wipe:
 			active=true
 			at=at.lerp(sk.to_global(Vector3(.66,1.27,.98)),point)
 			frame=frame.slerp(Basis(Vector3.RIGHT,-1.4),point)
@@ -245,9 +251,13 @@ func _process_modification() -> void:
 			var elbow:=Vector3(shoulder.x+s*.054,lerpf(shoulder.y,dest.y,.5)-.161,depth*.864)
 			if dest.z<depth*.48:
 				elbow=shoulder.lerp(dest,.5)+Vector3(s*.183,-.084,.13)
+			if wipe:
+				elbow=_wipe_elbow(shoulder,dest,s)
 			# Follow the palm with the elbow, keeping room for the wrist bend
 			# even when the item sits close to a broad character's shoulder.
-			if hoses.is_empty() and (bottle or (j==1 and tomato)):
+			# Not for a wiping hand: its palm faces the face, and following it
+			# pulled the elbow into the head (2026-12-13).
+			elif hoses.is_empty() and (bottle or (j==1 and tomato)):
 				var forward:=frame*Grasp.PALM_AXIS.normalized()
 				var span:=maxf(.4,elbow.distance_to(dest))
 				elbow=elbow.lerp(dest-forward*span,.62)
@@ -268,9 +278,55 @@ func _process_modification() -> void:
 			if j==1 and reach_left>0:
 				elbow=elbow.lerp(shoulder.lerp(dest,.5)+Vector3(-.07,-.05,0),reach_weight())
 			Grasp.fit(sk,side,shoulder,elbow,dest,frame)
-		Grasp.curl(sk,side,blend,bottle and not (j==1 and reach_left>0))
+		Grasp.curl(sk,side,blend,bottle and not wipe and not (j==1 and reach_left>0))
 		if body.state==MayoPlayer.State.NORMAL:
 			_ground_foot(side,dt,body.velocity.length())
+
+## 안경을 닦는 손이 갈 곳(뼈대의 공간): 안경알 한가운데의 바로 앞을 좌우로 쓴다. 안경은 얼굴에 맞춰 잰
+## 것이라(`MayoPrototype._measure_face`) 네 캐릭터 모두 제 얼굴 앞이다. 얼굴을 재지 못한 몸은 예전 자리.
+func _wipe_point(sk: Skeleton3D) -> Vector3:
+	var sweep:=sin(clock*18)
+	if shooter.face_width<=0.0 or not bones.has("Head"):
+		var eye:=sk.get_bone_global_pose(bones["Eye1"]).origin
+		return Vector3(.16*sweep,eye.y+.08,eye.z+.19)
+	var top:Transform3D=sk.get_bone_global_pose(bones["Head"])*shooter.face_frame
+	var height:float=shooter.face_width*VisorContamination.LENS_SIZE.y/VisorContamination.LENS_SIZE.x
+	var forward:=(top.basis*Vector3.FORWARD).normalized()
+	# 닦는 손 쪽의 안경알을 가운데에서 바깥 끝까지 쓴다: 먼 쪽까지 가면 팔이 너무 늘어난다.
+	var side:=1.0 if body_wiper()==0 else -1.0
+	var at:=top.origin+Vector3.DOWN*height*.5+forward*WIPE_CLEARANCE
+	at.x=side*shooter.face_width*(.12+.14*sweep)
+	return at
+
+## 안경알 앞으로 손이 떠 있는 거리(뼈대의 공간, m).
+const WIPE_CLEARANCE := .06
+## 닦는 팔은 곧게 뻗었을 때 길이의 이만큼만 어깨에서 손까지 닿게 굽힌다.
+const WIPE_BEND := .9
+
+## 어느 손이 안경을 닦는가: 0이 왼손. 오른손에 든 것이 있으면 왼손이다.
+func body_wiper() -> int:
+	var slot:int=world.selected_item_slot(shooter.peer_id)
+	var held:Node3D=world.held_object_on_body(shooter.peer_id) if slot>0 else null
+	return 0 if is_instance_valid(held) and world.hose_grip_poses(shooter).is_empty() else 1
+
+## 닦는 팔의 팔꿈치(뼈대의 공간). 이 몸들은 팔이 짧아서 얼굴까지 늘어나야 닿는다. 위팔과 아래팔을 같은
+## 비율로 늘이고(한쪽만 늘면 거기가 찢어져 보인다), 어깨에서 손까지 곧게 가면 팔이 몸을 뚫으니 팔꿈치를
+## 몸 바깥으로 굽힌다.
+func _wipe_elbow(shoulder: Vector3, dest: Vector3, s: float) -> Vector3:
+	var sk:=get_skeleton()
+	var upper:=sk.get_bone_global_rest(bones["LeftArm"]).origin.distance_to(sk.get_bone_global_rest(bones["LeftForeArm"]).origin)
+	var fore:=sk.get_bone_global_rest(bones["LeftForeArm"]).origin.distance_to(sk.get_bone_global_rest(bones["LeftHand"]).origin)
+	var reach:=shoulder.distance_to(dest)
+	if reach<.001:
+		return shoulder
+	var along:=(dest-shoulder)/reach
+	var k:=maxf(1.0,reach/(WIPE_BEND*(upper+fore)))
+	var a:=upper*k
+	var b:=fore*k
+	var x:=(a*a+reach*reach-b*b)/(2.0*reach)
+	var out:=Vector3(s,-.35,.25)
+	out=(out-along*out.dot(along)).normalized()
+	return shoulder+along*x+out*sqrt(maxf(a*a-x*x,0.0))
 
 func _solve(upper_name: String, middle_name: String, end_name: String, target_world: Vector3, pole_world: Vector3) -> void:
 	var skeleton := get_skeleton()

@@ -82,6 +82,9 @@ const SPLAT_WALL_CLEAR := 10
 const SPLAT_VISOR_HOSE := 11
 const SPLAT_ROOF_CLEAR := 12
 const SPLAT_ENEMY_CLEAR := 13
+## 안경을 다 닦은 손이 얼굴 앞면의 몸 자국을 지운 칸(2026-12-13). 지울 원의 크기는 받는 쪽도 그
+## 캐릭터의 얼굴에서 잰다(`_face_wipe_radius`).
+const SPLAT_FACE_WIPE := 14
 
 ## What the nozzle is doing this frame. The **authority decides it and it
 ## travels in the state packet**, because it is the one part of firing that
@@ -3884,7 +3887,7 @@ func _free_shooter(shooter: Shooter) -> void:
 	if is_instance_valid(shooter.first_person_arms) and shooter.first_person_arms.get_parent() == _camera:
 		shooter.first_person_arms.queue_free()
 	var peer := shooter.peer_id
-	for book in [_held_tomatoes, _held_item_views]:
+	for book in [_held_tomatoes, _held_item_views, _mirror_items]:
 		if book.has(peer):
 			if is_instance_valid(book[peer]):
 				book[peer].queue_free()
@@ -3893,7 +3896,7 @@ func _free_shooter(shooter: Shooter) -> void:
 	if _healing_tomatoes.has(-peer):
 		_healing_tomatoes[-peer].node.queue_free()
 		_healing_tomatoes.erase(-peer)
-	for book in [_item_slots, _item_selected, _item_throw_time, _tomato_charge_started]:
+	for book in [_item_slots, _item_selected, _item_throw_time, _tomato_charge_started, _embedded_charge]:
 		book.erase(peer)
 	for node in [shooter.player, shooter.air_visual,
 			shooter.landing_visual, shooter.shadow_visual, shooter.nozzle_visual]:
@@ -4217,7 +4220,10 @@ func embedded_pose() -> Array:
 ## 팀원의 몸에 붙이는 번호의 시작. 이 월드의 내 몸은 언제나 1번이라, 세션의 번호(방장이 1번)를
 ## 그대로 쓰면 겹친다.
 const EMBEDDED_PEER_BASE := 100000
-const EMBEDDED_STATE_SIZE := 20
+const EMBEDDED_STATE_SIZE := 23
+## 팀원이 사무실에서 토마토를 당긴 정도(받은 것). 사무실은 화면마다 제 월드의 주인이라
+## `tomato_charge_fraction`이 팀원의 몸에는 이것을 쓴다.
+var _embedded_charge: Dictionary = {}
 
 
 ## 이 화면의 플레이어가 지금 어떤 상태인가. 사무실이 매 틱 팀원들에게 보낸다.
@@ -4234,7 +4240,15 @@ func embedded_state() -> PackedFloat32Array:
 		effective_aim_pitch(_local), 1.0 if _local.firing else 0.0,
 		_local.sauce, float(_local.sauce_kind), float(_local.sauce_part),
 		_local.bottle_shake_input, float(_local.character_index),
-		1.0 if _hose_slot_of(_local.peer_id) >= 0 else 0.0, _local.stream_recoil_yaw])
+		1.0 if _hose_slot_of(_local.peer_id) >= 0 else 0.0, _local.stream_recoil_yaw,
+		float(_held_item_code(_local.peer_id)), tomato_charge_fraction(_local.peer_id),
+		float(_item_throw_time.get(_local.peer_id, 0.0))])
+
+
+## 지금 손에 든 것: 0은 없음(소스통이나 호스), 1은 토마토, 그 밖에는 명품의 번호.
+func _held_item_code(peer: int) -> int:
+	var slot := selected_item_slot(peer)
+	return int(item_slots(peer)[slot]) if slot > 0 else 0
 
 
 ## 팀원 `peer`(세션 번호)가 보낸 상태. 처음 받으면 그 팀원의 몸을 세운다.
@@ -4277,6 +4291,26 @@ func apply_embedded_peer(peer: int, slot: int, data: PackedFloat32Array) -> void
 		shooter.hose_path = {}
 	elif not holds_hose and held >= 0:
 		_close_fire_hose(held, shooter)
+	_apply_embedded_held(id, shooter, int(round(data[20])), clampf(data[21], 0.0, 1.0), clampf(data[22], 0.0, 0.3))
+
+
+## 팀원이 손에 든 것(2026-12-13): 토마토나 명품, 토마토를 당긴 정도, 던지는 팔. 전에는 보내지 않아서
+## 팀원의 몸은 토마토를 들어도 늘 소스통을 든 채였다. 그리는 데만 쓴다: 던진 토마토는 그 팀원의 화면에서
+## 날아가고, 여기서는 손에서 사라지며 팔이 던지는 시늉을 한다.
+func _apply_embedded_held(id: int, shooter: Shooter, code: int, charge: float, throw_left: float) -> void:
+	var slots := item_slots(id)
+	var holds := code == 1 or LuxuryItems.is_item(code)
+	if slots[1] != (code if holds else 0):
+		slots[1] = code if holds else 0
+	_item_selected[id] = 1 if holds else 0
+	if code == 1 and (not _held_tomatoes.has(id) or not is_instance_valid(_held_tomatoes[id])):
+		_held_tomatoes[id] = _make_healing_tomato(shooter.player.global_position)
+	elif code != 1 and _held_tomatoes.has(id):
+		if is_instance_valid(_held_tomatoes[id]):
+			_held_tomatoes[id].queue_free()
+		_held_tomatoes.erase(id)
+	_embedded_charge[id] = charge if code == 1 else 0.0
+	_item_throw_time[id] = throw_left
 
 
 ## 움직이는 물건에 얹힌 면들: [면, 따라갈 노드의 경로(품은 쪽의 방 씬 기준), 그 노드에서 면까지].
@@ -5251,8 +5285,10 @@ func _update_bottle_gauge(shooter: Shooter) -> void:
 	var tint: Color = SAUCE_TINTS[shooter.sauce_kind]
 	if shooter.bottle_material != null:
 		shooter.bottle_material.albedo_color = tint.darkened(0.21)
+## `lazy`: a face's grid and quad are made only when sauce first lands on it
+## (`ContaminableObject.lazy_paint`), for the many small paint boxes nobody may hit.
 func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3, color: Color,
-		visible_surface := true, paint_only := false, corner_cut := 0.0) -> void:
+		visible_surface := true, paint_only := false, corner_cut := 0.0, lazy := false) -> void:
 	var wall := WallScript.new()
 	wall.name = wall_name
 	wall.position = wall_position
@@ -5260,6 +5296,7 @@ func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3,
 	wall.body_color = color
 	wall.visible_surface = visible_surface
 	wall.paint_only = paint_only
+	wall.lazy_paint = lazy
 	wall.collision_corner_cut = corner_cut
 	wall.cell_size = grid_cell_size
 	wall.brush_radius = contamination_brush_radius
@@ -5972,7 +6009,7 @@ func _build_tomatina() -> void:
 	for box in TomatinaMap.boundary_boxes():
 		# 연습장의 벽은 사무실의 벽과 물건들이다: 그 위에 자국만 얹는다.
 		_create_wall("TomatinaWall%02d" % _walls.size(), box["position"], box["size"],
-			Color("c9ad90"), true, has_art or practice_range)
+			Color("c9ad90"), true, has_art or practice_range, 0.0, bool(box.get("lazy", false)))
 		if box.has("basis"):
 			_walls[-1].basis = box["basis"]
 		# 움직이는 물건: 품은 쪽이 이 이름의 노드를 따라가게 한다(`embedded_followers`).
@@ -10162,6 +10199,11 @@ func apply_splats(data: PackedInt32Array) -> void:
 				elif not enemy.vanished:
 					enemy.paint_mayo_cell(cell, sauce, brush)
 			continue
+		if kind == SPLAT_FACE_WIPE:
+			var face_shooter: Shooter = _shooters.get(target)
+			if face_shooter != null and face_shooter.player.contamination != null:
+				face_shooter.player.contamination.wash_cell(cell, _face_wipe_radius(face_shooter))
+			continue
 		if kind == SPLAT_VISOR or kind == SPLAT_VISOR_CLEAR:
 			var visor_shooter: Shooter = _shooters.get(target)
 			if visor_shooter != null and visor_shooter.player.visor != null:
@@ -10577,12 +10619,54 @@ func _finish_wipes() -> void:
 		_wiping.erase(player.peer_id)
 		if player.visor != null:
 			player.visor.clear()
-		_pending_splats.append_array(PackedInt32Array([
-			SPLAT_VISOR_CLEAR, player.peer_id, 0, 0]))
+		var wiped := PackedInt32Array([SPLAT_VISOR_CLEAR, player.peer_id, 0, 0])
+		# 안경을 닦은 손은 얼굴 앞면도 훔친다(2026-12-13): 남들과 거울에 보이는 얼굴의 자국은 몸의 것이다.
+		# 닦다가 쓰러져 누운 채 시간이 다 된 것은 닦은 것이 아니다. 안경은 그때도 맑아지지만(알려진 일,
+		# 2026-12-10에 그대로 두기로 했다) 얼굴까지 그 길로 씻기지는 않는다.
+		if player.state != MayoPlayer.State.DOWN and player.state != MayoPlayer.State.DEAD:
+			for cell in _wash_face(shooter):
+				wiped.append_array(PackedInt32Array([SPLAT_FACE_WIPE, player.peer_id, cell.x, cell.y]))
+		_pending_splats.append_array(wiped)
 		# 사무실: 화면마다 따로 도는 세계라서, 내가 닦은 것은 몸에 묻은 자국과 같은 길로 알린다.
 		if sync_embedded_body_splats and _local != null and player == _local.player:
-			_embedded_body_splats.append_array(PackedInt32Array([
-				SPLAT_VISOR_CLEAR, player.peer_id, 0, 0]))
+			_embedded_body_splats.append_array(wiped)
+
+
+## 안경을 다 닦은 손이 훔친 얼굴 앞면: 몸의 자국 가운데 안경알 자리(눈 둘레에서 입까지)를 지우고 지운
+## 칸을 돌려준다. 안경알을 가운데와 좌우의 원 셋으로 덮는다(둘이면 미간 위가 남는다). 이마 위, 머리 옆과
+## 뒤, 몸통은 그대로다 -- 몸의 나머지는 여전히 물로 씻는다(사무실의 호스, 피난처의 샤워).
+## 얼굴은 안경을 맞춘 자리(`_fit_glasses_to_face`)로 잰다. 자세에 따라 조금씩 다르니 칸으로 보낸다.
+func _wash_face(shooter: Shooter) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	var body := shooter.player.contamination
+	if body == null or body.painted_cell_count() == 0 or not is_instance_valid(shooter.face_anchor) \
+			or shooter.face_width <= 0.0:
+		return cells
+	var top := shooter.face_anchor.global_transform * shooter.face_frame
+	var width := shooter.face_width * shooter.player_visual.scale.x
+	var height := width * VisorContamination.LENS_SIZE.y / VisorContamination.LENS_SIZE.x
+	var forward := (top.basis * Vector3.FORWARD).normalized()
+	var across := (top.basis * Vector3.RIGHT).normalized()
+	var down := (top.basis * Vector3.DOWN).normalized()
+	var centre := top.origin + down * height * (0.5 + FACE_WIPE_DROP)
+	for side in [0.0, -1.0, 1.0]:
+		var cell := body.wash_at(centre + across * width * 0.25 * side, forward, _face_wipe_radius(shooter))
+		if cell.x >= 0:
+			cells.push_back(cell)
+	return cells
+
+
+## 얼굴을 훔치는 원의 반지름(m): 안경알 높이의 반보다 조금 크게, 눈 위에서 입까지 덮는다.
+func _face_wipe_radius(shooter: Shooter) -> float:
+	if shooter.face_width <= 0.0 or not is_instance_valid(shooter.player_visual):
+		return 0.0
+	var width := shooter.face_width * shooter.player_visual.scale.x
+	return width * VisorContamination.LENS_SIZE.y / VisorContamination.LENS_SIZE.x * FACE_WIPE_RADIUS
+
+
+## 얼굴을 훔치는 원: 안경알 높이에 대한 반지름의 비, 안경알 한가운데에서 아래로 내려 잡는 몫(입까지 닿게).
+const FACE_WIPE_RADIUS := 0.55
+const FACE_WIPE_DROP := 0.1
 
 
 ## Whole-grid state for a peer that has just joined, so it starts from what is
@@ -12457,10 +12541,25 @@ func _hose_path(shooter: Shooter, max_flight_time := HOSE_MAX_FLIGHT_TIME) -> Di
 
 
 ## In Tomatina the jet passes through regular enemies and stops at the Press
-## King's animated surfaces, walls, and corpses. In the office bodies stop it.
+## King's animated surfaces, walls, and corpses. In the office bodies stop it,
+## and like the sauce it goes on through a box that only keeps bodies out
+## (`sauce_pass_through`: a placed decor piece's `OfficeDecor` solid) to the
+## paint on the parts inside it.
 func _hose_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D) -> Dictionary:
 	if practice_range:
-		return space.intersect_ray(query)
+		var hit := space.intersect_ray(query)
+		if hit.is_empty() or not is_instance_valid(hit.collider) \
+				or not (hit.collider as Object).has_meta(&"sauce_pass_through"):
+			return hit
+		var original := query.exclude
+		var skipped := original.duplicate()
+		while not hit.is_empty() and is_instance_valid(hit.collider) \
+				and (hit.collider as Object).has_meta(&"sauce_pass_through"):
+			skipped.append(hit.rid)
+			query.exclude = skipped
+			hit = space.intersect_ray(query)
+		query.exclude = original
+		return hit
 	var hit := _static_body_on_ray(space, query, true)
 	if not hit.is_empty() and hit.collider.has_meta(&"press_king_sauce_surface"):
 		hit.collider = hit.collider.get_parent()
@@ -15125,19 +15224,118 @@ func _update_held_item_view(peer: int, shooter: Shooter) -> void:
 		add_child(view)
 		_held_item_views[peer] = view
 	view.show()
-	(view as Node3D).global_transform = _item_in_hand(shooter, 0.0, .8)
+	(view as Node3D).global_transform = _item_drawn_in_hand(shooter, 0.0, .8)
 
 
 ## The same target drives the visible item and the hand solver. Keep it
 ## outside the belly even on the short, broad avatar and at steep aim angles.
 func _item_in_hand(shooter: Shooter, draw: float, size: float, tomato := false) -> Transform3D:
-	if shooter.is_local and _first_person and is_instance_valid(_camera):
+	if _holds_in_view(shooter):
 		var factor := viewmodel_scale if map_kind == MapKind.TOMATINA else 1.0
 		var at := held_tomato_offset(0.0)
 		if tomato:
 			at = at.bezier_interpolate(Vector3(.52,.04,-.91), Vector3(.57,.27,-.40),
 				Vector3(.46,.17,.18), draw)
 		return _camera.global_transform * Transform3D(Basis.from_scale(Vector3.ONE * size * factor), at)
+	return _body_hold(shooter, draw, size, tomato)
+
+
+## 1인칭인 내가 든 것은 몸이 아니라 눈앞(카메라)에 든다.
+func _holds_in_view(shooter: Shooter) -> bool:
+	return shooter.is_local and _first_person and is_instance_valid(_camera)
+
+
+## 손에 든 것을 그릴 자리. 몸은 물리 틱 사이를 보간해서 그리고(`MayoPlayer`의 보간) 손은 그 몸에 붙어
+## 그려진다. 든 것을 물리의 자리에 그리면 걷는 동안 손보다 한 틱만큼 앞서 떠 보였다(걸을 때 약 9 cm).
+## 그래서 몸과 같은 만큼 옮겨 그린다. 손을 푸는 쪽은 물리의 자리를 쓴다(`body_hold_point`).
+func _item_drawn_in_hand(shooter: Shooter, draw: float, size: float, tomato := false) -> Transform3D:
+	if _holds_in_view(shooter):
+		return _item_in_hand(shooter, draw, size, tomato)
+	return _display_shift(shooter) * _body_hold(shooter, draw, size, tomato)
+
+
+## 몸이 그려지는 자리에서 물리의 자리까지. 보간을 쓰지 않으면 그대로(항등)다.
+func _display_shift(shooter: Shooter) -> Transform3D:
+	if shooter == null or not is_instance_valid(shooter.player) or not shooter.player.is_inside_tree():
+		return Transform3D.IDENTITY
+	return shooter.player.get_global_transform_interpolated() * shooter.player.global_transform.affine_inverse()
+
+
+## 몸의 손이 든 것을 잡을 물리의 자리: 그려진 자리(`_item_drawn_in_hand`)에서 보간 몫을 뺀다.
+func body_hold_point(shooter: Shooter, drawn: Vector3) -> Vector3:
+	return _display_shift(shooter).affine_inverse() * drawn
+
+
+## 몸이 든 것. 사무실에서 1인칭인 내 몸은 거울에만 비치는 사본(`_mirror_items`)을 든다.
+func held_object_on_body(peer: int) -> Node3D:
+	# During release the mirror still draws the fruit, but the wrist drives it.
+	if item_slots(peer)[selected_item_slot(peer)] == 0:
+		return null
+	var copy = _mirror_items.get(peer)
+	if is_instance_valid(copy) and copy.visible:
+		return copy
+	return held_object(peer)
+
+
+## 사무실에서 1인칭인 내가 든 것의 사본. 1인칭으로 든 것은 눈앞에 들려 있어서, 거울에 비치면 머리 높이에
+## 떠 있고 거울 속 내 손도 그것을 잡으러 올라갔다(2026-12-13). 눈앞의 것은 1인칭 팔의 층에 두어 거울이
+## 보지 않게 하고(`OfficeMirror`가 그 층을 뺀다), 거울에는 이 사본을 몸의 손에 들려 보인다.
+var _mirror_items: Dictionary = {}
+
+
+func _update_mirror_item(peer: int, shooter: Shooter) -> void:
+	if not embedded:
+		return
+	var source := held_object(peer)
+	var swinging := false
+	if source == null:
+		var fruit := _held_tomatoes.get(peer) as Node3D
+		if fruit == null and _healing_tomatoes.has(-peer):
+			fruit = _healing_tomatoes[-peer].node
+		if is_instance_valid(fruit) and fruit.visible:
+			source = fruit
+			swinging = true
+	var copy = _mirror_items.get(peer)
+	var wanted := embedded and is_instance_valid(source) and _holds_in_view(shooter)
+	if is_instance_valid(source):
+		_set_item_layers(source, 1 << (preload("res://scripts/player_viewmodel_arms.gd").VIEWMODEL_LAYER - 1)
+			if wanted else 1)
+	if not wanted:
+		if is_instance_valid(copy):
+			copy.hide()
+		return
+	if not is_instance_valid(copy) or int(copy.get_meta(&"source", 0)) != source.get_instance_id():
+		if is_instance_valid(copy):
+			copy.queue_free()
+		copy = source.duplicate()
+		copy.set_meta(&"source", source.get_instance_id())
+		add_child(copy)
+		_set_item_layers(copy, 1 << (preload("res://scripts/office_mirror.gd").AVATAR_LAYER - 1))
+		_mirror_items[peer] = copy
+	copy.show()
+	var view = _held_item_views.get(peer)
+	var tomato: bool = not (is_instance_valid(view) and view == source)
+	copy.global_transform = _display_shift(shooter) * _body_hold(shooter,
+		smoothstep(0.0, .50, tomato_charge_fraction(peer)) if tomato else 0.0, .55 if tomato else .8, tomato)
+	if swinging:
+		copy.global_position = _swinging_tomato_position(shooter, .30 - float(_item_throw_time[peer]))
+
+
+func _swinging_tomato_position(shooter: Shooter, elapsed: float) -> Vector3:
+	var wrist: Vector3 = shooter.procedural_motion.pitch_wrist(elapsed, false)
+	return _display_shift(shooter) * shooter.player_visual.to_global(wrist + Vector3(.23,.14,.20))
+
+
+func _set_item_layers(item: Node3D, layers: int) -> void:
+	if item is VisualInstance3D and (item as VisualInstance3D).layers != layers:
+		(item as VisualInstance3D).layers = layers
+	for child in item.find_children("*", "VisualInstance3D", true, false):
+		if (child as VisualInstance3D).layers != layers:
+			(child as VisualInstance3D).layers = layers
+
+
+## 몸의 손에 든 자리(3인칭). 물리의 자리다.
+func _body_hold(shooter: Shooter, draw: float, size: float, tomato := false) -> Transform3D:
 	var model := shooter.player_visual
 	var depth := float([.57,.46,.62,.79][shooter.character_index])
 	var hold := Vector3(-.43, 1.09, depth + .28)
@@ -15251,19 +15449,20 @@ func _update_item_views() -> void:
 			and elapsed < TOMATO_HAND_RELEASE and is_instance_valid(shooter.procedural_motion)
 		node.visible = equipped or swinging
 		if swinging:
-			var camera_view: bool = shooter.is_local and _first_person
-			var wrist: Vector3 = shooter.procedural_motion.pitch_wrist(elapsed, camera_view)
 			node.global_transform = _item_in_hand(shooter, 1.0, .55, true)
-			if camera_view:
+			if _holds_in_view(shooter):
+				var wrist: Vector3 = shooter.procedural_motion.pitch_wrist(elapsed, true)
 				node.global_position = _camera.to_global(wrist + Vector3(-.12,.12,-.15))
 			else:
-				node.global_position = shooter.player_visual.to_global(wrist + Vector3(.23,.14,.20))
+				node.global_position = _swinging_tomato_position(shooter, elapsed)
 		if equipped:
 			var draw := smoothstep(0.0, .50, tomato_charge_fraction(peer))
-			node.global_transform = _item_in_hand(shooter, draw, .55, true)
+			node.global_transform = _item_drawn_in_hand(shooter, draw, .55, true)
 			var motion = shooter.procedural_motion
 			if is_instance_valid(motion) and motion.reach_left>0 and motion.reach_kind==1:
 				node.global_transform = motion.tomato_pose(node.global_transform)
+	for peer in _shooters:
+		_update_mirror_item(peer, _shooters[peer])
 
 
 const TOMATO_HAND_RELEASE := .085
@@ -15271,6 +15470,8 @@ const TOMATO_CHARGE_SECONDS := 1.2
 var _tomato_charge_started: Dictionary = {}
 
 func tomato_charge_fraction(peer: int) -> float:
+	if _embedded_charge.has(peer):
+		return _embedded_charge[peer]
 	if not _is_authority() and _shooters.has(peer):
 		var motion = _shooters[peer].procedural_motion
 		if is_instance_valid(motion):

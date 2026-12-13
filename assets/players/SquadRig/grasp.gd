@@ -10,6 +10,16 @@ static func palm_frame(left:bool) -> Basis:
 	# Bring the palm forward along the tube, with the thumb above the grip.
 	return Basis(Vector3.UP,-side*.55)*Basis(Vector3.RIGHT,-1.68)*Basis(Vector3.UP,side*.42)
 
+## The open hand that wipes the face: fingers up and leaning in toward the middle of
+## the face, palm back toward it, thumb out. In a +Z-forward frame, like `palm_frame`.
+## The hand's own axes: fingers along -Y, a left palm facing -X, the thumb toward +Z.
+static func wipe_palm(left:bool) -> Basis:
+	var side := 1.0 if left else -1.0
+	return Basis(Vector3.BACK,side*.26)*Basis(Vector3(0,0,side),Vector3(0,-1,0),Vector3(side,0,0))
+
+## How far the fingers close while wiping: nearly open.
+const WIPE_CURL := .15
+
 static func curl(sk:Skeleton3D, side:String, amount:float, tube:=false) -> void:
 	var s := 1.0 if side=="Left" else -1.0
 	# Keep the four-finger pad attached to the palm throughout a reach.

@@ -10,6 +10,7 @@ extends RefCounted
 ##   * 꾸미기(`ITEMS`): 도전과제 보상과 꾸미기 창고에서 산 것. 가진 것은 창고에 있다가 꺼내 놓는다.
 ## 팀 진행의 `layout`은 [{id, x, z, rot}]이다: 노드 원점의 바닥 자리와 90도씩 돌린 횟수(기본 가구는
 ## 처음 방향에서 센다). 방장만 바꾸고(`place`, `store`, `reset`), 화면마다 그대로 세운다(`OfficeLobby`).
+## 둘 다 소스가 묻는다(2026-12-13): 기본 가구는 방을 구울 때 뽑은 상자로, 꾸미기는 `sauce_boxes`로.
 
 const GRID := 0.5
 ## 사무실 바닥(벽 안쪽).
@@ -31,6 +32,12 @@ const PATH_REASON := "문이나 꾸미기 창고로 가는 길을 막아요"
 const EDGE := 0.02
 ## 납작한 것(러그): 이보다 낮으면 다른 납작한 것과만 겹침을 본다.
 const FLAT_HEIGHT := 0.1
+## 놓인 꾸미기가 서는 노드(방 씬 아래). 꾸미기에 얹힌 소스 면이 따라갈 노드의 경로가 이 아래다.
+const PIECES_NODE := "DecorPieces"
+## 가장 긴 변도 이보다 짧은 부품(꼭지, 핀, 하트)에는 소스 면을 두지 않는다. 방을 구울 때의 값과 같지만
+## (`tools/bake_office_room.gd`의 `SAUCE_MIN_SIDE`) 거기서는 가운데 변으로 재서 가는 막대도 뺀다. 꾸미기는
+## 스탠드 조명의 기둥, 감사 카드의 받침 다리처럼 가는 막대가 보이는 것의 큰 몫이라 남긴다.
+const SAUCE_MIN_SIDE := 0.06
 
 ## id -> [이름, 값(0이면 도전과제 보상), 폭, 깊이(m, 돌리기 전), 높이(m)].
 ## 소품 $200~800, 큰 가구 $1,000~3,000(계획서의 경제 값).
@@ -61,6 +68,8 @@ const ROOM_SCENE := "res://maps/command_runtime.scn"
 ## 구운 방에서 읽은 것: furniture {경로: [처음 자리, 제 공간의 바닥 사각형, 높이]},
 ## fixed [사각형](놓을 수 없는 바닥), spawns [Vector2]. 한 번만 읽는다.
 static var _baked := {}
+## 꾸미기마다 소스 면을 그릴 상자(`sauce_boxes`). 한 번만 잰다.
+static var _sauce_boxes := {}
 
 
 static func _room() -> Dictionary:
@@ -534,7 +543,8 @@ static func clean_layout(source, owned: PackedStringArray) -> Array:
 # -- 그림 --------------------------------------------------------------------------
 
 ## 꾸미기 하나. 원점은 덮는 바닥의 가운데(바닥 높이), 앞은 +Z. `solid`면 몸을 막는 상자가 붙는다
-## (방의 실물 충돌과 같은 1번 층). 소스는 묻지 않고 그 상자에서 멈춘다.
+## (방의 실물 충돌과 같은 1번 층). 그 상자는 몸만 막는다: 소스 줄기와 물은 지나가서 안쪽 부품에 얹힌
+## 소스 면(`sauce_boxes`)에 닿는다. 그 상자에 막히면 부품 사이 빈 곳에서 멈추고 자국도 남지 않았다.
 static func build(id: String, solid := true) -> Node3D:
 	var root := Node3D.new()
 	root.name = id
@@ -572,6 +582,7 @@ static func build(id: String, solid := true) -> Node3D:
 		body.name = "Solid"
 		body.collision_layer = 1
 		body.collision_mask = 0
+		body.set_meta(&"sauce_pass_through", true)
 		var shape := BoxShape3D.new()
 		var size := Vector3(float(ITEMS[id][2]) - 0.04, float(ITEMS[id][4]), float(ITEMS[id][3]) - 0.04)
 		shape.size = size
@@ -581,6 +592,58 @@ static func build(id: String, solid := true) -> Node3D:
 		body.add_child(collider)
 		root.add_child(body)
 	return root
+
+
+## 꾸미기 `id`에 소스 면을 그릴 상자들: [제 공간의 자리(크기 없는 회전과 가운데), 크기]. 방을 구울 때
+## 가구의 상자를 뽑는 것처럼(`tools/bake_office_room.gd`) 보이는 부품마다 그것을 담는 상자 하나다.
+## 둥근 것(공, 원기둥)의 자국은 곡면에서 조금 떠 있지만, 줄기가 그 속으로 사라지는 것보다 낫다.
+## 아주 작은 부품(`SAUCE_MIN_SIDE`)과, 다른 상자 안에 통째로 들어 줄기가 닿을 수 없는 부품(어항 속의
+## 물고기)은 뺀다. 글자는 부품이 아니다.
+static func sauce_boxes(id: String) -> Array:
+	if _sauce_boxes.has(id):
+		return _sauce_boxes[id]
+	var boxes: Array = []
+	if ITEMS.has(id):
+		var model := build(id, false)
+		for child in model.find_children("*", "MeshInstance3D", true, false):
+			var part := child as MeshInstance3D
+			if part.mesh == null or not part.visible:
+				continue
+			var place := _relative(model, part)
+			var bounds := part.mesh.get_aabb()
+			var size := bounds.size * place.basis.get_scale().abs()
+			# 메시 크기는 32비트라 6 cm가 6 cm보다 조금 작게 읽힌다.
+			if maxf(size.x, maxf(size.y, size.z)) < SAUCE_MIN_SIDE - 0.001:
+				continue
+			boxes.push_back([Transform3D(place.basis.orthonormalized(), place * bounds.get_center()), size])
+		model.free()
+		var kept: Array = []
+		for index in boxes.size():
+			var hidden := false
+			for other in boxes.size():
+				# 똑같은 둘은 앞의 것을 남긴다.
+				if other != index and _box_holds(boxes[other], boxes[index]) \
+						and (other < index or not _box_holds(boxes[index], boxes[other])):
+					hidden = true
+					break
+			if not hidden:
+				kept.push_back(boxes[index])
+		boxes = kept
+	_sauce_boxes[id] = boxes
+	return boxes
+
+
+## 상자 `outer`가 상자 `inner`를 통째로 담는가. 둘 다 [자리, 크기]이고 같은 공간에 있다.
+static func _box_holds(outer: Array, inner: Array) -> bool:
+	var into := (outer[0] as Transform3D).affine_inverse() * (inner[0] as Transform3D)
+	var reach := (outer[1] as Vector3) * 0.5 + Vector3.ONE * 0.005
+	var half := (inner[1] as Vector3) * 0.5
+	for corner in 8:
+		var at := into * Vector3(half.x * (1.0 if corner & 1 else -1.0), half.y * (1.0 if corner & 2 else -1.0),
+			half.z * (1.0 if corner & 4 else -1.0))
+		if absf(at.x) > reach.x or absf(at.y) > reach.y or absf(at.z) > reach.z:
+			return false
+	return true
 
 
 ## 놓을 자리를 보여 주는 반투명 모형: `source` 아래의 보이는 메시를 그대로 본떠 한 색으로 칠한다.

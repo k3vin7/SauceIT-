@@ -226,6 +226,15 @@ func _run() -> void:
 	_check(to_mount.z.z < 0.0, "the lenses are not facing out of the front of the head")
 
 	# --- and a wipe takes it off, with the firing lock that pays for it ---
+	# Sauce on the face, under the glasses. The hand that wipes the glasses wipes
+	# this too (2026-12-13), and nothing else on the body.
+	var face_top: Transform3D = mark.face_anchor.global_transform * mark.face_frame
+	var face_at: Vector3 = face_top.origin + Vector3.DOWN * mark.face_width * mark.player_visual.scale.x * 0.28 \
+		+ (face_top.basis * Vector3.FORWARD).normalized() * 0.05
+	var face_cell: Vector2i = body.paint_mayo(face_at, (face_top.basis * Vector3.FORWARD).normalized())
+	_check(face_cell.x >= 0 and body.grid.cells[face_cell.y * body.grid.width + face_cell.x] > 0,
+		"sauce on the face left no mark on the body")
+	var elsewhere: int = body.painted_cell_count()
 	var wiper = target_player
 	# Through the authority's entry point, which is what R reaches: it is also
 	# what remembers to broadcast the clear when the timer runs out.
@@ -251,9 +260,15 @@ func _run() -> void:
 		"the lenses only tipped %.0f deg, so nobody can see the wipe" % rad_to_deg(lifted))
 	_check(visor.painted_cell_count() == 0, "the wipe left the lenses dirty")
 	_check(not scene.begin_wipe_for(2), "clean lenses can still be wiped")
-	# Wiping the glasses does not wash the body.
-	_check(body.painted_cell_count() > 0,
-		"the wipe cleared the stain on the body as well")
+	# Wiping the glasses wipes the face under them, and leaves the rest of the body.
+	print("face: %d body cells before the wipe, %d after; the face cell is %s" % [
+		elsewhere, body.painted_cell_count(),
+		"clean" if body.grid.cells[face_cell.y * body.grid.width + face_cell.x] == 0 else "still dirty"])
+	_check(body.grid.cells[face_cell.y * body.grid.width + face_cell.x] == 0,
+		"the wipe left the sauce on the face")
+	_check(body.painted_cell_count() > 0 and body.painted_cell_count() < elsewhere,
+		"the wipe cleared the stain on the rest of the body as well (%d of %d cells left)" % [
+			body.painted_cell_count(), elsewhere])
 
 	# --- and none of it touched the floor ---
 	print("floor cells before %d, after %d" % [

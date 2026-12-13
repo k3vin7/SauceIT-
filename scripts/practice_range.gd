@@ -77,6 +77,8 @@ const HOSES := [Vector3(-3.9, 0.0, 18.9)]
 ## 구운 사무실 씬. 소스가 묻는 상자들의 목록을 품고 있다(`tools/bake_office_room.gd`).
 const OFFICE_SCENE := "res://maps/command_runtime.scn"
 const SAUCE_BOXES := "sauce_boxes"
+## 창고에 든 꾸미기의 소스 면이 기다리는 곳: 건물 바닥 아래. 사무실이 놓인 꾸미기에만 붙인다.
+const DECOR_PARKED := Vector3(0.0, -40.0, 0.0)
 
 
 static func part_spot(part: int) -> Vector3:
@@ -105,6 +107,11 @@ static func floor_plane() -> Dictionary:
 ## `follow`가 있는 것은 구운 뒤에도 움직이는 물건이다(커튼, 사물함 문, 옮길 수 있는 가구): 그 이름의
 ## 노드를 사무실이 매번 따라가게 해서(`OfficeLobby`), 묻은 소스가 물건과 같이 움직인다. 가구에 얹힌
 ## 상자는 그 가구 노드에서 `offset`만큼 떨어져 있다(`OfficeDecor`, 2026-12-06).
+##
+## 꾸미기 창고에서 꺼내 놓는 꾸미기(`OfficeDecor.ITEMS`)의 면은 맨 뒤에 붙는다(2026-12-13). 열네 가지
+## 전부를 처음부터 세워 둔다: 면의 번호가 화면마다 같아야 늦게 온 사람이 받는 자국(`painted_grid_snapshot`)이
+## 제 면에 앉는다. 처음에는 `DECOR_PARKED`에 있고, 사무실이 놓인 꾸미기의 면만 그 꾸미기에 붙인다.
+## 면 수가 많아 묻기 전에는 그리지 않는다(`lazy`).
 static func walls() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var scene := load(OFFICE_SCENE) as PackedScene
@@ -119,6 +126,12 @@ static func walls() -> Array[Dictionary]:
 	var mirror := _mirror_paint_box(state)
 	if not mirror.is_empty():
 		out.append(mirror)
+	for id: String in OfficeDecor.ITEMS:
+		for box: Array in OfficeDecor.sauce_boxes(id):
+			var offset: Transform3D = box[0]
+			out.append({"position": DECOR_PARKED + offset.origin,
+				"size": (box[1] as Vector3) + Vector3.ONE * WALL_SKIN * 2.0, "basis": offset.basis, "solid": false,
+				"follow": OfficeDecor.PIECES_NODE + "/" + id, "offset": offset, "lazy": true})
 	return out
 
 

@@ -1059,16 +1059,29 @@ func _enter_range(body: CharacterBody3D) -> void:
 ## [면, 방 씬의 노드, 마지막으로 맞춘 자리, 노드에서 면까지]. 물건이 움직인 틱에만 옮긴다.
 var _range_followers: Array = []
 var _range_followers_built := false
+## 꾸미기마다 그것에 얹힐 소스 면: id -> [[면, 꾸미기에서 면까지, 줄기가 맞는 층]]. 열네 가지 전부의
+## 면이 연습장의 월드에 처음부터 서 있다(`PracticeRange.walls`). 놓인 꾸미기의 면만 그 꾸미기를 따라가고,
+## 창고에 든 것의 면은 건물 아래로 치워 줄기도 물도 닿지 않는다. 묻은 자국은 남아 다시 놓으면 같이 나온다.
+var _decor_faces := {}
+## 꾸미기마다 면을 마지막으로 맞춘 자리. 치워 두었으면 false, 아직 맞추지 않았으면 없다.
+var _decor_faces_at := {}
 
 
 func _follow_moving_props() -> void:
 	if not _range_followers_built:
 		_range_followers_built = true
+		var decor := OfficeDecor.PIECES_NODE + "/"
 		for entry: Array in _range_world.embedded_followers():
-			var prop := _room.get_node_or_null(str(entry[1])) as Node3D
+			var path := str(entry[1])
+			var offset: Transform3D = entry[2] if entry.size() > 2 else Transform3D.IDENTITY
+			if path.begins_with(decor):
+				if is_instance_valid(entry[0]):
+					(_decor_faces.get_or_add(path.trim_prefix(decor), []) as Array).push_back(
+						[entry[0], offset, (entry[0] as CollisionObject3D).collision_layer])
+				continue
+			var prop := _room.get_node_or_null(path) as Node3D
 			if prop != null and is_instance_valid(entry[0]):
-				_range_followers.push_back([entry[0], prop, Transform3D(),
-					entry[2] if entry.size() > 2 else Transform3D.IDENTITY])
+				_range_followers.push_back([entry[0], prop, Transform3D(), offset])
 	for entry: Array in _range_followers:
 		var prop: Node3D = entry[1]
 		if not is_instance_valid(prop) or not is_instance_valid(entry[0]):
@@ -1078,6 +1091,35 @@ func _follow_moving_props() -> void:
 			entry[2] = place
 			(entry[0] as Node3D).global_transform = place * (entry[3] as Transform3D)
 			(entry[0] as Node3D).visible = prop.is_visible_in_tree()
+	_follow_decor()
+
+
+## 놓인 꾸미기에 그 면을 붙이고, 놓이지 않은 것(창고에 들었거나 아직 꺼내지 않은 것)의 면은 치운다.
+## 꾸미기가 움직이거나 놓이고 들어간 틱에만 손댄다.
+func _follow_decor() -> void:
+	for id: String in _decor_faces:
+		var piece := _pieces.get(id) as Node3D
+		var was: Variant = _decor_faces_at.get(id)
+		if piece != null and is_instance_valid(piece) and piece.is_visible_in_tree():
+			var place := piece.global_transform
+			if was is Transform3D and was == place:
+				continue
+			_decor_faces_at[id] = place
+			for face: Array in _decor_faces[id]:
+				var wall := face[0] as CollisionObject3D
+				if is_instance_valid(wall):
+					wall.global_transform = place * (face[1] as Transform3D)
+					wall.collision_layer = int(face[2])
+					wall.visible = true
+		elif not (was is bool):
+			_decor_faces_at[id] = false
+			for face: Array in _decor_faces[id]:
+				var wall := face[0] as CollisionObject3D
+				if is_instance_valid(wall):
+					var offset: Transform3D = face[1]
+					wall.global_transform = Transform3D(offset.basis, PracticeRange.DECOR_PARKED + offset.origin)
+					wall.collision_layer = 0
+					wall.visible = false
 
 
 ## 방장: 지금 사무실에 묻어 있는 소스. 늦게 들어온 사람에게 보낸다(`MayoNet.request_range_snapshot`).
@@ -1443,7 +1485,7 @@ func _build_decor() -> void:
 		if node != null:
 			_furniture[id] = node
 	_pieces_root = Node3D.new()
-	_pieces_root.name = "DecorPieces"
+	_pieces_root.name = OfficeDecor.PIECES_NODE
 	_room.add_child(_pieces_root)
 	var terminal := _room.get_node_or_null("Decor/Sideboard/StorageTerminal") as Node3D
 	if terminal != null:

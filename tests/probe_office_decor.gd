@@ -6,6 +6,8 @@ extends SceneTree
 #   * 혼자하기: 창고에서 사서 꺼내 들고, 돌려서 놓는다. 막힌 자리는 붉고 놓이지 않는다. 기본 가구
 #     (물질전송기)를 옮기면 E 안내 자리와 몸을 막는 충돌, 연습장의 소스 면이 따라간다. 내 몸 위에
 #     놓이면 밖으로 밀려난다. 놓인 꾸미기를 바라보고 E로 다시 든다. 창고에 넣고, 두 번 눌러 되돌린다
+#   * 놓인 꾸미기에도 소스가 묻는다(2026-12-13): 소스 면이 꾸미기에 붙고, 줄기와 물은 몸만 막는 상자를
+#     지나 그 면에 닿는다. 창고에 넣으면 면은 치워지고 묻은 자국은 남는다
 #   * 같이하기: 팀원이 사고 놓고 옮기면 양쪽 화면이 같다. 방장은 사람 위와 가지지 않은 것을 거절한다
 #     godot --headless --path . --script tests/probe_office_decor.gd
 
@@ -147,7 +149,17 @@ func _rules() -> void:
 		{"id": "Nope", "x": 1.0, "z": 1.0, "rot": 0}, {"id": "decor_sofa", "x": NAN, "z": 1.0, "rot": 0}, 7],
 		PackedStringArray(["decor_sofa"]))
 	_check(cleaned == [{"id": "Safe", "x": -6.0, "z": -6.0, "rot": 2}], "the layout was not cleaned: %s" % [cleaned])
-	print("rules: prices, 0.5 m grid, walls, what blocks, place/store/reset, cleaning OK")
+	# 꾸미기마다 소스가 앉을 면이 있고, 그 면은 꾸미기가 덮는 바닥 위에 있다. 높이는 대강이다: 원탁 위의
+	# 병처럼 올려 둔 것은 꾸미기의 높이보다 조금 솟는다.
+	for id: String in OfficeDecor.ITEMS:
+		var boxes := OfficeDecor.sauce_boxes(id)
+		_check(not boxes.is_empty(), "%s has nothing for sauce to land on" % id)
+		var floor := OfficeDecor.local_rect(id).grow(0.06)
+		for box: Array in boxes:
+			var centre: Vector3 = (box[0] as Transform3D).origin
+			_check(floor.has_point(Vector2(centre.x, centre.z)) and centre.y > -0.01
+				and centre.y < OfficeDecor.height_of(id) + 0.15, "%s has a sauce face outside itself at %s" % [id, centre])
+	print("rules: prices, 0.5 m grid, walls, what blocks, place/store/reset, cleaning, sauce faces OK")
 	_paths()
 	finished.push_back("rules")
 
@@ -246,6 +258,7 @@ func _solo() -> void:
 		and sofa.get_node_or_null("Solid") is StaticBody3D, "the placed sofa is not in the office")
 	var saved: Array = app.save_store.team_state().layout
 	_check(saved.size() == 1 and str(saved[0].id) == "decor_sofa", "the layout was not saved: %s" % [saved])
+	await _sofa_takes_sauce(office, world, sofa, after)
 	# 막힌 자리.
 	office.start_carry("decor_tomato_crate")
 	office.carry_aim = after.get_center()
@@ -321,6 +334,19 @@ func _solo() -> void:
 	await process_frame
 	_check(not office._pieces.has("decor_sofa") and OfficeDecor.stored_ids(session.team).has("decor_sofa"),
 		"the sofa did not go back to storage")
+	# 창고에 든 소파의 면은 치워져 줄기가 닿지 않는다. 묻은 자국은 남아 있다.
+	for _frame in 3:
+		await physics_frame
+	var put_away := 0
+	var stain := 0
+	var faces: Array = office._decor_faces.get("decor_sofa", [])
+	for face: Array in faces:
+		var wall := face[0] as ContaminableObject
+		if wall.collision_layer == 0 and not wall.visible and wall.global_position.y < PracticeRange.DECOR_PARKED.y + 5.0:
+			put_away += 1
+		stain += wall.painted_cell_count()
+	_check(not faces.is_empty() and put_away == faces.size() and stain > 0,
+		"the stored sofa's sauce faces: %d of %d put away, %d cells kept" % [put_away, faces.size(), stain])
 	office.open_storage()
 	(office._panel_column.find_child("ResetLayout", true, false) as Button).pressed.emit()
 	var armed := office._panel_column.find_child("ResetLayout", true, false) as Button
@@ -339,6 +365,68 @@ func _solo() -> void:
 	DirAccess.remove_absolute(app.save_path_override)
 	app.get_parent().queue_free()
 	await process_frame
+
+
+## 꾸미기 `id`의 소스 면이 모두 놓인 자리(`rect`)에서 보이고 줄기를 받는가.
+func _faces_ride(office: OfficeLobby, id: String, rect: Rect2) -> bool:
+	var faces: Array = office._decor_faces.get(id, [])
+	if faces.is_empty():
+		return false
+	for face: Array in faces:
+		var wall := face[0] as CollisionObject3D
+		if not wall.visible or wall.collision_layer == 0 or not rect.has_point(_flat(wall.global_position)):
+			return false
+	return true
+
+
+## 놓인 소파에 소스가 묻는다. 소파의 면은 놓인 자리(`rect`)에 붙어 있고, 앞에서 쏜 줄기와 물은 몸만 막는
+## 상자(`Solid`)에서 멈추지 않고 그 면에 닿는다. 실제로 쏘면 그 면에 자국이 남는다.
+func _sofa_takes_sauce(office: OfficeLobby, world, sofa: Node3D, rect: Rect2) -> void:
+	for _frame in 2:
+		await physics_frame
+	var faces: Array = office._decor_faces.get("decor_sofa", [])
+	var riding := 0
+	var own := {}
+	for face: Array in faces:
+		var wall := face[0] as ContaminableObject
+		own[wall] = true
+		if wall.visible and wall.collision_layer != 0 and rect.grow(0.1).has_point(_flat(wall.global_position)):
+			riding += 1
+	_check(not faces.is_empty() and faces.size() == OfficeDecor.sauce_boxes("decor_sofa").size() and riding == faces.size(),
+		"the sofa's sauce faces: %d listed, %d riding on it" % [faces.size(), riding])
+	var front := sofa.global_basis.z.normalized()
+	# 오른쪽 방석 한가운데. 소파 한가운데는 두 방석 사이의 틈이다.
+	var seat := sofa.global_transform * Vector3(0.43, 0.5, 0.08)
+	var over := sofa.global_transform * Vector3(0.43, 1.1, 2.0)
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(over, seat, world.GAMEPLAY_RAY_MASK)
+	query.collide_with_areas = true
+	query.exclude = world.sauce_self_exclusions(world._local)
+	var hit: Dictionary = world.cast_sauce_ray(space, query)
+	_check(not hit.is_empty() and own.has(hit.collider), "sauce aimed at the sofa stops at %s" % [hit.get("collider")])
+	var water := PhysicsRayQueryParameters3D.create(over, seat, world.HOSE_RAY_MASK)
+	water.exclude = world.sauce_self_exclusions(world._local)
+	var jet: Dictionary = world._hose_ray(space, water)
+	_check(not jet.is_empty() and own.has(jet.collider), "water aimed at the sofa stops at %s" % [jet.get("collider")])
+	# 실제로 쏜다: 앞 3 m에서 앉는 자리를 겨눈다.
+	var pose: Array = world.embedded_pose()
+	var stand := sofa.global_position + front * 3.0
+	world.embedded_enter(Vector3(stand.x, (pose[0] as Vector3).y, stand.z), float(pose[1]), float(pose[2]))
+	for _frame in 4:
+		await physics_frame
+	for index in 120:
+		world._local.sauce = 1.0
+		world.debug_aim_at(seat)
+		world.debug_set_input(Vector2.ZERO, false, index % 60 < 40)
+		await physics_frame
+	world.debug_set_input(Vector2.ZERO, false, false)
+	for _frame in 60:
+		await physics_frame
+	var cells := 0
+	for wall in own:
+		cells += (wall as ContaminableObject).painted_cell_count()
+	_check(cells > 0, "spraying the sofa left no sauce on it")
+	print("solo: a placed sofa takes sauce through its body-only box (%d faces, %d cells) OK" % [faces.size(), cells])
 
 
 func _party() -> void:
@@ -368,6 +456,18 @@ func _party() -> void:
 	if host_office._pieces.has("decor_floor_lamp") and guest_office._pieces.has("decor_floor_lamp"):
 		_check((host_office._pieces["decor_floor_lamp"] as Node3D).global_transform.is_equal_approx(
 			(guest_office._pieces["decor_floor_lamp"] as Node3D).global_transform), "the lamp stands apart on the two screens")
+	# 두 화면의 연습장 월드 모두 램프의 소스 면이 램프에 붙는다. 면의 번호도 같다: 늦게 온 사람이 받는
+	# 자국(`painted_grid_snapshot`)이 같은 면에 앉는다.
+	var lamp_rect := OfficeDecor.rect_at("decor_floor_lamp", lamp.x, lamp.y, 0).grow(0.1)
+	_check(await _until(func(): return _faces_ride(host_office, "decor_floor_lamp", lamp_rect) \
+		and _faces_ride(guest_office, "decor_floor_lamp", lamp_rect), 240),
+		"the lamp's sauce faces do not ride on it on both screens")
+	var host_faces: Array = host_office._decor_faces.get("decor_floor_lamp", [])
+	var guest_faces: Array = guest_office._decor_faces.get("decor_floor_lamp", [])
+	var host_first: int = host_office.range_world()._walls.find(host_faces[0][0]) if not host_faces.is_empty() else -1
+	var guest_first: int = guest_office.range_world()._walls.find(guest_faces[0][0]) if not guest_faces.is_empty() else -2
+	_check(host_first >= 0 and host_first == guest_first,
+		"the lamp's sauce faces are numbered %d and %d on the two screens" % [host_first, guest_first])
 	var safe := OfficeDecor.snap("Safe", Vector2(-6.0, 6.0), 1)
 	guest.session.request_decor_place("Safe", safe.x, safe.y, 1)
 	_check(await _until(func(): return _flat((host_office._furniture["Safe"] as Node3D).global_position).distance_to(safe) < 0.01 \
