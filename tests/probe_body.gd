@@ -71,6 +71,21 @@ func _run() -> void:
 	_check(body.grid.wrap_x, "the body grid does not wrap, so its seam will clip splats")
 	_check(body.painted_cell_count() == 0, "the body started out already dirty")
 
+	# A splash below the feet still reaches the front of the shirt. Replay
+	# the actual outgoing cells to check that other players see the same stain.
+	var splash_start: int = scene._pending_splats.size()
+	var splash_source: Vector3 = target_player.to_global(Vector3(0, -1.4, -1.0))
+	scene._blast_players(splash_source, 1.9, 0.0, 0.0, ContaminationGrid.KIND_KETCHUP)
+	var shirt: int = int(body.grid.height * 0.35) * body.grid.width
+	_check(body.grid.cells[shirt] != 0, "ground splash missed the front of the shirt")
+	_check(body.grid.cells[shirt + body.grid.width / 2] == 0, "front splash painted the back")
+	var splash_hash: String = body.cells_md5()
+	body.clear()
+	scene.apply_splats(scene._pending_splats.slice(splash_start))
+	_check(body.cells_md5() == splash_hash, "splash replay changed the shirt stain")
+	scene._pending_splats.resize(splash_start)
+	body.clear()
+
 	var floor_before: int = scene._floor.grid.painted_cell_count()
 
 	# --- spraying a body marks it, on the side that was hit ---

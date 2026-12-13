@@ -15,6 +15,7 @@ uniform sampler2D pavement_mask : filter_nearest, repeat_disable, hint_default_b
 uniform vec2 pavement_origin;
 uniform vec2 pavement_size = vec2(1.0);
 uniform int painted_floor_tiles = 0;
+uniform bool clean_floor_batch = false;
 varying vec3 surface_position;
 
 #include "res://assets/props/Stage2_TomatinaVillage/tomatina_splatter.gdshaderinc"
@@ -40,8 +41,9 @@ void fragment() {
 	vec2 grains = sauce_grain_position(surface_position);
 	vec2 grain_footprint = fwidth(grains);
 	vec2 mask_uv = UV * mask_uv_scale + mask_uv_offset;
-	float coverage = festival_before_attack ? 0.0 : texture(mask_texture, mask_uv).r;
-	float fill = festival_before_attack ? 0.0 : stain_contour(contour_texture, mask_uv);
+	bool skip_mask = clean_floor_batch || festival_before_attack;
+	float coverage = skip_mask ? 0.0 : texture(mask_texture, mask_uv).r;
+	float fill = skip_mask ? 0.0 : stain_contour(contour_texture, mask_uv);
 	vec3 stain_position = paved ? vec3(pavement_position.x, 0.0, pavement_position.y) : surface_position;
 	bool painted = fill > 0.0;
 	if (paint_only && fill < 0.50) {

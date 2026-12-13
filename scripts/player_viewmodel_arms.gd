@@ -46,6 +46,10 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 		_rebuild()
 	var item:Node3D=world.held_object(shooter.peer_id) if world.selected_item_slot(shooter.peer_id)>0 else null
 	var tomato:bool=is_instance_valid(item) and world.item_slots(shooter.peer_id)[world.selected_item_slot(shooter.peer_id)]==1
+	var draw := smoothstep(0.0,.50,world.tomato_charge_fraction(shooter.peer_id)) if tomato else 0.0
+	var left:float=world._item_throw_time.get(shooter.peer_id,0.0)
+	var pitching:=left>0.0 and not (hose or bottle or is_instance_valid(item))
+	var elapsed:=.30-left
 	transform=world.first_person_visual_transform(shooter) if bottle else Transform3D.IDENTITY
 	var sway:Transform3D=shooter.weapon_sway.transform if bottle else Transform3D.IDENTITY
 	var size:float=world.bottle_length/1.05 if bottle else .50
@@ -98,6 +102,25 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 		if reaching:
 			elbow=elbow.lerp(shoulder.lerp(hand,.5)+Vector3(.04,-.045,0),motion.reach_weight())
 			palm=palm.slerp(Basis(Vector3.RIGHT,1.32)*Basis(Vector3.UP,PI),motion.reach_weight())
+		elif j==0 and (tomato or pitching):
+			# Point the free arm at the target, then tuck it as the right arm passes.
+			var point:=draw if tomato else 1.0-smoothstep(0,.13,elapsed)
+			hand=Vector3(-.30,-.36,-.38).lerp(Vector3(-.25,-.13,-.82),point)
+			elbow=shoulder.lerp(hand,.53)+Vector3(-.09,-.08,.04)
+			palm=Basis(Vector3.RIGHT,1.42)*frame
+		elif j==1 and tomato:
+			elbow=elbow.lerp(Vector3(.58,-.18,-.06),draw)
+		elif j==1 and pitching:
+			# Lead with the elbow. The wrist clears the top of the view before
+			# snapping forward and down across the body with the fingers open.
+			var swing:=smoothstep(0,.145,elapsed)
+			var recover:=smoothstep(.145,.30,elapsed)
+			var wrist:Vector3=motion.pitch_wrist(elapsed,true)
+			hand=wrist.lerp(hand,recover)
+			elbow=Vector3(.58,-.18,-.06).bezier_interpolate(Vector3(.51,.01,-.42),
+				Vector3(.38,-.20,-.59),Vector3(.24,-.42,-.38),swing).lerp(elbow,recover)
+			palm=(Basis(Vector3.RIGHT,2.55-1.65*swing)*frame).slerp(palm,recover)
+			close=lerpf(.8,.04,smoothstep(.065,.105,elapsed))
 		Grasp.fit(_rig,side,shoulder/size,elbow/size,hand/size,palm)
 		Grasp.curl(_rig,side,close,bottle and not reaching)
 
@@ -106,8 +129,6 @@ func _action_hand(hand: Vector3) -> Vector3:
 	if is_instance_valid(motion):
 		if motion.eat_left > 0.0:
 			hand = hand.lerp(Vector3(-.15, .08, .05), sin(motion.eat_left / .48 * PI))
-		var throw_left: float = world._item_throw_time.get(shooter.peer_id, 0.0)
-		hand.z -= sin(clampf(throw_left / .30, 0.0, 1.0) * PI) * .22
 	if shooter.player.wipe_timer > 0.0:
 		return Vector3(-.20 + sin(Time.get_ticks_msec() * .018) * .12, .12, -.12)
 	return hand

@@ -64,11 +64,23 @@ func run():
 	assert(scene.local_holds_tomato(), "charging consumed item")
 	scene._tomato_charge_started[player.peer_id] = Time.get_ticks_msec() - 2000
 	assert(scene.tomato_charge_fraction(player.peer_id) == 1.0, "charge did not cap")
+	var launch: Vector3 = scene.thrown_tomato_origin(scene._local)
+	scene.set_first_person(true)
+	scene._local.procedural_motion.reach_left = 0.0
+	scene._update_item_views()
+	var drawn: Vector3 = scene._camera.to_local(scene.held_object(player.peer_id).global_position)
+	assert(drawn.x > 0 and drawn.y > 0 and drawn.z > 0, "windup did not pass the right shoulder")
 	scene.tomato_action(player.peer_id,1)
 	assert(not scene._tomato_charge_started.has(player.peer_id), "release left charge active")
 	assert(scene._thrown_tomatoes.values()[0].velocity.length() > 22.0, "full charge did not increase launch speed")
 	assert(not scene.local_holds_tomato() and scene._thrown_tomatoes.size() == 1, "throw failed")
-	scene._advance_thrown_tomatoes(0.02)
+	var projectile: Node3D = scene._thrown_tomatoes.values()[0].node
+	scene._advance_thrown_tomatoes(scene.TOMATO_HAND_RELEASE * .5)
+	assert(not projectile.visible and projectile.global_position.is_equal_approx(launch),
+		"tomato flew before the forward swing")
+	scene._advance_thrown_tomatoes(scene.TOMATO_HAND_RELEASE * .5 + .02)
+	assert(projectile.visible and projectile.global_position.distance_to(launch) > .35,
+		"tomato did not leave the hand")
 	assert(player.health == before, "throw damaged owner")
 	# Where it lands is a splash: a grunt beside the landing is hurt by it.
 	var target = null
@@ -79,7 +91,9 @@ func run():
 			target = candidate
 			break
 	var flying = scene._thrown_tomatoes.values()[0]
-	target.global_position = flying.node.global_position + Vector3(1.0, 0.0, 0.0)
+	# PartyBongo blocks the +X side of this landing. Keep the exposed grunt
+	# on the open side and the protected one behind the test wall.
+	target.global_position = flying.node.global_position + Vector3.FORWARD
 	target.global_position.y = target.stand_height()
 	var target_health: float = target.health
 	# It goes off where it lands, at once -- so the cover and the body behind

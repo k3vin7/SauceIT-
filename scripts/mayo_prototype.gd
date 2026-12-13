@@ -3488,6 +3488,7 @@ func _build_world() -> void:
 		_floor.ground_layer_mesh = _texas_fair.ground_paint_tile
 	if map_kind == MapKind.TOMATINA:
 		_floor.clean_color = Color("5c5c5c")
+		_floor.clean_batch_side = 4
 		var ground_regions := TomatinaMap.ground_relief_bounds()
 		if not ground_regions.is_empty():
 			_floor.terrain_height = TomatinaMap.ground_height
@@ -7327,13 +7328,7 @@ func _burst_tomato(enemy: MayoEnemy, centre := Vector3.INF, shooter: Shooter = n
 			continue
 		if player.global_position.distance_to(centre) > radius or not _tomato_blast_reaches(centre, player):
 			continue
-		var cell := player.paint_mayo(player.global_position, Vector3.UP,
-			ContaminationGrid.KIND_KETCHUP)
-		if cell.x >= 0:
-			_pending_splats.append_array(PackedInt32Array([
-				_splat_code(SPLAT_BODY, ContaminationGrid.KIND_KETCHUP),
-				player.peer_id, cell.x, cell.y]))
-		_record_visor_splat(player, centre, ContaminationGrid.KIND_KETCHUP)
+		_coat_player_splash(player, centre)
 	_blast_fragments(centre, radius)
 
 
@@ -7474,8 +7469,10 @@ func _advance_splash_ripples(delta: float) -> void:
 ## tomatoes -- see `_tomato_blast_reaches`.
 ## `health_share`, when given, replaces `damage`: that fraction of each victim's
 ## maximum health, flat across the radius.
-func _blast_players(at: Vector3, radius: float, damage: float, health_share := 0.0) -> void:
-	if (damage <= 0.0 and health_share <= 0.0) or radius <= 0.0:
+func _blast_players(at: Vector3, radius: float, damage: float, health_share := 0.0,
+		sauce := -1) -> void:
+	var damaging := damage > 0.0 or health_share > 0.0
+	if (not damaging and sauce < 0) or radius <= 0.0:
 		return
 	for shooter: Shooter in _shooters.values():
 		var player := shooter.player
@@ -7486,6 +7483,10 @@ func _blast_players(at: Vector3, radius: float, damage: float, health_share := 0
 		if distance > radius:
 			continue
 		if map_kind == MapKind.TOMATINA and not _tomato_blast_reaches(at, player):
+			continue
+		if sauce >= 0:
+			_stain_player_torso(player, at, sauce)
+		if not damaging:
 			continue
 		var strength := 1.0 - distance / radius
 		player.apply_enemy_impact(gap, 5.0 * strength, 1.8 * strength)
@@ -7793,26 +7794,43 @@ func _spit_lands(spitter: MayoEnemy, collider: Node, at: Vector3) -> void:
 	if victim == null:
 		_spit_puddle(at)
 		return
-	_coat_spit_victim(victim, at)
+	_coat_player_splash(victim, at)
 	_spit_puddle(victim.global_position)
 	if _tutorial != null and not _tutorial.allows_contact_damage(spitter, victim):
 		return
 	_damage_player(victim, spit_damage)
 
 
-func _coat_spit_victim(victim: MayoPlayer, at: Vector3) -> void:
-	_record_visor_splat(victim, at, ContaminationGrid.KIND_KETCHUP)
-	var toward := at - victim.global_position
+func _coat_player_splash(player: MayoPlayer, at: Vector3) -> void:
+	_record_visor_splat(player, at, ContaminationGrid.KIND_KETCHUP)
+	_stain_player_torso(player, at, ContaminationGrid.KIND_KETCHUP)
+
+
+func _stain_player_torso(player: MayoPlayer, source: Vector3, sauce: int) -> void:
+	var body := player.contamination
+	if body == null:
+		return
+	# The shirt sits below the capsule midpoint. Project ground-level splashes
+	# onto the side facing the source, in the current model's scale.
+	var toward := player.to_local(source) - body.axis_offset
 	toward.y = 0.0
 	if toward.length_squared() < 0.000001:
 		toward = Vector3.FORWARD
 	toward = toward.normalized()
-	var cell := victim.paint_mayo(victim.global_position + toward * MayoPlayer.CAPSULE_RADIUS,
-		toward, ContaminationGrid.KIND_KETCHUP)
+	# The hands and bottle cover the middle of the shirt when aiming.
+	for angle in [0.0, -0.52, 0.52]:
+		var normal := toward.rotated(Vector3.UP, angle)
+		var offset := normal * body.radius + Vector3.DOWN * body.height * 0.15
+		_record_body_splat(player, player.to_global(body.axis_offset + offset),
+			player.global_basis * normal, sauce)
+
+
+func _record_body_splat(player: MayoPlayer, at: Vector3, normal: Vector3, sauce: int,
+		brush := ContaminationGrid.BRUSH_POOL) -> void:
+	var cell := player.paint_mayo(at, normal, sauce, brush)
 	if cell.x >= 0:
 		_pending_splats.append_array(PackedInt32Array([
-			_splat_code(SPLAT_BODY, ContaminationGrid.KIND_KETCHUP),
-			victim.peer_id, cell.x, cell.y]))
+			_splat_code(SPLAT_BODY, sauce, brush), player.peer_id, cell.x, cell.y]))
 
 
 func _press_king_lob_lands(direct_hit: MayoPlayer, at: Vector3) -> void:
@@ -7827,7 +7845,7 @@ func _press_king_lob_lands(direct_hit: MayoPlayer, at: Vector3) -> void:
 				continue
 			if absf(gap.y) > 2.8 or not _nav.line_is_walkable(at, victim.global_position):
 				continue
-		_coat_spit_victim(victim, at)
+		_coat_player_splash(victim, at)
 		_damage_player(victim, PressKing.LOB_DIRECT_DAMAGE if victim == direct_hit else PressKing.LOB_SPLASH_DAMAGE)
 
 
@@ -9918,10 +9936,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		if player.contamination != null:
 			var body := player.contamination
 			body_brush = body.grid.position_brush(body._to_grid(hit_position, hit_normal), brush)
-		var cell := player.paint_mayo(hit_position, hit_normal, sauce, body_brush)
-		if cell.x >= 0:
-			_pending_splats.append_array(PackedInt32Array([
-				_splat_code(SPLAT_BODY, sauce, body_brush), player.peer_id, cell.x, cell.y]))
+		_record_body_splat(player, hit_position, hit_normal, sauce, body_brush)
 		_record_visor_splat(player, hit_position, sauce, impact_direction, brush)
 		if sync_embedded_body_splats and _pending_splats.size() > splat_start:
 			_embedded_body_splats.append_array(_pending_splats.slice(splat_start))
@@ -10241,13 +10256,7 @@ func _burst_ketchup(enemy: MayoEnemy, shooter: Shooter) -> void:
 			continue
 		if player.global_position.distance_to(centre) > ketchup_burst_radius:
 			continue
-		var cell := player.paint_mayo(player.global_position, Vector3.UP,
-			ContaminationGrid.KIND_KETCHUP)
-		if cell.x >= 0:
-			_pending_splats.append_array(PackedInt32Array([
-				_splat_code(SPLAT_BODY, ContaminationGrid.KIND_KETCHUP),
-				player.peer_id, cell.x, cell.y]))
-		_record_visor_splat(player, centre, ContaminationGrid.KIND_KETCHUP)
+		_coat_player_splash(player, centre)
 
 	_ketchup_ground(centre)
 	_ketchup_fragments(centre, shooter)
@@ -11844,10 +11853,8 @@ const THROWN_TOMATO_MAX_FLIGHT := 10.0
 const TOMATO_THROW_HAND := Vector3(0.28, 0.65, 0.0)
 
 
-## Where a thrown tomato leaves from: the tomato held up in the thrower's view
-## (2026-11-28). The aiming line starts on that tomato and the throw follows the
-## line from its first centimetre. Worked out from the eye and the aim alone, so
-## the host gets the same point for a guest as the guest's own screen shows.
+## Aim preview and launch share the forward release point. The windup can
+## take the visible tomato behind the shoulder without moving the ray there.
 func thrown_tomato_origin(shooter: Shooter) -> Vector3:
 	if not is_instance_valid(shooter.aim_pivot):
 		return shooter.player.global_position + Basis(Vector3.UP, shooter.aim_yaw) * TOMATO_THROW_HAND
@@ -11862,7 +11869,7 @@ func thrown_tomato_origin(shooter: Shooter) -> Vector3:
 	return at
 
 
-## The held tomato's place in front of the eye, in the eye's own axes.
+## Gameplay release offset in eye space.
 func held_tomato_offset(charge: float) -> Vector3:
 	var pullback := 0.18 if map_kind == MapKind.TOMATINA else 0.4
 	return Vector3(0.37 + charge * 0.06, -0.25 - charge * 0.08, -0.95 + charge * pullback)
@@ -12004,6 +12011,8 @@ func healing_tomato_state() -> PackedFloat64Array:
 		var at: Vector3 = _held_tomatoes[peer].global_position
 		data.append_array(PackedFloat64Array([-peer,at.x,at.y,at.z]))
 	for id in _thrown_tomatoes:
+		if not _thrown_tomatoes[id].node.visible:
+			continue # The held mesh still represents this tomato during the swing.
 		var at: Vector3 = _thrown_tomatoes[id].node.global_position
 		data.append_array(PackedFloat64Array([id,at.x,at.y,at.z]))
 	return data
@@ -14666,15 +14675,17 @@ func tomato_action(peer: int, action: int) -> void:
 		slots[selected_item_slot(peer)] = 0
 	elif action == 1 and _tomato_charge_started.has(peer):
 		var charge := tomato_charge_fraction(peer)
-		# 놓는 순간의 힘으로 든 자리를 잰 다음에 모으기를 끝낸다.
+		# 놓는 순간의 힘으로 발사 위치를 계산한다.
 		var throw_from := thrown_tomato_origin(shooter)
 		_tomato_charge_started.erase(peer)
 		var direction := -_aim_basis(shooter).z
 		var node := _make_healing_tomato(throw_from)
+		node.hide()
 		slots[selected_item_slot(peer)] = 0
 		_item_throw_time[peer] = 0.3
 		_record_motion_event(peer, 2, player.global_position)
-		_thrown_tomatoes[_next_thrown_tomato] = {"node":node,"velocity":direction * lerpf(8.0, 25.0, charge) + Vector3.UP * lerpf(1.0, 3.0, charge),"owner":peer,"age":0.0}
+		# Lock aim and power on input. Flight starts when the wrist comes forward.
+		_thrown_tomatoes[_next_thrown_tomato] = {"node":node,"velocity":direction * lerpf(8.0, 25.0, charge) + Vector3.UP * lerpf(1.0, 3.0, charge),"owner":peer,"age":-TOMATO_HAND_RELEASE}
 		_next_thrown_tomato += 1
 
 
@@ -14689,19 +14700,24 @@ func _advance_thrown_tomatoes(delta: float) -> void:
 				_thrown_tomatoes.erase(id)
 			continue
 		entry.age += delta
+		if entry.age < 0.0:
+			continue
+		entry.node.show()
 		if entry.age > THROWN_TOMATO_MAX_FLIGHT:
 			entry.node.queue_free()
 			_thrown_tomatoes.erase(id)
 			continue
 		var start: Vector3 = entry.node.global_position
-		entry.velocity += Vector3.DOWN * 9.8 * delta
-		var end: Vector3 = start + entry.velocity * delta
+		var flight_step := minf(delta, entry.age)
+		entry.velocity += Vector3.DOWN * 9.8 * flight_step
+		var end: Vector3 = start + entry.velocity * flight_step
 		var query := PhysicsRayQueryParameters3D.create(start, end, GAMEPLAY_RAY_MASK)
 		if _shooters.has(entry.owner):
 			query.exclude = [_shooters[entry.owner].player.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
 		if not hit.is_empty() and hit.collider is MayoPlayer:
 			var victim := hit.collider as MayoPlayer
+			_record_body_splat(victim, hit.position, hit.normal, ContaminationGrid.KIND_KETCHUP)
 			if victim.visor != null:
 				for i in 12:
 					_record_visor_splat(victim, victim.visor.to_global(Vector3(
@@ -14756,7 +14772,7 @@ func _explode_thrown_tomato(at: Vector3, owner: Shooter) -> void:
 	_spit_puddle(at, radius)
 	_splash_enemies(at, radius, thrown_tomato_damage, owner, null, true)
 	# Friend or foe: whoever is standing in it, the thrower's own party included.
-	_blast_players(at, radius, thrown_tomato_player_damage)
+	_blast_players(at, radius, thrown_tomato_player_damage, 0.0, ContaminationGrid.KIND_KETCHUP)
 
 
 ## 박격포의 착탄: 던진 토마토처럼 터진다 -- 같은 번쩍임과 흔들림, 아군도 가리지 않는다.
@@ -14770,7 +14786,8 @@ func _explode_lob_cap(at: Vector3, owner: Shooter, sauce: int, charge := 1.0) ->
 	if is_instance_valid(_net) and _net.is_online() and _net.is_server():
 		_net.broadcast_tomato_blast(at, radius, sauce)
 	_splash_enemies(at, radius, damage, owner, null, true, sauce)
-	_blast_players(at, radius, thrown_tomato_player_damage * damage / maxf(thrown_tomato_damage, 0.001))
+	_blast_players(at, radius, thrown_tomato_player_damage * damage / maxf(thrown_tomato_damage, 0.001),
+		0.0, sauce)
 	for index in 12:
 		var angle := TAU * float(index) / 12.0
 		var foot := Vector3(at.x, 0.14, at.z) + Vector3(cos(angle), 0.0, sin(angle)) \
@@ -15080,6 +15097,8 @@ func held_object(peer: int) -> Node3D:
 	var view = _held_item_views.get(peer)
 	if is_instance_valid(view) and view.visible:
 		return view
+	if item_slots(peer)[selected_item_slot(peer)] != 1:
+		return null
 	var held = _held_tomatoes.get(peer)
 	if not is_instance_valid(held) and _healing_tomatoes.has(-peer):
 		held = _healing_tomatoes[-peer].node
@@ -15111,13 +15130,21 @@ func _update_held_item_view(peer: int, shooter: Shooter) -> void:
 
 ## The same target drives the visible item and the hand solver. Keep it
 ## outside the belly even on the short, broad avatar and at steep aim angles.
-func _item_in_hand(shooter: Shooter, charge: float, size: float) -> Transform3D:
+func _item_in_hand(shooter: Shooter, draw: float, size: float, tomato := false) -> Transform3D:
 	if shooter.is_local and _first_person and is_instance_valid(_camera):
 		var factor := viewmodel_scale if map_kind == MapKind.TOMATINA else 1.0
-		return _camera.global_transform * Transform3D(Basis.from_scale(Vector3.ONE * size * factor), held_tomato_offset(charge))
+		var at := held_tomato_offset(0.0)
+		if tomato:
+			at = at.bezier_interpolate(Vector3(.52,.04,-.91), Vector3(.57,.27,-.40),
+				Vector3(.46,.17,.18), draw)
+		return _camera.global_transform * Transform3D(Basis.from_scale(Vector3.ONE * size * factor), at)
 	var model := shooter.player_visual
 	var depth := float([.57,.46,.62,.79][shooter.character_index])
-	var hold := Vector3(-.43 - .32 * charge, 1.09 + .39 * charge, depth + .28 - .16 * charge)
+	var hold := Vector3(-.43, 1.09, depth + .28)
+	if tomato:
+		# Sweep outside the oversized head before folding behind the shoulder.
+		hold = hold.bezier_interpolate(Vector3(-1.22,1.25,depth+.32),
+			Vector3(-1.19,2.12,.14), Vector3(-1.03,1.78,-.48), draw)
 	hold.y += clampf(shooter.aim_pitch, -.65, .65) * .18
 	return Transform3D(_aim_basis(shooter).scaled(Vector3.ONE * size * model.scale.x), model.to_global(hold))
 
@@ -15219,14 +15246,27 @@ func _update_item_views() -> void:
 		_item_throw_time[peer] = throw_left
 		if node == null:
 			continue
-		node.visible = equipped
+		var elapsed := .30 - throw_left
+		var swinging: bool = alive and selected > 0 and item_slots(peer)[selected] == 0 \
+			and elapsed < TOMATO_HAND_RELEASE and is_instance_valid(shooter.procedural_motion)
+		node.visible = equipped or swinging
+		if swinging:
+			var camera_view: bool = shooter.is_local and _first_person
+			var wrist: Vector3 = shooter.procedural_motion.pitch_wrist(elapsed, camera_view)
+			node.global_transform = _item_in_hand(shooter, 1.0, .55, true)
+			if camera_view:
+				node.global_position = _camera.to_global(wrist + Vector3(-.12,.12,-.15))
+			else:
+				node.global_position = shooter.player_visual.to_global(wrist + Vector3(.23,.14,.20))
 		if equipped:
-			node.global_transform = _item_in_hand(shooter, tomato_charge_fraction(peer), .55)
+			var draw := smoothstep(0.0, .50, tomato_charge_fraction(peer))
+			node.global_transform = _item_in_hand(shooter, draw, .55, true)
 			var motion = shooter.procedural_motion
 			if is_instance_valid(motion) and motion.reach_left>0 and motion.reach_kind==1:
 				node.global_transform = motion.tomato_pose(node.global_transform)
 
 
+const TOMATO_HAND_RELEASE := .085
 const TOMATO_CHARGE_SECONDS := 1.2
 var _tomato_charge_started: Dictionary = {}
 
@@ -15284,7 +15324,7 @@ func apply_player_motion_state(data: PackedFloat64Array) -> void:
 			continue
 		var kind := int(data[offset + 2])
 		match kind:
-			2: _item_throw_time[peer] = minf(remaining, 0.3)
+			2: _item_throw_time[peer] = maxf(0.0, 0.30 - data[offset + 6])
 			3: motion.eat_left = remaining
 			_:
 				if kind==1 or kind==4 or LuxuryItems.is_item(kind):

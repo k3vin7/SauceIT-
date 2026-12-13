@@ -19,6 +19,7 @@ const ATTACK_AFTERMATH := ["FallenFront", "FallenBack", "FallenSide", "Collapsed
 	"OverturnedTomatoTruck", "WreckBody", "WreckCab", "BrokenBoards", "TornBuntingHeap"]
 const CARDINAL := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const CHUNK_SIZE := 42.0
+const OVERVIEW_CHUNK_SIZE := CHUNK_SIZE * 2.0
 const HOUSE_CHUNK_WIDTH := 56.0
 const MERGED_FRONTAGE_MODELS := ["UrbanArcade", "UrbanArcadePier", "UrbanUpperShutters", "UrbanUpperCasements"]
 const OVERVIEW_STRUCTURES := ["BoundaryWall", "Church", "UrbanArcade", "UrbanArcadePier"]
@@ -404,14 +405,14 @@ func _bake_overview_batch(surfaces: Dictionary, sector: int, finish: Material, m
 		transforms: Array) -> void:
 	for placement: Transform3D in transforms:
 		var at := placement.origin
-		var key := Vector3i(floori(at.x / CHUNK_SIZE), sector, floori(at.z / CHUNK_SIZE))
+		var key := Vector3i(floori(at.x / OVERVIEW_CHUNK_SIZE), sector, floori(at.z / OVERVIEW_CHUNK_SIZE))
 		var materials: Dictionary = surfaces.get_or_add(key, {})
 		if not materials.has(finish):
 			var surface := SurfaceTool.new()
 			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 			surface.set_material(finish)
 			materials[finish] = surface
-		placement.origin -= Vector3(key.x * CHUNK_SIZE, 0.0, key.z * CHUNK_SIZE)
+		placement.origin -= Vector3(key.x * OVERVIEW_CHUNK_SIZE, 0.0, key.z * OVERVIEW_CHUNK_SIZE)
 		materials[finish].append_from(mesh, 0, placement)
 
 
@@ -426,7 +427,7 @@ func _emit_overview(root: Node3D, surfaces: Dictionary) -> void:
 			surface.index()
 			var piece := MeshInstance3D.new()
 			piece.mesh = surface.commit()
-			piece.position = Vector3(key.x * CHUNK_SIZE, 0.0, key.z * CHUNK_SIZE)
+			piece.position = Vector3(key.x * OVERVIEW_CHUNK_SIZE, 0.0, key.z * OVERVIEW_CHUNK_SIZE)
 			piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			sector.add_child(piece)
 

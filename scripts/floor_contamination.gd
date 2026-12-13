@@ -67,14 +67,16 @@ class FloorBatch:
 	var clean: MeshInstance3D
 	var tiles: Array[MeshInstance3D] = []
 	var painted_mask := 0
+	var partial: ShaderMaterial
 
 
 var grid := ContaminationGrid.new()
 var upload_tiles_per_frame := 0
 var batch_clean_tiles := false
+var clean_batch_side := 2
 var _batches_by_tile: Array[FloorBatch] = []
 var _batch_slots_by_tile := PackedByteArray()
-var _clean_batch_materials: Dictionary[int, ShaderMaterial] = {}
+var _clean_batch_materials: Array[ShaderMaterial] = []
 var _background_paint_tiles: Dictionary[int, MeshInstance3D] = {}
 var _festival_before_attack := false
 var _painted_tiles: Dictionary[int, MeshInstance3D] = {}
@@ -303,13 +305,16 @@ func _rebuild_tiles() -> PackedVector3Array:
 	return faces
 
 
-## Keep the clean part of each 2x2 group in one draw. Each tile's vertices
+## Keep the clean part of each group in one draw. Each tile's vertices
 ## carry its local slot so a painted tile can leave the batch independently.
 func _build_clean_batches(tiles: Array[MeshInstance3D]) -> void:
 	var clean_material := grid.tile_material(0).duplicate() as ShaderMaterial
 	clean_material.set_shader_parameter("mask_texture", null)
 	clean_material.set_shader_parameter("contour_texture", null)
-	_clean_batch_materials[0] = clean_material
+	clean_material.set_shader_parameter("clean_floor_batch", true)
+	_clean_batch_materials.append(clean_material)
+	# One shader int holds all the slots. Keep the highest bit below 31.
+	var batch_cells := grid.tile_cells * clampi(clean_batch_side, 1, 5)
 	var batches: Dictionary[Vector2i, FloorBatch] = {}
 	var background: Dictionary[Vector2i, SurfaceTool] = {}
 	var paving := pavement_mask.get_image() if pavement_mask != null and not paint_only else null
@@ -327,7 +332,7 @@ func _build_clean_batches(tiles: Array[MeshInstance3D]) -> void:
 			_batch_slots_by_tile.append(0)
 			tile.hide()
 			continue
-		var key := grid.tile_origin(index) / (grid.tile_cells * 2)
+		var key := grid.tile_origin(index) / batch_cells
 		if not batches.has(key):
 			batches[key] = FloorBatch.new()
 		var batch: FloorBatch = batches[key]
@@ -402,14 +407,16 @@ func _on_tile_paint_changed(index: int, has_paint: bool) -> void:
 	batch.clean.visible = not paint_only and batch.painted_mask != (1 << batch.tiles.size()) - 1
 	if not batch.clean.visible:
 		return
-	# Every batch with this mask shares a material. Per-instance shader
-	# uniforms exhaust the Compatibility renderer's slots on the full map.
-	var material := _clean_batch_materials.get(batch.painted_mask) as ShaderMaterial
-	if material == null:
-		material = _clean_batch_materials[0].duplicate() as ShaderMaterial
-		material.set_shader_parameter("painted_floor_tiles", batch.painted_mask)
-		_clean_batch_materials[batch.painted_mask] = material
-	batch.clean.material_override = material
+	# Larger groups have thousands of possible masks. Reuse one mutable
+	# material per touched group instead of retaining every historical mask.
+	if batch.painted_mask == 0:
+		batch.clean.material_override = _clean_batch_materials[0]
+		return
+	if batch.partial == null:
+		batch.partial = _clean_batch_materials[0].duplicate() as ShaderMaterial
+		_clean_batch_materials.append(batch.partial)
+	batch.partial.set_shader_parameter("painted_floor_tiles", batch.painted_mask)
+	batch.clean.material_override = batch.partial
 
 
 func _update_sparse_tile(index: int, has_paint: bool) -> void:
@@ -456,7 +463,7 @@ func set_festival_before_attack(enabled: bool) -> void:
 		return
 	for index in grid.tile_count():
 		grid.tile_material(index).set_shader_parameter("festival_before_attack", enabled)
-	for material in _clean_batch_materials.values():
+	for material in _clean_batch_materials:
 		material.set_shader_parameter("festival_before_attack", enabled)
 
 

@@ -252,3 +252,27 @@ func _probe_clean_floor_batches() -> void:
 	_check(batch.clean.visible and not batch.tiles[0].visible and batch.painted_mask == 0,
 		"washing across the tile seam did not restore the clean batch")
 	floor.queue_free()
+
+	var street := FloorContamination.new()
+	street.floor_size = Vector2(8.0, 6.4)
+	street.cell_size = 0.05
+	street.tile_cells = 32
+	street.batch_clean_tiles = true
+	street.clean_batch_side = 4
+	root.add_child(street)
+	var full := street._batches_by_tile[0]
+	var edge := street._batches_by_tile[4]
+	_check(full.tiles.size() == 16 and edge.tiles.size() == 4, "incorrect street edge grouping")
+	var shared := full.clean.material_override
+	var seam := Vector2i(127, 112)
+	street.grid.paint_cell(seam, 0.2)
+	street.grid.upload_if_dirty()
+	_check(full.painted_mask == 1 << 15 and edge.painted_mask == 1 << 3,
+		"the last street tile or its neighbour lost the seam")
+	_check(full.partial != edge.partial and full.partial.get_shader_parameter("painted_floor_tiles") == 32768,
+		"street batches shared a mutable shader mask")
+	street.grid.erase_disc(seam, 0.65)
+	street.grid.upload_if_dirty()
+	_check(full.clean.material_override == shared and edge.clean.material_override == shared,
+		"washing did not restore the shared clean street material")
+	street.queue_free()
