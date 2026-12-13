@@ -923,11 +923,20 @@ SOUNDS = {
 if __name__ == "__main__":
     import os, sys
     only = set(sys.argv[1:])
+    unknown = only - set(SOUNDS)
+    if unknown:
+        sys.exit("SOUNDS에 없는 이름: " + ", ".join(sorted(unknown)))
+    names = list(SOUNDS)
+    # 거품 난수는 SOUNDS 순서대로 이어 쓴다(`sfx.own_bubbles`). 이름을 주어 몇 개만 만들 때도 그 앞의 소리를
+    # 계산은 해서 난수를 같은 자리까지 보낸다: 그래야 통째로 만들 때와 같은 파일이 나온다. 전에는 호스 소리만
+    # 따로 다시 만들어 넣은 탓에 그 뒤의 소리 여덟 개가 통째로 만들 때와 달라져 있었다(2026-12-14).
+    last = max(names.index(name) for name in only) if only else len(names) - 1
     items = []
-    for name, (fn, target) in SOUNDS.items():
+    for name in names[:last + 1]:
+        fn, target = SOUNDS[name]
+        x = fn()
         if only and name not in only:
             continue
-        x = fn()
         y = sfx.match_loudness(x, target, -1.5)
         os.makedirs(OUT + os.path.dirname(name), exist_ok=True)
         sfx.write(OUT + name + ".wav", y)

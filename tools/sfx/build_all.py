@@ -7,7 +7,8 @@
     python build_all.py            # out/에 만들고 게임 폴더의 자리에 덮어쓴다
     python build_all.py --no-copy  # out/에만 만든다
 각 스크립트는 out/에 WAV를, 이 폴더에 파형·스펙트로그램 그림(*_sheet.png)을 남긴다.
-스크립트 하나만 돌릴 수도 있다(combat.py는 이름을 주면 그것만 만든다: python combat.py boss/roar).
+스크립트 하나만 돌릴 수도 있다(combat.py는 이름을 주면 그것만 만든다: python combat.py boss/roar. 그 앞의
+소리도 계산은 하므로 통째로 만들 때와 같은 파일이 나온다).
 복사한 뒤 Godot 에디터를 열면 바뀐 소리를 다시 가져온다.
 
 - sfx.py: 공통 도구(잡음, 필터, 거품·모드 합성, 공간감, 음량 맞추기, 검사 그림)
