@@ -2,6 +2,8 @@ extends Node3D
 ## Deterministic six-second introduction; visual debris never enters physics.
 const HOUSE_WALL_SHADER := preload(
 	"res://assets/props/Stage2_TomatinaVillage/press_king_house_wall.gdshader")
+const WALL_BURST_SOUND := preload("res://assets/audio/boss/wall_burst.wav")
+const WALL_CRASH_SOUND := preload("res://assets/audio/tomatina/wall_crash.wav")
 const DURATION := 6.2
 const BREAK_TIME := 2.1
 const EMERGE_DURATION := 1.95
@@ -275,7 +277,7 @@ func present(t: float) -> void:
 			actor.show()
 			rig.play(&"Walk")
 			dust.restart()
-			world._play_combat_warning(wall_at,85.0,0.65)
+			world._play_combat_warning(wall_at,220.0,0.65,WALL_BURST_SOUND)
 		var burst := t - BREAK_TIME
 		var emerge := smoothstep(0.0,EMERGE_DURATION,burst)
 		actor.global_position = (wall_at - Vector3(3.2,0,0)).lerp(spawn_at,emerge)

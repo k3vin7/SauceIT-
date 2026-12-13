@@ -26,7 +26,9 @@ enum State { SIEGED, CLEARED, RESCUED }
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
-const SCREAM := preload("res://assets/audio/tomatina_intro/panic_breath.wav")
+const SCREAM := preload("res://assets/audio/tomatina/trapped_cry.wav")
+const RELIEF_BREATH := preload("res://assets/audio/tomatina_intro/panic_breath.wav")
+const HORN := preload("res://assets/audio/tomatina/truck_horn.wav")
 ## The tomato spatter they come out wearing, as the refuges' people wear it.
 const STAIN := preload("res://scripts/tomatina_survivor_stains.gdshader")
 ## The stain box that goes with a person once they are out: across, front to
@@ -79,7 +81,6 @@ var _radio: Panel
 var _radio_left := 0.0
 var _clock := 0.0
 var _next_notice_at := 0.0
-var _horn: AudioStreamWAV
 
 
 ## The vans this stage strands, and the leg each stands on. Static and seedless:
@@ -442,14 +443,12 @@ func _advance_distress(van: Dictionary, delta: float) -> void:
 	if float(van["scream_left"]) <= 0.0 and not voice.playing:
 		van["scream_left"] = SCREAM_EVERY
 		voice.stream = SCREAM
-		voice.pitch_scale = 1.25
+		voice.pitch_scale = world._feel_rng.randf_range(0.96, 1.04)
 		voice.volume_db = -3.0
 		voice.play()
 	elif float(van["horn_left"]) <= 0.0 and not voice.playing:
 		van["horn_left"] = HORN_EVERY
-		if _horn == null:
-			_horn = world._placeholder_tone(392.0, 0.42)
-		voice.stream = _horn
+		voice.stream = HORN
 		voice.pitch_scale = 1.0
 		voice.volume_db = -5.0
 		voice.play()
@@ -508,8 +507,9 @@ func _let_out(van: Dictionary) -> void:
 		animation.play("Startle" if animation.has_animation("Startle") else "Panic")
 	if not world.muted:
 		var voice: AudioStreamPlayer3D = van["voice"]
-		voice.stream = SCREAM
-		voice.pitch_scale = 1.4
+		# 풀려난 사람이 숨을 몰아쉰다.
+		voice.stream = RELIEF_BREATH
+		voice.pitch_scale = 1.1
 		voice.volume_db = -4.0
 		voice.play()
 

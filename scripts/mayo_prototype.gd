@@ -1263,7 +1263,7 @@ const PRESS_KING_RISE_WARNING := 6.2
 const PRESS_KING_CHARGE_CUE := 24
 const PRESS_KING_ROAR_CUE := 25
 const PRESS_KING_LOB_EXTRA_CUE := 26
-const PRESS_KING_ROAR_SOUND := preload("res://assets/audio/tomatina_intro/tomato_growl.wav")
+const PRESS_KING_ROAR_SOUND := preload("res://assets/audio/boss/roar.wav")
 const PRESS_KING_ROAR_WAVE_COUNT := 6
 const PRESS_KING_ROAR_WAVE_WINDOW := 5.0
 const OVERRIPE_BURST_DELAY := 0.65
@@ -1281,7 +1281,6 @@ var _finale_specials_pending: Array[int] = []
 const FINALE_CHECKPOINT_TAG := -998
 const HOSE_PENDING_TAG := -997
 const PRESS_KING_WASH_TAG := -996
-var _tomatina_warning_sounds: Dictionary = {}
 var _press_king: PressKing
 const TRUCK_ARRIVAL_CUE := 20
 const TRUCK_ARRIVAL_TAG := -995
@@ -1465,6 +1464,8 @@ var _released_hose_visual_pool: Array[Dictionary] = []
 ## Hose stand index -> {"anchor": where the line leaves the reel, "nozzle": the
 ## nozzle resting on the stand while nobody holds it}.
 var _hose_stands := {}
+## 물소리 두 고리(노즐, 떨어지는 곳). 이 월드가 쓸 반복 설정 사본이고 처음 쓸 때 만든다.
+var _hose_water_loops: Array[AudioStream] = []
 ## Peer id -> the nozzle held under that player's aim pivot. Built on first use.
 var _hose_nozzles := {}
 var _hose_wave_pending := 0
@@ -2303,14 +2304,15 @@ func show_part_volley(peer: int, part: int, sauce: int, origin: Vector3, forward
 		if shooter.is_local:
 			_start_part_recoil(shooter, part, pitch_scale)
 	if part == SauceParts.Part.CANNON:
-		_play_combat_warning(origin, 155.0, 0.16, null, LOUD_COMBAT_SFX_GAIN_DB)
+		_play_combat_warning(origin, 220.0, 0.0, CANNON_SOUND, LOUD_COMBAT_SFX_GAIN_DB)
 	elif part == SauceParts.Part.ARC:
-		_play_combat_warning(origin, 235.0, 0.10, null, LOUD_COMBAT_SFX_GAIN_DB)
-	elif spray_start_sound != null and (part == SauceParts.Part.BURST or part == SauceParts.Part.SNIPER):
+		_play_combat_warning(origin, 220.0, 0.0, MORTAR_SOUND, LOUD_COMBAT_SFX_GAIN_DB)
+	elif part == SauceParts.Part.BURST or part == SauceParts.Part.SNIPER:
 		# Each real projectile gets one short report, including the later shots in a burst.
-		var pitch := 315.0 if part == SauceParts.Part.BURST else 380.0
+		var report: AudioStream = SHOT_BURST_SOUND if part == SauceParts.Part.BURST else SHOT_SNIPER_SOUND
 		var report_at := draw_from if shooter == _local and draw_from.is_finite() else origin
-		_play_combat_warning(report_at, pitch, 0.12, spray_start_sound, LOUD_COMBAT_SFX_GAIN_DB + 2.0)
+		_play_combat_warning(report_at, 220.0 * _feel_rng.randf_range(0.96, 1.04), 0.0, report,
+			LOUD_COMBAT_SFX_GAIN_DB)
 
 
 ## The host advances the recoil shared by the player's view and firing direction.
@@ -2972,21 +2974,62 @@ func _on_sauce_stage_changed(_peer_id: int, _stage: int) -> void:
 	pass
 
 
+## 사건마다 따로 만든 소리(`tools/sfx/`가 만든다). 예전에는 220 Hz 삐 소리 하나나
+## 흰 잡음 한 토막을 높낮이만 바꿔 여러 사건이 나눠 썼다.
+const AIR_PUFF_SOUNDS: Array[AudioStream] = [
+	preload("res://assets/audio/sauce/air_puff_1.wav"),
+	preload("res://assets/audio/sauce/air_puff_2.wav"),
+	preload("res://assets/audio/sauce/air_puff_3.wav")]
+const SHOT_BURST_SOUND := preload("res://assets/audio/sauce/shot_burst.wav")
+const SHOT_SNIPER_SOUND := preload("res://assets/audio/sauce/shot_sniper.wav")
+const CANNON_SOUND := preload("res://assets/audio/sauce/cannon.wav")
+const MORTAR_SOUND := preload("res://assets/audio/sauce/mortar.wav")
+const TOMATO_BLAST_SOUND := preload("res://assets/audio/combat/tomato_blast.wav")
+const OVERRIPE_FUSE_SOUND := preload("res://assets/audio/combat/overripe_fuse.wav")
+const SHOVE_SOUND := preload("res://assets/audio/combat/shove.wav")
+const REVIVE_GRAB_SOUND := preload("res://assets/audio/combat/revive_grab.wav")
+const BRUTE_WINDUP_SOUND := preload("res://assets/audio/combat/brute_windup.wav")
+const BOWLER_WINDUP_SOUND := preload("res://assets/audio/combat/bowler_windup.wav")
+const CREATURE_WINDUP_SOUND := preload("res://assets/audio/combat/creature_windup.wav")
+const HOSE_OPEN_SOUND := preload("res://assets/audio/combat/hose_open.wav")
+const HOSE_CLOSE_SOUND := preload("res://assets/audio/combat/hose_close.wav")
+## 호스를 트는 동안 계속 나는 물소리 두 가지: 노즐에서 뿜는 소리와 물이 떨어지는 곳의 소리.
+const HOSE_JET_SOUND := preload("res://assets/audio/combat/hose_jet_loop.wav")
+const HOSE_SPLASH_SOUND := preload("res://assets/audio/combat/hose_splash_loop.wav")
+## 크기와 퍼짐. 노즐 소리는 든 사람 귀에 너무 크지 않게 가까운 곳 상한(`max_db`)을 낮췄고,
+## 떨어지는 소리는 멀리서도 들리게 기준 거리(`unit_size`)를 넓혔다.
+const HOSE_JET_VOLUME_DB := -12.0
+const HOSE_JET_NEAR_DB := -8.0
+const HOSE_JET_UNIT_SIZE := 3.0
+const HOSE_SPLASH_VOLUME_DB := -8.0
+const HOSE_SPLASH_NEAR_DB := -3.0
+const HOSE_SPLASH_UNIT_SIZE := 6.0
+## 켜고 끌 때의 짧은 페이드(초). 밸브를 잠그면 노즐 소리는 바로 끊기고, 날아가던 물이
+## 마저 떨어지는 동안 떨어지는 소리는 조금 더 남는다.
+const HOSE_WATER_FADE_IN := 0.15
+const HOSE_JET_FADE_OUT := 0.12
+const HOSE_SPLASH_FADE_OUT := 0.4
+const CHEESE_CAST_SOUND := preload("res://assets/audio/combat/cheese_cast.wav")
+const CHEESE_SNAG_SOUND := preload("res://assets/audio/combat/cheese_snag.wav")
+const BREAKOUT_BREACH_SOUND := preload("res://assets/audio/combat/breakout_breach.wav")
+const BOSS_SLAM_WINDUP_SOUND := preload("res://assets/audio/boss/slam_windup.wav")
+const BOSS_CHARGE_SOUND := preload("res://assets/audio/boss/charge.wav")
+const BOSS_LOB_SOUND := preload("res://assets/audio/boss/lob.wav")
+const BOSS_RISE_SOUND := preload("res://assets/audio/boss/rise.wav")
+const GENERATOR_START_SOUND := preload("res://assets/audio/tomatina/generator_start.wav")
+const HORDE_WAVE_SOUND := preload("res://assets/audio/tomatina/horde_wave.wav")
+const TUTORIAL_STOMP_SOUND := preload("res://assets/audio/tutorial/stomp.wav")
+const TUTORIAL_WEDGE_SOUND := preload("res://assets/audio/tutorial/wedge_slam.wav")
+
+
 func _on_air_shot_fired(peer_id: int, _from: Vector3, _direction: Vector3) -> void:
 	if _local == null or peer_id != _local.peer_id or _sauce_audio == null:
 		return
-	# PLACEHOLDER: a short hiss standing in for the puff of air. Shorter and
-	# quieter than the bottom band's would want, because in the unreliable band
-	# it is heard *between* squirts rather than instead of them.
-	_play_tone(_sauce_audio, 1800.0, 0.05, true)
-
-
-## PLACEHOLDER tone generator. A real project hands `AudioStreamPlayer` a clip;
-## this exists so the feedback can be heard and tuned before there are any.
-func _play_tone(player: AudioStreamPlayer, hertz: float, seconds: float,
-		noisy := false) -> void:
-	player.stream = _placeholder_tone(hertz, seconds, noisy)
-	player.play()
+	# 바닥난 병이 노즐로 공기를 뱉는다. 0.12초마다 같은 재생기로 다시 울리므로
+	# 각 소리는 0.11초 안에 스스로 잦아든다.
+	_sauce_audio.stream = AIR_PUFF_SOUNDS[_feel_rng.randi_range(0, AIR_PUFF_SOUNDS.size() - 1)]
+	_sauce_audio.pitch_scale = _feel_rng.randf_range(0.93, 1.07)
+	_sauce_audio.play()
 
 
 ## The generator on its own, because `AudioStreamPlayer` and
@@ -5518,7 +5561,7 @@ const BREAKOUT_RANGE := 16.0
 const BREAKOUT_RATTLE_SECONDS := 0.30
 ## How near a brute truck's cargo a player has to stand to try its door.
 const AMBUSH_TRUCK_REACH := 4.8
-const BREAKOUT_LATCH := preload("res://assets/audio/tomatina_intro/bongo_latch.wav")
+const BREAKOUT_RATTLE_SOUND := preload("res://assets/audio/combat/shutter_rattle.wav")
 var _street_breakouts: Array[TomatinaBreakout] = []
 var _tomatina_entrance: Node3D
 var _tomatina_intro: Node3D
@@ -7641,7 +7684,8 @@ func show_overripe_burst(at: Vector3, radius: float, priming: bool) -> void:
 		_blast_fragments(at, radius)
 		_leave_debris(at, 0.91, TomatoVisuals.OVERRIPE)
 		return
-	_play_combat_warning(at, 490.0, OVERRIPE_BURST_DELAY)
+	# 부풀어 오르는 소리가 퓨즈 끝에서 바로 터진다(터지는 순간은 따로 소리가 없다).
+	_play_combat_warning(at, 220.0, OVERRIPE_BURST_DELAY, OVERRIPE_FUSE_SOUND)
 	var ground: float = _floor.terrain_height.call(at) if _floor.terrain_height.is_valid() else 0.0
 	_pulse_blast_radius(Vector3(at.x, ground, at.z), radius, OVERRIPE_BURST_DELAY, Color("ffe0a3"))
 
@@ -8261,9 +8305,8 @@ func floor_is_slippery_at(at: Vector3) -> bool:
 	return _floor != null and _floor.is_slippery_at(at)
 
 
-## The heavy footsteps behind you. **Placeholder**: it reuses the tone generator
-## the sauce sounds already stand on, so there is one thing to replace when there
-## is a real clip -- and nothing new to wire up.
+## The heavy footsteps behind you (`EFFECT_THUMP`) and the burger jamming itself
+## into the gap (`EFFECT_WEDGE`), heard where they happen.
 func tutorial_effect(kind: int, at: Vector3) -> void:
 	apply_tutorial_effect(kind, at)
 	if is_instance_valid(_net) and _net.is_online() and _net.is_server():
@@ -8277,8 +8320,7 @@ func apply_tutorial_effect(kind: int, at: Vector3) -> void:
 		return
 	if is_instance_valid(_footstep_voice):
 		_footstep_voice.global_position = at
-		_footstep_voice.stream = _placeholder_tone(46.0 if kind == 0 else 68.0,
-			0.3 if kind == 0 else 0.55, true)
+		_footstep_voice.stream = TUTORIAL_STOMP_SOUND if kind == 0 else TUTORIAL_WEDGE_SOUND
 		_footstep_voice.play()
 	if _local != null:
 		_local.shake_span = 0.35 if kind == 0 else 0.65
@@ -12154,7 +12196,7 @@ func _start_tomatina_rescue(shooter: Shooter) -> bool:
 					"peer": teammate.peer_id, "left": TOMATINA_RESCUE_TIME,
 					"health": shooter.player.health,
 				}
-				_play_combat_warning(teammate.player.global_position, 370.0, 0.3)
+				_play_combat_warning(teammate.player.global_position, 220.0, 0.3, REVIVE_GRAB_SOUND)
 			return true
 	return false
 
@@ -13491,7 +13533,60 @@ func _make_hose_slot_visual() -> Dictionary:
 	var visual := _make_hose_water_visual()
 	visual["line"] = []
 	visual["rubber"] = _hose_material(Color(0.16, 0.42, 0.47), 0.0, 0.8)
+	visual["jet_voice"] = _make_hose_voice("HoseJetVoice", 0, HOSE_JET_UNIT_SIZE, HOSE_JET_NEAR_DB)
+	visual["splash_voice"] = _make_hose_voice("HoseSplashVoice", 1, HOSE_SPLASH_UNIT_SIZE,
+		HOSE_SPLASH_NEAR_DB)
 	return visual
+
+
+func _make_hose_voice(voice_name: String, loop: int, unit: float, near_db: float) -> AudioStreamPlayer3D:
+	if _hose_water_loops.is_empty():
+		_hose_water_loops = [_looping_sauce_clip(HOSE_JET_SOUND), _looping_sauce_clip(HOSE_SPLASH_SOUND)]
+	var voice := AudioStreamPlayer3D.new()
+	voice.name = voice_name
+	voice.bus = "SFX"
+	voice.stream = _hose_water_loops[loop]
+	voice.unit_size = unit
+	voice.max_db = near_db
+	voice.max_distance = 60.0
+	# 호스마다 조금씩 다른 높이라 여러 개가 같이 돌아도 한 소리로 뭉치지 않는다.
+	voice.pitch_scale = _feel_rng.randf_range(0.96, 1.04)
+	add_child(voice)
+	return voice
+
+
+## 이 호스대의 물소리를 이번 프레임의 물줄기에 맞춘다. `path`가 비었으면 잠긴 호스다.
+## 노즐 소리는 노즐 끝에서, 떨어지는 소리는 물이 닿는 곳에서 나고, 물이 아무 데도
+## 닿지 않는 동안에는 떨어지는 소리가 없다.
+func _update_hose_water_sound(visual: Dictionary, tip: Vector3, path: Dictionary, delta: float) -> void:
+	var hit: Dictionary = path.get("hit", {})
+	_fade_hose_voice(visual, "jet_voice", not path.is_empty(), tip, HOSE_JET_VOLUME_DB,
+		HOSE_JET_FADE_OUT, delta)
+	_fade_hose_voice(visual, "splash_voice", not hit.is_empty(), hit.get("position", Vector3.ZERO),
+		HOSE_SPLASH_VOLUME_DB, HOSE_SPLASH_FADE_OUT, delta)
+
+
+func _fade_hose_voice(visual: Dictionary, key: String, on: bool, at: Vector3, volume_db: float,
+		fade_out: float, delta: float) -> void:
+	var voice: AudioStreamPlayer3D = visual.get(key)
+	if voice == null:
+		return
+	var level_key := key + "_level"
+	var level := move_toward(float(visual.get(level_key, 0.0)), 1.0 if on else 0.0,
+		delta / (HOSE_WATER_FADE_IN if on else fade_out))
+	visual[level_key] = level
+	if on:
+		voice.global_position = at
+	if level <= 0.0:
+		if voice.playing:
+			voice.stop()
+		return
+	voice.volume_db = volume_db + linear_to_db(level)
+	if is_instance_valid(play_support):
+		voice.volume_db += play_support.sound_duck_db()
+	if not voice.playing:
+		# 고리의 아무 곳에서나 시작해야 틀 때마다 같은 소리로 들리지 않는다.
+		voice.play(_feel_rng.randf_range(0.0, voice.stream.get_length()))
 
 
 func _recycle_released_hose_visual(released: ReleasedHoseStream) -> void:
@@ -13588,10 +13683,9 @@ func _advance_hose_presentation(delta: float) -> void:
 				shooter.hose_path_frame = -1
 				shooter.hose_path = {}
 			shooter.hose_kick_pending = deg_to_rad(HOSE_KICK_DEGREES)
-			_play_combat_warning(shooter.player.global_position, 70.0, 0.4)
-			_play_combat_warning(shooter.player.global_position, 420.0, 0.2)
+			_play_combat_warning(shooter.player.global_position, 220.0, 0.4, HOSE_OPEN_SOUND)
 		elif not open and shooter.hose_was_open:
-			_play_combat_warning(shooter.player.global_position, 260.0, 0.15)
+			_play_combat_warning(shooter.player.global_position, 220.0, 0.15, HOSE_CLOSE_SOUND)
 		shooter.hose_was_open = open
 		shooter.hose_rumble_time = shooter.hose_rumble_time + delta if open else 0.0
 		shooter.hose_brace = lerpf(shooter.hose_brace, 1.0 if open else 0.0,
@@ -13658,6 +13752,7 @@ func _update_hose_visuals(delta: float) -> void:
 					for segment in visual["line"]:
 						segment.hide()
 				_update_hose_impact(visual, {}, delta)
+				_update_hose_water_sound(visual, Vector3.ZERO, {}, delta)
 			continue
 		if visual.is_empty():
 			visual = _make_hose_slot_visual()
@@ -13701,6 +13796,7 @@ func _update_hose_visuals(delta: float) -> void:
 				_update_hose_flow_tip(visual.droplets, tip_offset, mist_weight)
 			visual["flow_tip"] = tip
 		_update_hose_impact(visual, path, delta)
+		_update_hose_water_sound(visual, tip, path, delta)
 		# The line: a quadratic curve from the reel to the back of the nozzle,
 		# hanging by whatever length is not paid out, held off the ground.
 		if stand.is_empty() or not is_instance_valid(stand["anchor"]):
@@ -13830,14 +13926,14 @@ func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: 
 			var truck := TomatinaMap.is_truck_ambush(breakout.tag)
 			if cue == BREAKOUT_RATTLE_CUE and not breakout.opened:
 				breakout.rattle(duration)
-				_play_combat_warning(at, 170.0 if truck else 190.0, duration, BREAKOUT_LATCH)
+				_play_combat_warning(at, 200.0 if truck else 225.0, duration, BREAKOUT_RATTLE_SOUND)
 			elif cue == BREAKOUT_BREACH_CUE and not breakout.played_break:
 				if not breakout.opened:
 					breakout.set_open(true)
 				breakout.burst(direction)
 				if is_instance_valid(play_support):
 					play_support.prioritize_sound(0.55)
-				_play_combat_warning(at, 185.0 if truck else 265.0, duration, _tomato_blast_sound)
+				_play_combat_warning(at, 205.0 if truck else 230.0, duration, BREAKOUT_BREACH_SOUND)
 			break
 		return
 	if cue == TRUCK_ARRIVAL_CUE:
@@ -13856,11 +13952,11 @@ func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: 
 				_boss_entrance.start(at)
 		return
 	if cue == PRESS_KING_ROAR_CUE:
-		_play_combat_warning(at, 175.0, duration, PRESS_KING_ROAR_SOUND)
+		_play_combat_warning(at, 220.0, duration, PRESS_KING_ROAR_SOUND)
 		return
 	if cue == PRESS_KING_LOB_CUE or cue == PRESS_KING_LOB_EXTRA_CUE:
 		if cue == PRESS_KING_LOB_CUE:
-			_play_combat_warning(at, 275.0, duration)
+			_play_combat_warning(at, 220.0, duration, BOSS_LOB_SOUND)
 		var warning := MeshInstance3D.new()
 		var ring := TorusMesh.new()
 		ring.inner_radius = PressKing.LOB_DAMAGE_RADIUS - 0.18
@@ -13877,9 +13973,13 @@ func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: 
 		get_tree().create_timer(duration).timeout.connect(warning.queue_free)
 		return
 	var charge := cue == PRESS_KING_CHARGE_CUE
-	var pitch: float = 170.0 if charge else [180.0, 230.0, 110.0, 150.0, 310.0, 420.0, 500.0][cue]
 	var gain_db := LOUD_COMBAT_SFX_GAIN_DB if cue == ESCAPE_SHOVE_CUE else 0.0
-	_play_combat_warning(at, pitch, duration, null, gain_db)
+	var cue_sound := _cue_sound(cue, duration)
+	if cue_sound != null:
+		_play_combat_warning(at, 220.0, duration, cue_sound, gain_db)
+	else:
+		var pitch: float = 170.0 if charge else [180.0, 230.0, 110.0, 150.0, 310.0, 420.0, 500.0][cue]
+		_play_combat_warning(at, pitch, duration, null, gain_db)
 	if direction.is_zero_approx() or (cue == 3 and duration < 0.15):
 		return
 	var length: float = 22.0 if charge else [0.0, 0.0, 0.0, 9.0, 12.0, 5.0, 10.0][cue]
@@ -13926,32 +14026,37 @@ func _tomatina_ground_warning(at: Vector3, direction: Vector3, length: float, wi
 	return surface.commit()
 
 
+## 토마티나 광장의 큰 신호들: 발전기가 돌기 시작한다(0), 무리가 몰려온다(1, 호스 반격 8),
+## 보스가 다가온다(9).
 func _tomatina_warning_sound(cue: int) -> AudioStreamWAV:
-	if _tomatina_warning_sounds.has(cue):
-		return _tomatina_warning_sounds[cue]
-	var wave := AudioStreamWAV.new()
-	wave.format = AudioStreamWAV.FORMAT_8_BITS
-	wave.mix_rate = 16000
-	var frames := PackedByteArray()
-	frames.resize(wave.mix_rate * 3 / 4)
-	for index in frames.size():
-		var t := float(index) / wave.mix_rate
-		var sample := 0.0
-		match cue:
-			0:
-				var motor := TAU * (65.0*t+20.0*t*t)
-				sample = (sin(motor)+sin(motor*3)*0.25)*(0.65+0.35*sin(TAU*19*t))*(1.0-t/0.75)
-			PRESS_KING_RISE_CUE:
-				sample = sin(TAU * 146.0 * t) * exp(-t * 3.5)
-				sample += sin(TAU * 387.0 * t) * 0.44 * exp(-t * 8.0)
-			_:
-				var beat := fmod(t, 0.19 if cue == HOSE_COUNTERATTACK_CUE else 0.28)
-				var base := 115.0 if cue == HOSE_COUNTERATTACK_CUE else 75.0
-				sample = sin(TAU * (base * beat - 36.0 * beat * beat)) * exp(-beat * 22.0) * (1.0 - t)
-		frames[index] = 128 + roundi(clampf(sample * minf(t * 300.0, 1.0) * 75.0, -127.0, 127.0))
-	wave.data = frames
-	_tomatina_warning_sounds[cue] = wave
-	return wave
+	match cue:
+		0:
+			return GENERATOR_START_SOUND
+		PRESS_KING_RISE_CUE:
+			return BOSS_RISE_SOUND
+		_:
+			return HORDE_WAVE_SOUND
+
+
+## 공격 준비 신호(`show_combat_warning`의 마지막 표)의 소리. 없으면 예전 신호음을 쓴다.
+## 3은 토마토 덩치의 돌진 준비(0.55초)와 프레스 킹의 내려찍기 준비(1.27초)가 같이 쓴다.
+func _cue_sound(cue: int, duration: float) -> AudioStream:
+	if cue == PRESS_KING_CHARGE_CUE:
+		return BOSS_CHARGE_SOUND
+	match cue:
+		0:
+			return GENERATOR_START_SOUND
+		1:
+			return HORDE_WAVE_SOUND
+		ESCAPE_SHOVE_CUE:
+			return SHOVE_SOUND
+		3:
+			return BOSS_SLAM_WINDUP_SOUND if duration > 1.0 else BRUTE_WINDUP_SOUND
+		4:
+			return BOWLER_WINDUP_SOUND
+		5:
+			return CREATURE_WINDUP_SOUND
+	return null
 
 
 func _play_combat_warning(at: Vector3, pitch: float, duration: float,
@@ -13970,7 +14075,9 @@ func _play_combat_warning(at: Vector3, pitch: float, duration: float,
 	voice.global_position = at
 	voice.finished.connect(voice.queue_free)
 	voice.play()
-	if duration <= 0.15:
+	# 예전 신호음만 경고 길이에 맞춰 끊는다. 사건마다 만든 소리는 제 길이대로 끝까지 울린다
+	# (중간에 끊으면 딱 소리가 난다).
+	if sound == null and duration <= 0.15:
 		get_tree().create_timer(duration).timeout.connect(voice.queue_free)
 
 
@@ -14008,7 +14115,7 @@ func _try_cast_cheese_thread(index: int, enemy: MayoEnemy, delta: float) -> void
 			continue
 		_add_cheese_thread(index, from, to)
 		enemy.cheese_cast_left = 6.5
-		_play_combat_warning(centre, 520.0, CheeseThread.WINDUP)
+		_play_combat_warning(centre, 220.0, CheeseThread.WINDUP, CHEESE_CAST_SOUND)
 		return
 	enemy.cheese_cast_left = 0.4
 
@@ -14058,7 +14165,7 @@ func _advance_cheese_threads(delta: float) -> void:
 				thread.tripped[shooter.peer_id] = true
 				_cheese_snag_sources[shooter.peer_id] = index
 				shooter.player.cheese_snag_left = 0.75
-				_play_combat_warning(shooter.player.global_position, 205.0, 0.14)
+				_play_combat_warning(shooter.player.global_position, 220.0, 0.14, CHEESE_SNAG_SOUND)
 
 
 func _cut_cheese_by_stream(from: Vector3, to: Vector3) -> void:
@@ -14099,7 +14206,7 @@ func apply_cheese_thread_state(data: PackedFloat32Array) -> void:
 			thread = null
 		if thread == null:
 			thread = _add_cheese_thread(index, from, to)
-			_play_combat_warning((from + to) * 0.5, 520.0, CheeseThread.WINDUP)
+			_play_combat_warning((from + to) * 0.5, 220.0, CheeseThread.WINDUP, CHEESE_CAST_SOUND)
 		thread.left = data[at + 7]
 		seen[index] = true
 	for index: int in _cheese_threads.keys():
@@ -14923,7 +15030,7 @@ func _prepare_tomatina_blast_effects() -> void:
 	_blast_ring.outer_radius = 1.0
 	_blast_ring.rings = 32
 	_blast_ring.ring_segments = 5
-	_tomato_blast_sound = _placeholder_tone(56.0, 0.24, true)
+	_tomato_blast_sound = TOMATO_BLAST_SOUND
 	if _warning_sound == null:
 		_warning_sound = _placeholder_tone(220.0, 0.50)
 	for _index in 4:
@@ -15011,7 +15118,7 @@ func show_tomato_blast(at: Vector3, radius: float, sauce := -1) -> void:
 	if not muted:
 		# Sauce-colored blasts are mortar impacts, including their remote replay.
 		var gain_db := 8.0 + (LOUD_COMBAT_SFX_GAIN_DB if sauce >= 0 else 0.0)
-		_play_contact_accent(_tomato_blast_sound, at, 0.72, gain_db)
+		_play_contact_accent(_tomato_blast_sound, at, _feel_rng.randf_range(0.94, 1.06), gain_db)
 	var effect: Node3D = _blast_effects.pop_back() if not _blast_effects.is_empty() else _make_blast_effect()
 	var flash := effect.get_child(0) as MeshInstance3D
 	var shock := effect.get_child(1) as MeshInstance3D

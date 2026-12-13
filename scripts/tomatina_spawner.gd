@@ -37,6 +37,8 @@ const SECTIONS := [
 	{"interval": 0.8, "cap": 30},
 ]
 const PLAZA_SECTION := 4
+## 토마토가 땅에서 튀어나올 때 나는 소리.
+const SPAWN_POP_SOUND := preload("res://assets/audio/combat/spawn_pop.wav")
 ## Each player past the first: this many more alive at once, and summons this
 ## much more often.
 const CAP_PER_PLAYER := 3
@@ -579,8 +581,8 @@ func show_poof(at: Vector3) -> void:
 	poof.global_position = at
 	poof.restart()
 	poof.emitting = true
-	if not world.muted and world._tomato_blast_sound != null:
-		world._play_contact_accent(world._tomato_blast_sound, at, 2.1, -9.0)
+	if not world.muted:
+		world._play_contact_accent(SPAWN_POP_SOUND, at, world._feel_rng.randf_range(0.92, 1.08), -9.0)
 
 
 func warm_poofs(parent: Node) -> void:

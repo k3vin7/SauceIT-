@@ -615,7 +615,7 @@ func _break_wall(vehicle_velocity: Vector3, effects: bool) -> void:
 	barrier.collision_layer = 0
 	if effects:
 		dust.restart()
-		world._play_combat_warning(wall_at,90.0,.8)
+		world._play_combat_warning(wall_at,220.0,.8,WALL_CRASH_SOUND)
 	for i in wall_bodies.size():
 		var body := wall_bodies[i]
 		body.freeze = false

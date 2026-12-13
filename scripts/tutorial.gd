@@ -12,9 +12,12 @@ extends Node
 const Course := preload("res://scripts/tutorial_course.gd")
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
 const GameOptions := preload("res://scripts/game_options.gd")
-const CHIME := preload("res://assets/audio/slot/win_small.wav")
+const STAMP := preload("res://assets/audio/tutorial/stamp.wav")
 const LEVER := preload("res://assets/audio/slot/lever.wav")
-const LATCH := preload("res://assets/audio/tomatina_intro/bongo_latch.wav")
+const PLANK_DROP := preload("res://assets/audio/tutorial/plank_drop.wav")
+const CONTAINER_BURST := preload("res://assets/audio/tutorial/container_burst.wav")
+const BARRICADE_SMASH := preload("res://assets/audio/tutorial/barricade_smash.wav")
+const TOAST_POP := preload("res://assets/audio/tutorial/toast_pop.wav")
 
 static var disabled := false
 static var _tinted := {}
@@ -266,7 +269,7 @@ func _ready() -> void:
 	_voice.bus = &"SFX"
 	_voice.volume_db = -5.0
 	add_child(_voice)
-	course.plank_laid.connect(func() -> void: _play(LATCH, 1.25))
+	course.plank_laid.connect(func() -> void: _play(PLANK_DROP))
 
 
 func reset_session() -> void:
@@ -571,10 +574,10 @@ func _show_stage(instant := false) -> void:
 	course.move_doctor(PLAN[stage][1] if stage != Stage.IDLE else -1, instant)
 	course.set_doctor_alarmed(stage in [Stage.MONSTER_ARRIVES, Stage.RUN])
 	if burst:
-		_play(LATCH, 0.7)
+		_play(CONTAINER_BURST)
 		_shake_view(1.6, 0.6, Course.CONTAINER_AT)
 	if smashed:
-		_play(world._placeholder_tone(62.0, 0.7, true))
+		_play(BARRICADE_SMASH)
 		_shake_view(2.0, 0.7, Course.GAP_FRONT)
 
 
@@ -910,7 +913,7 @@ func body_added(index: int, kind: int, at: Vector3) -> void:
 	var enemy: MayoEnemy = world.enemy_at(index)
 	enemy.velocity.y = 7.2
 	course.pop_toast(at)
-	_play(world._placeholder_tone(1320.0, 0.5))
+	_play(TOAST_POP)
 
 
 func _add_target(at: Vector3) -> void:
@@ -1247,7 +1250,7 @@ func _play(stream: AudioStream, pitch := 1.0) -> void:
 
 ## 수업 하나를 마쳤다는 소리. HUD가 도장을 찍을 때 부른다.
 func play_chime() -> void:
-	_play(CHIME)
+	_play(STAMP)
 
 
 func _shake_view(degrees: float, seconds: float, from: Vector3) -> void:

@@ -17,6 +17,8 @@ extends Node3D
 
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
 const GROWL := preload("res://assets/audio/tomatina_intro/tomato_growl.wav")
+const CRACK_SOUND := preload("res://assets/audio/tomatina/rubble_crack.wav")
+const COLLAPSE_SOUND := preload("res://assets/audio/tomatina/rubble_collapse.wav")
 
 enum State { WAITING, ACTIVE, DONE }
 
@@ -257,7 +259,7 @@ func receive(cue: int, value: float) -> void:
 		CRACK_CUE:
 			var left := int(value)
 			prop.show_crack(left, -_approach, true)
-			world._play_combat_warning(_centre, 120.0, 0.6, world._tomato_blast_sound, 2.0)
+			world._play_combat_warning(_centre, 220.0 * world._feel_rng.randf_range(0.95, 1.05), 0.6, CRACK_SOUND, 2.0)
 			if CRACK_LINES.has(left):
 				_say(CRACK_LINES[left])
 		REINFORCE_CUE:
@@ -267,7 +269,7 @@ func receive(cue: int, value: float) -> void:
 			if state == State.DONE:
 				return
 			state = State.DONE
-			world._play_combat_warning(_centre, 90.0, 0.8, world._tomato_blast_sound, 4.0)
+			world._play_combat_warning(_centre, 220.0, 0.8, COLLAPSE_SOUND, 4.0)
 			_say(LINES[cue])
 	world._update_stage_objective()
 

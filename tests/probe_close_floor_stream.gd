@@ -123,13 +123,13 @@ func _check_projectiles(world, shooter) -> void:
 	shooter.part_trigger_down = false
 	shooter.bottle_pickup_left = 0.0
 	world.muted = false
-	var reports := _report_count(world, world.spray_start_sound)
+	var reports := _report_count(world, world.SHOT_BURST_SOUND)
 	shooter.firing = true
 	world._advance_part_trigger(shooter, step)
 	shooter.firing = false
 	for tick in 20:
 		world._advance_part_trigger(shooter, step)
-	var fired := _report_count(world, world.spray_start_sound) - reports
+	var fired := _report_count(world, world.SHOT_BURST_SOUND) - reports
 	if fired != world.SauceParts.BURST_SHOTS:
 		failures.append("expected three burst shot reports, got %d" % fired)
 	print("burst shot reports: ", fired)

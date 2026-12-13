@@ -3,6 +3,10 @@ extends Node3D
 const Enemy := preload("res://scripts/texas_fair_enemy.gd")
 const MissionRoutes := preload("res://scripts/texas_fair_routes.gd")
 const Footprint := preload("res://scripts/texas_fair_attack_footprint.gd")
+const SHUTTER_BURST_SOUND := preload("res://assets/audio/combat/breakout_breach.wav")
+const SHUTTER_RATTLE_SOUND := preload("res://assets/audio/combat/shutter_rattle.wav")
+const CRATE_RATTLE_SOUND := preload("res://assets/audio/combat/crate_rattle.wav")
+const CREATURE_WINDUP_SOUND := preload("res://assets/audio/combat/creature_windup.wav")
 const Shape := Footprint.Shape
 const R := Enemy.Role
 const MODEL_PATH := "res://assets/enemies/Stage3_FairEnemies/TexasFairEnemies.glb"
@@ -641,7 +645,7 @@ func _burst_stall_shutter(panel: ContaminableObject, facing: Vector3) -> void:
 	panel.set_deferred("collision_layer", 0)
 	if DisplayServer.get_name() == "headless" or not world._stage_input_enabled:
 		return
-	world._play_combat_warning(panel.global_position, 112.0, .22)
+	world._play_combat_warning(panel.global_position, 220.0, .22, SHUTTER_BURST_SOUND)
 	var fragments := Node3D.new()
 	add_child(fragments)
 	var flight := fragments.create_tween().set_parallel()
@@ -846,14 +850,15 @@ func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> voi
 			var enemy := world._enemies[index] as Enemy
 			if is_instance_valid(enemy) and enemy.is_alive():
 				enemy.show_attack_pose(duration)
-				world._play_combat_warning(at, 210.0 + enemy.role * 19.0, duration)
+				# 역할마다 목소리 높이가 조금씩 다르다(실제 소리라 예전 삐 소리보다 폭을 좁혔다).
+				world._play_combat_warning(at, 196.0 + enemy.role * 6.0, duration, CREATURE_WINDUP_SOUND)
 		return
 	if cue >= STRIKE_CUE and cue < POSE_CUE:
 		_show_footprint(at, direction, duration, cue)
 		return
 	if cue == STALL_RATTLE:
 		_poof(at + Vector3.UP * .32)
-		world._play_combat_warning(at, 171.0, duration)
+		world._play_combat_warning(at, 220.0, duration, SHUTTER_RATTLE_SOUND)
 		return
 	if cue == STIR:
 		for site in _sites:
@@ -865,7 +870,7 @@ func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> voi
 				var offset := Vector3.UP * (.075 if i % 2 == 0 else 0.0)
 				shake.tween_property(site.lid, "global_position", site.rest.origin + offset, duration / 6.0)
 			break
-		world._play_combat_warning(at, 165.0, duration)
+		world._play_combat_warning(at, 220.0, duration, CRATE_RATTLE_SOUND)
 		return
 	if cue in [STREAK, LOB]:
 		var shot := _effect_ball(at, .19 if cue == STREAK else .27,
