@@ -1007,13 +1007,7 @@ func _stand_character(view: SubViewport, index: int) -> void:
 	if players.is_empty():
 		return
 	var animator := players[0] as AnimationPlayer
-	var suffix: String = TruckLobby.CHARACTER_WALKS[index]
-	for candidate in animator.get_animation_list():
-		if String(candidate).ends_with(suffix):
-			animator.play(candidate)
-			animator.seek(0.0, true)
-			animator.pause()
-			break
+	animator.play("Idle")
 
 
 func _leave_session() -> void:

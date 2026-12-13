@@ -143,6 +143,9 @@ static func dress(visual: Node3D, outfit: Dictionary) -> void:
 			skeleton.remove_child(old)
 			old.queue_free()
 		var hat := str(outfit.get(SLOT_HAT, ""))
+		var pony := skeleton.get_node_or_null("Ponytail") as Node3D
+		if pony != null:
+			pony.visible = not HATS.has(hat)
 		if HATS.has(hat):
 			_attach_hat(visual, skeleton, hat)
 	for found in visual.find_children("*SauceTube_Bottle*", "MeshInstance3D", true, false):
@@ -232,7 +235,15 @@ static func _attach_hat(visual: Node3D, skeleton: Skeleton3D, hat: String) -> vo
 		return
 	var key := visual.scene_file_path if not visual.scene_file_path.is_empty() else str(visual.name)
 	if not _crowns.has(key):
-		_crowns[key] = _measure_crown(visual, skeleton, head)
+		var crown := skeleton.find_bone("Crown")
+		if crown >= 0:
+			var frame := skeleton.get_bone_global_rest(crown)
+			frame.origin.y -= .04
+			var index := int(visual.get("variant"))
+			frame.basis = Basis.from_scale(Vector3.ONE * float([1.22,.78,1.0,1.46][index]))
+			_crowns[key] = [skeleton.get_bone_global_rest(head).affine_inverse() * frame]
+		else:
+			_crowns[key] = _measure_crown(visual, skeleton, head)
 	var measured: Array = _crowns[key]
 	if measured.is_empty():
 		return

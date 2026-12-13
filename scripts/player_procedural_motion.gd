@@ -1,190 +1,208 @@
 extends SkeletonModifier3D
-## Original procedural performance inspired by How to Fish's inspected IK/body
-## architecture. Authored locomotion remains the base; this runs after animation.
+## Post-animation interaction layer. Both arms follow the same moving prop.
+const Grasp = preload("res://assets/players/SquadRig/grasp.gd")
+const Squad = preload("res://assets/players/SquadRig/squad.gd")
 var shooter
 var world
 var remote_charge := 0.0
 var eat_left := 0.0
-var clock := 0.0
-var kick := 0.0
-var pressure := 0.0
-var previous_fire := false
 var reach_left := 0.0
 var reach_world := Vector3.ZERO
+var reach_kind := 0
+var pickup_view: Node3D
+var pickup_height := 0.0
+var pickup_basis := Basis.IDENTITY
+var clock := 0.0
+var kick := 0.0
+var previous_fire := false
 var bones := {}
-var feet := {}
-var last_position := Vector3.ZERO
-var initialized := false
 var previous_slot := -1
 var equip_left := 0.0
-
-## Where the hands hold a bottle stood on end to be shaken, from its socket.
-const GRIP_SPREAD := 0.17
-const GRIP_LIFT := 0.30
-const CARRY_EYE_CLEARANCE := 0.31
-const NOZZLE_FACE_CLEARANCE := 0.16
-
+var feet := {}
+var grip := [0.0,0.0]
 
 func configure(owner_shooter, owner_world) -> void:
 	shooter = owner_shooter
 	world = owner_world
-	var skeleton := get_skeleton()
-	for label in ["Hips", "Spine", "Spine1", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot", "SauceTubeSocket"]:
-		bones[label] = skeleton.find_bone("SauceTubeSocket" if label == "SauceTubeSocket" else "mixamorig_" + label)
-	bones["SauceTubeMuzzle"] = skeleton.find_bone("SauceTubeMuzzle")
-	last_position = shooter.player.global_position
-	initialized = true
+	var sk := get_skeleton()
+	for j in sk.get_bone_count():
+		bones[String(sk.get_bone_name(j)).trim_prefix("mixamorig_")] = j
 
-func reach_for(at: Vector3) -> void:
+func reach_for(at: Vector3, kind := 1) -> void:
+	_clear_pickup()
 	reach_world = at
-	reach_left = 0.48
+	reach_left = .48
+	reach_kind = kind
+	if LuxuryItems.is_item(kind):
+		pickup_basis = Basis.IDENTITY
+		pickup_view = LuxuryItemViews.build(kind)
+		pickup_height = 0.0
+		for part in pickup_view.get_children():
+			if part is MeshInstance3D:
+				var bounds: AABB = part.transform * part.get_aabb()
+				pickup_height = maxf(pickup_height,bounds.end.y)
+		world.add_child(pickup_view)
+		pickup_view.global_position = at
+
+func _clear_pickup() -> void:
+	if is_instance_valid(pickup_view):
+		pickup_view.queue_free()
+		pickup_view = null
+
+func _exit_tree() -> void:
+	_clear_pickup()
+
+func reach_weight() -> float:
+	return smoothstep(.0,.19,.48-reach_left)*smoothstep(.0,.24,reach_left)
+
+func pickup_grip() -> float:
+	return smoothstep(.15,.22,.48-reach_left)
+
+# Advance once before either camera or world hands are solved.
+func advance_pickup(dt: float) -> void:
+	if reach_left <= 0:
+		return
+	reach_left = maxf(0,reach_left-dt)
+	if shooter.player.state != MayoPlayer.State.NORMAL:
+		reach_left = 0
+	if reach_left <= 0:
+		_clear_pickup()
+		return
+	if is_instance_valid(pickup_view):
+		var home: Transform3D = world._item_in_hand(shooter,0,.8)
+		var pull := smoothstep(0,.24,reach_left)
+		var size := lerpf(home.basis.x.length(),LuxuryItemViews.FLOOR_SCALE,pull)*smoothstep(0,.12,reach_left)
+		pickup_view.global_transform = Transform3D(pickup_basis.scaled(Vector3.ONE*size),home.origin.lerp(reach_world,pull))
+
+func tomato_pose(home: Transform3D) -> Transform3D:
+	return home.interpolate_with(Transform3D(Basis.IDENTITY,reach_world),smoothstep(0,.24,reach_left))
+
+func tomato_hand(rest: Vector3, contact: Vector3, home: Vector3) -> Vector3:
+	var out := rest.lerp(contact,smoothstep(0,.19,.48-reach_left))
+	return out.lerp(home,1.0-smoothstep(0,.24,reach_left))
+
+func reaching_hand(rest: Vector3, offset: Vector3) -> Vector3:
+	var target := reach_world+offset
+	if is_instance_valid(pickup_view):
+		target = pickup_view.to_global(Vector3.UP*pickup_height)+offset
+		return rest.lerp(target,smoothstep(0,.19,.48-reach_left)*smoothstep(0,.11,reach_left))
+	return rest.lerp(target,reach_weight())
 
 func _process_modification() -> void:
-	if not initialized or not is_instance_valid(shooter.player):
+	if shooter == null or not is_instance_valid(shooter.player) or not is_instance_valid(shooter.aim_pivot):
 		return
-	var dt := minf(get_process_delta_time(), 0.05)
-	clock += dt
+	var dt := minf(get_process_delta_time(),.05)
 	var body = shooter.player
-	var skeleton := get_skeleton()
-	var teleported: bool = body.global_position.distance_to(last_position) > 3.0
-	last_position = body.global_position
-	if teleported:
+	var sk := get_skeleton()
+	var peer: int = shooter.peer_id
+	clock += dt
+	eat_left = maxf(0,eat_left-dt)
+	if body.state == MayoPlayer.State.DEAD:
 		feet.clear()
-	# Authored falls, death and resurrection own the complete pose.
-	if body.state != MayoPlayer.State.NORMAL:
-		feet.clear()
-		kick = 0.0
-		pressure = 0.0
-		reach_left = 0.0
-		eat_left = 0.0
-		previous_fire = false
 		return
-	var firing: bool = shooter.was_firing
-	if firing and not previous_fire:
-		kick = 1.0
-	previous_fire = firing
-	kick *= exp(-dt * 13.0)
-	pressure = lerpf(pressure, 1.0 if firing else 0.0, 1.0 - exp(-dt * 10.0))
-	reach_left = maxf(0.0, reach_left - dt)
-	eat_left = maxf(0.0, eat_left - dt)
-	var local_velocity: Vector3 = body.global_basis.inverse() * body.velocity
-	var speed := Vector2(local_velocity.x, local_velocity.z).length()
-	var moving := clampf(speed / body.run_speed, 0.0, 1.0)
-	_rotate("Spine", Vector3(clampf(-local_velocity.z * 0.012, -0.12, 0.12), 0.0, clampf(-local_velocity.x * 0.012, -0.12, 0.12)))
-	_rotate("Spine1", Vector3(sin(clock * 2.1) * 0.012, 0.0, sin(clock * 3.4) * moving * 0.018))
-	_rotate("Head", Vector3(clampf(shooter.aim_pitch, -0.65, 0.65) * 0.45, 0.0, 0.0))
-	var hose_grips: Array[Transform3D] = world.hose_grip_poses(shooter)
-	if shooter.hose_brace > 0.001:
-		var spine: int = bones["Spine"]
-		if spine >= 0:
-			var pose := skeleton.get_bone_global_pose(spine)
-			var shoulder_axis: Vector3 = (skeleton.global_basis.inverse() * body.global_basis.x).normalized()
-			var lean: float = deg_to_rad(-13.0) * shooter.hose_brace + shooter.hose_kick_pitch * 1.12
-			pose.basis = Basis(shoulder_axis, lean) * pose.basis
-			skeleton.set_bone_global_pose(spine, pose)
-	# Move the tube socket and BOTH palm targets together so recoil never breaks grip.
-	var socket: int = bones["SauceTubeSocket"]
-	var displacement: Vector3 = body.global_basis * Vector3(0.0, kick * 0.08 + pressure * 0.035, kick * 0.09 + pressure * 0.025)
-	# Shaking the bottle: the tube and both hands come up and go up and down
-	# together, and the tube is stood on end -- see below.
-	var upright: float = smoothstep(0.0, 1.0, shooter.bottle_shake_pose)
-	if upright > 0.001:
-		displacement += body.global_basis * (Vector3(0.0, 0.22, 0.0) * upright \
-			+ Vector3(0.0, sin(clock * 42.0) * 0.16, 0.0) * shooter.bottle_shake_show)
-	var slot: int = world.selected_item_slot(shooter.peer_id)
-	if socket >= 0 and slot == 0 and hose_grips.is_empty():
-		var grip_y := skeleton.to_global(skeleton.get_bone_global_pose(socket).origin).y
-		var limit: float = world.player_eye_position(shooter).y - CARRY_EYE_CLEARANCE
-		displacement.y -= maxf(0.0, grip_y + displacement.y - limit) * (1.0 - upright)
-	if slot != previous_slot:
-		equip_left = 0.3
-		previous_slot = slot
-	equip_left = maxf(0.0, equip_left - dt)
-	displacement += body.global_basis * Vector3(0.0, -0.18, 0.08) * pow(equip_left / 0.3, 2.0)
-	var hand_targets := {}
-	for side in ["Left", "Right"]:
-		var hand: int = bones[side + "Hand"]
-		if hand >= 0:
-			hand_targets[side] = skeleton.global_transform * skeleton.get_bone_global_pose(hand).origin + displacement
-	if socket >= 0:
-		var pose := skeleton.get_bone_global_pose(socket)
-		var muzzle: int = bones["SauceTubeMuzzle"]
-		var grip_local := pose.origin
-		pose.origin += skeleton.global_basis.inverse() * displacement
-		if muzzle >= 0 and slot == 0 and hose_grips.is_empty() and upright < 0.999:
-			var grip := skeleton.global_transform * pose.origin
-			var target: Vector3 = shooter.stream_target
-			if not target.is_finite():
-				target = shooter.aim_pivot.global_position + shooter.attack_direction * world.aim_convergence_distance
-			# A long bottle can be pressed into a nearby player. Pull the grip
-			# and the palms back together before lining up the barrel.
-			var forward: Vector3 = shooter.attack_direction
-			var clearance := (target - grip).dot(forward)
-			var retreat := -forward * clampf(0.25 - clearance, 0.0, 0.65) * (1.0 - upright)
-			pose.origin += skeleton.global_basis.inverse() * retreat
-			grip += retreat
-			var current := skeleton.global_basis * (skeleton.get_bone_global_pose(muzzle).origin - grip_local)
-			var desired := (target - grip).normalized()
-			var turn := Basis.IDENTITY
-			if not current.is_zero_approx() and desired.dot(forward) > 0.05:
-				turn = Basis(Quaternion.IDENTITY.slerp(Quaternion(current.normalized(), desired), 1.0 - upright))
-			var axes := skeleton.global_basis.orthonormalized()
-			var lower := Vector3.ZERO
-			var head: int = bones["Head"]
-			if head >= 0 and shooter.face_width > 0.0:
-				var face: Transform3D = skeleton.global_transform * skeleton.get_bone_global_pose(head) * shooter.face_frame
-				var half_height: float = shooter.face_width * VisorContamination.LENS_SIZE.y / VisorContamination.LENS_SIZE.x * 0.5
-				var eyes_y := (face * (Vector3.DOWN * half_height)).y
-				var nozzle_y := (grip + turn * current).y
-				lower.y = -clampf(nozzle_y - eyes_y + NOZZLE_FACE_CLEARANCE, 0.0, 0.72) * (1.0 - upright)
-				pose.origin += skeleton.global_basis.inverse() * lower
-			for hand_side in hand_targets:
-				hand_targets[hand_side] = grip + turn * ((hand_targets[hand_side] as Vector3) + retreat - grip) + lower
-			pose.basis = axes.transposed() * turn * axes * pose.basis
-		if upright > 0.001:
-			# Tipped about the body's own side-to-side axis, so the nozzle that
-			# pointed ahead points up.
-			var side: Vector3 = (skeleton.global_basis.inverse() * body.global_basis.x).normalized()
-			pose.basis = Basis(side, deg_to_rad(world.BOTTLE_SHAKE_UPRIGHT_DEGREES) * upright) * pose.basis
-			# Both hands come in to hold it where it now stands, one either side.
-			var grip: Vector3 = skeleton.global_transform * pose.origin
-			for hand_side in hand_targets:
-				var across := -GRIP_SPREAD if hand_side == "Left" else GRIP_SPREAD
-				hand_targets[hand_side] = (hand_targets[hand_side] as Vector3).lerp(
-					grip + body.global_basis * Vector3(across, GRIP_LIFT, 0.0), upright)
-		skeleton.set_bone_global_pose(socket, pose)
-	for side in hand_targets:
-		var target: Vector3 = hand_targets[side]
-		if side == "Right":
-			var held = world._held_tomatoes.get(shooter.peer_id)
-			if not is_instance_valid(held) and world._healing_tomatoes.has(-shooter.peer_id):
-				held = world._healing_tomatoes[-shooter.peer_id].node
-			if slot > 0 and is_instance_valid(held):
-				target = held.global_position + body.global_basis * Vector3(0.0, -0.08, 0.12)
-			var throw_time: float = world._item_throw_time.get(shooter.peer_id, 0.0)
-			if throw_time > 0.0:
-				target += body.global_basis * Vector3(0.0, 0.2, -0.35) * sin(clampf(throw_time / 0.3, 0.0, 1.0) * PI)
-			if eat_left > 0.0:
-				target = target.lerp(body.global_position + body.global_basis * Vector3(0.0, 0.8, -0.22), sin(eat_left / 0.48 * PI))
-			if body.wipe_timer > 0.0:
-				target = body.global_position + body.global_basis * Vector3(sin(clock * 18.0) * 0.15, 0.85, -0.25)
-		if side == "Right" and reach_left > 0.0:
-			var weight := sin((1.0 - reach_left / 0.48) * PI)
-			target = target.lerp(reach_world, weight)
-		if not hose_grips.is_empty():
-			target = hose_grips[0 if side == "Left" else 1].origin
-		_solve(side + "Arm", side + "ForeArm", side + "Hand", target, body.global_basis * Vector3(-1.0 if side == "Left" else 1.0, -0.3, 0.2))
-	# Preserve the authored stride and adapt its foot endpoints to nearby ground.
-	for side in ["Left", "Right"]:
-		_ground_foot(side, dt, speed)
-
-func _rotate(label: String, angles: Vector3) -> void:
-	var index: int = bones.get(label, -1)
-	if index < 0:
-		return
-	var skeleton := get_skeleton()
-	var rotation := skeleton.get_bone_pose_rotation(index)
-	skeleton.set_bone_pose_rotation(index, rotation * Quaternion.from_euler(angles))
+	if shooter.was_firing and not previous_fire:
+		kick=1.0
+	previous_fire=shooter.was_firing
+	kick*=exp(-dt*14)
+	var slot:int = world.selected_item_slot(peer)
+	if slot!=previous_slot:
+		equip_left=.24
+		previous_slot=slot
+	equip_left=maxf(0,equip_left-dt)
+	var hoses:Array[Transform3D]=world.hose_grip_poses(shooter)
+	var bottle:bool=slot==0 and world.has_sauce_bottle(peer) and world._hose_slot_of(peer)<0
+	var held:Node3D=world.held_object(peer) if slot>0 else null
+	var tomato:bool=is_instance_valid(held) and world.item_slots(peer)[slot]==1
+	var axes:=sk.global_basis.orthonormalized()
+	var up:float=smoothstep(0,1,shooter.bottle_shake_pose)
+	var socket:int=bones["SauceTubeSocket"]
+	var pose:=sk.get_bone_global_rest(socket)
+	var striding:float=sk.get_bone_global_pose(sk.get_bone_parent(bones["Head"])).origin.y-.53
+	pose.origin.y+=.4*striding-.17*pow(equip_left/.24,2)+.066*kick
+	pose.origin.z+=.158-.072*kick
+	pose.origin.y-=.22 if shooter.character_index==3 else .04
+	if shooter.character_index==3:
+		# Clear the longer tongue when the runner leans into the stride.
+		pose.origin.z+=.39
+		pose.origin.x-=.19
+	pose.origin+=Vector3(0,.195*up+.126*sin(clock*42)*shooter.bottle_shake_show,.085*up)
+	var aim:Vector3=shooter.attack_direction
+	var target:Vector3=shooter.stream_target
+	if target.is_finite() and (target-sk.to_global(pose.origin)).dot(aim)>.1:
+		aim=(target-sk.to_global(pose.origin)).normalized()
+	var local:=axes.inverse()*aim
+	if local.length_squared()>.5:
+		pose.basis=Basis(Quaternion(Vector3.BACK,local.normalized()))
+	pose.basis=pose.basis.slerp(Basis(Vector3.RIGHT,-deg_to_rad(world.BOTTLE_SHAKE_UPRIGHT_DEGREES)),up)
+	sk.set_bone_global_pose(socket,pose)
+	var head:int=bones["Head"]
+	var pitch:float=-clampf(shooter.aim_pitch,-.7,.7)*.056
+	sk.set_bone_pose_rotation(head,sk.get_bone_pose_rotation(head)*Quaternion(Vector3.RIGHT,pitch))
+	if shooter.hose_brace>.001:
+		var spine:=sk.get_bone_parent(head)
+		sk.set_bone_pose_rotation(spine,sk.get_bone_pose_rotation(spine)*Quaternion(Vector3.RIGHT,.17*shooter.hose_brace-shooter.hose_kick_pitch))
+	for j in 2:
+		var side: String = "Left" if j==0 else "Right"
+		var s:=1.0 if j==0 else -1.0
+		var hand:int=bones[side+"Hand"]
+		var neutral:=sk.get_bone_global_pose(hand)
+		var at:=sk.to_global(neutral.origin)
+		var frame:=Basis.IDENTITY
+		var grabbing:=false
+		if hoses.size()==2:
+			at=hoses[j].origin
+			grabbing=true
+		elif bottle:
+			at=sk.to_global(pose*Grasp.wrist(j==0))
+			frame=pose.basis*Grasp.palm_frame(j==0)
+			grabbing=true
+		elif j==1 and is_instance_valid(held):
+			at=held.global_position+sk.global_basis*Vector3(-.18,.034,-.124)
+			if tomato:
+				at=held.global_position+sk.global_basis*Vector3(-.235,-.145,-.202)
+				frame=Basis(Vector3.UP,.32)*Basis(Vector3.RIGHT,-1.56)*Basis(Vector3.UP,-.65)
+			grabbing=true
+		var blend:float=move_toward(grip[j],1.0 if grabbing else 0.0,dt*9)
+		grip[j]=blend
+		var active:=grabbing
+		if j==1:
+			var throwing:float=world._item_throw_time.get(peer,0.0)
+			if throwing>0 or eat_left>0 or body.wipe_timer>0 or reach_left>0:
+				active=true
+			if throwing>0:
+				at+=sk.global_basis*Vector3(0,.46,.44)*sin(PI*clampf(throwing/.30,0,1))
+			if eat_left>0:
+				at=at.lerp(sk.to_global(sk.get_bone_global_pose(bones["Oral"]).origin),sin(PI*eat_left/.48))
+			if body.wipe_timer>0:
+				var eye:=sk.get_bone_global_pose(bones["Eye1"]).origin
+				at=sk.to_global(Vector3(.16*sin(clock*18),eye.y+.08,eye.z+.19))
+			if reach_left>0:
+				if reach_kind==1 and is_instance_valid(held):
+					var offset := axes*Vector3(-.292,.119,-.31)*held.global_basis.x.length()
+					at=tomato_hand(sk.to_global(neutral.origin),held.global_position+offset,at)
+				else:
+					at=reaching_hand(at,axes*Vector3(-.08,.08,-.115))
+				frame=frame.slerp(Basis(Vector3.RIGHT,-1.14),reach_weight())
+				blend=lerpf(blend,pickup_grip(),smoothstep(0,.08,reach_left))
+		if active:
+			var shoulder:=sk.get_bone_global_pose(bones[side+"Arm"]).origin
+			var dest:=sk.to_local(at)
+			var depth:=sk.get_bone_global_rest(socket).origin.z
+			var elbow:=Vector3(shoulder.x+s*.054,lerpf(shoulder.y,dest.y,.5)-.161,depth*.864)
+			if dest.z<depth*.48:
+				elbow=shoulder.lerp(dest,.5)+Vector3(s*.183,-.084,.13)
+			# Follow the palm with the elbow, keeping room for the wrist bend
+			# even when the item sits close to a broad character's shoulder.
+			if hoses.is_empty() and (bottle or (j==1 and tomato)):
+				var forward:=frame*Grasp.PALM_AXIS.normalized()
+				var span:=maxf(.4,elbow.distance_to(dest))
+				elbow=elbow.lerp(dest-forward*span,.62)
+			if j==1 and reach_left>0:
+				elbow=elbow.lerp(shoulder.lerp(dest,.5)+Vector3(-.07,-.05,0),reach_weight())
+			Grasp.fit(sk,side,shoulder,elbow,dest,frame)
+		Grasp.curl(sk,side,blend,bottle and not (j==1 and reach_left>0))
+		if body.state==MayoPlayer.State.NORMAL:
+			_ground_foot(side,dt,body.velocity.length())
 
 func _solve(upper_name: String, middle_name: String, end_name: String, target_world: Vector3, pole_world: Vector3) -> void:
 	var skeleton := get_skeleton()
@@ -207,9 +225,9 @@ func _solve(upper_name: String, middle_name: String, end_name: String, target_wo
 	if direction.length_squared() < 0.5:
 		return
 	var distance := clampf(a.distance_to(target), absf(length_a - length_b) + 0.0001, (length_a + length_b) * 0.995)
-	var pole := b - a
+	var pole := skeleton.global_basis.inverse() * pole_world
 	if pole.cross(direction).length_squared() < 0.00001:
-		pole = skeleton.global_basis.inverse() * pole_world
+		pole = Vector3.UP
 	pole = (pole - direction * pole.dot(direction)).normalized()
 	if pole.length_squared() < 0.5:
 		pole = direction.cross(Vector3.RIGHT).normalized()
@@ -237,7 +255,8 @@ func _ground_foot(side: String, dt: float, speed: float) -> void:
 	var index: int = bones.get(side + "Foot", -1)
 	if index < 0:
 		return
-	var point := skeleton.global_transform * skeleton.get_bone_global_pose(index).origin
+	var foot := skeleton.global_transform * skeleton.get_bone_global_pose(index)
+	var point := foot.origin
 	var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 0.35, point - Vector3.UP * 0.5, body.collision_mask)
 	query.exclude = [body.get_rid()]
 	var hit: Dictionary = body.get_world_3d().direct_space_state.intersect_ray(query)
@@ -245,12 +264,17 @@ func _ground_foot(side: String, dt: float, speed: float) -> void:
 		feet.erase(side)
 		return
 	# Only correct feet close to contact; never flatten the authored swing arc.
-	var floor_point: Vector3 = hit.position + Vector3.UP * 0.07
-	if point.y - floor_point.y > 0.22:
+	var height := Squad.sole_height(foot.basis.orthonormalized(),shooter.character_index)
+	var floor_point: Vector3 = hit.position + Vector3.UP * (height*skeleton.global_basis.get_scale().y)
+	if point.y - floor_point.y > .038:
 		feet.erase(side)
 		return
 	var target: Vector3 = feet.get(side, floor_point)
-	if speed > 0.3 or target.distance_to(floor_point) > 0.3:
+	if speed > .3:
+		target=floor_point
+	elif target.distance_to(floor_point) > 0.3:
 		target = target.lerp(floor_point, 1.0 - exp(-dt * 24.0))
 	feet[side] = target
+	if target.distance_squared_to(point)<.000025:
+		return
 	_solve(side + "UpLeg", side + "Leg", side + "Foot", target, body.global_basis * Vector3(0.0, 0.0, -1.0))

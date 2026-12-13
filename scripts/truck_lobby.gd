@@ -7,20 +7,16 @@ signal start_requested
 signal leave_requested
 
 const CHARACTER_SCENES: Array[PackedScene] = [
-	preload("res://assets/players/Character_1/Character_1.glb"),
-	preload("res://assets/players/Character_2/Character_2.glb"),
-	preload("res://assets/players/Character_3/Character_3.glb"),
-	preload("res://assets/players/Character_4/Character_4.glb"),
+	preload("res://assets/players/SquadRig/Player1.tscn"),
+	preload("res://assets/players/SquadRig/Player2.tscn"),
+	preload("res://assets/players/SquadRig/Player3.tscn"),
+	preload("res://assets/players/SquadRig/Player4.tscn"),
 ]
-const CHARACTER_HEIGHTS := [8.94, 9.513729, 7.888794, 5.453089]
+const CHARACTER_HEIGHTS := [2.56, 2.56, 2.56, 2.56]
 ## 캐릭터마다 키를 얼마나 줄여 쓰는가. 스테이지의 `PLAYER_CHARACTER_SIZE_MULTIPLIERS`와 같다(4번은 키에
 ## 비해 넓어서 72%로 쓴다). 사무실의 몸도 연습장의 몸과 키가 같아야 거울과 팀원의 화면에서 어긋나지 않는다.
 const CHARACTER_SIZE_MULTIPLIERS := [1.0, 1.0, 1.0, 0.72]
-## The walk clip each character file calls its own, in the same order. These are
-## the names `mayo_prototype.gd` already looks up for the stage; a character
-## whose file is missing one simply stands still here rather than failing.
-const CHARACTER_WALKS := ["Weapon_Walk", "Walk_WeaponHold",
-	"Character_3_Armed_Walk", "Walk_Weapon"]
+const CHARACTER_WALKS := ["Walk","Walk","Walk","Walk"]
 ## Standing height and width, kept at the stage's so a player who fits down the
 ## aisle here fits between two stalls there.
 const OCCUPANT_HEIGHT := 2.56
@@ -374,9 +370,7 @@ func _update_walk_animation(peer_id: int, walking: bool) -> void:
 	if walking:
 		player.play(clip)
 	else:
-		player.play(clip)
-		player.seek(0.0, true)
-		player.pause()
+		player.play("Idle")
 
 
 func _apply_local_look() -> void:
@@ -652,21 +646,8 @@ func _bind_animator(peer_id: int, visual: Node3D, index: int) -> void:
 	if players.is_empty():
 		return
 	var player := players[0] as AnimationPlayer
-	var suffix: String = CHARACTER_WALKS[index]
-	var clip := StringName()
-	for candidate in player.get_animation_list():
-		# By suffix, as the stage finds them. Two of the files prefix their clips
-		# with the character's name (`Character_2_Walk_WeaponHold`), and an exact
-		# match left those two standing in their bind pose with their arms out.
-		if String(candidate).ends_with(suffix):
-			clip = StringName(candidate)
-			break
-	if clip.is_empty():
-		return
-	player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	player.play(clip)
-	player.seek(0.0, true)
-	player.pause()
+	var clip := &"Walk"
+	player.play("Idle")
 	# [the player, the clip, whether it is currently running]
 	_animators[peer_id] = [player, clip, false]
 

@@ -129,7 +129,7 @@ func _build() -> void:
 	column.add_child(row)
 	var group := ButtonGroup.new()
 	for index in NAMES.size():
-		row.add_child(_build_card(index, group))
+		_build_card(row, index, group)
 	_confirm = Button.new()
 	UI.primary(_confirm)
 	_confirm.custom_minimum_size = Vector2(0.0, 48.0)
@@ -150,8 +150,10 @@ func _build() -> void:
 ## One card: a button the size of the card, with the character standing in its
 ## own little world inside it. Everything on top of the button ignores the
 ## mouse, so the whole card is the click target.
-func _build_card(index: int, group: ButtonGroup) -> Button:
+func _build_card(row: HBoxContainer, index: int, group: ButtonGroup) -> void:
 	var card := Button.new()
+	# The model installs its Godot animation library when it enters the tree.
+	row.add_child(card)
 	card.custom_minimum_size = CARD_SIZE
 	card.toggle_mode = true
 	card.button_group = group
@@ -199,7 +201,6 @@ func _build_card(index: int, group: ButtonGroup) -> Button:
 	taken.offset_bottom = -10.0
 	card.add_child(taken)
 	_taken.push_back(taken)
-	return card
 
 
 func _card_style(fill: Color, border: Color, width: int) -> StyleBoxFlat:
@@ -228,11 +229,13 @@ func _build_stage(view: SubViewport, index: int) -> void:
 	key.light_energy = 1.25
 	view.add_child(key)
 	var camera := Camera3D.new()
-	camera.fov = 34.0
+	# Leave room for the swept ponytail and the outer hand on a turn.
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 3.72
 	camera.near = 0.05
 	camera.position = Vector3(0.0, 1.45, 5.3)
 	view.add_child(camera)
-	camera.look_at_from_position(camera.position, Vector3(0.0, 1.22, 0.0), Vector3.UP)
+	camera.look_at_from_position(camera.position, Vector3(0.0, 1.31, 0.0), Vector3.UP)
 	camera.current = true
 
 	var turntable := Node3D.new()
@@ -245,24 +248,8 @@ func _build_stage(view: SubViewport, index: int) -> void:
 		model.scale = Vector3.ONE * (PREVIEW_HEIGHT / float(TruckLobby.CHARACTER_HEIGHTS[index])
 			* float(PREVIEW_SCALE[index]))
 		turntable.add_child(model)
-		# Out of the bind pose and into the first frame of its walk, which is
-		# what the truck stands an idle occupant in as well: the files carry no
-		# idle clip, and a row of four T-poses is not a line-up.
-		var players := model.find_children("*", "AnimationPlayer", true, false)
-		if not players.is_empty():
-			animator = players[0] as AnimationPlayer
-			var suffix: String = TruckLobby.CHARACTER_WALKS[index]
-			for candidate in animator.get_animation_list():
-				# By suffix, as the stage finds them: two of the files prefix their
-				# clips with the character's name (`Character_2_Walk_WeaponHold`).
-				if String(candidate).ends_with(suffix):
-					walk = StringName(candidate)
-					break
-			if not walk.is_empty():
-				animator.get_animation(walk).loop_mode = Animation.LOOP_LINEAR
-				animator.play(walk)
-				animator.seek(0.0, true)
-				animator.pause()
+		animator = model.get_node("Performance") as AnimationPlayer
+		walk = &"Walk"
 	_models.push_back(turntable)
 	_walks.push_back([animator, walk])
 
@@ -281,10 +268,7 @@ func _select(index: int) -> void:
 		var clip: StringName = _walks[walk_index][1]
 		if not is_instance_valid(animator) or clip.is_empty():
 			continue
-		animator.play(clip)
-		if walk_index != selected:
-			animator.seek(0.0, true)
-			animator.pause()
+		animator.play(clip if walk_index == selected else &"Idle")
 	if _confirm != null:
 		_confirm.text = "%s 선택" % NAMES[selected]
 		_confirm.disabled = _held_by_other(selected)

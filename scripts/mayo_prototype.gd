@@ -18,25 +18,19 @@ const RescueHudScript := preload("res://scripts/rescue_hud.gd")
 const MinimapScript := preload("res://scripts/minimap.gd")
 const KeyLegendScript := preload("res://scripts/key_legend.gd")
 const PLAYER_CHARACTERS: Array[PackedScene] = [
-	preload("res://assets/players/Character_1/Character_1.glb"),
-	preload("res://assets/players/Character_2/Character_2.glb"),
-	preload("res://assets/players/Character_3/Character_3.glb"),
-	preload("res://assets/players/Character_4/Character_4.glb"),
+	preload("res://assets/players/SquadRig/Player1.tscn"),
+	preload("res://assets/players/SquadRig/Player2.tscn"),
+	preload("res://assets/players/SquadRig/Player3.tscn"),
+	preload("res://assets/players/SquadRig/Player4.tscn"),
 ]
 const PLAYER_CHARACTER_NAMES := ["Character_1", "Character_2", "Character_3", "Character_4"]
 ## Authored mesh bounds in Blender metres. Gameplay stays on the same 2.56 m
 ## capsule whichever presentation is selected.
-const PLAYER_CHARACTER_SOURCE_HEIGHTS := [8.94, 9.513729, 7.888794, 5.453089]
+const PLAYER_CHARACTER_SOURCE_HEIGHTS := [2.56, 2.56, 2.56, 2.56]
 ## Character 4 is much wider for its height than the first three. Scaling its
 ## whole presentation and capsule to 72% gives it a comparable gameplay read
 ## while preserving the authored proportions.
 const PLAYER_CHARACTER_SIZE_MULTIPLIERS := [1.0, 1.0, 1.0, 0.72]
-const PLAYER_CHARACTER_ANIMATIONS := [
-	["Weapon_Walk", "Weapon_Run", "Weapon_Death"],
-	["Walk_WeaponHold", "Run_WeaponHold", "Death_WeaponHold"],
-	["Character_3_Armed_Walk", "Character_3_Armed_Run", "Character_3_Armed_Death"],
-	["Walk_Weapon", "Run_Weapon", "Death_Weapon"],
-]
 const SAUCE_TUBE_SCENE: PackedScene = preload(
 	"res://assets/props/Production_SauceTube_S1/Production_SauceTube_S1.glb")
 const StallRoofScript := preload("res://scripts/stall_roof.gd")
@@ -262,8 +256,6 @@ class Shooter:
 	## Where the gauge sits at full, and the depth of the tube's base along the
 	## axis it shrinks on, so it can shrink towards the base rather than towards
 	## its own origin. See `_rigid_sauce_fill`.
-	var character_gauge_origin := Vector3.ZERO
-	var character_gauge_base := 0.0
 	var character_gauge_material: StandardMaterial3D
 	var spawn_slot := 0
 	var aim_pivot: Node3D
@@ -2854,6 +2846,8 @@ func _process(_delta: float) -> void:
 		_update_player_animation(shooter)
 		_update_visor(shooter)
 		_update_sauce_look(shooter)
+		if is_instance_valid(shooter.procedural_motion):
+			shooter.procedural_motion.advance_pickup(_delta)
 	_update_item_views()
 	_sync_camera_viewmodel()
 	# Multiple catch-up ticks can lead to one draw. Only build its latest ribbons.
@@ -3889,7 +3883,7 @@ func _free_shooter(shooter: Shooter) -> void:
 	if is_instance_valid(shooter.first_person_arms) and shooter.first_person_arms.get_parent() == _camera:
 		shooter.first_person_arms.queue_free()
 	var peer := shooter.peer_id
-	for book in [_held_tomatoes, _item_hands, _held_item_views]:
+	for book in [_held_tomatoes, _held_item_views]:
 		if book.has(peer):
 			if is_instance_valid(book[peer]):
 				book[peer].queue_free()
@@ -4890,23 +4884,15 @@ func _build_player_visual(shooter: Shooter) -> void:
 	shooter.player.add_child(visual)
 	shooter.player_visual = visual
 	visual.visible = not shooter.is_local or not _first_person or embedded
-	Cosmetics.dress(visual, outfit_for(index))
 
 	var players := visual.find_children("*", "AnimationPlayer", true, false)
 	if players.is_empty():
 		push_error("%s has no AnimationPlayer" % character_name)
 	else:
 		shooter.player_animation = players[0] as AnimationPlayer
-		var animation_names: Array = PLAYER_CHARACTER_ANIMATIONS[index]
-		shooter.walk_animation = _find_player_animation(
-			shooter.player_animation, animation_names[0], character_name)
-		shooter.run_animation = _find_player_animation(
-			shooter.player_animation, animation_names[1], character_name)
-		shooter.death_animation = _find_player_animation(
-			shooter.player_animation, animation_names[2], character_name)
-		for looping in [shooter.walk_animation, shooter.run_animation]:
-			if not looping.is_empty():
-				shooter.player_animation.get_animation(looping).loop_mode = Animation.LOOP_LINEAR
+		shooter.walk_animation = &"Walk"
+		shooter.run_animation = &"Run"
+		shooter.death_animation = &"Death"
 
 	var skeletons := visual.find_children("*", "Skeleton3D", true, false)
 	if not skeletons.is_empty():
@@ -4929,16 +4915,21 @@ func _build_player_visual(shooter: Shooter) -> void:
 			grip.bone_name = SAUCE_TUBE_SOCKET
 			skeleton.add_child(grip)
 			shooter.character_bottle_origin = grip
+			var tube := SAUCE_TUBE_SCENE.instantiate() as Node3D
+			tube.name = "EquippedTube"
+			tube.scale = Vector3.ONE * (1.05 / 1.2)
+			tube.rotation.x = PI * .5
+			grip.add_child(tube)
+			grip.hide()
+			shooter.character_muzzle.hide()
+	Cosmetics.dress(visual, outfit_for(index))
 	if shooter.character_muzzle == null:
 		push_error("%s is missing its SauceTubeMuzzle socket" % character_name)
 
 	var gauge_node := visual.find_child("*SauceFill*", true, false)
 	if gauge_node is MeshInstance3D:
-		shooter.character_gauge = _rigid_sauce_fill(gauge_node as MeshInstance3D)
+		shooter.character_gauge = gauge_node as MeshInstance3D
 		shooter.character_gauge_scale = shooter.character_gauge.scale
-		shooter.character_gauge_origin = shooter.character_gauge.position
-		shooter.character_gauge_base = 0.0 if shooter.character_gauge == gauge_node \
-			else shooter.character_gauge.mesh.get_aabb().position.z
 		var source_material := (gauge_node as MeshInstance3D).get_active_material(0)
 		if source_material is StandardMaterial3D:
 			shooter.character_gauge_material = source_material.duplicate() as StandardMaterial3D
@@ -4981,83 +4972,7 @@ func _set_embedded_mirror_layer(shooter: Shooter, visual: Node3D = null) -> void
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## **The sauce in the character's bottle, made rigid.** The imported SauceFill
-## is skinned -- rigidly, to the one `SauceTubeSocket` bone, like the shell
-## around it -- and the gauge used to be run by scaling that MeshInstance. A
-## skinned mesh's node transform is applied after the skinning, in the
-## skeleton's space, so the scale shrank the sauce towards the character's
-## feet rather than towards the base of the tube. Held level in the rest pose
-## the two nearly agree; stood on end and pumped to be shaken, the socket is
-## somewhere else entirely and the whole column slid out through the shell.
-##
-## So the skinned copy is hidden and the same mesh is hung, unskinned, on a
-## BoneAttachment3D for that bone with the bone's bind pose in between --
-## exactly where the skin put it -- and now its own scale is in the tube's own
-## frame. Falls back to the skinned mesh if the rig is not the expected one.
 const SAUCE_TUBE_SOCKET := "SauceTubeSocket"
-func _rigid_sauce_fill(source: MeshInstance3D) -> MeshInstance3D:
-	if source.skin == null or source.mesh == null:
-		return source
-	var skeleton := source.get_node_or_null(source.skeleton) as Skeleton3D
-	if skeleton == null:
-		skeleton = source.get_parent() as Skeleton3D
-	if skeleton == null:
-		return source
-	var socket := skeleton.find_bone(SAUCE_TUBE_SOCKET)
-	if socket < 0:
-		return source
-	var bind := -1
-	for index in source.skin.get_bind_count():
-		var bone := source.skin.get_bind_bone(index)
-		if bone == socket or (bone < 0 and source.skin.get_bind_name(index) == SAUCE_TUBE_SOCKET):
-			bind = index
-			break
-	if bind < 0:
-		return source
-	var mount := BoneAttachment3D.new()
-	mount.name = "SauceFillMount"
-	mount.bone_name = SAUCE_TUBE_SOCKET
-	skeleton.add_child(mount)
-	var frame := Node3D.new()
-	frame.name = "SauceFillBind"
-	frame.transform = source.skin.get_bind_pose(bind) * source.transform
-	mount.add_child(frame)
-	var fill := MeshInstance3D.new()
-	fill.name = source.name
-	fill.mesh = source.mesh
-	fill.cast_shadow = source.cast_shadow
-	fill.layers = source.layers
-	# **Where it is, for culling.** The bounds stored with a skinned mesh are
-	# not the bounds of its raw vertices, which are what this unskinned copy
-	# draws: culled by the stored ones, the sauce was dropped from the picture
-	# whenever the camera looked at the bottle from most directions, and the
-	# bottle read as empty. The bounds are taken from the vertices instead.
-	var bounds := AABB()
-	var counted := false
-	for surface in source.mesh.get_surface_count():
-		var vertices: PackedVector3Array = source.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
-		for vertex in vertices:
-			if counted:
-				bounds = bounds.expand(vertex)
-			else:
-				bounds = AABB(vertex, Vector3.ZERO)
-				counted = true
-	if counted:
-		fill.custom_aabb = bounds.grow(0.02 * maxf(bounds.size.length(), 0.001))
-	frame.add_child(fill)
-	source.visible = false
-	return fill
-
-
-## Where the eyes are up each character's head, as a share of the way from the
-## bottom of everything skinned to the head to the top of it -- hat included,
-## which is why it is a figure per character and not one for all four -- and how
-## much of the head's width the glasses span.
-const PLAYER_CHARACTER_EYE_LEVELS := [-0.62, 0.42, 0.48, 0.80]
-## How far out from the head the glasses stand, as a share of their width. Big
-## where the face is on the body and bulges out past the hat above it.
-const PLAYER_CHARACTER_GLASSES_FORWARD := [0.55, 0.03, 0.03, 0.03]
-const PLAYER_CHARACTER_GLASSES_WIDTHS := [1.60, 0.86, 0.86, 0.86]
 const VISOR_HIT_LAYER := 1 << 15
 ## character index -> [frame in head-bone space, width], measured once.
 var _face_cache := {}
@@ -5106,108 +5021,18 @@ func _fit_glasses_to_face(shooter: Shooter, visual: Node3D, skeleton: Skeleton3D
 	shooter.visor_hitbox = visor_hitbox
 
 
-## The face, off the mesh: every vertex skinned mostly to the head bone or to
-## anything below it, taken to the model's own space at rest. The model looks
-## along its +Z with +Y up, so the face is the +Z side of that cloud.
-func _measure_face(visual: Node3D, skeleton: Skeleton3D, head: int, index: int) -> Array:
-	var head_bones := {head: true}
-	var queue: Array[int] = [head]
-	while not queue.is_empty():
-		for child in skeleton.get_bone_children(queue.pop_back()):
-			head_bones[child] = true
-			queue.push_back(child)
-	# Skeleton space to the model's.
-	var to_model := skeleton.transform
-	var above := skeleton.get_parent()
-	while above != null and above != visual:
-		to_model = (above as Node3D).transform * to_model
-		above = above.get_parent()
-	var cloud := PackedVector3Array()
-	for found in visual.find_children("*", "MeshInstance3D", true, false):
-		var part := found as MeshInstance3D
-		if part.skin == null or part.mesh == null or String(part.name).contains("Sauce"):
-			continue
-		var bind_bone := PackedInt32Array()
-		for bind in part.skin.get_bind_count():
-			var bone := part.skin.get_bind_bone(bind)
-			if bone < 0:
-				bone = skeleton.find_bone(part.skin.get_bind_name(bind))
-			bind_bone.push_back(bone)
-		for surface in part.mesh.get_surface_count():
-			var arrays := part.mesh.surface_get_arrays(surface)
-			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			var bones = arrays[Mesh.ARRAY_BONES]
-			var weights = arrays[Mesh.ARRAY_WEIGHTS]
-			if bones == null or weights == null or vertices.is_empty():
-				continue
-			var per: int = bones.size() / vertices.size()
-			for vertex in vertices.size():
-				var share := 0.0
-				var strongest := -1
-				var strongest_weight := 0.0
-				for slot in per:
-					var bind: int = bones[vertex * per + slot]
-					var weight: float = weights[vertex * per + slot]
-					if bind < 0 or bind >= bind_bone.size() or weight <= 0.0:
-						continue
-					if head_bones.has(bind_bone[bind]):
-						share += weight
-						if weight > strongest_weight:
-							strongest_weight = weight
-							strongest = bind
-				if share < 0.6 or strongest < 0:
-					continue
-				cloud.push_back(to_model * (skeleton.get_bone_global_rest(bind_bone[strongest])
-					* (part.skin.get_bind_pose(strongest) * vertices[vertex])))
-	if cloud.size() < 8:
-		return []
-	var low := cloud[0]
-	var high := cloud[0]
-	for point in cloud:
-		low = low.min(point)
-		high = high.max(point)
-	var tall := high.y - low.y
-	var eye_y := low.y + tall * float(PLAYER_CHARACTER_EYE_LEVELS[index])
-	# How far forward the face comes, and how wide the head is, in a band
-	# about the eyes -- not at the brim of a hat or the tip of a chin.
-	var front := -INF
-	var left := INF
-	var right := -INF
-	# The band is kept inside the cloud: on a character whose face is skinned
-	# to the body, the eyes sit below everything the head bone owns.
-	var band_y := clampf(eye_y, low.y + tall * 0.12, high.y - tall * 0.12)
-	for point in cloud:
-		if absf(point.y - band_y) > tall * 0.12:
-			continue
-		front = maxf(front, point.z)
-		left = minf(left, point.x)
-		right = maxf(right, point.x)
-	if front == -INF:
-		return []
-	var width := (right - left) * float(PLAYER_CHARACTER_GLASSES_WIDTHS[index])
-	var lens_height := width * VisorContamination.LENS_SIZE.y / VisorContamination.LENS_SIZE.x
-	# Top-centre of the lenses, just clear of the face; turned half round so
-	# its -Z is the way the model looks and its +X the wearer's right.
-	var frame := Transform3D(Basis(Vector3.UP, PI),
-		Vector3((left + right) * 0.5, eye_y + lens_height * 0.5, front + width * float(PLAYER_CHARACTER_GLASSES_FORWARD[index])))
-	var head_rest := to_model * skeleton.get_bone_global_rest(head)
-	return [head_rest.affine_inverse() * frame, width]
+## Use the authored eye centres so ponytails and drool never affect visor bounds.
+func _measure_face(_visual: Node3D, skeleton: Skeleton3D, head: int, index: int) -> Array:
+	var left := skeleton.get_bone_global_rest(skeleton.find_bone("Eye1")).origin
+	var right := skeleton.get_bone_global_rest(skeleton.find_bone("Eye-1")).origin
+	var radius := float([.184,.103,.201,.246][index])
+	var width := left.distance_to(right) + radius * 2.5
+	var height := width * VisorContamination.LENS_SIZE.y / VisorContamination.LENS_SIZE.x
+	var centre := (left + right) * .5 + Vector3(0,height*.5,radius+.035)
+	var frame := Transform3D(Basis(Vector3.UP,PI),centre)
+	return [skeleton.get_bone_global_rest(head).affine_inverse()*frame,width]
 
 
-func _find_player_animation(player: AnimationPlayer, suffix: String,
-		character_name := "Player character") -> StringName:
-	if player == null:
-		return StringName()
-	for candidate in player.get_animation_list():
-		if String(candidate).to_lower().ends_with(suffix.to_lower()):
-			return candidate
-	push_error("%s is missing animation %s" % [character_name, suffix])
-	return StringName()
-
-
-## Replaces the presentation and applies that character's matching capsule.
-## Health, sauce and world position remain on the same player node. The selected
-## index comes from the lobby roster in a room and from normal state in standalone play.
 func set_character_variant(peer_id: int, requested_index: int) -> void:
 	var shooter: Shooter = _shooters.get(peer_id)
 	if shooter == null:
@@ -5283,16 +5108,16 @@ func character_name_for(shooter: Shooter) -> String:
 		shooter.character_index, 0, PLAYER_CHARACTER_NAMES.size() - 1)]
 
 
-## Walk and run are authored in place, so gameplay velocity remains the source
-## of truth. With no dedicated idle clip, the first carry frame is held still.
-## Death is a one-shot and is never restarted while the respawn timer runs.
+## Godot blends in-place body tracks before the hand and foot solver runs.
 func _update_player_animation(shooter: Shooter) -> void:
 	var player := shooter.player_animation
 	if player == null:
 		return
-	var desired := StringName("IdleCarry")
+	var desired := &"Idle"
 	if shooter.player.state == MayoPlayer.State.DEAD:
 		desired = shooter.death_animation
+	elif shooter.player.state == MayoPlayer.State.NORMAL and not shooter.player.is_on_floor() and absf(shooter.player.velocity.y) > .25:
+		desired = &"Jump"
 	elif shooter.player.state == MayoPlayer.State.NORMAL \
 			and Vector2(shooter.player.velocity.x, shooter.player.velocity.z).length_squared() > 0.01:
 		desired = shooter.run_animation if shooter.player.is_running() else shooter.walk_animation
@@ -5305,28 +5130,16 @@ func _update_player_animation(shooter: Shooter) -> void:
 	if shooter == _local and is_instance_valid(shooter.weapon):
 		shooter.weapon.visible = _first_person and shooter.player.state != MayoPlayer.State.DEAD \
 			and (_tutorial == null or _tutorial.has_bottle(shooter.peer_id))
-	if desired == StringName("IdleCarry"):
-		if not shooter.walk_animation.is_empty():
-			player.play(shooter.walk_animation)
-			player.seek(0.0, true)
-			player.pause()
-	elif not desired.is_empty():
-		player.play(desired, -1.0, 1.0, backing)
+	player.play(desired, .1, 1.0, backing)
 
 
 func _update_character_gauge(shooter: Shooter) -> void:
 	if shooter.character_gauge == null or not is_instance_valid(shooter.character_gauge):
 		return
 	var level := clampf(shooter.sauce, 0.0, 1.0)
-	# Embedded SauceFill geometry is anchored at the tube base and extends along
-	# local +Z after Blender-to-Godot axis conversion. Only that axis shrinks, so
-	# the sauce surface recedes while the bottle and the hand contact stay fixed.
 	var fill_scale := shooter.character_gauge_scale
-	fill_scale.z *= maxf(level, 0.001)
+	fill_scale.y *= maxf(level, .001)
 	shooter.character_gauge.scale = fill_scale
-	# Shrunk towards the base of the tube rather than towards the mesh origin.
-	shooter.character_gauge.position = shooter.character_gauge_origin \
-		+ Vector3(0.0, 0.0, shooter.character_gauge_base * (1.0 - maxf(level, 0.001)))
 	shooter.character_gauge.visible = level > 0.004
 	var tint := SAUCE_TINTS[clampi(shooter.sauce_kind, 0, SAUCE_TINTS.size() - 1)]
 	var stage := sauce_stage_of(level)
@@ -14700,8 +14513,6 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 				var source := _refill_stations[target_id]
 				at = source.position
 				_consume_tomatina_supply_drop(source)
-				if is_instance_valid(shooter.procedural_motion):
-					shooter.procedural_motion.reach_for(at)
 			_record_motion_event(peer, 1, at)
 			if not _held_tomatoes.has(peer) or not is_instance_valid(_held_tomatoes[peer]):
 				_held_tomatoes[peer] = _make_healing_tomato(at)
@@ -14804,9 +14615,7 @@ func tomato_action(peer: int, action: int) -> void:
 			var spot := _clear_spot(player, forward.normalized() * 0.9 if forward.length_squared() > 0.0001 else Vector3.ZERO)
 			_floor_items.drop(int(slots[held_slot]), spot, [player.get_rid()])
 			slots[held_slot] = 0
-			_record_motion_event(peer, 1, spot)
-			if is_instance_valid(shooter.procedural_motion):
-				shooter.procedural_motion.reach_for(spot)
+			_record_motion_event(peer, 4, spot)
 		return
 	if action == 0:
 		var empty := slots.find(0, 1)
@@ -14827,8 +14636,6 @@ func tomato_action(peer: int, action: int) -> void:
 				distance = gap
 				nearest = id
 		if nearest >= 0:
-			if is_instance_valid(shooter.procedural_motion):
-				shooter.procedural_motion.reach_for(_healing_tomatoes[nearest].node.global_position)
 			_record_motion_event(peer, 1, _healing_tomatoes[nearest].node.global_position)
 			if _held_tomatoes.has(peer):
 				_healing_tomatoes[nearest].node.queue_free()
@@ -15109,7 +14916,7 @@ func show_tomato_blast(at: Vector3, radius: float, sauce := -1) -> void:
 var _item_slots: Dictionary = {}
 var _item_selected: Dictionary = {}
 var _item_throw_time: Dictionary = {}
-var _item_hands: Dictionary = {}
+
 
 func item_slots(peer: int) -> Array:
 	if not _item_slots.has(peer):
@@ -15159,10 +14966,12 @@ func _pick_floor_item(shooter: Shooter, id: int) -> void:
 	if item_slots(peer).find(0, 1) < 0:
 		return
 	var at := _floor_items.position_of(id)
-	put_in_free_slot(peer, _floor_items.take(id))
-	_record_motion_event(peer, 1, at)
+	var facing: Basis = _floor_items.items[id].view.global_basis.orthonormalized()
+	var kind := _floor_items.take(id)
+	put_in_free_slot(peer, kind)
+	_record_motion_event(peer, kind, at)
 	if is_instance_valid(shooter.procedural_motion):
-		shooter.procedural_motion.reach_for(at)
+		shooter.procedural_motion.pickup_basis = facing
 
 
 ## `player` 앞 `offset` 자리. 벽 너머면 벽 앞으로 당긴다: 물건을 놓을 바닥을 찾기 전에 쓴다.
@@ -15274,7 +15083,7 @@ func held_object(peer: int) -> Node3D:
 	var held = _held_tomatoes.get(peer)
 	if not is_instance_valid(held) and _healing_tomatoes.has(-peer):
 		held = _healing_tomatoes[-peer].node
-	return held if is_instance_valid(held) else null
+	return held if is_instance_valid(held) and held.visible else null
 
 
 ## 물건 칸을 고르고 있는 동안 손에 든 물건의 모형. 토마토를 드는 자리에 든다.
@@ -15297,14 +15106,20 @@ func _update_held_item_view(peer: int, shooter: Shooter) -> void:
 		add_child(view)
 		_held_item_views[peer] = view
 	view.show()
-	var basis: Basis = _aim_basis(shooter)
-	var origin: Vector3 = shooter.player.global_position + Vector3.UP * 0.6
+	(view as Node3D).global_transform = _item_in_hand(shooter, 0.0, .8)
+
+
+## The same target drives the visible item and the hand solver. Keep it
+## outside the belly even on the short, broad avatar and at steep aim angles.
+func _item_in_hand(shooter: Shooter, charge: float, size: float) -> Transform3D:
 	if shooter.is_local and _first_person and is_instance_valid(_camera):
-		basis = _camera.global_basis
-		origin = _camera.global_position
-	var size_scale := viewmodel_scale if shooter.is_local and map_kind == MapKind.TOMATINA else 1.0
-	(view as Node3D).global_transform = Transform3D(basis.scaled(Vector3.ONE * 0.8 * size_scale),
-		origin + basis * (held_tomato_offset(0.0) + Vector3(0.0, -0.1, 0.0)))
+		var factor := viewmodel_scale if map_kind == MapKind.TOMATINA else 1.0
+		return _camera.global_transform * Transform3D(Basis.from_scale(Vector3.ONE * size * factor), held_tomato_offset(charge))
+	var model := shooter.player_visual
+	var depth := float([.57,.46,.62,.79][shooter.character_index])
+	var hold := Vector3(-.43 - .32 * charge, 1.09 + .39 * charge, depth + .28 - .16 * charge)
+	hold.y += clampf(shooter.aim_pitch, -.65, .65) * .18
+	return Transform3D(_aim_basis(shooter).scaled(Vector3.ONE * size * model.scale.x), model.to_global(hold))
 
 
 func carried_tomato_count() -> int:
@@ -15383,7 +15198,12 @@ func _update_item_views() -> void:
 		_update_character_part_tip(shooter)
 		_update_held_item_view(peer, shooter)
 		var selected := selected_item_slot(peer)
-		var equipped: bool = selected > 0 and item_slots(peer)[selected] == 1
+		var alive: bool = shooter.player.state != MayoPlayer.State.DEAD
+		var equipped: bool = alive and selected > 0 and item_slots(peer)[selected] == 1
+		var bottle_on: bool = alive and selected == 0 and _hose_slot_of(peer) < 0 and has_sauce_bottle(peer)
+		if is_instance_valid(shooter.character_bottle_origin):
+			shooter.character_bottle_origin.visible = bottle_on
+			shooter.character_muzzle.visible = bottle_on
 		# A hand on the hose is not a hand on the bottle: the nozzle viewmodel
 		# stands in for it while the hose is held -- see `_update_hose_visuals`.
 		if (selected != 0 or _hose_slot_of(peer) >= 0) and is_instance_valid(shooter.weapon):
@@ -15398,40 +15218,13 @@ func _update_item_views() -> void:
 		var throw_left: float = maxf(0.0, float(_item_throw_time.get(peer,0.0)) - get_process_delta_time())
 		_item_throw_time[peer] = throw_left
 		if node == null:
-			if _item_hands.has(peer):
-				_item_hands[peer].hide()
 			continue
-		if node != null:
-			node.visible = equipped
-			var basis: Basis = _aim_basis(shooter)
-			var origin: Vector3 = shooter.player.global_position + Vector3.UP * 0.6
-			if shooter.is_local and _first_person and is_instance_valid(_camera):
-				basis = _camera.global_basis
-				origin = _camera.global_position
-			var charge := tomato_charge_fraction(peer)
-			var size_scale := viewmodel_scale if shooter.is_local and map_kind == MapKind.TOMATINA else 1.0
-			node.global_transform = Transform3D(basis.scaled(Vector3.ONE * 0.55 * size_scale), origin + basis * held_tomato_offset(charge))
-			if not _item_hands.has(peer):
-				var hand := Node3D.new()
-				add_child(hand)
-				_item_hands[peer] = hand
-				for finger in 5:
-					var mesh := MeshInstance3D.new()
-					var box := BoxMesh.new()
-					box.size = Vector3(0.08,0.13,0.24)
-					mesh.mesh = box
-					var skin := StandardMaterial3D.new()
-					skin.albedo_color = Color("edb58b")
-					mesh.material_override = skin
-					hand.add_child(mesh)
-					mesh.position = Vector3((finger-2)*0.075,-0.17,0.13)
-			var hand: Node3D = _item_hands[peer]
-
-			hand.visible = false # The articulated character/viewmodel hands provide the grip.
-			hand.global_transform = node.global_transform
-			if throw_left > 0:
-				hand.position += basis * Vector3(0, sin(throw_left / 0.3 * PI)*0.25,-sin(throw_left / 0.3 * PI)*0.5)
-				hand.rotate_object_local(Vector3.RIGHT, -sin(throw_left / 0.3 * PI)*0.7)
+		node.visible = equipped
+		if equipped:
+			node.global_transform = _item_in_hand(shooter, tomato_charge_fraction(peer), .55)
+			var motion = shooter.procedural_motion
+			if is_instance_valid(motion) and motion.reach_left>0 and motion.reach_kind==1:
+				node.global_transform = motion.tomato_pose(node.global_transform)
 
 
 const TOMATO_CHARGE_SECONDS := 1.2
@@ -15454,6 +15247,11 @@ func tomato_charge_fraction(peer: int) -> float:
 var _motion_events: Dictionary = {}
 var _motion_seen: Dictionary = {}
 func _record_motion_event(peer: int, kind: int, at: Vector3) -> void:
+	# 1 tomato, 2 throw, 3 eat, 4 put down, 10+ stowed floor item.
+	if kind==1 or kind==4 or LuxuryItems.is_item(kind):
+		var actor: Shooter = _shooters.get(peer)
+		if actor != null and is_instance_valid(actor.procedural_motion):
+			actor.procedural_motion.reach_for(at,kind)
 	var old: Dictionary = _motion_events.get(peer, {})
 	_motion_events[peer] = {"serial": int(old.get("serial", 0)) + 1, "kind": kind, "at": at, "time": Time.get_ticks_msec()}
 
@@ -15484,12 +15282,14 @@ func apply_player_motion_state(data: PackedFloat64Array) -> void:
 		var remaining := maxf(0.0, 0.48 - data[offset + 6])
 		if remaining <= 0.0 or not is_instance_valid(motion):
 			continue
-		match int(data[offset + 2]):
-			1:
-				motion.reach_for(Vector3(data[offset+3], data[offset+4], data[offset+5]))
-				motion.reach_left = remaining
+		var kind := int(data[offset + 2])
+		match kind:
 			2: _item_throw_time[peer] = minf(remaining, 0.3)
 			3: motion.eat_left = remaining
+			_:
+				if kind==1 or kind==4 or LuxuryItems.is_item(kind):
+					motion.reach_for(Vector3(data[offset+3], data[offset+4], data[offset+5]),kind)
+					motion.reach_left = remaining
 
 
 ## The camera's bottle and arms have their own presentation transform.
