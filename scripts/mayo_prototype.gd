@@ -1784,7 +1784,10 @@ func _physics_process(delta: float) -> void:
 		_advance_healing_tomatoes(delta)
 		for shooter in _shooters.values():
 			_update_slip(shooter)
-			_update_juice_splash(shooter, delta)
+			if _stains_players_here(shooter):
+				var juice_from := _pending_splats.size()
+				_update_juice_splash(shooter, delta)
+				_share_player_stains(juice_from, shooter)
 		# Before the enemies step, so a body wading into mustard is slowed on the
 		# frame it arrives rather than a frame after it.
 		_update_mustard_field()
@@ -4257,7 +4260,8 @@ func embedded_pose() -> Array:
 # 품긴 월드는 화면마다 하나씩 따로 돈다(저마다 자기 것의 주인이다). 팀원이 보이게 하는 길은
 # 그 팀원의 몸을 내 월드에 하나 세우고, 그 팀원이 보내 주는 상태 -- 선 자리, 겨눈 곳, 쏘는 중인지,
 # 무엇을 들었는지 -- 대로 움직이게 하는 것이다. 줄기와 물은 내 월드가 계산하고,
-# 팀원 몸의 자국은 사격한 쪽의 충돌 결과를 공유한다.
+# 사람의 몸과 안경에 묻는 자국은 그 일을 일으킨 쪽(쏜 사람, 던진 사람)의 결과를 공유한다
+# (`_stains_players_here`, `_share_player_stains`).
 # 연습 봇(`PlayerBotTeam`)이 서는 방식과 같고, 머리 대신 팀원의 패킷이 움직인다는 점만 다르다.
 
 ## 팀원의 몸에 붙이는 번호의 시작. 이 월드의 내 몸은 언제나 1번이라, 세션의 번호(방장이 1번)를
@@ -4339,7 +4343,8 @@ func apply_embedded_peer(peer: int, slot: int, data: PackedFloat32Array) -> void
 
 ## 팀원이 손에 든 것(2026-12-13): 토마토나 명품, 토마토를 당긴 정도, 던지는 팔. 전에는 보내지 않아서
 ## 팀원의 몸은 토마토를 들어도 늘 소스통을 든 채였다. 그리는 데만 쓴다: 던진 토마토는 그 팀원의 화면에서
-## 날아가고, 여기서는 손에서 사라지며 팔이 던지는 시늉을 한다.
+## 날아가고, 여기서는 손에서 사라지며 팔이 던지는 시늉을 한다. 그 토마토가 사람에게 남긴 자국은 그 팀원의
+## 화면이 보내 준다(`_share_player_stains`).
 func _apply_embedded_held(id: int, shooter: Shooter, code: int, charge: float, throw_left: float) -> void:
 	var slots := item_slots(id)
 	var holds := code == 1 or LuxuryItems.is_item(code)
@@ -7402,13 +7407,16 @@ func _burst_tomato(enemy: MayoEnemy, centre := Vector3.INF, shooter: Shooter = n
 		overripe_burst_damage if overripe else tomato_burst_damage, shooter, enemy, overripe)
 	if overripe:
 		_blast_players(centre, radius, 0.0, overripe_burst_player_health_share)
-	for other_shooter in _shooters.values():
-		var player: MayoPlayer = other_shooter.player
-		if not is_instance_valid(player):
-			continue
-		if player.global_position.distance_to(centre) > radius or not _tomato_blast_reaches(centre, player):
-			continue
-		_coat_player_splash(player, centre)
+	var stains_from := _pending_splats.size()
+	if _stains_players_here(shooter):
+		for other_shooter in _shooters.values():
+			var player: MayoPlayer = other_shooter.player
+			if not is_instance_valid(player):
+				continue
+			if player.global_position.distance_to(centre) > radius or not _tomato_blast_reaches(centre, player):
+				continue
+			_coat_player_splash(player, centre)
+	_share_player_stains(stains_from, shooter)
 	_blast_fragments(centre, radius)
 
 
@@ -7912,6 +7920,26 @@ func _record_body_splat(player: MayoPlayer, at: Vector3, normal: Vector3, sauce:
 	if cell.x >= 0:
 		_pending_splats.append_array(PackedInt32Array([
 			_splat_code(SPLAT_BODY, sauce, brush), player.peer_id, cell.x, cell.y]))
+
+
+## 사무실 연습장(`sync_embedded_body_splats`)에서 사람의 몸과 안경에 묻는 자국은 그 일을 일으킨 사람의
+## 화면이 칠하고 팀원 화면으로 보낸다(`_share_player_stains`). 연습장 월드는 화면마다 따로 돌아서, 팀원이
+## 일으킨 일까지 여기서 칠하면 같은 자국이 두 번 묻는다. 일으킨 사람이 없는 일은 화면마다 제각기 칠한다.
+func _stains_players_here(cause: Shooter) -> bool:
+	return not sync_embedded_body_splats or cause == null or cause == _local
+
+
+## 사무실: `from`부터 `_pending_splats`에 쌓인 사람 몸·안경의 자국을 팀원 화면으로 보낸다. 전에는 소스
+## 줄기의 자국만 갔고, 토마토와 폭발의 자국은 던진 사람의 화면에만 남았다(2026-12-14). 맞은 사람의 안경에도,
+## 다른 팀원이 보는 그 몸에도 아무것도 묻지 않았다. 스테이지에서는 `_pending_splats`가 통째로 가므로
+## 할 일이 없다.
+func _share_player_stains(from: int, cause: Shooter) -> void:
+	if not sync_embedded_body_splats or cause == null or cause != _local:
+		return
+	for i in range(from, _pending_splats.size() - SPLAT_STRIDE + 1, SPLAT_STRIDE):
+		var kind := _pending_splats[i] & SPLAT_SURFACE_MASK
+		if kind == SPLAT_BODY or kind == SPLAT_VISOR:
+			_embedded_body_splats.append_array(_pending_splats.slice(i, i + SPLAT_STRIDE))
 
 
 func _press_king_lob_lands(direct_hit: MayoPlayer, at: Vector3) -> void:
@@ -10008,7 +10036,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		# that stops at a body it plainly hit.
 		if damaging and sauce == ContaminationGrid.KIND_MUSTARD:
 			player.splash_mustard()
-		if sync_embedded_body_splats and shooter != _local:
+		if not _stains_players_here(shooter):
 			return
 		var splat_start := _pending_splats.size()
 		var body_brush := brush
@@ -10017,8 +10045,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 			body_brush = body.grid.position_brush(body._to_grid(hit_position, hit_normal), brush)
 		_record_body_splat(player, hit_position, hit_normal, sauce, body_brush)
 		_record_visor_splat(player, hit_position, sauce, impact_direction, brush)
-		if sync_embedded_body_splats and _pending_splats.size() > splat_start:
-			_embedded_body_splats.append_array(_pending_splats.slice(splat_start))
+		_share_player_stains(splat_start, shooter)
 		return
 	if surface is StallRoof:
 		var roof := surface as StallRoof
@@ -10171,10 +10198,12 @@ func _part_projectile_impact(hit: Dictionary, shot: Dictionary, profile: Diction
 		if player != target and player.global_position.distance_squared_to(center) <= blast * blast \
 				and _tomato_blast_reaches(center, player):
 			_record_splat(player, center, Vector3.UP, shooter, false, sauce)
-		elif player == target and player.visor != null:
+		elif player == target and player.visor != null and _stains_players_here(shooter):
+			var lens_from := _pending_splats.size()
 			for lens_offset: Vector2 in [Vector2(-0.30, -0.24), Vector2(0.30, -0.24),
 					Vector2(-0.30, 0.24), Vector2(0.30, 0.24)]:
 				_record_visor_splat(player, player.visor.to_global(Vector3(lens_offset.x, lens_offset.y, -0.75)), sauce)
+			_share_player_stains(lens_from, shooter)
 	for index in 9:
 		var angle := TAU * float(index) / 9.0
 		var foot := Vector3(center.x, 0.14, center.z) \
@@ -10334,13 +10363,16 @@ func _burst_ketchup(enemy: MayoEnemy, shooter: Shooter) -> void:
 	# a body the party was standing next to, that then took their health would be a
 	# punishment for using the sauce as intended. It blinds them instead, which
 	# costs them the seconds they were about to spend aiming.
-	for other_shooter in _shooters.values():
-		var player: MayoPlayer = other_shooter.player
-		if not is_instance_valid(player):
-			continue
-		if player.global_position.distance_to(centre) > ketchup_burst_radius:
-			continue
-		_coat_player_splash(player, centre)
+	var stains_from := _pending_splats.size()
+	if _stains_players_here(shooter):
+		for other_shooter in _shooters.values():
+			var player: MayoPlayer = other_shooter.player
+			if not is_instance_valid(player):
+				continue
+			if player.global_position.distance_to(centre) > ketchup_burst_radius:
+				continue
+			_coat_player_splash(player, centre)
+	_share_player_stains(stains_from, shooter)
 
 	_ketchup_ground(centre)
 	_ketchup_fragments(centre, shooter)
@@ -14921,13 +14953,16 @@ func _advance_thrown_tomatoes(delta: float) -> void:
 		if _shooters.has(entry.owner):
 			query.exclude = [_shooters[entry.owner].player.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
-		if not hit.is_empty() and hit.collider is MayoPlayer:
+		var thrower: Shooter = _shooters.get(entry.owner)
+		if not hit.is_empty() and hit.collider is MayoPlayer and _stains_players_here(thrower):
+			var stains_from := _pending_splats.size()
 			var victim := hit.collider as MayoPlayer
 			_record_body_splat(victim, hit.position, hit.normal, ContaminationGrid.KIND_KETCHUP)
 			if victim.visor != null:
 				for i in 12:
 					_record_visor_splat(victim, victim.visor.to_global(Vector3(
 						_healing_rng.randf_range(-0.5,0.5), _healing_rng.randf_range(-0.4,0.4), -1)), ContaminationGrid.KIND_KETCHUP)
+			_share_player_stains(stains_from, thrower)
 		if hit.is_empty():
 			entry.node.global_position = end
 			continue
@@ -14978,7 +15013,10 @@ func _explode_thrown_tomato(at: Vector3, owner: Shooter) -> void:
 	_spit_puddle(at, radius)
 	_splash_enemies(at, radius, thrown_tomato_damage, owner, null, true)
 	# Friend or foe: whoever is standing in it, the thrower's own party included.
-	_blast_players(at, radius, thrown_tomato_player_damage, 0.0, ContaminationGrid.KIND_KETCHUP)
+	var stains_from := _pending_splats.size()
+	_blast_players(at, radius, thrown_tomato_player_damage, 0.0,
+		ContaminationGrid.KIND_KETCHUP if _stains_players_here(owner) else -1)
+	_share_player_stains(stains_from, owner)
 
 
 ## 박격포의 착탄: 던진 토마토처럼 터진다 -- 같은 번쩍임과 흔들림, 아군도 가리지 않는다.
@@ -14992,8 +15030,10 @@ func _explode_lob_cap(at: Vector3, owner: Shooter, sauce: int, charge := 1.0) ->
 	if is_instance_valid(_net) and _net.is_online() and _net.is_server():
 		_net.broadcast_tomato_blast(at, radius, sauce)
 	_splash_enemies(at, radius, damage, owner, null, true, sauce)
+	var stains_from := _pending_splats.size()
 	_blast_players(at, radius, thrown_tomato_player_damage * damage / maxf(thrown_tomato_damage, 0.001),
-		0.0, sauce)
+		0.0, sauce if _stains_players_here(owner) else -1)
+	_share_player_stains(stains_from, owner)
 	for index in 12:
 		var angle := TAU * float(index) / 12.0
 		var foot := Vector3(at.x, 0.14, at.z) + Vector3(cos(angle), 0.0, sin(angle)) \

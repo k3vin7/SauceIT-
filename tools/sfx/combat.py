@@ -125,27 +125,62 @@ def big_growl(seed, length, low=40.0, high=62.0, rasp=0.6, wet=0.5):
 
 
 # ------------------------------------------------------------------ bottle parts
-def shot(seed, power=1.0):
-    """A pressurised sauce pellet leaving the nozzle: valve tick, the pop of
-    released pressure, the slug of sauce whipping out."""
+def squirt_shot(seed, power=1.0):
+    """케첩 밸브가 한 덩이를 쏘는 소리(점사·저격, 2026-12-14). 총소리가 아니다: 터지는 소리도, 방을 울리는
+    꼬리도 없다. 밸브가 젖혀지는 고무 소리, 소스보다 먼저 빠져나가는 공기("퓻"), 걸쭉한 덩어리가 공기
+    주머니와 섞여 노즐 입술을 떨며 밀려 나오는 "뿌지직", 노즐을 빠져나가는 줄기의 젖은 "쉭", 닫히는
+    밸브에 걸린 마지막 "뽁뽁". `power`가 크면(저격) 덩어리가 길고 굵고, 멀리 채찍처럼 날아간다.
+    거품 난수는 따로 쓴다(`sfx.own_bubbles`): 이 소리는 SOUNDS의 맨 앞이라, 공용 난수를 쓰면 그 뒤에
+    만드는 소리가 모두 조금씩 달라진다. 전의 총소리는 거품을 쓰지 않았다."""
+    with sfx.own_bubbles(seed):
+        return _squirt(seed, power)
+
+
+def _squirt(seed, power):
     rng = rng_of(seed)
-    n = n_of(0.2 + 0.15 * power)
+    p = power
+    body = 0.05 + 0.11 * (p - 1.0) / 0.8          # 밀려 나오는 동안: 점사 50 ms, 저격 160 ms
+    n = n_of(body + 0.11 + 0.04 * p)
     out = np.zeros(n)
-    place(out, sfx.modal(3100 * sfx.BEAM_RATIOS[:3], [0.006, 0.004, 0.003], [1, 0.5, 0.3], 0.03, rng), 0.0, 0.25)
-    place(out, sfx.click(0.6 + 0.6 * power, rng, 250, 10000), 0.002, 1.0)
-    place(out, sfx.thud(500 + 200 * power, 0.012 + 0.008 * power, 0.12, rng, tone=0.2, f_tone=170), 0.002,
-          0.6 + 0.3 * power)
-    m = n_of(0.15 + 0.1 * power)
+    # 밸브: 딱딱한 쇠가 아니라 고무 판이 젖혀지는 작은 "틱"
+    place(out, sfx.click(0.7, rng, 600, 4000), 0.0, 0.16)
+    # 덩어리 앞에 갇혀 있던 공기가 먼저 튀어 나간다: "퓻"
+    m = n_of(0.06)
     tt = t_of(m)
-    blast = sfx.svf(sfx.colored(m, rng, -1.5), 900 + 2600 * np.exp(-tt / (0.012 + 0.01 * power)), 1.6, "bp")
-    place(out, blast * sfx.env_ad(m, 0.0008, 0.02 + 0.03 * power), 0.002, 0.9)
-    squelch = sfx.svf(sfx.colored(m, rng, -3.5), 750 - 300 * (1 - np.exp(-tt / 0.02)), 4, "bp")
-    place(out, squelch * sfx.env_ad(m, 0.002, 0.025), 0.004, 0.5)
-    if power > 1.2:  # the slug tearing away down range
-        place(out, whoosh(rng, 0.18, 4200, 1600, q=2.0, peak_at=0.1), 0.01, 0.35)
-    out = sfx.room(out, size=0.4, decay=0.3, mix=0.12, seed=31)[:n]
+    puff = sfx.svf(sfx.colored(m, rng, -1.5), 1300 + 1900 * np.exp(-tt / 0.008), 1.5, "bp")
+    place(out, puff * sfx.env_ad(m, 0.0015, 0.008 + 0.007 * p), 0.0015, 0.5 + 0.25 * p)
+    # 걸쭉한 소스가 공기 주머니와 함께 노즐 입술을 떨며 나온다. 고른 떨림은 부저나 방귀처럼 울리므로,
+    # 떨림 하나하나를 잡음 덩이로 만들고 간격을 크게 흔든다: 덜컥거리는 젖은 "뿌지직"
+    m = n_of(body + 0.07)
+    tt = t_of(m)
+    f0 = rng.uniform(70, 95) / p ** 0.4 * (1 + 0.5 * np.exp(-tt / 0.025))
+    pulses = np.maximum(sfx.pulse_train(m, f0, rng, jitter=0.38, shimmer=0.8, width=0.6), 0.0)
+    pulses = sfx.lp(pulses, 260, 2)
+    grit = sfx.bp(sfx.colored(m, rng, -1.5), 250, 5000)
+    exc = grit / (np.std(grit) + 1e-9) * (0.15 + pulses / (np.max(pulses) + 1e-9))
+    lip = (sfx.svf(exc, 480 / p ** 0.25, 1.8, "bp")
+           + 0.7 * sfx.svf(exc, 1250 / p ** 0.1, 2.2, "bp")
+           + 0.35 * sfx.svf(exc, 2700, 2.0, "bp"))
+    env = np.minimum(1.0, tt / 0.004) * np.where(tt < body, 1.0, np.exp(-(tt - body) / (0.014 + 0.012 * p)))
+    env = env * sfx.smooth_random(m, rng, 45, 0.45, 1.0)   # 흐름이 덜컥거린다
+    place(out, lip / (np.std(lip) + 1e-9) * env, 0.004, 0.5)
+    # 노즐을 빠져나가는 소스 줄기: 가늘어지며 내려가는 젖은 "쉭"
+    jet = sfx.svf(sfx.colored(m, rng, -2.0), (1900 + 900 * (p - 1)) * np.exp(-tt / 0.3), 1.8, "bp")
+    place(out, jet * env, 0.004, 0.24 + 0.22 * (p - 1))
+    # 공기 주머니가 입술에서 터지는 "뽁"들: 소스가 젖은 소리를 내는 건 대부분 이것이다
+    for at in np.sort(rng.uniform(0.003, body + 0.012, int(4 + 4 * p))):
+        place(out, sfx.bubble(np.exp(rng.uniform(np.log(300), np.log(1400))), rng.uniform(0.25, 0.55),
+                              xi=0.45, damp_scale=1.5, rough=0.6), at + 0.004)
+        place(out, sfx.click(0.4, rng, 1200, 7000), at + 0.004, rng.uniform(0.03, 0.08))
+    # 밸브가 닫히며 걸린 마지막 공기, 그리고 노즐로 되빨려 드는 작은 "꿀럭"
+    place(out, sauce.sputter_pops(rng, int(rng.integers(2, 4)), (9, 18), 170, 460, 0.2), body + 0.014, 0.4)
+    place(out, sfx.bubble(rng.uniform(360, 500), 0.2, xi=0.3, damp_scale=1.7, rough=0.5, pinch=0.3),
+          body + 0.055 + 0.03 * p)
+    if p > 1.3:
+        # 저격: 긴 덩어리가 노즐을 떠나 채찍처럼 날아간다 "휙"
+        place(out, whoosh(rng, 0.10, 3800, 1400, q=2.2, peak_at=0.15), 0.008, 0.22)
     out = sfx.hp(out, 70, 2)
-    return sfx.fade(out, 0.0002, 0.04)
+    return sfx.fade(out, 0.0003, 0.03)
 
 
 def cannon(seed=51):
@@ -847,8 +882,8 @@ def trapped_cry(seed=79):
 
 
 SOUNDS = {
-    "sauce/shot_burst": (lambda: shot(81, 1.0), -15.0),
-    "sauce/shot_sniper": (lambda: shot(82, 1.8), -14.0),
+    "sauce/shot_burst": (lambda: squirt_shot(81, 1.0), -15.0),
+    "sauce/shot_sniper": (lambda: squirt_shot(82, 1.8), -14.0),
     "sauce/cannon": (cannon, -13.5),
     "sauce/mortar": (mortar, -14.5),
     "combat/overripe_fuse": (overripe_fuse, -15.0),

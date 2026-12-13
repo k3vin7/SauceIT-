@@ -6,6 +6,8 @@ Everything is mono float64 at SR. Physical models used:
 - impacts: modal synthesis (decaying sinusoids) plus a filtered contact pulse
 - turbulence: shaped noise with slow random amplitude/filter motion
 """
+from contextlib import contextmanager
+
 import numpy as np
 from scipy import signal
 import soundfile as sf
@@ -179,7 +181,23 @@ def place_wrap(out, clip, at_sec, gain=1.0):
 
 
 # ---------------------------------------------------------------- sources
-_bubble_rng = np.random.default_rng(1234)
+# 거품의 떨림과 터짐 잡음은 한 스크립트 안의 모든 소리가 이 난수 하나를 이어서 쓴다. 그래서 거품을 쓰는
+# 소리 하나를 고치면 그 뒤에 만드는 소리의 거품까지 조금씩 달라진다. 고친 소리는 `own_bubbles` 안에서 만든다.
+BUBBLE_SEED = 1234
+_bubble_rng = np.random.default_rng(BUBBLE_SEED)
+
+
+@contextmanager
+def own_bubbles(seed=BUBBLE_SEED):
+    """이 안에서 만드는 거품은 `seed`로 새로 시작한 난수를 쓰고, 공용 난수는 건드리지 않는다(2026-12-14).
+    한 소리를 고쳐도 다른 소리가 바뀌지 않게 한다: 그대로인 소리는 다시 만들어도 같은 파일이 나온다."""
+    global _bubble_rng
+    shared = _bubble_rng
+    _bubble_rng = np.random.default_rng(seed)
+    try:
+        yield
+    finally:
+        _bubble_rng = shared
 
 
 def bubble(f0, amp=1.0, xi=0.1, dur=None, damp_scale=1.0, pinch=0.25, rough=0.0):
