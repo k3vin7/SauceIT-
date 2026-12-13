@@ -5250,8 +5250,10 @@ func _update_bottle_gauge(shooter: Shooter) -> void:
 	var tint: Color = SAUCE_TINTS[shooter.sauce_kind]
 	if shooter.bottle_material != null:
 		shooter.bottle_material.albedo_color = tint.darkened(0.21)
+## `lazy`: a face's grid and quad are made only when sauce first lands on it
+## (`ContaminableObject.lazy_paint`), for the many small paint boxes nobody may hit.
 func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3, color: Color,
-		visible_surface := true, paint_only := false, corner_cut := 0.0) -> void:
+		visible_surface := true, paint_only := false, corner_cut := 0.0, lazy := false) -> void:
 	var wall := WallScript.new()
 	wall.name = wall_name
 	wall.position = wall_position
@@ -5259,6 +5261,7 @@ func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3,
 	wall.body_color = color
 	wall.visible_surface = visible_surface
 	wall.paint_only = paint_only
+	wall.lazy_paint = lazy
 	wall.collision_corner_cut = corner_cut
 	wall.cell_size = grid_cell_size
 	wall.brush_radius = contamination_brush_radius
@@ -5971,7 +5974,7 @@ func _build_tomatina() -> void:
 	for box in TomatinaMap.boundary_boxes():
 		# 연습장의 벽은 사무실의 벽과 물건들이다: 그 위에 자국만 얹는다.
 		_create_wall("TomatinaWall%02d" % _walls.size(), box["position"], box["size"],
-			Color("c9ad90"), true, has_art or practice_range)
+			Color("c9ad90"), true, has_art or practice_range, 0.0, bool(box.get("lazy", false)))
 		if box.has("basis"):
 			_walls[-1].basis = box["basis"]
 		# 움직이는 물건: 품은 쪽이 이 이름의 노드를 따라가게 한다(`embedded_followers`).
@@ -12448,10 +12451,25 @@ func _hose_path(shooter: Shooter, max_flight_time := HOSE_MAX_FLIGHT_TIME) -> Di
 
 
 ## In Tomatina the jet passes through regular enemies and stops at the Press
-## King's animated surfaces, walls, and corpses. In the office bodies stop it.
+## King's animated surfaces, walls, and corpses. In the office bodies stop it,
+## and like the sauce it goes on through a box that only keeps bodies out
+## (`sauce_pass_through`: a placed decor piece's `OfficeDecor` solid) to the
+## paint on the parts inside it.
 func _hose_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryParameters3D) -> Dictionary:
 	if practice_range:
-		return space.intersect_ray(query)
+		var hit := space.intersect_ray(query)
+		if hit.is_empty() or not is_instance_valid(hit.collider) \
+				or not (hit.collider as Object).has_meta(&"sauce_pass_through"):
+			return hit
+		var original := query.exclude
+		var skipped := original.duplicate()
+		while not hit.is_empty() and is_instance_valid(hit.collider) \
+				and (hit.collider as Object).has_meta(&"sauce_pass_through"):
+			skipped.append(hit.rid)
+			query.exclude = skipped
+			hit = space.intersect_ray(query)
+		query.exclude = original
+		return hit
 	var hit := _static_body_on_ray(space, query, true)
 	if not hit.is_empty() and hit.collider.has_meta(&"press_king_sauce_surface"):
 		hit.collider = hit.collider.get_parent()

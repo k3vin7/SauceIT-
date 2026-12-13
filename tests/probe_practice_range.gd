@@ -516,7 +516,9 @@ func _party() -> void:
 	guest_world._floor.grid.clear()
 	for wall in guest_world._walls:
 		for face in wall.face_count():
-			wall.grids[face].clear()
+			# 꾸미기의 소스 면은 묻기 전에는 격자가 없다(`lazy_paint`).
+			if wall.grids[face] != null:
+				wall.grids[face].clear()
 	_check(guest_world._floor.grid.painted_count == 0 and _wall_paint(guest_world) == 0, "the guest's marks were not cleared")
 	guest.session._range_snapshot_sent.clear()
 	host.session._range_snapshot_sent.clear()
