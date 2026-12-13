@@ -1515,6 +1515,8 @@ var _hose_washed_floor_cells: Dictionary[Vector2i, int] = {}
 const CheeseThread := preload("res://scripts/tomatina_cheese_thread.gd")
 const CHEESE_THROW_RANGE := 11.0
 const CHEESE_ANCHOR_REACH := 10.0
+var _idle_exits: Dictionary[PackedScene, Node3D] = {}
+var _ketchup_mesh: SphereMesh
 var _cheese_threads: Dictionary = {}
 var _cheese_snag_sources: Dictionary[int, int] = {}
 var _warning_sound: AudioStreamWAV
@@ -4987,6 +4989,7 @@ func _build_player_body(shooter: Shooter) -> void:
 	var contamination := BodyContaminationScript.new() as BodyContamination
 	contamination.name = "BodyContamination"
 	contamination.cell_size = body_cell_size
+	contamination.office_avatar = embedded and practice_range
 	contamination.brush_radius = contamination_brush_radius
 	shooter.player.add_child(contamination)
 	shooter.player.contamination = contamination
@@ -7807,16 +7810,30 @@ func _show_tomato_exit(enemy: MayoEnemy) -> void:
 		return
 	if is_instance_valid(_camera) and _camera.global_position.distance_squared_to(enemy.global_position) > 36.0 ** 2:
 		return
-	var rig := MayoEnemy.TomatinaEnemyRig.new()
+	var model := source.source_model
 	var soles := enemy.stand_height()
-	rig.build(source.source_model, enemy.radius, soles)
-	MayoEnemy.EnemyInk.apply(rig, true)
-	var pivot := Node3D.new()
-	pivot.name = "TomatoExit"
-	add_child(pivot)
+	var dimensions := Vector2(enemy.radius, soles)
+	var pivot: Node3D = _idle_exits.get(model)
+	var rig: MayoEnemy.TomatinaEnemyRig
+	if is_instance_valid(pivot):
+		_idle_exits.erase(model)
+		if pivot.get_meta(&"dimensions") != dimensions:
+			pivot.queue_free()
+			pivot = null
+	if not is_instance_valid(pivot):
+		rig = MayoEnemy.TomatinaEnemyRig.new()
+		rig.build(model, enemy.radius, soles)
+		MayoEnemy.EnemyInk.apply(rig, true)
+		pivot = Node3D.new()
+		pivot.name = "TomatoExit"
+		pivot.set_meta(&"dimensions", dimensions)
+		add_child(pivot)
+		pivot.add_child(rig)
+		rig.set_shadow(false)
+	else:
+		rig = pivot.get_child(0) as MayoEnemy.TomatinaEnemyRig
+		pivot.process_mode = Node.PROCESS_MODE_INHERIT
 	pivot.global_transform = Transform3D(Basis(Vector3.UP, enemy.facing_yaw), enemy.global_position)
-	pivot.add_child(rig)
-	rig.set_shadow(false)
 	var seed_id := _enemies.find(enemy)
 	var heavy := enemy.kind == MayoEnemy.EnemyKind.TOMATO_BRUTE
 	var style := 2 if heavy else posmod(seed_id, 2)
@@ -7824,9 +7841,21 @@ func _show_tomato_exit(enemy: MayoEnemy) -> void:
 	var size := enemy.radius
 	var sample_exit := func(t: float): rig.finish_motion(style, side, size, soles, t)
 	sample_exit.call(0.0)
+	pivot.show()
+	pivot.reset_physics_interpolation()
 	var motion := pivot.create_tween()
 	motion.tween_method(sample_exit, 0.0, 1.0, 0.61 if heavy else enemy.fall_duration)
-	motion.tween_callback(pivot.queue_free)
+	motion.tween_callback(_retire_tomato_exit.bind(model, pivot))
+
+
+func _retire_tomato_exit(model: PackedScene, pivot: Node3D) -> void:
+	# Keep at most one idle skeleton per model, even after a chain burst.
+	pivot.hide()
+	if _idle_exits.has(model):
+		pivot.queue_free()
+		return
+	pivot.process_mode = Node.PROCESS_MODE_DISABLED
+	_idle_exits[model] = pivot
 
 
 func _tomato_down(enemy: MayoEnemy) -> void:
@@ -8342,14 +8371,16 @@ func _advance_horde_spawn(delta: float) -> void:
 func _spawn_plaza_grunts(count: int, side: int, try_other_sides := true, hose := false) -> int:
 	if count <= 0:
 		return 0
-	var active := 0
+	var available := active_grunt_limit()
 	for enemy in _enemies:
 		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT and enemy.is_alive() \
 				and not enemy.get_meta(&"tomatina_suspended", false) \
 				and (enemy.has_meta(&"plaza_reinforcement") or TomatinaMap.in_rect(_plaza_rect, enemy.global_position)):
-			active += 1
+			available -= 1
+			if available <= 0:
+				return 0
 	var spawned := 0
-	for index in mini(count, maxi(0, active_grunt_limit() - active)):
+	for index in mini(count, maxi(0, available)):
 		if not _spawn_plaza_reinforcement(MayoTutorial.KIND_TOMATO_GRUNT, side, try_other_sides, hose):
 			break
 		spawned += 1
@@ -8364,19 +8395,27 @@ func _spawn_plaza_reinforcement(kind: int, side: int, try_other_sides := true, h
 			watching.append(shooter.player)
 	if watching.is_empty():
 		return false
+	var blockers := _horde_blockers()
 	var visible_edge := Vector3.INF
 	for offset in (side_count if try_other_sides else 1):
 		var edges: Array = TomatinaMap.HORDE_EDGES[(side + offset) % side_count]
 		for attempt in edges.size():
 			var at := TomatinaMap.at_cell(edges[_horde_spawned_count % edges.size()])
 			_horde_spawned_count += 1
-			if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at):
+			if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at, blockers):
 				continue
-			if not watching.any(func(player): return _nav.line_is_walkable(at, player.global_position) or not _nav.route(at, player.global_position).is_empty()):
+			var visible_to_party := is_instance_valid(_spawner) and _spawner.in_front_of_any(at, watching)
+			if visible_to_party and visible_edge != Vector3.INF and at != _announced_edge:
 				continue
-			if is_instance_valid(_spawner) and _spawner.in_front_of_any(at, watching):
-				if visible_edge == Vector3.INF or at == _announced_edge:
-					visible_edge = at
+			var reachable := false
+			for player: MayoPlayer in watching:
+				if _nav.line_is_walkable(at, player.global_position) or _nav.has_route(at, player.global_position):
+					reachable = true
+					break
+			if not reachable:
+				continue
+			if visible_to_party:
+				visible_edge = at
 				continue
 			return _place_reinforcement(kind, at, offset > 0, hose)
 	if visible_edge == Vector3.INF:
@@ -8416,14 +8455,23 @@ func _can_spawn_plaza_reinforcement() -> bool:
 	return not _blast_grid_in_tick or _plaza_reinforcement_frame != Engine.get_process_frames()
 
 
-func _horde_spawn_clear(at: Vector3) -> bool:
-	for shooter: Shooter in _shooters.values():
-		if shooter.player.global_position.distance_squared_to(at) < 49.0:
-			return false
+# One snapshot per selection. A successful placement ends that selection.
+func _horde_blockers() -> PackedVector3Array:
+	var positions := PackedVector3Array()
 	for enemy in _enemies:
 		if enemy.kind != MayoEnemy.EnemyKind.TOMATO_BALL and enemy.is_alive() \
-				and not enemy.get_meta(&"tomatina_suspended", false) \
-				and enemy.global_position.distance_squared_to(at) < 5.0:
+				and not enemy.get_meta(&"tomatina_suspended", false):
+			positions.append(enemy.global_position)
+	return positions
+
+
+func _horde_spawn_clear(at: Vector3, blockers: PackedVector3Array) -> bool:
+	for peer in _shooters:
+		var shooter: Shooter = _shooters[peer]
+		if shooter.player.global_position.distance_squared_to(at) < 49.0:
+			return false
+	for position_at in blockers:
+		if position_at.distance_squared_to(at) < 5.0:
 			return false
 	return true
 
@@ -8450,7 +8498,7 @@ func _audit_plaza(delta: float, guards: Array[MayoEnemy]) -> void:
 			if shooter.player.state == MayoPlayer.State.DEAD:
 				continue
 			living = true
-			if _nav.is_walkable(StreetMap.cell_at(guard.global_position)) and not _nav.route(guard.global_position, shooter.player.global_position).is_empty():
+			if _nav.is_walkable(StreetMap.cell_at(guard.global_position)) and _nav.has_route(guard.global_position, shooter.player.global_position):
 				reachable = true
 				break
 		if not living or reachable:
@@ -8508,8 +8556,9 @@ func _advance_press_king_spawn(delta: float) -> void:
 		for edge: Array in TomatinaMap.HORDE_EDGES:
 			for cell: Vector2 in edge:
 				candidates.append(TomatinaMap.at_cell(cell))
+	var blockers := _horde_blockers()
 	for at: Vector3 in candidates:
-		if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at):
+		if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at, blockers):
 			continue
 		_press_king_rise_at = at
 		_press_king_rise_left = PRESS_KING_RISE_WARNING
@@ -8796,6 +8845,11 @@ func _update_stage_objective(alive := -1) -> void:
 				if _party_at_fire_truck():
 					objective = "[%s] " % preload("res://scripts/game_options.gd").key_label("interact", "E") + objective
 		var refuge := _tomatina_refuge_status()
+		if _refuge_status_label.text != refuge:
+			_refuge_status_label.text = refuge
+		_refuge_status_label.visible = not refuge.is_empty()
+		if _stage_objective.text == objective:
+			return
 		var phase := objective.get_slice("\n", 0).get_slice(" ", 0)
 		if phase != _objective_phase:
 			_objective_phase = phase
@@ -8805,8 +8859,6 @@ func _update_stage_objective(alive := -1) -> void:
 			_objective_pulse = _stage_objective.create_tween()
 			_objective_pulse.tween_property(_stage_objective, "modulate", Color.WHITE, 0.75)
 		_stage_objective.text = objective
-		_refuge_status_label.text = refuge
-		_refuge_status_label.visible = not refuge.is_empty()
 		return
 	if alive < 0:
 		alive = 0
@@ -9286,6 +9338,11 @@ func _crowd_cell(at: Vector3) -> Vector2i:
 ## Only build the blast index if an explosion needs it. During the tick, moved
 ## bodies update their cells before burst requests are resolved.
 func _blast_candidates(centre: Vector3, radius: float) -> Array[MayoEnemy]:
+	var extent := Vector3(radius, 0.0, radius)
+	return _blast_candidates_in_box(centre - extent, centre + extent)
+
+
+func _blast_candidates_in_box(lower: Vector3, upper: Vector3) -> Array[MayoEnemy]:
 	if not _blast_grid_in_tick:
 		return _enemies
 	if not _blast_grid_built:
@@ -9296,9 +9353,8 @@ func _blast_candidates(centre: Vector3, radius: float) -> Array[MayoEnemy]:
 			if is_instance_valid(enemy) and not enemy.vanished:
 				_update_blast_cell(index, enemy.global_position)
 		_blast_grid_built = true
-	var extent := Vector3(radius, 0.0, radius)
-	var low := _crowd_cell(centre - extent)
-	var high := _crowd_cell(centre + extent)
+	var low := _crowd_cell(lower)
+	var high := _crowd_cell(upper)
 	var indexes: Array[int] = []
 	for z in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
@@ -10664,14 +10720,15 @@ func show_ketchup_layer(index: int, point: Vector3, level: int) -> void:
 	if not is_instance_valid(dollop):
 		dollop = MeshInstance3D.new()
 		dollop.name = "KetchupDollop"
-		var mesh := SphereMesh.new()
-		mesh.radial_segments = 12
-		mesh.rings = 6
-		dollop.mesh = mesh
-		var material := StandardMaterial3D.new()
-		material.albedo_color = Color("e62d13")
-		material.roughness = 0.18
-		dollop.material_override = material
+		if _ketchup_mesh == null:
+			_ketchup_mesh = SphereMesh.new()
+			_ketchup_mesh.radial_segments = 12
+			_ketchup_mesh.rings = 6
+			var material := StandardMaterial3D.new()
+			material.albedo_color = Color("e62d13")
+			material.roughness = 0.18
+			_ketchup_mesh.material = material
+		dollop.mesh = _ketchup_mesh
 		dollop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		enemy.add_child(dollop)
 	if dollop.has_meta("pulse"):
@@ -13207,13 +13264,19 @@ func _hose_hits_floor(hit: Dictionary) -> bool:
 	return (hit.normal as Vector3).y > 0.6 and hit.position.y <= TomatinaMap.ground_height(hit.position) + 0.22
 
 
-func _wash_hose_debris(path: Dictionary) -> void:
-	var points: PackedVector3Array = path.points
-	if _debris.is_empty() or points.size() < 2:
-		return
+func _jet_bounds(points: PackedVector3Array) -> AABB:
 	var bounds := AABB(points[0], Vector3.ZERO)
 	for at in points:
 		bounds = bounds.expand(at)
+	return bounds
+
+
+func _wash_hose_debris(path: Dictionary, bounds := AABB()) -> void:
+	var points: PackedVector3Array = path.points
+	if _debris.is_empty() or points.size() < 2:
+		return
+	if bounds == AABB():
+		bounds = _jet_bounds(points)
 	var floor_hit := _hose_hits_floor(path.hit)
 	var impact: Vector3 = path.hit.position if floor_hit else Vector3.INF
 	bounds = bounds.grow(HOSE_DEBRIS_SPLASH_RADIUS if floor_hit else HOSE_JET_RADIUS)
@@ -13302,20 +13365,26 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 	if not _cheese_threads.is_empty():
 		_cut_cheese_in_jet(points)
 	var from := points[0]
-	var span := points[-1] - from
-	var flat_reach := Vector2(span.x, span.z).length()
-	var midpoint := from + span * 0.5
-	var extent := flat_reach * 0.5 + HOSE_SPRAY_RADIUS + _largest_enemy_radius
-	# A single hose can reject distant bodies without building a new index.
+	# Drag and gravity preserve the horizontal direction. Bound the swept
+	# arc first, then reject bodies outside the diagonal strip as well.
+	var bounds := _jet_bounds(points)
+	var side := (points[-1] - from).cross(Vector3.UP).normalized()
 	var candidates := _enemies
 	if _blast_grid_built or _hose_users.size() + _released_hose_streams.size() > 1:
-		candidates = _blast_candidates(midpoint, extent)
+		var search := bounds.grow(HOSE_SPRAY_RADIUS + _largest_enemy_radius + 0.01)
+		candidates = _blast_candidates_in_box(search.position, search.end)
 	for enemy in candidates:
 		if not is_instance_valid(enemy) or not enemy.is_alive() or enemy is PressKing \
 				or enemy.get_meta(&"tomatina_suspended", false):
 			continue
 		var at := enemy.global_position
-		if absf(at.x - midpoint.x) > extent or absf(at.z - midpoint.z) > extent:
+		var reach := HOSE_SPRAY_RADIUS + enemy.radius + 0.01
+		if at.x < bounds.position.x - reach or at.x > bounds.end.x + reach \
+				or at.z < bounds.position.z - reach or at.z > bounds.end.z + reach \
+				or absf((at - from).dot(side)) > reach:
+			continue
+		var vertical := maxf(enemy.height * 0.5, enemy.radius) + HOSE_SPRAY_RADIUS + 0.01
+		if at.y < bounds.position.y - vertical or at.y > bounds.end.y + vertical:
 			continue
 		var contact := _hose_contact(points, at, enemy.radius, enemy.height)
 		if contact == HoseContact.NONE:
@@ -13345,15 +13414,20 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 			continue
 		_broadcast_enemy_shake(enemy, kill_shake_degrees, kill_shake_seconds, 2)
 		_finish_tomato_kill(enemy, shooter)
-	_wash_hose_debris(path)
+	_wash_hose_debris(path, bounds)
 
 
 func _cut_cheese_in_jet(points: PackedVector3Array) -> void:
+	if _cheese_threads.is_empty():
+		return
 	for index: int in _cheese_threads.keys():
 		var thread: CheeseThread = _cheese_threads[index]
 		if not thread.armed():
 			continue
+		var bounds := thread.bounds.grow(HOSE_JET_RADIUS + CheeseThread.CUT_RADIUS + 0.001)
 		for i in range(1, points.size()):
+			if not bounds.intersects(AABB(points[i-1], Vector3.ZERO).expand(points[i])):
+				continue
 			var nearest := Geometry3D.get_closest_points_between_segments(points[i-1], points[i], thread.from, thread.to)
 			if nearest[0].distance_squared_to(nearest[1]) > (HOSE_JET_RADIUS + CheeseThread.CUT_RADIUS) ** 2:
 				continue
@@ -14700,6 +14774,8 @@ func _remove_cheese_thread(index: int) -> void:
 
 
 func _advance_cheese_threads(delta: float) -> void:
+	if _cheese_threads.is_empty() and _cheese_snag_sources.is_empty():
+		return
 	for peer in _cheese_snag_sources.keys():
 		var caught: Shooter = _shooters.get(peer)
 		if caught == null or caught.player.cheese_snag_left <= 0.0:
@@ -14723,6 +14799,8 @@ func _advance_cheese_threads(delta: float) -> void:
 
 
 func _cut_cheese_by_stream(from: Vector3, to: Vector3) -> void:
+	if _cheese_threads.is_empty():
+		return
 	for index: int in _cheese_threads.keys():
 		var thread: CheeseThread = _cheese_threads[index]
 		if thread.hit_by_stream(from, to):
@@ -14730,6 +14808,8 @@ func _cut_cheese_by_stream(from: Vector3, to: Vector3) -> void:
 
 
 func _cut_cheese_by_blast(at: Vector3, radius: float) -> void:
+	if _cheese_threads.is_empty():
+		return
 	for index: int in _cheese_threads.keys():
 		var thread: CheeseThread = _cheese_threads[index]
 		var nearest := Geometry3D.get_closest_point_to_segment(at, thread.from, thread.to)
@@ -14747,6 +14827,8 @@ func cheese_thread_state() -> PackedFloat32Array:
 
 
 func apply_cheese_thread_state(data: PackedFloat32Array) -> void:
+	if _cheese_threads.is_empty() and data.is_empty():
+		return
 	if data.size() % 8 != 0:
 		return
 	var seen := {}
@@ -14770,53 +14852,66 @@ func apply_cheese_thread_state(data: PackedFloat32Array) -> void:
 
 
 
+func _append_tomatina_pair(data: PackedFloat64Array, tag: float, value: float) -> void:
+	data.append(tag)
+	data.append(value)
+
+
 func tomatina_status() -> PackedFloat64Array:
 	var data := PackedFloat64Array()
 	if map_kind != MapKind.TOMATINA:
 		return data
 	data.append(_finale_elapsed if _horde_spawned else -1.0)
 	if is_instance_valid(_truck_arrival):
-		data.append_array(PackedFloat64Array([TRUCK_ARRIVAL_TAG,-1.0 if not _truck_arrival.played else (100.0 if _truck_arrival.arrived else _truck_arrival.elapsed)]))
+		_append_tomatina_pair(data, TRUCK_ARRIVAL_TAG, -1.0 if not _truck_arrival.played else (100.0 if _truck_arrival.arrived else _truck_arrival.elapsed))
 	var broken_covers := 0
 	for index in _street_breakouts.size():
 		if _street_breakouts[index].opened:
 			broken_covers |= 1 << index
 	if broken_covers != 0:
-		data.append_array(PackedFloat64Array([BREAKOUT_TAG, broken_covers]))
-	data.append_array(PackedFloat64Array([FINALE_CHECKPOINT_TAG, _tomatina_checkpoint, HOSE_PENDING_TAG, _hose_wave_pending, PLAZA_PENDING_TAG, _horde_pending]))
+		_append_tomatina_pair(data, BREAKOUT_TAG, broken_covers)
+	_append_tomatina_pair(data, FINALE_CHECKPOINT_TAG, _tomatina_checkpoint)
+	_append_tomatina_pair(data, HOSE_PENDING_TAG, _hose_wave_pending)
+	_append_tomatina_pair(data, PLAZA_PENDING_TAG, _horde_pending)
 	# The warning RPC plays audio once. A later state packet can restore the
 	# remaining marker without replaying a cue or restarting its countdown.
 	if _approach_left > 0 and _approach_at.is_finite():
-		data.append_array(PackedFloat64Array([PLAZA_ENTRY_X, _approach_at.x, PLAZA_ENTRY_Z, _approach_at.z, PLAZA_ENTRY_LEFT, _approach_left]))
+		_append_tomatina_pair(data, PLAZA_ENTRY_X, _approach_at.x)
+		_append_tomatina_pair(data, PLAZA_ENTRY_Z, _approach_at.z)
+		_append_tomatina_pair(data, PLAZA_ENTRY_LEFT, _approach_left)
 	if _flank_left > 0 and _flank_at.is_finite():
-		data.append_array(PackedFloat64Array([PLAZA_FLANK_X, _flank_at.x, PLAZA_FLANK_Z, _flank_at.z, PLAZA_FLANK_LEFT, _flank_left]))
+		_append_tomatina_pair(data, PLAZA_FLANK_X, _flank_at.x)
+		_append_tomatina_pair(data, PLAZA_FLANK_Z, _flank_at.z)
+		_append_tomatina_pair(data, PLAZA_FLANK_LEFT, _flank_left)
 	if is_instance_valid(_tomatina_sectors):
-		data.append_array(PackedFloat64Array([TOMATINA_SECTOR_TAG,
-			_tomatina_sectors.committed_ticket * 16 + _tomatina_sectors.active_sector]))
+		_append_tomatina_pair(data, TOMATINA_SECTOR_TAG, _tomatina_sectors.committed_ticket * 16 + _tomatina_sectors.active_sector)
 	if not _refuge_doors.is_empty():
 		var open_doors := 0
 		for index in _refuge_doors.size():
 			if _refuge_doors[index].opened:
 				open_doors |= 1 << index
-		data.append_array(PackedFloat64Array([REFUGE_DOOR_TAG, open_doors]))
+		_append_tomatina_pair(data, REFUGE_DOOR_TAG, open_doors)
 	if is_instance_valid(_refuge_survivors):
-		data.append_array(PackedFloat64Array([REFUGE_GIFT_TAG, _refuge_survivors.claimed_rooms]))
+		_append_tomatina_pair(data, REFUGE_GIFT_TAG, _refuge_survivors.claimed_rooms)
 	if is_instance_valid(_rubble_gate) and _rubble_gate.state != TomatinaRubbleGate.State.WAITING:
-		data.append_array(PackedFloat64Array([RUBBLE_GATE_TAG, 10 + _rubble_gate.hits_taken()]))
+		_append_tomatina_pair(data, RUBBLE_GATE_TAG, 10 + _rubble_gate.hits_taken())
 	if is_instance_valid(_lost_items) and _lost_items.status_value() != 0:
-		data.append_array(PackedFloat64Array([LOST_ITEMS_TAG, _lost_items.status_value()]))
+		_append_tomatina_pair(data, LOST_ITEMS_TAG, _lost_items.status_value())
 		for lying in _lost_items.drop_status():
-			data.append_array(PackedFloat64Array([LOST_DROP_TAG, lying]))
+			_append_tomatina_pair(data, LOST_DROP_TAG, lying)
 	if is_instance_valid(_press_king):
-		data.append_array(PackedFloat64Array([PRESS_KING_WASH_TAG, _press_king.wash_progress()]))
+		_append_tomatina_pair(data, PRESS_KING_WASH_TAG, _press_king.wash_progress())
 		if _press_king.wash_progress() > 0.0:
 			var contact := _press_king.wash_origin
-			data.append_array(PackedFloat64Array([WASH_HIT_X, contact.x, WASH_HIT_Y, contact.y, WASH_HIT_Z, contact.z]))
+			_append_tomatina_pair(data, WASH_HIT_X, contact.x)
+			_append_tomatina_pair(data, WASH_HIT_Y, contact.y)
+			_append_tomatina_pair(data, WASH_HIT_Z, contact.z)
 	if _finale_elapsed >= FINALE_DURATION and not is_instance_valid(_press_king):
 		data.append(FINALE_COUNT_TAG)
 		data.append(_finale_remaining)
 		if _last_guard.is_finite():
-			data.append_array(PackedFloat64Array([GUARD_X_TAG, _last_guard.x, GUARD_Z_TAG, _last_guard.z]))
+			_append_tomatina_pair(data, GUARD_X_TAG, _last_guard.x)
+			_append_tomatina_pair(data, GUARD_Z_TAG, _last_guard.z)
 	for peer in _loot_attempts:
 		data.append(SEARCH_TAG)
 		data.append(float((int(peer) << 16) | int(_loot_attempts[peer].body)))

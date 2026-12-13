@@ -18,6 +18,7 @@ render_mode blend_mix, depth_draw_opaque;
 uniform sampler2D mask_texture : filter_linear, repeat_enable, hint_default_black;
 uniform vec4 mayo_color : source_color = vec4(1.0, 0.941, 0.659, 1.0);
 uniform float body_height = 4.1;
+uniform float coating_fill_light = 0.0;
 // Where this mesh sits in the body, in the pose it was imported in.
 uniform mat4 rest_to_body;
 // Half a single splat's worth, normalised. **Not 0.5.** The mask holds a
@@ -102,7 +103,7 @@ void fragment() {
 	if (kind == 2) {
 
 		ALBEDO = ketchup_albedo(about, contour, coverage) * KETCHUP_COATING_GAIN;
-		EMISSION = ALBEDO * KETCHUP_COATING_EMISSION;
+		EMISSION = ALBEDO * (KETCHUP_COATING_EMISSION + coating_fill_light);
 		ROUGHNESS = ketchup_roughness(contour);
 		SPECULAR = KETCHUP_COATING_SPECULAR;
 		ketchup_gloss = contour;
@@ -111,7 +112,7 @@ void fragment() {
 		if (dot(VERTEX, VERTEX) < 2304.0) {
 			ALBEDO = sauce_coating_detail(ALBEDO, kind, grains, grain_footprint);
 		}
-		EMISSION = ALBEDO * 0.28;
+		EMISSION = ALBEDO * (0.28 + coating_fill_light);
 		ROUGHNESS = sauce_coating_roughness(kind, 0.79);
 	}
 	METALLIC = 0.0;

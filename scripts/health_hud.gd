@@ -55,6 +55,7 @@ var world: Node3D
 var frame := Rect2()
 var _plate := UI.box(Color(0.07, 0.11, 0.14, 0.93), UI.EDGE, 10)
 var _slot_idle := UI.box(Color(0.08, 0.12, 0.15, 0.88), UI.EDGE, 7)
+var _slot_outline := UI.box(Color.TRANSPARENT, UI.MINT, 7)
 var _slot_active := UI.box(Color("443632"), UI.ACCENT, 7)
 var _bottle_glass := UI.box(Color(0.85, 0.94, 1.0, 0.5), Color.TRANSPARENT, 5)
 
@@ -261,9 +262,10 @@ func _process(_delta: float) -> void:
 		_pickup_refresh_left = 0.1
 		_refresh_pickups()
 	_advance_coins(_delta)
-	for row in feedback_rows:
-		row.left -= _delta
-	feedback_rows = feedback_rows.filter(func(row): return row.left > 0.0)
+	for i in range(feedback_rows.size() - 1, -1, -1):
+		feedback_rows[i].left -= _delta
+		if feedback_rows[i].left <= 0.0:
+			feedback_rows.remove_at(i)
 
 	# Both bars move every frame -- one with the damage, one with the enemy --
 	# so there is nothing to be gained by trying to redraw only on a change.
@@ -379,7 +381,7 @@ func _draw_slots() -> void:
 		var rect := Rect2(left + slot * (width + gap), frame.end.y - 163.0, width, 48.0)
 		draw_style_box(_slot_active if selected == slot else _slot_idle, rect)
 		if selected == slot:
-			draw_style_box(UI.box(Color.TRANSPARENT, UI.MINT, 7), rect.grow(1.0))
+			draw_style_box(_slot_outline, rect.grow(1.0))
 			draw_line(rect.position + Vector2(10, 44), rect.position + Vector2(width - 10, 44), UI.MINT, 3.0, true)
 		draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 14.0), str(slot + 1),
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UI.ACCENT if selected == slot else UI.MUTED)
@@ -669,10 +671,8 @@ func _draw_enemies() -> void:
 	# every world's enemies over every screen.
 	var camera_pose := camera.global_transform
 	var tomatina: bool = world.map_kind == world.MapKind.TOMATINA
-	var count: int = world.enemy_count()
-	for index in count:
-		var enemy := world.enemy_at(index) as MayoEnemy
-		if enemy == null or not is_instance_valid(enemy) or not enemy.is_alive():
+	for enemy: MayoEnemy in world._enemies:
+		if not is_instance_valid(enemy) or not enemy.is_alive():
 			continue
 		# A bowled ball cannot be hurt, so a bar over it would never move.
 		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_BALL:
@@ -766,13 +766,13 @@ func _draw_prompt() -> void:
 func enemy_bar_rect(enemy: MayoEnemy, camera: Camera3D) -> Rect2:
 	if enemy == null or camera == null or not enemy.is_alive():
 		return Rect2()
-	var head := enemy.global_position + Vector3.UP * (enemy.stand_height() + ENEMY_LIFT)
-	if camera.is_position_behind(head):
-		return Rect2()
 	var player := world.get("_player") as MayoPlayer if is_instance_valid(world) else null
 	if not is_instance_valid(player):
 		return Rect2()
 	if player.global_position.distance_squared_to(enemy.global_position) > ENEMY_DRAW_RANGE * ENEMY_DRAW_RANGE:
+		return Rect2()
+	var head := enemy.global_position + Vector3.UP * (enemy.stand_height() + ENEMY_LIFT)
+	if camera.is_position_behind(head):
 		return Rect2()
 	var at: Vector2 = camera.unproject_position(head)
 	if not frame.has_point(at):

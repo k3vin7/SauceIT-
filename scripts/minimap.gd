@@ -150,15 +150,14 @@ func _refresh_guide(at: Vector3) -> void:
 	_guide_blocked = false
 	if goal.is_finite() and is_instance_valid(world._nav):
 		var nav: StreetNav = world._nav
-		_guide = nav.route(at, goal)
-		if _guide.is_empty():
-			# A closed rubble gate splits this leg. Lead to the accessible side.
-			var a := nav.nearest_walkable(cell)
-			var b := nav.nearest_walkable(StreetMap.cell_at(goal))
-			if nav.is_walkable(a) and nav.is_walkable(b):
-				_guide_blocked = true
-				for step in nav.grid.get_id_path(a, b, true):
-					_guide.append(StreetMap.cell_middle(step))
+		# One search yields either the full path or the reachable side of a gate.
+		var a := nav.nearest_walkable(cell)
+		var b := nav.nearest_walkable(StreetMap.cell_at(goal))
+		if nav.is_walkable(a) and nav.is_walkable(b):
+			var cells := nav.grid.get_id_path(a, b, true)
+			_guide_blocked = cells.is_empty() or cells[-1] != b
+			for step in cells:
+				_guide.append(StreetMap.cell_middle(step))
 
 
 func _draw_guide(box: Rect2, centre: Vector2, unit: float) -> void:

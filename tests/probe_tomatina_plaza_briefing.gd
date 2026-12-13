@@ -109,7 +109,12 @@ func _run() -> void:
 	assert(not grunt.get_node("KetchupDollop").visible)
 	world._camera.global_position = grunt.global_position + Vector3.BACK * 4
 	world._show_tomato_exit(grunt)
-	assert(world.get_node_or_null("TomatoExit") != null)
+	var exit_pivot := world.get_node("TomatoExit") as Node3D
+	assert(exit_pivot.visible)
+	await create_timer(grunt.fall_duration + 0.15).timeout
+	assert(not exit_pivot.visible)
+	world._show_tomato_exit(grunt)
+	assert(exit_pivot.visible and exit_pivot.can_process())
 	var flags = world.get_node_or_null("FestivalBunting")
 	print("CHECK_DECOR ", world.get_meta("festival_verges", 0), " ", flags)
 	assert(int(world.get_meta("festival_verges", 0)) > 0)

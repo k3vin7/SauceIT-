@@ -120,6 +120,24 @@ func _run() -> void:
 	print("stream: %d cells on the teammate, %d sent" % [mate.player.contamination.painted_cell_count(),
 		_count(forwarded, id, world.SPLAT_BODY)])
 
+	# Rotate the same hit around the capsule. A high side or rear hit must
+	# reach the shirt on that side, without splashing the front lens.
+	for side: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.BACK]:
+		_clear_all(mate)
+		var body: BodyContamination = mate.player.contamination
+		var normal: Vector3 = mate.player.global_basis * side
+		var hit: Vector3 = mate.player.to_global(body.axis_offset + side * body.radius)
+		world._record_splat(mate.player, hit, normal, world._local, true,
+			ContaminationGrid.KIND_KETCHUP, -1.0, -normal)
+		await _frames(3)
+		var shirt := body.debug_to_grid(hit, normal)
+		shirt.y = -body.height * 0.14
+		_check(body.grid.is_painted(shirt), "missing shirt splash on %s" % side)
+		_check(not body.grid.is_painted(shirt + Vector2(PI * body.radius, 0)), "stain crossed the body")
+		_check(mate.player.visor.painted_cell_count() == 0, "side or rear hit painted the lens")
+		_check(_count(forwarded, id, world.SPLAT_BODY) == 1, "expected one body stamp per hit")
+		_check(_replay_on_victim(id)[0] == body.cells_md5(), "shirt differs on the victim for %s" % side)
+
 	# 2. 토마토를 팀원의 가슴에 던진다. 폭발 반경(4.5 m) 안이라 던진 사람도 휘말린다.
 	_clear_all(mate)
 	var from: Vector3 = world._local.player.global_position + Vector3(0.3, 0.6, -0.6)

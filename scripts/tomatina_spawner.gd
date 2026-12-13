@@ -232,12 +232,14 @@ func is_jumping(index: int) -> bool:
 	return _jumps.has(index)
 
 
-func alive_count() -> int:
+func alive_count(stop_at := -1) -> int:
 	var alive := 0
 	for index in _spawned:
 		var enemy: MayoEnemy = world._enemies[index]
 		if enemy.is_alive() and not enemy.get_meta(&"tomatina_suspended", false):
 			alive += 1
+			if alive == stop_at:
+				break
 	return alive
 
 
@@ -270,21 +272,28 @@ func interval_for(section: int) -> float:
 ## One physics step, on the authority.
 func advance(delta: float) -> void:
 	_clock += delta
-	_advance_jumps(delta)
-	var players := _street_players()
-	var alive := alive_count()
-	var pause := _street_fighting and alive == 0
-	_street_fighting = alive > 0
-	for shooter in world._shooters.values():
-		if world.is_tomatina_rescuable(shooter.player):
-			pause = true
-	if pause:
+	if not _jumps.is_empty():
+		_advance_jumps(delta)
+	# Only the transition to an empty street matters between spawn decisions.
+	var fighting := alive_count(1) > 0
+	var pause := _street_fighting and not fighting
+	_street_fighting = fighting
+	var rescuing := false
+	for peer in world._shooters:
+		if world.is_tomatina_rescuable(world._shooters[peer].player):
+			rescuing = true
+			break
+	if pause or rescuing:
 		# Cancel only unmaterialised summons in this section.
 		for i in range(_pending.size() - 1, -1, -1):
 			if _summon_is_active(_pending[i]):
 				_pending.remove_at(i)
 		_wait = maxf(_wait, 3.0)
-	_advance_pending(delta, players)
+	var players: Array
+	var had_pending := not _pending.is_empty()
+	if had_pending:
+		players = _street_players()
+		_advance_pending(delta, players)
 	_upkeep -= delta
 	if _upkeep <= 0.0:
 		_upkeep = 0.5
@@ -299,10 +308,11 @@ func advance(delta: float) -> void:
 	if _held:
 		_held = false
 		_wait = maxf(_wait, OPENING_GRACE)
-	for shooter in world._shooters.values():
-		if world.is_tomatina_rescuable(shooter.player):
-			_wait = maxf(_wait, 2.0)
-			return
+	if rescuing:
+		_wait = maxf(_wait, 2.0)
+		return
+	if not had_pending:
+		players = _street_players()
 	var section := front_section(players)
 	if section < 0:
 		return
@@ -312,7 +322,8 @@ func advance(delta: float) -> void:
 	var pending := 0
 	for summon in _pending:
 		pending += int(_summon_is_active(summon))
-	if alive_count() + pending >= cap_for(section):
+	var available := cap_for(section) - pending
+	if available <= 0 or alive_count(available) >= available:
 		_wait = 0.25
 		return
 	var pick := _pick_point(players)
@@ -432,15 +443,20 @@ func _pick_in_band(players: Array, close: bool) -> int:
 ## Whether `at` is in front of one of these players, going by which way each
 ## body is turned and nothing else.
 func in_front_of_any(at: Vector3, players: Array) -> bool:
-	var edge := cos(deg_to_rad(FRONT_HALF_ANGLE))
 	for player: MayoPlayer in players:
-		var toward := Vector2(at.x - player.global_position.x, at.z - player.global_position.z)
-		if toward.length_squared() < 0.0001:
-			continue
-		var yaw := player.global_rotation.y
-		if toward.normalized().dot(Vector2(-sin(yaw), -cos(yaw))) >= edge:
+		if _in_front(at, player):
 			return true
 	return false
+
+
+func _in_front(at: Vector3, player: MayoPlayer) -> bool:
+	const EDGE := cos(deg_to_rad(FRONT_HALF_ANGLE))
+	var offset := at - player.global_position
+	var toward := Vector2(offset.x, offset.z)
+	if toward.length_squared() < 0.0001:
+		return false
+	var yaw := player.global_rotation.y
+	return toward.normalized().dot(Vector2(-sin(yaw), -cos(yaw))) >= EDGE
 
 
 ## A crate or truck a brute has charged through has no tomatoes left to turn.
@@ -482,14 +498,14 @@ func _advance_pending(delta: float, players: Array) -> void:
 			continue
 		var watched := false
 		for player: MayoPlayer in players:
-			if in_front_of_any(origin, [player]) and world._nav.line_is_walkable(player.global_position, origin):
+			if _in_front(origin, player) and world._nav.line_is_walkable(player.global_position, origin):
 				watched = true
 				break
 		if watched:
 			continue
 		var connected := false
 		for player: MayoPlayer in players:
-			if not world._nav.route(landing, player.global_position).is_empty():
+			if world._nav.has_route(landing, player.global_position):
 				connected = true
 				break
 		if not connected:

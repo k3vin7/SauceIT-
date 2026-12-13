@@ -82,6 +82,7 @@ func run() -> void:
 				break
 		print("CHECK_SPAWNS ", section, " ", sources, " ", landed)
 		assert(landed)
+		assert(spawner.alive_count(1) == 1)
 	world.set_gameplay_input_enabled(false)
 	sectors._activate(3)
 	var at := TomatinaMap.at_cell(TomatinaMap.PLAZA_SWEEP_CELL)
@@ -136,6 +137,22 @@ func run() -> void:
 	heavy.begin_breach_charge(Vector3.BACK, 10.0)
 	world._apply_hose_water(world._local, path, Vector3.FORWARD, 0.01)
 	assert(heavy._charge_left == 0 and heavy._attack_lock_left > 0)
+	# The diagonal, multi-stream grid query must still find a body in the core.
+	var diagonal := Vector3(1, 0, -1).normalized()
+	var slant := PackedVector3Array([centre - diagonal * 8, centre, centre + diagonal * 8])
+	world._blast_grid_in_tick = true
+	world._blast_grid_built = false
+	world._blast_candidates(centre, 1.0)
+	var before_jet := heavy.health
+	world._apply_hose_water(world._local, {"points": slant, "hit": {}}, diagonal, 0.01)
+	assert(heavy.health < before_jet)
+	var after_jet := heavy.health
+	heavy.global_position = centre + Vector3(4, 0, 4)
+	world._apply_hose_water(world._local, {"points": slant, "hit": {}}, diagonal, 0.01)
+	assert(heavy.health == after_jet)
+	world._blast_grid_in_tick = false
+	world._blast_grid_built = false
+	heavy.global_position = centre
 	print("CHECK_WATER_SAVE_OK")
 	var index: int = world.tutorial_spawn_enemy(MayoTutorial.KIND_PRESS_KING, at)
 	var boss = world._enemies[index]
@@ -174,6 +191,14 @@ func run() -> void:
 	print("CHECK_DEATH ", world.is_cinematic_active(), " ", mate.player.health, " ", world.item_slots(222))
 	world._damage_player(mate.player, 10000)
 	assert(world.is_tomatina_rescuable(mate.player))
+	spawner._pending.append({"sector": 3, "origin": at, "landing": at, "left": 1.0})
+	spawner._wait = 0.0
+	spawner.advance(0.01)
+	assert(spawner._pending.is_empty() and spawner._wait >= 3.0)
+	world._hose_users[0] = player.peer_id
+	world.play_support._context_results.clear()
+	assert(world.play_support.context_target(world._local).kind == "rescue")
+	world._hose_users.erase(0)
 	world._horde_pending = 3
 	world._hose_wave_pending = 5
 	world._advance_hose_wave(1.3)
@@ -190,6 +215,10 @@ func run() -> void:
 	world._rescue_attempts[player.peer_id] = {"peer":222, "health":player.health, "left":0.1}
 	world._advance_tomatina_rescues(0.2)
 	assert(mate.player.state == MayoPlayer.State.NORMAL and world.item_slots(222).slice(1).count(0) == 4)
+	world._hose_users[0] = player.peer_id
+	world.play_support._context_results.clear()
+	assert(world.play_support.context_target(world._local).kind == "hose")
+	world._hose_users.erase(0)
 	print("CHECK_OWNERSHIP_OK")
 	var carriers := []
 	for i in 3:
@@ -201,6 +230,7 @@ func run() -> void:
 		actor.ketchup_stacks = actor.ketchup_burst_stacks - (2 if i == 2 else 1)
 		world.show_ketchup_layer(id, Vector3.UP, actor.ketchup_stacks)
 		carriers.append(actor)
+	assert(carriers[0].get_node("KetchupDollop").mesh == carriers[1].get_node("KetchupDollop").mesh)
 	world._burst_ketchup(carriers[0], world._local)
 	assert(carriers[0].ketchup_stacks == 0 and carriers[1].ketchup_stacks == 0)
 	assert(carriers[2].ketchup_stacks > 0 and carriers[2].health < 10000.0)

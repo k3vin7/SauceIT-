@@ -209,12 +209,15 @@ func route(from: Vector3, to: Vector3, lateral := 0.0) -> PackedVector3Array:
 	return points
 
 
-func _route(from: Vector3, to: Vector3, lateral: float) -> PackedVector3Array:
+func has_route(from: Vector3, to: Vector3) -> bool:
+	return not _route_cells(from, to).is_empty()
+
+
+func _route_cells(from: Vector3, to: Vector3) -> Array[Vector2i]:
 	var start := nearest_walkable(StreetMap.cell_at(from))
 	var goal := nearest_walkable(StreetMap.cell_at(to))
-	var points := PackedVector3Array()
 	if not is_walkable(start) or not is_walkable(goal):
-		return points
+		return []
 	var key := Vector4i(start.x, start.y, goal.x, goal.y)
 	var cells: Array[Vector2i]
 	if _enemy_path_cells.has(key):
@@ -223,6 +226,12 @@ func _route(from: Vector3, to: Vector3, lateral: float) -> PackedVector3Array:
 		cells = grid.get_id_path(start, goal)
 		if not _enemy_work_left.is_empty():
 			_enemy_path_cells[key] = cells
+	return cells
+
+
+func _route(from: Vector3, to: Vector3, lateral: float) -> PackedVector3Array:
+	var cells := _route_cells(from, to)
+	var points := PackedVector3Array()
 	for index in cells.size():
 		var cell := cells[index]
 		var point := StreetMap.cell_middle(cell)

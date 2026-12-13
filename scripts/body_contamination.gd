@@ -25,6 +25,7 @@ extends Node
 @export_range(0.01, 1.5, 0.005, "suffix:m") var brush_radius := 0.4
 @export var mayo_color := Color("fff0a8")
 
+var office_avatar := false
 var grid := ContaminationGrid.new()
 var radius := 0.32
 var height := 1.28
@@ -173,6 +174,9 @@ func add_visual_overlay(visual_root: Node, only_when_painted := false) -> void:
 	_visual_overlay.set_shader_parameter("axis_offset", axis_offset)
 	_visual_overlay.set_shader_parameter("cap_depth", cap_depth)
 	_visual_overlay.set_shader_parameter("cap_normal_cut", cap_normal_cut)
+	if office_avatar:
+		_visual_overlay.set_shader_parameter("ketchup_pooled_color", Color("e32c14"))
+		_visual_overlay.set_shader_parameter("coating_fill_light", 0.48)
 	var into_body := _body.global_transform.affine_inverse()
 	for child in visual_root.find_children("*", "MeshInstance3D", true, false):
 		var mesh_instance := child as MeshInstance3D
@@ -198,15 +202,37 @@ func add_visual_overlay(visual_root: Node, only_when_painted := false) -> void:
 ## chart and it is ignored, which is what it was for a long time.
 func paint_mayo(world_position: Vector3, world_normal: Vector3,
 		kind := ContaminationGrid.KIND_MAYO, brush := ContaminationGrid.BRUSH_POOL) -> Vector2i:
-	var cell := grid.paint_cell(_impact_cell(world_position, world_normal), brush_radius, 1, -1, kind, brush)
-	_queue_overlay_upload()
-	return cell
+	return _paint_body_cell(_impact_cell(world_position, world_normal), kind, brush)
 
 
 func paint_mayo_cell(cell: Vector2i, kind := ContaminationGrid.KIND_MAYO,
 		brush := ContaminationGrid.BRUSH_POOL) -> void:
-	grid.paint_cell(cell, brush_radius, 1, -1, kind, brush)
+	_paint_body_cell(cell, kind, brush)
+
+
+func _paint_body_cell(cell: Vector2i, kind: int, brush: int) -> Vector2i:
+	if not grid.has_cell(cell):
+		return Vector2i(-1, -1)
+	cell.x = grid.wrapped_x(cell.x)
+	var radius_m := brush_radius
+	var spread := false
+	if office_avatar:
+		# The chart wraps at the face. The back is centred at u=0.5 and
+		# the sleeves at 0.25 and 0.75. Leave the visor's footprint alone.
+		var u := (cell.x + 0.5) / grid.width
+		var v := (cell.y + 0.5) / grid.height
+		if absf(u - 0.5) <= 0.35:
+			radius_m *= 1.35
+			spread = v > 0.43 and v < 0.72
+	var changed := grid.paint_cell(cell, radius_m, 1, -1, kind, brush).x >= 0
+	if spread:
+		# Hair and raised arms cover the top of the shirt. Derive the lower
+		# splash from the same transmitted cell, even on a turning peer.
+		var shirt := Vector2i(cell.x, roundi(grid.height * 0.36))
+		var lower := grid.paint_cell(shirt, radius_m, 1, -1, kind, ContaminationGrid.stroke_brush(Vector2.DOWN))
+		changed = changed or lower.x >= 0
 	_queue_overlay_upload()
+	return cell if changed else Vector2i(-1, -1)
 
 
 func wash_at(world_position: Vector3, world_normal: Vector3, radius_meters: float) -> Vector2i:

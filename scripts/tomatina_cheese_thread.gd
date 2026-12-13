@@ -10,6 +10,7 @@ const SNAG_RADIUS := 0.46
 
 var from := Vector3.ZERO
 var to := Vector3.ZERO
+var bounds: AABB
 var left := WINDUP + LIFE
 var tripped: Dictionary = {}
 var _strand: MeshInstance3D
@@ -22,6 +23,7 @@ var _caster_link: MeshInstance3D
 func configure(start: Vector3, finish: Vector3) -> void:
 	from = start
 	to = finish
+	bounds = AABB(from, Vector3.ZERO).expand(to)
 	var span := to - from
 	_strand = MeshInstance3D.new()
 	var mesh := BoxMesh.new()
@@ -86,6 +88,8 @@ func update_visual() -> void:
 
 func hit_by_stream(start: Vector3, finish: Vector3) -> bool:
 	if not armed() or start.is_equal_approx(finish):
+		return false
+	if not bounds.grow(CUT_RADIUS + 0.001).intersects(AABB(start, Vector3.ZERO).expand(finish)):
 		return false
 	var nearest := Geometry3D.get_closest_points_between_segments(start, finish, from, to)
 	return nearest[0].distance_squared_to(nearest[1]) <= CUT_RADIUS * CUT_RADIUS

@@ -324,7 +324,18 @@ func report() -> Dictionary:
 	out.sort_custom(func(a, b): return a.seat < b.seat)
 	return {"seconds": roundi(elapsed), "players": out}
 
-func context_candidates(shooter) -> Array:
+func _hose_candidate(out: Array, shooter, hose: int, held: bool, at: Vector3) -> void:
+	# 들고 멀리 간 호스는 감긴 자리가 아니라 내 손에 있다: 안내를 거기에 붙이지 않는다.
+	var reel: Vector3 = world.hose_reel(hose)
+	var mark: Vector3 = reel + Vector3.UP * 1.2
+	if held and reel.distance_to(at) > 4.0:
+		mark = Vector3.INF
+	_candidate(out, shooter, "hose", 0, at,
+		"물 호스 놓기" if held else ("물 호스 잡기" if world.practice_range else "소방 호스 잡기 / 놓기"),
+		-1.0, mark)
+
+
+func context_candidates(shooter, for_prompt := false) -> Array:
 	var out: Array = []
 	var player: MayoPlayer = shooter.player
 	if player.state != MayoPlayer.State.NORMAL:
@@ -337,7 +348,15 @@ func context_candidates(shooter) -> Array:
 			var down: Vector3 = teammate.player.global_position
 			_candidate(out, shooter, "rescue", teammate.peer_id, down, "동료 구조 · 1초간 움직이지 않기", -4.0,
 				down + Vector3.UP * 0.7)
+	# Bots and action validation still need every candidate. Only the HUD
+	# can skip lower-priority proximity and sight checks.
+	if for_prompt and not out.is_empty():
+		return out
 	var at := player.global_position
+	var held_slot: int = world._hose_slot_of(shooter.peer_id)
+	if for_prompt and held_slot >= 0:
+		_hose_candidate(out, shooter, held_slot, true, at)
+		return out
 	for index in world._refuge_doors.size():
 		var door = world._refuge_doors[index]
 		if door.in_reach(at):
@@ -370,21 +389,13 @@ func context_candidates(shooter) -> Array:
 				prompt = "P%d 광장 미도착 · 먼저 가동" % (ally.spawn_slot + 1)
 				break
 		_candidate(out, shooter, "generator", 0, at, prompt, -2.0, generator + Vector3.UP * 1.3)
-	var hose: int = world._hose_slot_of(shooter.peer_id)
+	var hose := held_slot
 	if hose < 0 and world._hose_ready():
 		var nearby_hose: int = world._hose_slot(at)
 		if not world._hose_users.has(nearby_hose):
 			hose = nearby_hose
 	if hose >= 0:
-		# 들고 멀리 간 호스는 감긴 자리가 아니라 내 손에 있다: 안내를 거기에 붙이지 않는다.
-		var held: bool = world._hose_slot_of(shooter.peer_id) >= 0
-		var reel: Vector3 = world.hose_reel(hose)
-		var mark: Vector3 = reel + Vector3.UP * 1.2
-		if held and reel.distance_to(at) > 4.0:
-			mark = Vector3.INF
-		_candidate(out, shooter, "hose", 0, at,
-			"물 호스 놓기" if held else ("물 호스 잡기" if world.practice_range else "소방 호스 잡기 / 놓기"),
-			-1.0, mark)
+		_hose_candidate(out, shooter, hose, held_slot >= 0, at)
 	var room: int = world._refuge_shower_in_reach(at)
 	if room >= 0:
 		_candidate(out, shooter, "shower", room, TomatinaMap.refuge_shower_at(room), "샤워로 소스 씻기", 0.0,
@@ -394,6 +405,7 @@ func context_candidates(shooter) -> Array:
 		var shop := TomatinaMap.refuge_shop_at(room)
 		_candidate(out, shooter, "shop", room, shop, "장비 개조", 0.0,
 			TomatinaMap.refuge_counter_at(room) + Vector3.UP * 1.6)
+	var room_in_slots: bool = world.item_slots(shooter.peer_id).find(0, 1) >= 0
 	var station: int = world.station_in_reach(player)
 	if station >= 0:
 		var supply: Dictionary = world._refill_stations[station]
@@ -406,10 +418,10 @@ func context_candidates(shooter) -> Array:
 			var lift := 0.38 if loose_tomato else 1.4
 			_candidate(out, shooter, "refill", station, stall if loose_tomato else at,
 				label, 0.5, stall + Vector3.UP * lift)
-		elif supply.has("drop") and world.item_slots(shooter.peer_id).find(0, 1) >= 0:
+		elif supply.has("drop") and room_in_slots:
 			_candidate(out, shooter, "crate_tomato", station, stall, "토마토 줍기", 0.5,
 				stall + Vector3.UP * 0.38)
-	if world.item_slots(shooter.peer_id).find(0, 1) >= 0:
+	if room_in_slots:
 		for id in world._healing_tomatoes:
 			if int(id) < 0 or int(id) >= 1000000:
 				continue
@@ -439,7 +451,6 @@ func context_candidates(shooter) -> Array:
 				cargo + Vector3.UP * 1.2)
 	# 이네스가 흘린 물건과 바닥에 놓인 명품: 바닥에 있으니 내려다봐야 보인다. 줍는 것은 2~5번 칸에
 	# 들어가므로 칸이 꽉 차 있으면 줍지 못한다고 알리고, 다른 할 일에 E를 양보한다.
-	var room_in_slots: bool = world.item_slots(shooter.peer_id).find(0, 1) >= 0
 	if is_instance_valid(world._lost_items):
 		var item: int = world._lost_items.item_in_reach(player)
 		if item >= 0:
@@ -503,20 +514,13 @@ func context_target(shooter) -> Dictionary:
 	var cached: Dictionary = _context_results.get(shooter.peer_id, {})
 	if not cached.is_empty() and int(cached.frame) == frame:
 		return cached.target
-	var candidates := context_candidates(shooter)
+	var candidates := context_candidates(shooter, true)
 	if candidates.is_empty():
 		_context.erase(shooter.peer_id)
 		_context_results[shooter.peer_id] = {"frame": frame, "target": {}}
 		return {}
-	# Never keep a stale pickup while a rescue or a held hose needs attention.
-	for urgent in ["rescue", "hose"]:
-		if urgent == "hose" and world._hose_slot_of(shooter.peer_id) < 0:
-			continue
-		var priority := candidates.filter(func(item): return item.kind == urgent)
-		if not priority.is_empty():
-			candidates = priority
-			break
-	candidates.sort_custom(func(a, b): return a.score < b.score)
+	if candidates.size() > 1:
+		candidates.sort_custom(func(a, b): return a.score < b.score)
 	var previous: Dictionary = _context.get(shooter.peer_id, {})
 	var now := Time.get_ticks_msec()
 	if not previous.is_empty() and now < int(previous.until):
