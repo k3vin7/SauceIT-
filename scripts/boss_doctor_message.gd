@@ -3,7 +3,7 @@ extends "res://scripts/doctor_dialogue.gd"
 const DISPLAY_SECONDS := 10.0
 const GAP := 8.0
 const MIN_WIDTH := 560.0
-const MESSAGE := "저 갑옷부터 벗겨야 하네! 호스로 보스의 갑옷을 씻어내게.\n갑옷이 벗겨지면 드러난 약점에 소스를 쏘게!"
+const MESSAGE := "세상에, 저건 뭐야?! 나도 저런 놈이 있는 줄은 몰랐네!\n일단 호스로 저 나무판들을 걷어 내게! 그래야 속살에 케찹을 뿌릴 수 있을 것 같네!"
 var world
 var seen_boss_id := 0
 var remaining := 0.0
@@ -28,6 +28,9 @@ func _process(delta: float) -> void:
 	if world.is_cinematic_active() or not world._input_enabled:
 		hide()
 		return
+	if is_instance_valid(world.play_support) and world.play_support.rescue_radio_active():
+		hide()
+		return
 	var new_briefing: bool = seen_boss_id != boss.get_instance_id()
 	if new_briefing:
 		seen_boss_id = boss.get_instance_id()
@@ -36,15 +39,11 @@ func _process(delta: float) -> void:
 	visible = remaining > 0
 	if not visible:
 		return
-	# The radio sits on the left, just under the mission card, as wide as it.
 	var frame: Rect2 = world._view_layout
 	if not frame.has_area():
 		frame = get_viewport_rect()
-	var card: Control = world.get("_objective_card")
-	if is_instance_valid(card) and card.visible:
-		position = card.position + Vector2(0.0, card.size.y + GAP)
-	else:
-		position = frame.position + Vector2(20.0, 18.0)
-	set_dialogue(MESSAGE, minf(MIN_WIDTH, frame.size.x - 40.0))
+	set_dialogue(MESSAGE, minf(MIN_WIDTH, frame.size.x * 0.42))
+	position = Vector2(frame.end.x - size.x - 24.0, frame.get_center().y - size.y * 0.5)
 	if new_briefing:
-		play_voice(VoiceCue.URGENT)
+		reveal_dialogue()
+		play_voice(VoiceCue.STARTLED)

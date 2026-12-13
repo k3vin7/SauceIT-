@@ -244,7 +244,7 @@ func _choose_model(options: Array[String], cast: Array[String], at: Vector3, ind
 
 ## The nearest body within reach of `at` that has not been searched (or is
 ## held), or -1.
-func in_reach(at: Vector3, visible_body := Callable()) -> int:
+func in_reach(at: Vector3, visible_body := Callable(), include_searched := false) -> int:
 	var best := -1
 	var best_distance := LOOT_REACH * LOOT_REACH
 	var low := _loot_bucket(at - Vector3.ONE * LOOT_REACH)
@@ -255,7 +255,7 @@ func in_reach(at: Vector3, visible_body := Callable()) -> int:
 			if not _loot_buckets.has(bucket):
 				continue
 			for index in _loot_buckets[bucket]:
-				if _looted.has(index) and not _held.has(index):
+				if _awake.has(index) or (not include_searched and _looted.has(index) and not _held.has(index)):
 					continue
 				var offset := positions[index] - at
 				var distance := Vector2(offset.x, offset.z).length_squared()

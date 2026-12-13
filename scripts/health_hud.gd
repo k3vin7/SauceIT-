@@ -239,6 +239,8 @@ var _pickup_refresh_left := 0.0
 var _pickup_target: Node3D
 var _nearby_pickups: Array[Node3D] = []
 var pickup_scan_count := 0
+var _search_position := Vector3.INF
+var _searched := false
 var feedback_rows: Array[Dictionary] = []
 var _occlusion_cache := {}
 var _occlusion_frame := -1
@@ -329,10 +331,40 @@ func _draw_team() -> void:
 		var hp: float = shooter.player.health_fraction()
 		var down: bool = shooter.player.state == MayoPlayer.State.DEAD
 		draw_string(font, at + Vector2(0, 14), "P%d" % (shooter.spawn_slot + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UI.MINT if own else UI.CREAM)
-		var status := "구조 필요" if down else "체력 %d" % ceili(shooter.player.health)
-		draw_string(font, at + Vector2(40, 12), status, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, PLAYER_LOW if down or hp < LOW_AT else UI.CREAM)
-		draw_string(font, at + Vector2(158, 12), "소스 %d%%" % roundi(shooter.sauce * 100), HORIZONTAL_ALIGNMENT_RIGHT, 88, 13, UI.GOLD if shooter.sauce < 0.25 else UI.MUTED)
-		_draw_bar(Rect2(at + Vector2(40, 20), Vector2(206, 7)), hp, PLAYER_FULL, PLAYER_LOW, 1.0)
+		var status := "체력 %d" % ceili(shooter.player.health)
+		var tint := PLAYER_LOW if hp < LOW_AT else UI.CREAM
+		var info := "케찹 %d%%" % roundi(shooter.sauce * 100)
+		var accent := UI.GOLD if shooter.sauce < 0.25 else UI.MUTED
+		if down:
+			var remaining: float = maxf(0.0, world.TOMATINA_RESCUE_WINDOW - world.TOMATINA_RESCUE_TIME - shooter.player.state_time())
+			var left := ceili(remaining)
+			hp = remaining / (world.TOMATINA_RESCUE_WINDOW - world.TOMATINA_RESCUE_TIME)
+			status = "구조 필요" if world.is_tomatina_rescuable(shooter.player) else "복귀 대기"
+			info = "%d초" % left if left > 0 else ""
+			for attempt in world._rescue_attempts.values():
+				if attempt.peer == shooter.peer_id:
+					status = "구조 중"
+					info = ""
+					hp = 1.0 - clampf(float(attempt.left) / world.TOMATINA_RESCUE_TIME, 0.0, 1.0)
+			tint = PLAYER_LOW
+			accent = PLAYER_LOW
+		elif shooter.player.cheese_snag_left > 0.0:
+			status = "치즈에 붙잡힘"
+			tint = UI.GOLD
+		elif world._hose_slot_of(shooter.peer_id) >= 0:
+			info = "호스 사용 중"
+			accent = UI.MINT
+		elif is_instance_valid(world._truck_arrival) and world._truck_arrival.arrived:
+			info = "집결 완료" if TomatinaMap.in_rect(world._fire_truck_zone, shooter.player.global_position) else "이동 중"
+			accent = UI.MINT if info == "집결 완료" else UI.GOLD
+		elif world._local != null:
+			var room := TomatinaMap.safe_room_at(StreetMap.cell_at(world._local.player.global_position))
+			if room >= 0 and room == TomatinaMap.safe_room_at(StreetMap.cell_at(shooter.player.global_position)):
+				status = "집결 · %d" % ceili(shooter.player.health)
+				tint = UI.MINT
+		draw_string(font, at + Vector2(40, 12), status, HORIZONTAL_ALIGNMENT_LEFT, 112, 13, tint)
+		draw_string(font, at + Vector2(158, 12), info, HORIZONTAL_ALIGNMENT_RIGHT, 88, 13, accent)
+		_draw_bar(Rect2(at + Vector2(40, 20), Vector2(206, 7)), hp, UI.GOLD if down else PLAYER_FULL, PLAYER_LOW, 1.0)
 	if practice:
 		draw_string(font, Vector2(panel.position.x + 12, panel.end.y - 10), "F6 내 자동조작 %s" % ("ON" if world.get_meta("bot_autoplay", false) else "OFF"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.MUTED)
 
@@ -554,12 +586,39 @@ func _action_target() -> Dictionary:
 	return support.context_target(world._local)
 
 
+# Once held, the hose is a tool in hand. Keep its release key and tether
+# together above the inventory, away from the water and the crosshair.
+func _draw_held_hose(slot: int) -> void:
+	var font := ThemeDB.fallback_font
+	var key_label := preload("res://scripts/game_options.gd").key_label("interact", "E")
+	var position3: Vector3 = world._local.player.global_position
+	var limit: float = world._hose_tether()
+	var left := clampf(limit - position3.distance_to(world.hose_reel(slot)), 0.0, limit)
+	var tint := UI.GOLD if left < 1.0 else Color("8ee9ff")
+	var panel := Rect2(frame.get_center().x - 171.0, frame.end.y - 203.0, 342.0, 33.0)
+	draw_style_box(_plate, panel)
+	var key_width := clampf(font.get_string_size(key_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x + 14.0, 24.0, 82.0)
+	var key := Rect2(panel.position + Vector2(7, 5), Vector2(key_width, 23))
+	draw_style_box(_slot_active, key)
+	draw_string(font, key.position + Vector2(0, 17), key_label, HORIZONTAL_ALIGNMENT_CENTER, key_width, 14, UI.CREAM)
+	draw_string(font, Vector2(key.end.x + 8, panel.position.y + 22), "호스 놓기", HORIZONTAL_ALIGNMENT_LEFT, 76, 15, UI.CREAM)
+	var rail := Rect2(panel.position + Vector2(174, 14), Vector2(74, 5))
+	draw_rect(rail, Color("3c4e58"))
+	draw_rect(Rect2(rail.position, Vector2(rail.size.x * left / limit, 5)), tint)
+	draw_string(font, panel.position + Vector2(251, 22), "여유 %.1fm" % left, HORIZONTAL_ALIGNMENT_RIGHT, 81, 14, tint)
+
+
 ## Every prompt is drawn beside the thing it acts on, at twice the old size.
 ## Off screen it is not drawn -- the thing is not in view, so neither is what
 ## to do with it -- except the hose being held, whose stand the holder walks
 ## away from: that one falls back to the bottom of the screen.
 func _draw_action_chip(text: String) -> void:
 	var target := _action_target()
+	if target.get("kind", "") == "hose" and not world.practice_range:
+		var slot: int = world._hose_slot_of(world._local.peer_id)
+		if slot >= 0:
+			_draw_held_hose(slot)
+			return
 	var anchor: Vector3 = target.get("anchor", Vector3.INF)
 	var zoom := 2.0
 	var at := Vector2.INF
@@ -626,7 +685,15 @@ func _draw_enemies() -> void:
 				draw_string(ThemeDB.fallback_font, card.position + Vector2(12.0, 21.0),
 					"토마토 압착왕", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, UI.CREAM)
 				var meter := Rect2(card.position + Vector2(12.0, 32.0), Vector2(292.0, 9.0))
-				var phase := UI.MINT if boss.exposed_left > 0.0 else UI.ACCENT
+				var phase := UI.MINT if boss.exposed_left > 0.0 or boss.armor_broken else UI.ACCENT
+				var armor := "세척 %d%%" % floori(boss.wash_progress() * 100.0)
+				if boss.armor_broken:
+					armor = "갑옷 파괴"
+				elif boss.exposed_left > 0.0:
+					armor = "노출 %.1f초" % boss.exposed_left
+					if boss.exposed_left < 2.0:
+						phase = UI.GOLD
+				draw_string(ThemeDB.fallback_font, card.position + Vector2(156, 21), armor, HORIZONTAL_ALIGNMENT_RIGHT, 148, 14, phase)
 				_draw_bar(meter, boss.health_fraction(), phase, ENEMY_LOW, 1.0)
 				continue
 			if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
@@ -641,6 +708,9 @@ func _draw_enemies() -> void:
 		if bar.size.x <= 0.0:
 			continue
 		_draw_bar(bar, enemy.health_fraction(), ENEMY_FULL, ENEMY_LOW, 1.0)
+		if enemy.mustard_slow > 0.0:
+			var left := clampf(enemy.mustard_slow / maxf(enemy.mustard_slow_seconds, 0.001), 0, 1)
+			draw_rect(Rect2(bar.position + Vector2(0, bar.size.y + 2), Vector2(bar.size.x * left, 3)), UI.GOLD)
 
 
 ## The refill prompt, over the tank. Drawn only while a stall is in reach, so it
@@ -658,7 +728,8 @@ func _draw_prompt() -> void:
 	# rather than a ragged edge that shifts as the marker moves down it.
 	# One line: a station hands out one sauce, and E takes it.
 	var first_sauce: int = clampi(world.local_station_sauce(), 0, PROMPT_LINES.size() - 1)
-	var lines := PackedStringArray([PROMPT_LINES[first_sauce]])
+	var bind := preload("res://scripts/game_options.gd").key_label("interact", "E")
+	var lines := PackedStringArray([PROMPT_LINES[first_sauce].replace("[E]", "[%s]" % bind)])
 	for index in lines.size():
 		if not world.can_select_refill_sauce(first_sauce + index):
 			lines[index] += "  ·  보급 불가"
@@ -782,7 +853,8 @@ func _draw_pickup_hint() -> void:
 		return
 	if chosen == Vector3.INF:
 		return
-	var text := "[E] 토마토 줍기 · 회복 +%d" % int(world.healing_tomato_amount)
+	var bind := preload("res://scripts/game_options.gd").key_label("interact", "E")
+	var text := "[%s] 토마토 줍기 · 회복 +%d" % [bind, int(world.healing_tomato_amount)]
 	if world.item_slots(world._local.peer_id).find(0,1) < 0:
 		text = "인벤토리가 가득 찼어요"
 	var font := ThemeDB.fallback_font
@@ -799,6 +871,7 @@ func _draw_pickup_hint() -> void:
 
 
 func _refresh_pickups() -> void:
+	_search_position = Vector3.INF
 	_pickup_target = null
 	if not is_instance_valid(world) or world._local == null:
 		return
@@ -813,6 +886,12 @@ func _refresh_pickups() -> void:
 	_pickup_target = null
 	_nearby_pickups.clear()
 	pickup_scan_count += 1
+	var victims := world.get("_victims") as TomatinaVictims
+	if is_instance_valid(victims) and is_instance_valid(world.play_support):
+		var body := victims.in_reach(player.global_position, func(id): return world.play_support._body_visible(world._local, id), true)
+		if body >= 0:
+			_search_position = victims.positions[body] + Vector3.UP * 0.65
+			_searched = victims.is_looted(body)
 	for id in world._healing_tomatoes:
 		# Negative IDs are held items, large IDs are airborne tomatoes.
 		if id < 0 or id >= 1000000:
@@ -858,6 +937,15 @@ func _draw_context_extras() -> void:
 		return
 	var camera := world.get("_camera") as Camera3D
 	if is_instance_valid(camera):
+		if _search_position.is_finite() and not camera.is_position_behind(_search_position):
+			var dot := camera.unproject_position(_search_position)
+			if frame.grow(-24).has_point(dot):
+				draw_circle(dot, 10, Color(0.04, 0.08, 0.1, 0.8))
+				if _searched:
+					draw_polyline(PackedVector2Array([dot + Vector2(-5, 0), dot + Vector2(-1, 4), dot + Vector2(5, -4)]), Color.SILVER, 2, true)
+				else:
+					draw_arc(dot - Vector2.ONE, 4, 0, TAU, 18, UI.MINT, 2, true)
+					draw_line(dot + Vector2(2, 2), dot + Vector2(6, 6), UI.MINT, 2, true)
 		for node in _nearby_pickups:
 			if not is_instance_valid(node) or node == _pickup_target or not node.visible:
 				continue

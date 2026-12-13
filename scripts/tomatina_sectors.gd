@@ -11,8 +11,12 @@ const ARRIVAL_LANES := [-2.34, -0.78, 0.78, 2.34]
 const ARRIVAL_DEPTHS := [2.4, 4.0, 5.6, 7.2]
 
 var world
+var briefing
+var briefed := false
 var active_sector := 0
 var ticket := 0
+# Snapshots must not acknowledge a begin RPC while the previous art is still mounted.
+var committed_ticket := 0
 var _pending := -1
 var _prepared_sector := -1
 var _ready_peers: Dictionary[int, bool] = {}
@@ -105,15 +109,21 @@ func apply_snapshot(snapshot_ticket: int, sector: int) -> void:
 	if _pending >= 0 or snapshot_ticket < ticket or sector < 0 or sector >= _sector_art.size():
 		return
 	ticket = snapshot_ticket
+	committed_ticket = ticket
 	_activate(sector)
 
 
 func reset_for_join() -> void:
+	briefed = false
+	if is_instance_valid(briefing):
+		_pending = -1
+		briefing.stop()
 	if is_instance_valid(_art) and _prepared_sector >= 0 and _prepared_sector != active_sector:
 		_art.remove_child(_sector_art[_prepared_sector])
 	_prepared_sector = -1
 	_pending = -1
 	ticket = 0
+	committed_ticket = 0
 	_ready_peers.clear()
 	_player_physics.clear()
 	if is_instance_valid(_cover):
@@ -153,7 +163,7 @@ func door_prompt(door: TomatinaRefuge.Door) -> String:
 		return "이동 지점이 막혀 있습니다"
 	for other: TomatinaRefuge.Door in world._refuge_doors:
 		if other != door and other.room_index == door.room_index and not other.is_fully_closed():
-			return "반대편 문을 먼저 닫으세요"
+			return "밖의 적이 따라오지 않게 반대편 문을 먼저 닫으세요"
 	var inside := 0
 	var living := 0
 	for player: MayoPlayer in _players():
@@ -163,7 +173,14 @@ func door_prompt(door: TomatinaRefuge.Door) -> String:
 		inside += int(_inside_room(player, door.room_index))
 	if inside != living:
 		return "대피소 집결 %d/%d" % [inside, living]
-	return "이전 구역 돌아가기" if door.is_entrance else "다음 구역으로 이동"
+	if door.is_entrance:
+		return "이전 구역 돌아가기"
+	if is_instance_valid(world._lost_items) and world._lost_items.state_asked:
+		var lost = world._lost_items
+		var left := TomatinaLostItems.count((lost.pending() & ~lost.in_hand()) | (lost.dropped & ~lost.picked))
+		if left > 0:
+			return "다음 구역으로 이동 · 바닥에 이네스의 물건 %d개" % left
+	return "다음 구역으로 이동"
 
 
 func _players() -> Array[MayoPlayer]:
@@ -178,7 +195,7 @@ func _inside_room(player: MayoPlayer, room: int) -> bool:
 
 
 func _must_regroup(player: MayoPlayer) -> bool:
-	return player.state != MayoPlayer.State.DEAD or world.is_tomatina_rescuable(player)
+	return world.needs_regroup(player)
 
 
 func can_enter(door: TomatinaRefuge.Door, player: MayoPlayer) -> bool:
@@ -241,7 +258,7 @@ func receive_begin(new_ticket: int, target: int) -> void:
 		return
 	# Offline avatars share this world and its prepared sector, including bots.
 	if not world._net.is_online():
-		receive_finish(ticket, true)
+		receive_finish(ticket, _still_gathered())
 		return
 	_ready_peers[world._local.peer_id] = true
 	var deadline := Time.get_ticks_msec() + READY_TIMEOUT_MS
@@ -256,12 +273,26 @@ func note_ready(peer: int, ready_ticket: int, loaded: bool) -> void:
 		_ready_peers[peer] = loaded
 
 
+func _still_gathered() -> bool:
+	if _pending >= DEBUG_REFUGE_TARGET:
+		return true
+	var room := _room_for(_pending)
+	var standing := false
+	for player in _players():
+		if _must_regroup(player) and not _inside_room(player, room):
+			return false
+		if player.state == MayoPlayer.State.NORMAL:
+			standing = true
+	return standing
+
+
 func _finish_when_ready(timed_out: bool) -> bool:
 	var loaded := not timed_out
 	for peer in world._shooters:
 		if not _ready_peers.has(peer) and loaded:
 			return false
 		loaded = loaded and bool(_ready_peers.get(peer, false))
+	loaded = loaded and _still_gathered()
 	world._net.broadcast_fair_sector_finish(ticket, loaded)
 	receive_finish(ticket, loaded)
 	return true
@@ -270,6 +301,7 @@ func _finish_when_ready(timed_out: bool) -> bool:
 func receive_finish(finished_ticket: int, loaded: bool) -> void:
 	if finished_ticket != ticket or _pending < 0:
 		return
+	committed_ticket = ticket
 	if loaded:
 		var room := _room_for(_pending)
 		var door: TomatinaRefuge.Door = null if _pending >= DEBUG_REFUGE_TARGET else world._refuge_doors[_pending]
@@ -290,8 +322,18 @@ func receive_finish(finished_ticket: int, loaded: bool) -> void:
 		world._update_stage_objective()
 	elif is_instance_valid(_art) and _prepared_sector >= 0 and _prepared_sector != active_sector:
 		_art.remove_child(_sector_art[_prepared_sector])
+	if loaded and not briefed and active_sector == TomatinaMap.safe_rooms().size() \
+			and _pending < DEBUG_REFUGE_TARGET and not world._horde_spawned:
+		briefed = true
+		briefing = preload("res://scripts/tomatina_plaza_briefing.gd").new()
+		add_child(briefing)
+		briefing.begin(world)
 	_prepared_sector = -1
 	await _fade_in()
+	if is_instance_valid(briefing):
+		await briefing.finished
+		briefing = null
+		world._sync_camera_viewmodel()
 	if finished_ticket != ticket or _pending < 0:
 		return
 	_pending = -1

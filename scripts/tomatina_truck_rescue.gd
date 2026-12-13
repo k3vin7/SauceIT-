@@ -262,7 +262,23 @@ func rescued_count() -> int:
 
 ## " · 구조 1/3" for the mission card, or nothing where no van is stranded.
 func objective_suffix() -> String:
-	return "" if vans.is_empty() else " · 구조 %d/%d" % [rescued_count(), vans.size()]
+	if vans.is_empty():
+		return ""
+	var line := "\n주민 구조 %d/%d" % [rescued_count(), vans.size()]
+	if rescued_count() == vans.size():
+		return line + " · 전원 대피"
+	if world._local == null:
+		return line
+	for van in vans:
+		if van.state == State.RESCUED or world._local.player.global_position.distance_to(van.at) > NOTICE_RANGE:
+			continue
+		var left := 0
+		for index: int in van.ring:
+			var enemy: MayoEnemy = world._enemies[index]
+			if enemy.is_alive() and enemy.global_position.distance_to(van.at) < SIEGE_RADIUS:
+				left += 1
+		return line + (" · 차량 주변 %d마리" % left if left else " · 승합차 문 열기")
+	return line
 
 
 func has_spawn_relief(at: Vector3) -> bool:
@@ -369,6 +385,8 @@ func receive(cue: int, at: Vector3) -> void:
 			van["state"] = State.RESCUED
 			_let_out(van)
 			world._update_stage_objective()
+	if cue == OPEN_CUE and rescued_count() == vans.size() and is_instance_valid(world._health_hud):
+		world._health_hud.notify_action("모든 승합차의 주민을 구조했어요", UI.GOLD)
 	if world._local != null and _within([world._local.player], at, HEARD_WITHIN):
 		_say(cue)
 
@@ -398,11 +416,7 @@ func _place_radio() -> void:
 	var frame: Rect2 = world._view_layout
 	if not frame.has_area():
 		frame = _radio.get_viewport_rect()
-	var card: Control = world._objective_card
-	if is_instance_valid(card) and card.visible:
-		_radio.position = card.position + Vector2(0.0, card.size.y + 8.0)
-	else:
-		_radio.position = frame.position + Vector2(20.0, 18.0)
+	_radio.position = Vector2(frame.end.x - _radio.size.x - 24, frame.position.y + 86.0)
 
 
 func _process(delta: float) -> void:
@@ -470,6 +484,8 @@ func _let_out(van: Dictionary) -> void:
 	# spattered. What the party then puts on them is real sauce, where it hit.
 	var body := person.find_child("GuestBody", true, false) as MeshInstance3D
 	if body != null:
+		# Own the stained surfaces for the lifetime of this guest, leaving the shared cast mesh intact.
+		body.mesh = body.mesh.duplicate() as Mesh
 		for surface in body.mesh.get_surface_count():
 			var original := body.mesh.surface_get_material(surface) as StandardMaterial3D
 			if original == null:
@@ -482,7 +498,7 @@ func _let_out(van: Dictionary) -> void:
 			stained.set_shader_parameter("base_color", original.albedo_color)
 			stained.set_shader_parameter("zone", zone)
 			stained.set_shader_parameter("pattern", float(number + 1) * 2.17)
-			body.set_surface_override_material(surface, stained)
+			body.mesh.surface_set_material(surface, stained)
 	var door: Vector3 = van["door"]
 	person.global_position = door
 	var nose: Vector3 = van["nose"]
@@ -582,7 +598,7 @@ func _advance_person(van: Dictionary, delta: float) -> void:
 		person.global_position = last
 		person.set_meta("safe", true)
 		if animation != null and animation.has_animation("Cheer"):
-			animation.play("Cheer", 0.2)
+			animation.play("Cheer", 0.2, 0.8 + 0.09 * vans.find(van))
 		if world._local != null and is_instance_valid(world._health_hud) \
 				and world._local.player.global_position.distance_squared_to(last) < 18.0 ** 2:
 			world._health_hud.notify_action("구조한 주민이 피난처에 도착했어요", UI.GOLD)

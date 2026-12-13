@@ -922,10 +922,10 @@ func _run() -> void:
 	_check(scene._hose_slot_of(peer) < 0, "[E] again did not close the hose")
 	var queued: int = scene._hose_wave_pending
 	scene.tomato_action(peer, 0)
-	# Scaled to the party since the 11-17 revision; a teammate joined above.
-	var expected: int = scene.HOSE_WAVE_SOLO_COUNT if scene.party_size() == 1 else scene.minion_spawn_count(scene.HOSE_WAVE_COUNT)
-	_check(queued == expected and scene._hose_wave_pending == queued,
-		"reopening the hose queued a second counterattack")
+	# This scenario fast-forwards through all 30 seconds before taking a hose.
+	# In-window redirection and frame limits live in probe_tomatina_plaza_briefing.
+	_check(queued == 0 and scene._hose_wave_pending == 0,
+		"opening a hose during cleanup added a new counterattack")
 	player.global_position = hose + Vector3.RIGHT * 6.0
 	scene._advance_fire_hoses(0.016)
 	_check(scene._hose_slot_of(peer) < 0, "the hose stayed open after the player left the stand")
@@ -950,18 +950,9 @@ func _run() -> void:
 		func(entry: Array) -> int: return int(entry[0]))
 	for kind in scene.FINALE_SPECIALS:
 		_check(wave_kinds.has(kind), "a scheduled special enemy did not enter the finale")
-	var hose_pending: int = scene._hose_wave_pending
-	var first_hose_index: int = scene.enemy_count()
-	scene._blast_grid_in_tick = true
-	scene._plaza_reinforcement_frame = -1
+	var before_cleanup: int = scene.enemy_count()
 	scene._advance_hose_wave(1.3)
-	_check(scene._hose_wave_pending == hose_pending - 1, "the hose counterattack did not spawn one enemy")
-	scene._advance_hose_wave(1.3)
-	_check(scene._hose_wave_pending == hose_pending - 1, "the counterattack spawned twice in one rendered frame")
-	scene._blast_grid_in_tick = false
-	for index in range(first_hose_index, scene.enemy_count()):
-		scene._enemies[index].health = 0.0
-	scene._hose_wave_pending = 0
+	_check(scene.enemy_count() == before_cleanup, "a delayed hose wave appeared during cleanup")
 	player.global_position = TomatinaMap.at_cell(TomatinaMap.PRESS_KING_CELL) + Vector3.UP * 1.28
 	scene._advance_press_king_spawn(0.0)
 	_check(scene._press_king == null and scene._boss_entrance.active,

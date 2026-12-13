@@ -173,6 +173,9 @@ func _build_door(door: Door, slide_side: float, exterior: String, interior: Stri
 		door.add_child(sign)
 		box(sign, "PaintedShelterSign", Vector3.ZERO, Vector3(3.74, 0.90, 0.15), _timber)
 		var direction := exterior if face > 0.0 else interior
+		if face > 0.0 and door.room_index in [0, 1, 2]:
+			var services := ["급수 · 세척", "주민 · 물자", "광장 진입 전 보급"]
+			direction = "%02d · %s" % [door.room_index + 1, services[door.room_index]] if not door.is_entrance else exterior
 		label(sign, "%s\n%s" % [door.route_label(), direction], Vector3(0, 0, 0.091), 0.0, 0.0075)
 	box(door, "SlideRail", Vector3(slide_side * 1.94, DOOR_HEIGHT + 0.13, TRACK_Z),
 		Vector3(8.05, 0.16, 0.20), _steel)

@@ -296,6 +296,45 @@ func add_arcades() -> void:
 
 
 ## 노드 맵의 아트 조각 하나를 묶음에 넣는다(`emit_batches` 전에).
+# Small verge scenes use the same sector batches and culling as the baked street.
+# Keep the middle, doors, steep ledges and the authored prop footprints clear.
+func dress_festival_route() -> int:
+	var floor_cells := TomatinaMap.floor_cells()
+	var solids := TomatinaMap.blocked_cells()
+	var count := 0
+	var accents := ["TornBuntingHeap", "TomatoBasketSpill", "BrokenBoards", "CrushedTomatoes"]
+	for leg in mini(TomatinaMap.route_points().size(), accents.size()):
+		var key: String = accents[leg]
+		if kit_mesh(key) == null or kit_mesh("CrushedTomatoes") == null:
+			continue
+		for step in [0.18, 0.41, 0.67, 0.84]:
+			var pose := TomatinaMap._route_pose(leg, step)
+			var centre := TomatinaMap.at_cell(pose[0])
+			var along := Vector3(pose[1].x, 0, pose[1].y)
+			var side := Vector3(along.z, 0, -along.x) * (1.0 if count % 2 == 0 else -1.0)
+			for reach in [5.5, 4.4, 3.3, 2.45]:
+				var at := centre + side * float(reach)
+				at.y = TomatinaMap.ground_height(at)
+				var ok := true
+				for delta: Vector3 in [Vector3.ZERO, along, -along, side * 0.65, -side * 0.65]:
+					var cell := StreetMap.cell_at(at + delta)
+					if not floor_cells.has(cell) or solids.has(cell) or TomatinaMap.safe_room_at(cell) >= 0 or absf(TomatinaMap.ground_height(at + delta) - at.y) > 0.18:
+						ok = false
+						break
+				if not ok:
+					continue
+				for piece in [key, "CrushedTomatoes"]:
+					var size := kit_mesh(piece).get_aabb().size
+					var width := 1.26 if piece == key else 0.73
+					add_placement(piece, placement_transform(piece, at, along, size * (width / maxf(0.01, size.x))))
+					at += along * 0.88 - side * 0.38
+					at.y = TomatinaMap.ground_height(at)
+					along = -along
+				count += 1
+				break
+	return count
+
+
 func add_placement(key: String, placement: Transform3D) -> void:
 	if not _meshes.has(key):
 		return

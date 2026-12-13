@@ -102,6 +102,10 @@ func save_options(volume: float, sensitivity: float, music: float = -1.0, effect
 	return _write()
 
 
+func retry_save() -> int:
+	return _write()
+
+
 func _write() -> int:
 	var config := ConfigFile.new()
 	config.set_value("progress", "tutorial_completed", tutorial_completed)

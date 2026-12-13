@@ -174,6 +174,9 @@ var _seconds := 0.0
 ## The refuge a line was called across (`say`'s `room_wide`): it stays up while
 ## the player is anywhere in it. -1 for an ordinary line, said to the one beside them.
 var _room_wide := -1
+var _heard_events := {}
+var _relief_packs: Array[Node3D] = []
+var _relief_count := -1
 
 
 func build_room(room: Rect2i, index: int) -> void:
@@ -255,6 +258,34 @@ func _build_recovery_seat(survivor: Survivor, side: int) -> void:
 	world._walls.push_back(body)
 	# The back rest and the kit on the seat rise above the box.
 	world._add_mesh_paint(visual)
+	# Folded blankets on the first aid kit, one per rescued passenger.
+	if side == 0 and survivor.room_index > 0:
+		var rack := Node3D.new()
+		rack.name = "Blankets"
+		visual.add_child(rack)
+		_relief_packs.append(rack)
+
+
+func _refresh_relief_packs() -> void:
+	if not is_instance_valid(world._truck_rescue):
+		return
+	var count: int = world._truck_rescue.rescued_count()
+	if count == _relief_count:
+		return
+	_relief_count = count
+	var palette := [Color("5aafab"), Color("edaf53"), Color("e87055"), Color("7798c9")]
+	for seat in _relief_packs:
+		for child in seat.get_children():
+			child.queue_free()
+		for i in count:
+			var surface := SurfaceTool.new()
+			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var centre := Vector3(0.67, 0.92 + i * 0.06, -0.04)
+			REFUGE.append_colored_box(surface, centre, Vector3(0.37, 0.06, 0.32), palette[i % palette.size()])
+			REFUGE.append_colored_box(surface, centre, Vector3(0.054, 0.062, 0.325), Color("fff2da"))
+			var blanket := MeshInstance3D.new()
+			blanket.mesh = REFUGE.commit_colored_mesh(surface, true)
+			seat.add_child(blanket)
 
 
 static func _bake_bench(kit_x: float) -> ArrayMesh:
@@ -430,9 +461,39 @@ func prompt(index: int, peer: int) -> String:
 	var person := people[index].person
 	var lost = world.get("_lost_items")
 	if lost != null and is_instance_valid(lost) and lost.wants_return(index, peer):
-		return "%s · 물건 돌려주기" % person.name
+		return "%s · 물건 돌려주기 (%d개)" % [person.name, TomatinaLostItems.count(lost.carried_by(peer))]
 	var more: bool = _active == index and _page + 1 < person.lines.size()
 	return "%s · %s" % [person.name, "이어서 듣기" if more else "말 걸기"]
+
+
+# Give a single contextual reply before the regular pages. Quest and gift
+# dialogue keep their own triggers and acknowledgement state.
+func _event_line(survivor: Survivor) -> String:
+	if survivor.person.name == TomatinaLostItems.OWNER or survivor.person.get("gift", false):
+		return ""
+	var rescued := 0
+	if is_instance_valid(world._truck_rescue):
+		rescued = world._truck_rescue.rescued_count()
+	var key := Vector2i(survivor.room_index, rescued)
+	if _heard_events.has(key):
+		return ""
+	var line := ""
+	match survivor.room_index:
+		0:
+			if is_instance_valid(world._rubble_gate) and world._rubble_gate.prop != null and world._rubble_gate.prop.broken:
+				line = "쿵, 쿵, 쿵! 지붕까지 들썩였어요. 저쪽 시장 골목으로 가려면 여기서 씻고 가요."
+		1:
+			if rescued > 0:
+				line = "승합차에서 나온 분들이 여기로 왔어요. 구급함 위에 그분들 담요도 챙겨 뒀어요."
+			else:
+				line = "짐칸 두드리는 소리 들리면 비상등을 봐요. 사람이 갇힌 차는 계속 깜빡일 거예요."
+		2:
+			line = "아까까지만 해도 광장에서 춤을 췄는데… 지금은 종소리만 들려요. 여기서 보급하고 가요."
+			if rescued > 0:
+				line = "시장 쪽에서 연락이 왔어요. 자네들이 구한 %d명이 무사하대요!" % rescued
+	if not line.is_empty():
+		_heard_events[key] = true
+	return line
 
 
 func talk(index: int) -> bool:
@@ -454,8 +515,11 @@ func talk(index: int) -> bool:
 		_line.text = reaction[1]
 		cue = reaction[0]
 	else:
-		_line.text = survivor.person.lines[_page]
+		var event := _event_line(survivor) if _page == 0 else ""
+		_line.text = survivor.person.lines[_page] if event.is_empty() else event
 		cue = survivor.person.voice[_page]
+		if not event.is_empty():
+			_page = -1
 	_pending_thanks = false
 	_thanks.hide()
 	_seconds = clampf(3.4 + _line.text.length() * 0.082, 4.0, 8.0)
@@ -516,6 +580,7 @@ func queue_reaction(index: int) -> void:
 
 
 func reset_reactions() -> void:
+	_heard_events.clear()
 	_first_hits.clear()
 	_pending_reactions.clear()
 
@@ -592,6 +657,7 @@ func _process(delta: float) -> void:
 	_nearby_clock -= delta
 	if _nearby_clock <= 0.0:
 		_nearby_clock = NEARBY_REFRESH
+		_refresh_relief_packs()
 		_nearby.clear()
 		var position := player.global_position
 		for survivor in people:
@@ -599,7 +665,7 @@ func _process(delta: float) -> void:
 				_nearby.append(survivor)
 	for survivor in _nearby:
 		survivor.phase += delta
-		var breathing := sin(survivor.phase * 2.3)
+		var breathing := sin(survivor.phase * (2.05 + 0.32 * survivor.room_index))
 		survivor.skeleton.set_bone_pose_rotation(survivor.body_bone, survivor.breath_rest \
 			* Quaternion(survivor.breath_axis, breathing * deg_to_rad(1.35)))
 		if survivor.replying > 0.0:
@@ -612,5 +678,5 @@ func _process(delta: float) -> void:
 				jaw.y += .32 * syllable
 				survivor.skeleton.set_bone_pose_scale(survivor.mouth_bone, jaw)
 		survivor.skeleton.set_bone_pose_rotation(survivor.head_bone,
-			survivor.head_rest * Quaternion(Vector3.RIGHT, -0.085 if survivor.replying > 0.0 else breathing * 0.023))
+			survivor.head_rest * Quaternion(Vector3.RIGHT, -0.085 if survivor.replying > 0.0 else breathing * 0.023 + (0.06 * sin(survivor.phase * 1.7) if survivor.room_index == 2 else 0.0)))
 		survivor.sauce_target.update_character_collision()

@@ -72,6 +72,19 @@ func run() -> void:
 	for enemy_index in brutes:
 		world._enemies[enemy_index].collision_layer = 0
 	brute.collision_layer = 1
+	# Test the player's actual capsule across the lure lane, before breaking
+	# anything. Allow a brief reaction time and accelerate from rest.
+	var lane := TomatinaMap.at_cell(Vector2(31.0, 199.3)) + Vector3.UP * 1.28
+	var seconds := MayoEnemy.SPECIAL_WINDUP - 0.15
+	var ramp := minf(seconds, player.run_speed / player.acceleration)
+	var reach := 0.5 * player.acceleration * ramp * ramp + (seconds - ramp) * player.run_speed
+	var escape := false
+	for side in [Vector3.FORWARD, Vector3.BACK]:
+		var stride: Vector3 = side * minf(2.5, reach)
+		if not player.test_move(Transform3D(Basis.IDENTITY, lane), stride) and world._nav.is_walkable(StreetMap.cell_at(lane + stride)):
+			escape = true
+			break
+	_check(escape, "neither side of the lure lane permits a sidestep")
 	for charge in 3:
 		var start := TomatinaMap.at_cell(Vector2(29.6, 199.3))
 		brute.global_position = start + Vector3.UP * brute.stand_height()
@@ -86,6 +99,8 @@ func run() -> void:
 			brute.advance(1.0 / 60.0, [player])
 		gate.advance(1.0 / 60.0)
 		var expected := 2 - charge
+		if charge == 1:
+			_check(not prop._slumped.is_empty(), "second hit did not lower any rubble art")
 		if charge < 2:
 			_check(prop.hits_left == expected and not prop.broken,
 				"after charge %d the heap has %d left (want %d)" % [charge + 1, prop.hits_left, expected])
@@ -100,7 +115,7 @@ func run() -> void:
 	# 다시: 이번엔 브루트를 전부 죽이면 하나가 더 온다.
 	world._reset_tomatina_charge_props()
 	gate.reset()
-	_check(not prop.broken and prop.hits_left == 3 and prop._cracks == null, "reset did not restore the heap")
+	_check(not prop.broken and prop.hits_left == 3 and prop._cracks == null and prop._slumped.is_empty(), "reset did not restore the heap")
 	player.global_position = front + Vector3.UP * 1.28
 	for step in 240:
 		gate.advance(1.0 / 60.0)

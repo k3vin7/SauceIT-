@@ -60,6 +60,9 @@ var state := State.WAITING
 var _arrivals: Array[float] = []
 var _brutes: Array[int] = []
 var _reinforce_left := -1.0
+var _target_sign: Label3D
+var _notice_played := false
+var _done_played := false
 var _radio: Panel
 var _radio_left := 0.0
 ## The heap's middle, and the way the road comes in to it (from the heap
@@ -77,6 +80,16 @@ func build() -> void:
 	if prop == null:
 		return
 	_centre = prop.box["position"]
+	_target_sign = Label3D.new()
+	_target_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_target_sign.font_size = 42
+	_target_sign.outline_size = 12
+	_target_sign.pixel_size = 0.008
+	_target_sign.modulate = Color("ffd188")
+	_target_sign.visibility_range_end = 27.0
+	prop.add_child(_target_sign)
+	_target_sign.position = Vector3(-1.65, 1.95, 0)
+	_target_sign.hide()
 	var pose := TomatinaMap._route_pose(0, _fraction_at(_centre))
 	var tangent: Vector2 = pose[1]
 	_approach = Vector3(-tangent.x, 0.0, -tangent.y).normalized()
@@ -84,10 +97,14 @@ func build() -> void:
 
 func reset() -> void:
 	state = State.WAITING
+	_notice_played = false
+	_done_played = false
 	_arrivals.clear()
 	_brutes.clear()
 	_reinforce_left = -1.0
 	_radio_left = 0.0
+	if is_instance_valid(_target_sign):
+		_target_sign.hide()
 	if is_instance_valid(_radio):
 		_radio.hide()
 
@@ -168,6 +185,11 @@ func advance(delta: float) -> void:
 
 
 ## The authority's side of a charge that landed and left the heap standing.
+func finish_break() -> void:
+	if prop.broken and state != State.DONE:
+		_send(DONE_CUE, 0.0)
+
+
 func cracked(left: int) -> void:
 	_send(CRACK_CUE, float(left))
 
@@ -250,8 +272,9 @@ func receive(cue: int, value: float) -> void:
 		return
 	match cue:
 		NOTICE_CUE:
-			if state != State.WAITING:
+			if _notice_played or state == State.DONE or hits_taken() > 0:
 				return
+			_notice_played = true
 			state = State.ACTIVE
 			_say(LINES[cue])
 			world._play_combat_warning(TomatinaMap.at_cell(TomatinaMap._route_pose(0, ARRIVAL_BAND[0])[0]),
@@ -266,22 +289,35 @@ func receive(cue: int, value: float) -> void:
 			if state == State.ACTIVE:
 				_say(LINES[cue])
 		DONE_CUE:
-			if state == State.DONE:
+			if _done_played:
 				return
-			state = State.DONE
+			_done_played = true
+			_open_passage(true)
 			world._play_combat_warning(_centre, 220.0, 0.8, COLLAPSE_SOUND, 4.0)
 			_say(LINES[cue])
 	world._update_stage_objective()
+
+
+# This gate has no drops. The last hit is sufficient to restore both physics
+# and navigation even if the generic prop event arrives on another channel.
+func _open_passage(animated: bool) -> void:
+	if not prop.broken:
+		world.apply_tomatina_prop_break(prop.index, -_approach, PackedVector3Array(), 0, animated)
+	state = State.DONE
 
 
 ## A late joiner, or a resync: where things stand, without the lines.
 func restore(active: bool, taken: int) -> void:
 	if prop == null:
 		return
+	var live_event := _notice_played and state == State.ACTIVE
 	if active and state == State.WAITING:
 		state = State.ACTIVE
-	if taken > 0 and not prop.broken:
-		prop.show_crack(hits_needed() - taken, -_approach, false)
+	if taken >= hits_needed():
+		_open_passage(live_event)
+	elif taken > 0 and not prop.broken:
+		if taken > hits_taken():
+			prop.show_crack(hits_needed() - taken, -_approach, live_event)
 	if prop.broken:
 		state = State.DONE
 
@@ -301,7 +337,8 @@ func _say(line: Array) -> void:
 	_radio.set_dialogue(line[0], minf(560.0, frame.size.x - 40.0))
 	_place_radio()
 	_radio.reveal_dialogue()
-	_radio.play_voice(line[1])
+	if not world.muted:
+		_radio.play_voice(line[1])
 	_radio_left = LINE_SECONDS
 
 
@@ -310,14 +347,16 @@ func _place_radio() -> void:
 	var frame: Rect2 = world._view_layout
 	if not frame.has_area():
 		frame = _radio.get_viewport_rect()
-	var card: Control = world._objective_card
-	if is_instance_valid(card) and card.visible:
-		_radio.position = card.position + Vector2(0.0, card.size.y + 8.0)
-	else:
-		_radio.position = frame.position + Vector2(20.0, 18.0)
+	_radio.position = Vector2(frame.end.x - _radio.size.x - 24, frame.position.y + 86.0)
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_target_sign):
+		_target_sign.visible = is_active() and not world.is_cinematic_active()
+		if _target_sign.visible:
+			var line := "돌진 유도   %d / %d" % [hits_taken(), hits_needed()]
+			if _target_sign.text != line:
+				_target_sign.text = line
 	if is_instance_valid(_radio) and _radio.visible:
 		_radio_left -= delta
 		if _radio_left <= 0.0 or world.is_cinematic_active():

@@ -62,8 +62,9 @@ static func piece_material(skin: Color) -> StandardMaterial3D:
 func setup(centre: Vector3, radius: float, skin: Color, floor_y := 0.0) -> void:
 	global_position = Vector3(centre.x, floor_y, centre.z)
 	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	var count := clampi(int(round(5.0 + radius * 4.0)), 5, MAX_PIECES)
+	rng.seed = hash(Vector3i((centre * 8.0).round()))
+	var scatter := rng.randf_range(0.76, 1.25)
+	var count := clampi(int(round(5.0 + radius * 4.0 * scatter)), 5, MAX_PIECES)
 	if _batch == null:
 		_batch = MultiMeshInstance3D.new()
 		_batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -97,7 +98,7 @@ func setup(centre: Vector3, radius: float, skin: Color, floor_y := 0.0) -> void:
 		var out := Vector3(cos(angle), 0.0, sin(angle))
 		_positions[index] = out * radius * 0.4 + Vector3.UP * maxf(centre.y - floor_y, radius * 0.5)
 		_rotations[index] = Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)
-		_velocities[index] = out * rng.randf_range(2.0, 4.5 + radius) \
+		_velocities[index] = out * scatter * rng.randf_range(2.0, 4.5 + radius) \
 			+ Vector3.UP * rng.randf_range(2.0, 4.0)
 		_spins[index] = Vector3(rng.randf_range(-6.0, 6.0), 0.0, rng.randf_range(-6.0, 6.0))
 		_rest_heights[index] = piece_radius * squash * 0.8

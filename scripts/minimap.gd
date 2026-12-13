@@ -113,6 +113,77 @@ func set_frame(new_frame: Rect2) -> void:
 	queue_redraw()
 
 
+var _guide := PackedVector3Array()
+var _guide_cell := Vector2i(-999, -999)
+var _guide_goal := Vector3.INF
+var _guide_left := 0.0
+var _guide_blocked := false
+
+
+func _guide_target(at: Vector3) -> Vector3:
+	if is_instance_valid(world._truck_arrival) and world._truck_arrival.arrived:
+		return world._truck_arrival.final_at
+	if world._horde_spawned or TomatinaMap.safe_room_at(StreetMap.cell_at(at)) >= 0:
+		return Vector3.INF
+	var sector: int = TomatinaMap.sector_at(at)
+	if is_instance_valid(world._tomatina_sectors):
+		sector = world._tomatina_sectors.active_sector
+	if sector == 0 and is_instance_valid(world._rubble_gate) and world._rubble_gate.is_active():
+		return world._rubble_gate.prop.global_position
+	for door in world._refuge_doors:
+		if door.room_index == sector and door.is_entrance:
+			return door.to_global(Vector3(0, 0, 2.4))
+	if sector == TomatinaMap.safe_rooms().size() and is_instance_valid(world._pump_generator):
+		return world._pump_generator.global_position
+	return Vector3.INF
+
+
+func _refresh_guide(at: Vector3) -> void:
+	var goal := _guide_target(at)
+	var cell := StreetMap.cell_at(at)
+	if goal == _guide_goal and cell == _guide_cell and _guide_left > 0.0:
+		return
+	_guide_cell = cell
+	_guide_goal = goal
+	_guide_left = 1.5
+	_guide.clear()
+	_guide_blocked = false
+	if goal.is_finite() and is_instance_valid(world._nav):
+		var nav: StreetNav = world._nav
+		_guide = nav.route(at, goal)
+		if _guide.is_empty():
+			# A closed rubble gate splits this leg. Lead to the accessible side.
+			var a := nav.nearest_walkable(cell)
+			var b := nav.nearest_walkable(StreetMap.cell_at(goal))
+			if nav.is_walkable(a) and nav.is_walkable(b):
+				_guide_blocked = true
+				for step in nav.grid.get_id_path(a, b, true):
+					_guide.append(StreetMap.cell_middle(step))
+
+
+func _draw_guide(box: Rect2, centre: Vector2, unit: float) -> void:
+	for i in range(1, _guide.size()):
+		var point := box.get_center() + (_cell_of(_guide[i]) - centre) * unit
+		if not box.grow(-4).has_point(point):
+			break
+		draw_circle(point, 1.45, UI.MINT)
+	if not _guide_blocked and _guide_goal.is_finite() and not world._horde_spawned and not _guide.is_empty() \
+			and not (is_instance_valid(world._rubble_gate) and world._rubble_gate.is_active()) \
+			and TomatinaMap.sector_at(world._local.player.global_position) < TomatinaMap.safe_rooms().size():
+		_draw_landmark(box, centre, unit, _guide_goal, "대피소", UI.MINT)
+	if world._approach_left > 0.0:
+		_draw_approach(box, centre, unit, world._approach_at, world._approach_left, "진입", UI.GOLD)
+	if world._flank_left > 0.0 and world._hose_wave_pending > 0:
+		_draw_approach(box, centre, unit, world._flank_at, world._flank_left, "측면", Color("87dfff"))
+
+
+func _draw_approach(box: Rect2, centre: Vector2, unit: float, at: Vector3, left: float, label: String, tint: Color) -> void:
+	var offset := (_cell_of(at) - centre) * unit
+	var point := box.get_center() + offset.limit_length(box.size.x * 0.46)
+	draw_arc(point, 6.0 + 6.0 * fmod(left, 1.0), 0, TAU, 24, tint, 2, true)
+	_draw_landmark(box, centre, unit, at, label, tint)
+
+
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not is_instance_valid(world) or world._local == null:
 		return
@@ -121,10 +192,13 @@ func _process(delta: float) -> void:
 	var heading := wrapf(-PI * 0.5 - float(world._aim_yaw), -PI, PI)
 	if not is_equal_approx(_player_marker.rotation, heading):
 		_player_marker.rotation = heading
+	_guide_left -= delta
 	_map_refresh_left -= delta
 	if _map_refresh_left <= 0.0:
 		_map_refresh_left += MAP_REFRESH_INTERVAL
 		_map_refresh_left = maxf(_map_refresh_left, 0.0)
+		if world.map_kind == world.MapKind.TOMATINA and not world.practice_range:
+			_refresh_guide(world._local.player.global_position)
 		queue_redraw()
 
 
@@ -163,21 +237,54 @@ func _draw() -> void:
 	for cell in _landmark_cells:
 		_draw_mark(box, centre, per_cell, cell, mark * 1.4, LANDMARK)
 
+	var tomatina: bool = world.map_kind == world.MapKind.TOMATINA and not world.practice_range
+	if tomatina:
+		_draw_guide(box, centre, per_cell)
+		if is_instance_valid(world._truck_arrival) and world._truck_arrival.arrived:
+			_draw_landmark(box, centre, per_cell, world._truck_arrival.final_at, "탈출", UI.MINT)
+		elif world._hose_ready():
+			for slot in world.hose_count():
+				if not world._hose_users.has(slot):
+					_draw_mark(box, centre, per_cell, _cell_of(world.hose_reel(slot)), mark * 1.7, Color("78dcff"))
+		elif is_instance_valid(world._pump_generator):
+			if not world._horde_spawned:
+				for slot in world.hose_count():
+					_draw_mark(box, centre, per_cell, _cell_of(world.hose_reel(slot)), mark * 1.45, Color("78dcff"))
+			_draw_landmark(box, centre, per_cell, world._pump_generator.global_position, "발전기", UI.GOLD)
+		if is_instance_valid(world._rubble_gate) and world._rubble_gate.is_active():
+			_draw_landmark(box, centre, per_cell, world._rubble_gate.prop.global_position, "잔해", UI.GOLD)
+		if is_instance_valid(world._truck_rescue):
+			for van in world._truck_rescue.vans:
+				if van.noticed and van.state != TomatinaTruckRescue.State.RESCUED:
+					_draw_landmark(box, centre, per_cell, van.door, "구조", UI.GOLD)
 	var count: int = world.enemy_count()
 	for index in count:
 		var enemy := world.enemy_at(index) as MayoEnemy
-		if enemy == null or not is_instance_valid(enemy) or not enemy.is_alive():
+		if not is_instance_valid(enemy) or not enemy.is_alive() or enemy.get_meta(&"tomatina_suspended", false) or enemy.hidden_in_breakout:
 			continue
 		_draw_mark(box, centre, per_cell, _cell_of(enemy.global_position), mark * 1.2, ENEMY)
 	for teammate in world._shooters.values():
 		var ally: MayoPlayer = teammate.player
-		if ally != player and ally.state != MayoPlayer.State.DEAD:
+		if tomatina and ally != player and world.is_tomatina_rescuable(ally):
+			_draw_landmark(box, centre, per_cell, ally.global_position, "P%d" % (teammate.spawn_slot + 1), Color("ff7766"))
+		elif ally != player and ally.state != MayoPlayer.State.DEAD:
 			_draw_mark(box, centre, per_cell, _cell_of(ally.global_position), mark * 1.6, UI.MINT)
 
 	_player_marker.position = box.get_center()
 	_player_marker.show()
 
 	draw_rect(box, EDGE, false, 2.0)
+
+
+func _draw_landmark(box: Rect2, centre: Vector2, unit: float, at: Vector3, text: String, color: Color) -> void:
+	var pos := box.get_center() + (_cell_of(at) - centre) * unit
+	if not box.grow(-5.0).has_point(pos):
+		return
+	draw_circle(pos, 5.5, BACKING)
+	draw_circle(pos, 3.5, color)
+	var label := (pos + Vector2(-22, -18)).clamp(box.position, box.end - Vector2(44, 15))
+	draw_rect(Rect2(label, Vector2(44, 15)), BACKING)
+	draw_string(ThemeDB.fallback_font, label + Vector2(0, 12), text, HORIZONTAL_ALIGNMENT_CENTER, 44, 11, color)
 
 
 func _draw_mark(box: Rect2, centre: Vector2, per_cell: float, cell: Vector2,

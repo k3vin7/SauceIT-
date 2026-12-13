@@ -91,6 +91,7 @@ var _held := false
 
 var _rng := RandomNumberGenerator.new()
 var _wait := 2.0
+var _street_fighting := false
 var _upkeep := 0.0
 var _pending: Array[Dictionary] = []
 var _jumps: Dictionary[int, Dictionary] = {}
@@ -218,6 +219,7 @@ func _by_refuge(cell: Vector2i, margin: int) -> bool:
 
 
 func reset() -> void:
+	_street_fighting = false
 	_wait = 2.0
 	_pending.clear()
 	_jumps.clear()
@@ -270,6 +272,18 @@ func advance(delta: float) -> void:
 	_clock += delta
 	_advance_jumps(delta)
 	var players := _street_players()
+	var alive := alive_count()
+	var pause := _street_fighting and alive == 0
+	_street_fighting = alive > 0
+	for shooter in world._shooters.values():
+		if world.is_tomatina_rescuable(shooter.player):
+			pause = true
+	if pause:
+		# Cancel only unmaterialised summons in this section.
+		for i in range(_pending.size() - 1, -1, -1):
+			if _summon_is_active(_pending[i]):
+				_pending.remove_at(i)
+		_wait = maxf(_wait, 3.0)
 	_advance_pending(delta, players)
 	_upkeep -= delta
 	if _upkeep <= 0.0:
@@ -285,6 +299,10 @@ func advance(delta: float) -> void:
 	if _held:
 		_held = false
 		_wait = maxf(_wait, OPENING_GRACE)
+	for shooter in world._shooters.values():
+		if world.is_tomatina_rescuable(shooter.player):
+			_wait = maxf(_wait, 2.0)
+			return
 	var section := front_section(players)
 	if section < 0:
 		return
@@ -389,7 +407,14 @@ func _pick_in_band(players: Array, close: bool) -> int:
 		if _gate_along != INF and world._rubble_gate.blocks_along(float(point["along"]), _gate_along):
 			continue
 		var weight := float(SOURCE_WEIGHT[int(point["source"])])
-		if close and in_front_of_any(origin, players):
+		if in_front_of_any(origin, players):
+			var seen := false
+			for player: MayoPlayer in players:
+				if world._nav.line_is_walkable(player.global_position, origin):
+					seen = true
+					break
+			if seen:
+				continue
 			weight *= FRONT_WEIGHT
 		open.push_back(index)
 		weights.push_back(weight)
@@ -452,7 +477,22 @@ func _advance_pending(delta: float, players: Array) -> void:
 			if player.global_position.distance_squared_to(landing) < 16.0:
 				crowded = true
 				break
-		if crowded:
+		var cell := StreetMap.cell_at(landing)
+		if crowded or players.is_empty() or not world._nav.is_walkable(cell) or TomatinaMap.safe_room_at(cell) >= 0:
+			continue
+		var watched := false
+		for player: MayoPlayer in players:
+			if in_front_of_any(origin, [player]) and world._nav.line_is_walkable(player.global_position, origin):
+				watched = true
+				break
+		if watched:
+			continue
+		var connected := false
+		for player: MayoPlayer in players:
+			if not world._nav.route(landing, player.global_position).is_empty():
+				connected = true
+				break
+		if not connected:
 			continue
 		var index: int = world.tutorial_spawn_enemy(MayoTutorial.KIND_TOMATO_GRUNT, origin)
 		if index < 0:

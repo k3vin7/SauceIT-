@@ -78,6 +78,13 @@ func _run() -> void:
 	guest_ripe.apply_network_state(ripe.position, 0.0, ripe.health, ripe.network_pose())
 	_check(not guest_ripe._visual_root.visible, "replica kept the overripe body after the burst")
 
+	for variant in 3:
+		var actor: MayoEnemy = [grunt, ripe, brute][variant]
+		for tick in 61:
+			var rig = actor._tomatina_rig
+			rig.finish_motion(variant, 1.0 if variant == 1 else -1.0, 1.0, actor.stand_height(), tick / 60.0)
+			_check(rig.transform.is_finite() and rig.basis.determinant() > 0.0, "invalid exit pose")
+
 	for failure in failures:
 		push_error(failure)
 	print("Tomatina rigs, collision/paint and two bowling cycles: ", "PASS" if failures.is_empty() else "FAIL")

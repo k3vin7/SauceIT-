@@ -21,6 +21,7 @@ const BARREL_RADIUS := 0.955
 
 static var _body_capsules := {}
 
+var source_model: PackedScene
 var _player: AnimationPlayer
 var _skeleton: Skeleton3D
 var _skin: MeshInstance3D
@@ -33,6 +34,7 @@ var _pulse := 0.0
 
 func build(model: PackedScene, body_radius: float, soles: float) -> void:
 	name = "TomatinaRig"
+	source_model = model
 	var scene := model.instantiate() as Node3D
 	scene.scale = Vector3.ONE * body_radius
 	scene.position.y = -soles
@@ -119,3 +121,32 @@ static func body_capsule(radius: float, height: float) -> CapsuleShape3D:
 		shape.height = radius * 1.96
 		_body_capsules[key] = shape
 	return _body_capsules[key]
+
+
+# Independent visual after the gameplay body has been retired. No colliders or root
+# motion on the enemy. Phase and facing are chosen identically on both peers.
+enum Exit { SIDE_ROLL, HEEL_POP, HEAVY_DROP }
+
+func finish_motion(style: int, side: float, radius: float, soles: float, t: float) -> void:
+	var load_up := smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.16, 0.38, t))
+	var impact := smoothstep(0.58, 0.7, t) * (1.0 - smoothstep(0.7, 0.84, t))
+	var turn := smoothstep(0.11, 0.73, t)
+	var arc := clampf((t - 0.14) / 0.56, 0.0, 1.0)
+	var hop := 4.0 * arc * (1.0 - arc)
+	var rebound := sin(PI * clampf((t - 0.7) / 0.3, 0.0, 1.0))
+	var heavy := style == Exit.HEAVY_DROP
+	var roll := style == Exit.SIDE_ROLL
+	var lean := (0.44 if heavy else (1.32 if roll else 0.26)) * side
+	var pitch := (0.84 if roll else 1.48) * turn - 0.19 * load_up - 0.15 * rebound
+	var facing := Basis(Vector3.UP, side * turn * 0.36) * Basis(Vector3.BACK, lean * turn) * Basis(Vector3.RIGHT, pitch)
+	var squash := 1.0 - 0.15 * load_up - 0.28 * impact + 0.08 * hop
+	var fade := 1.0 - 0.96 * smoothstep(0.79, 1.0, t)
+	# An arm reaches the floor before the torso on the lateral tumble.
+	var rest := 1.17 if heavy else (1.08 if roll else 1.01)
+	var support := lerpf(soles, radius * rest, smoothstep(0.08, 0.44, t))
+	var base := support * squash * fade
+	var lift := radius * ((0.17 if heavy else (0.44 if roll else 0.92)) * hop + 0.16 * rebound)
+	var travel := radius * (0.42 if heavy else 0.9) * smoothstep(0.12, 0.95, t)
+	transform = Transform3D(facing.scaled(Vector3(1.0 / sqrt(squash), squash, 1.0 / sqrt(squash)) * fade),
+		Vector3(side * travel * (0.75 if roll else 0.23), base + lift - soles, travel))
+	sample(&"Contact", clampf(t * 1.65, 0.0, 1.0))

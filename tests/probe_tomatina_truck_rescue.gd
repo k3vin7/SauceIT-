@@ -94,6 +94,11 @@ func run() -> void:
 	_check(int(van["state"]) == TomatinaTruckRescue.State.RESCUED, "opening a cleared van did not let anybody out")
 	var person := van["person"] as Node3D
 	_check(is_instance_valid(person), "nobody got out")
+	var shelter = world._refuge_survivors
+	shelter._refresh_relief_packs()
+	_check(shelter._relief_packs.size() == 2, "missing market or HQ supplies")
+	for rack in shelter._relief_packs:
+		_check(rack.get_child_count() == 1, "shelter blankets out of sync")
 	_check(world._stage_objective.text.contains("구조 1/%d" % rescue.vans.size()),
 		"the mission card did not count the rescue (%s)" % world._stage_objective.text)
 	if is_instance_valid(person):
@@ -105,6 +110,9 @@ func run() -> void:
 			await physics_frame
 			var chest := person.global_position + Vector3.UP * 1.1
 			_check(target.global_position.distance_to(chest) < 0.6, "the stain box is not on the person")
+			# Aim at the torso in its current rescue animation.
+			var rig := target._hit_skeleton
+			chest = rig.to_global(rig.get_bone_global_pose(rig.find_bone("Body")) * (Vector3.UP * 0.36))
 			var query := PhysicsRayQueryParameters3D.create(chest + Vector3(0.0, 0.0, 4.0), chest, world.CORPSE_LAYER)
 			var found: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(query)
 			_check(not found.is_empty() and found.collider == target, "a ray at the person misses them")
@@ -177,6 +185,9 @@ func run() -> void:
 	for number in range(1, rescue.vans.size()):
 		_check(int(rescue.vans[number]["state"]) == TomatinaTruckRescue.State.SIEGED,
 			"van %d changed state on its own" % number)
+	world.queue_free()
+	await process_frame
+	await process_frame
 	_finish()
 
 

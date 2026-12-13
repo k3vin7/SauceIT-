@@ -29,6 +29,9 @@ var hits_left := 1
 ## 미끄러지기) 이 시각까지는 다시 세지 않는다. 권한에서만 쓴다.
 var _hit_block_until := 0
 var _cracks: Node3D
+var _fractures: Node3D
+var _slumped := {}
+var _collapse: Tween
 var _shake: Tween
 const HIT_BLOCK_MS := 900
 
@@ -77,6 +80,8 @@ func show_crack(left: int, direction: Vector3, animated: bool) -> void:
 	face = face.normalized()
 	var across := Vector3(face.z, 0.0, -face.x)
 	for stage in range(first_new, total - hits_left):
+		if TomatinaMap.is_rubble_gate(box):
+			_open_seam(stage, size, animated)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 7411 + index * 31 + stage
 		for chunk in 6:
@@ -102,6 +107,45 @@ func show_crack(left: int, direction: Vector3, animated: bool) -> void:
 				piece.rotation = rest
 	if animated:
 		_shake_once(direction)
+
+
+# The gate faces west. Keep the fracture lines on the visual only, never on the nav wall.
+func _open_seam(stage: int, span: Vector3, animated: bool) -> void:
+	if not is_instance_valid(_fractures):
+		_fractures = Node3D.new()
+		_fractures.name = "RubbleFractures"
+		add_child(_fractures)
+	if stage == 1:
+		# Lower the visible crest. The route and collision stay closed until hit three.
+		if animated:
+			_collapse = create_tween().set_parallel()
+		for model in get_children():
+			if model is not MeshInstance3D:
+				continue
+			_slumped[model] = model.position
+			var settled: Vector3 = model.position - Vector3.UP * span.y * 0.19
+			if animated:
+				_collapse.tween_property(model, "position", settled, 0.46).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+			else:
+				model.position = settled
+	var stroke := Node3D.new()
+	_fractures.add_child(stroke)
+	var shape := [Vector2(-0.8, 0.46), Vector2(-0.3, 0.23), Vector2(-0.53, 0.18),
+		Vector2(0.14, -0.08), Vector2(-0.1, -0.19), Vector2(0.32, -0.42)]
+	for i in range(1, shape.size()):
+		var a: Vector2 = shape[i - 1]
+		var b: Vector2 = shape[i]
+		var sign_z := -1.0 if stage == 0 else 1.0
+		var start := Vector3(-span.x * 0.49, a.y * span.y, sign_z * (a.x * 1.4 + stage * 1.5))
+		var finish := Vector3(-span.x * 0.49, b.y * span.y, sign_z * (b.x * 1.4 + stage * 1.5))
+		var line := MeshInstance3D.new()
+		line.mesh = _box(Vector3(0.16, 0.09 + stage * 0.055, start.distance_to(finish) + 0.05), Color("362323"))
+		stroke.add_child(line)
+		line.position = start.lerp(finish, 0.5)
+		line.look_at(to_global(finish), Vector3.RIGHT)
+	if animated:
+		stroke.scale.y = 0.05
+		stroke.create_tween().tween_property(stroke, "scale:y", 1.0, 0.18)
 
 
 func _shake_once(direction: Vector3) -> void:
@@ -258,6 +302,12 @@ func consume(drop: int) -> void:
 
 
 func reset() -> void:
+	if _collapse != null and _collapse.is_valid():
+		_collapse.kill()
+	for model in _slumped:
+		if is_instance_valid(model):
+			model.position = _slumped[model]
+	_slumped.clear()
 	if _flight != null and _flight.is_valid():
 		_flight.kill()
 	if is_instance_valid(_debris):
@@ -274,6 +324,9 @@ func reset() -> void:
 	if is_instance_valid(_cracks):
 		_cracks.queue_free()
 	_cracks = null
+	if is_instance_valid(_fractures):
+		_fractures.queue_free()
+	_fractures = null
 	hits_left = maxi(1, int(box.get("hits", 1)))
 	_hit_block_until = 0
 	set_intact(true)

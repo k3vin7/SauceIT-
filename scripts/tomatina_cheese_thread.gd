@@ -35,7 +35,7 @@ func configure(start: Vector3, finish: Vector3) -> void:
 	_strand.global_transform = Transform3D(Basis.looking_at(span), (from + to) * 0.5)
 	_caster_link = MeshInstance3D.new()
 	var link := BoxMesh.new()
-	link.size = Vector3(0.055, 0.055, 1.0)
+	link.size = Vector3(0.085, 0.085, 1.0)
 	_caster_link.mesh = link
 	_caster_link.material_override = _material
 	_caster_link.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -69,7 +69,7 @@ func armed() -> bool:
 func update_visual() -> void:
 	var glow := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.031)
 	_material.albedo_color = Color("fff4cc") if armed() else Color("e9a94e").lerp(Color("ffecc6"), glow)
-	var thickness := 1.0 if armed() else lerpf(0.22, 0.45, glow)
+	var thickness := (1.0 + 0.22 * glow) if armed() else lerpf(0.35, 0.72, glow)
 	_strand.scale = Vector3(thickness, thickness, 1.0)
 	for anchor in _anchors:
 		anchor.scale = Vector3.ONE * (0.7 if armed() else lerpf(0.8, 1.3, glow))

@@ -226,8 +226,8 @@ var kind := EnemyKind.BRUISER
 ## add to, so adding would have made the sauce do nothing to the one body the
 ## player most wants slowed. The same two numbers a player gets, so a monster
 ## wading through a puddle is slowed by what slowed them.
-@export_range(0.05, 1.0, 0.01) var mustard_slow_scale := 0.55
-@export_range(0.0, 10.0, 0.1, "suffix:s") var mustard_slow_seconds := 2.5
+@export_range(0.05, 1.0, 0.01) var mustard_slow_scale := 0.28
+@export_range(0.0, 10.0, 0.1, "suffix:s") var mustard_slow_seconds := 3.2
 
 @export_group("Ketchup")
 ## How long this body has to be under a ketchup stream to take on one more stack.
@@ -346,6 +346,7 @@ var _body_mesh: MeshInstance3D
 ## rather than off a clock, so its legs keep pace with the ground instead of
 ## sliding along it -- which is most of what paddling looks like.
 var _ground_covered := 0.0
+var _gait_phase := 0.0
 var _visual_root: Node3D
 ## The visual's transform as its builder left it -- the hamburger's scale and
 ## offset, the toast's turn -- so a flinch can tilt the visual and put it back
@@ -371,6 +372,24 @@ var _attack_lock_left := 0.0
 ## driven **through `fall_angle`** rather than through a field of its own, so it
 ## needs nothing added to the state packet: the angle already travels.
 ## Where the stream is currently pushing it, in metres a second, decaying.
+var _skid_left := 0.0
+var _skid_duration := 0.0
+var _skid_velocity := Vector3.ZERO
+var _skid_grace := 0.0
+
+func skid(momentum: Vector3, duration: float) -> void:
+	if not authority or not is_alive() or undying or tutorial_trapped or _skid_grace > 0.0 or grade != Grade.MINION:
+		return
+	_skid_velocity = Vector3(momentum.x, 0, momentum.z).limit_length(11.0)
+	_skid_left = duration
+	_skid_duration = duration
+	_attack_target = null
+	_skid_grace = duration + 1.4
+	_attack_lock_left = maxf(_attack_lock_left, duration)
+	_contact_cooldown = maxf(_contact_cooldown, duration)
+	_request_simulation_wake()
+
+
 var _shove := Vector3.ZERO
 ## Where a blast is throwing it, and how fast that runs down. See `take_blast`.
 const BLAST_PUSH_SECONDS := 0.25
@@ -525,6 +544,8 @@ var _special_targets: Array = []
 const SPIT_RANGE := 18.0
 const SPIT_HOLD_RANGE := 11.0
 const SPIT_INTERVAL := 3.0
+var _spit_windup := 0.0
+var _spit_target: MayoPlayer
 var _spit_cooldown := 1.5
 var _spit_request: MayoPlayer = null
 
@@ -978,6 +999,7 @@ func build_tomato_grunt(cell_size: float, brush_radius: float, tier := 0, appear
 	burst_tier = tier
 	var size := 1.43 if tier >= 2 else 1.0
 	radius = 1.0 * size * TOMATO_SCALE
+	_gait_phase = fposmod(appearance * 0.381966 + tier * 0.17, 1.0)
 	var model := TomatinaEnemyRig.OVERRIPE if tier >= 2 else TomatinaEnemyRig.GRUNTS[appearance]
 	height = radius * (TomatinaEnemyRig.OVERRIPE_HEIGHT if tier >= 2 else TomatinaEnemyRig.GRUNT_HEIGHT)
 	_rest_radius = radius
@@ -989,7 +1011,7 @@ func build_tomato_grunt(cell_size: float, brush_radius: float, tier := 0, appear
 	contact_damage = 6.0
 	contact_interval = 0.9
 	contact_reach = 0.15
-	fall_duration = 0.5
+	fall_duration = 0.46 + _gait_phase * 0.11
 	sight_range = 30.0
 	give_up_range = 50.0
 	impact_push_speed = 6.0
@@ -1275,6 +1297,21 @@ func begin_breach_charge(direction: Vector3, distance: float) -> void:
 	_apply_pose()
 
 
+# Only a live head-on rush can be parried. A stationary brute or one still
+# telegraphing keeps its attack, so a hose cannot permanently stun it.
+func intercept_charge(origin: Vector3) -> bool:
+	if not authority or kind != EnemyKind.TOMATO_BRUTE or _charge_left <= 0.0 or undying:
+		return false
+	var toward := origin - global_position
+	toward.y = 0.0
+	if toward.normalized().dot(_charge_direction) < 0.60 or not take_blast(origin, 12.0):
+		return false
+	_contact_kick_left = 0.14
+	_attack_lock_left = maxf(_attack_lock_left, BRUTE_WALL_STUN)
+	_contact_cooldown = maxf(_contact_cooldown, BRUTE_WALL_STUN)
+	return true
+
+
 func _advance_brute(delta: float, target: MayoPlayer) -> Dictionary:
 	_charge_cooldown = maxf(_charge_cooldown - delta, 0.0)
 	if _charge_left > 0.0:
@@ -1282,6 +1319,8 @@ func _advance_brute(delta: float, target: MayoPlayer) -> Dictionary:
 		return {"flat": _charge_direction, "pace": BRUTE_CHARGE_SPEED_SCALE}
 	if _windup > 0.0:
 		_windup = maxf(0.0, _windup - delta)
+		fall_angle = 0.17 * smoothstep(0.0, 0.24, _windup)
+		_apply_pose()
 		if _windup <= 0.0:
 			_charge_left = BRUTE_CHARGE_SECONDS
 			_charge_cooldown = BRUTE_CHARGE_COOLDOWN + BRUTE_CHARGE_SECONDS
@@ -1415,6 +1454,15 @@ func _free_ball() -> MayoEnemy:
 
 func _advance_spitter(delta: float, target: MayoPlayer) -> Dictionary:
 	_spit_cooldown = maxf(_spit_cooldown - delta, 0.0)
+	# Hold the firing line briefly so a sidestep creates an opening.
+	if _spit_cooldown > SPIT_INTERVAL - 0.68:
+		var recovery := (SPIT_INTERVAL - _spit_cooldown) / 0.68
+		fall_angle = 0.30 * (1.0 - smoothstep(0.0, 1.0, recovery))
+		_apply_pose()
+		return {"pace": 0.0}
+	if not is_instance_valid(target) or target != _spit_target:
+		_spit_windup = 0.0
+		_spit_target = null
 	if target == null:
 		return {}
 	var gap := Vector3(target.global_position.x - global_position.x, 0.0,
@@ -1423,9 +1471,22 @@ func _advance_spitter(delta: float, target: MayoPlayer) -> Dictionary:
 		and _has_clear_shot(target, global_position + Vector3.UP * (height * 0.3))
 	var toward := Vector3(target.global_position.x - global_position.x, 0.0,
 		target.global_position.z - global_position.z)
+	if not sees:
+		_spit_target = null
+		_spit_windup = 0.0
 	if _spit_cooldown <= 0.0 and gap <= SPIT_RANGE and sees:
-		if attack_permission.is_valid() and not attack_permission.call(self, target):
-			return {"pace": 0.0}
+		if _spit_target == null:
+			if attack_permission.is_valid() and not attack_permission.call(self, target):
+				return {"pace": 0.0}
+			_spit_target = target
+			_spit_windup = 0.62
+			special_warning.emit(self, toward.normalized(), _spit_windup)
+		_spit_windup -= delta
+		if _spit_windup > 0.0:
+			fall_angle = 0.22 * sin(PI * _spit_windup / 0.62)
+			_apply_pose()
+			return {"flat": toward.normalized(), "pace": 0.0}
+		_spit_target = null
 		_spit_request = target
 		_spit_cooldown = SPIT_INTERVAL
 		# It spits where it is looking. Snapped rather than turned: the lump
@@ -2255,7 +2316,8 @@ func _advance_flinch(delta: float) -> void:
 	var flinch := deg_to_rad(flinch_degrees) * sin(through * PI)
 	# A brief first-contact recoil, then a restrained lean under sustained pressure.
 	# This shares the replicated pose and never stops chasing or contact attacks.
-	fall_angle = maxf(flinch, deg_to_rad(5.0) * contact) + deg_to_rad(2.5) * _pressure_pose
+	var tomato := kind in [EnemyKind.TOMATO_GRUNT, EnemyKind.TOMATO_BRUTE, EnemyKind.KETCHUP_SPITTER]
+	fall_angle = maxf(flinch, deg_to_rad(8.0 if tomato else 5.0) * contact) + deg_to_rad(4.0 if tomato else 2.5) * _pressure_pose
 	_apply_pose()
 
 
@@ -2334,7 +2396,7 @@ func _sample_tomatina_gait(walking: bool) -> void:
 	elif walking:
 		var clip := &"Lumber" if kind == EnemyKind.TOMATO_BRUTE else &"Crawl"
 		var stride := (1.8 if kind == EnemyKind.TOMATO_BRUTE else 2.05) * radius
-		_tomatina_rig.sample(clip, fposmod(_ground_covered / stride, 1.0))
+		_tomatina_rig.sample(clip, fposmod(_ground_covered / stride + _gait_phase, 1.0))
 	else:
 		_tomatina_rig.sample(&"Idle", 0.0)
 
@@ -2507,6 +2569,9 @@ func soak_ketchup(now: float) -> bool:
 
 ## The body went off: the sauce on it is spent.
 func clear_ketchup() -> void:
+	var dollop := get_node_or_null("KetchupDollop") as MeshInstance3D
+	if dollop != null:
+		dollop.hide()
 	ketchup_stacks = 0
 	_ketchup_at = -1000.0
 
@@ -2757,6 +2822,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 		_advance_gait(Vector3.ZERO, true, delta)
 		return null
 	_contact_cooldown = maxf(_contact_cooldown - delta, 0.0)
+	_skid_grace = maxf(_skid_grace - delta, 0.0)
 	mustard_slow = maxf(mustard_slow - delta, 0.0)
 	_attack_lock_left = maxf(_attack_lock_left - delta, 0.0)
 	var pending_hit := _advance_pending_attack(delta)
@@ -2863,6 +2929,13 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
+	if _skid_left > 0.0:
+		_skid_left = maxf(0.0, _skid_left - delta)
+		velocity.x = _skid_velocity.x
+		velocity.z = _skid_velocity.z
+		_skid_velocity = _skid_velocity.move_toward(Vector3.ZERO, delta * 13.0)
+		fall_angle = (1.04 + _gait_phase * 0.25) * smoothstep(0.0, 0.14, _skid_duration - _skid_left) * smoothstep(0.0, 0.3, _skid_left)
+		_apply_pose()
 	_shove = _shove.move_toward(Vector3.ZERO,
 		shove_speed / maxf(shove_decay_seconds, 0.01) * delta)
 	_blast_push = _blast_push.move_toward(Vector3.ZERO, _blast_push_decay * delta)
@@ -2907,6 +2980,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 		elif hit_wall:
 			_charge_left = 0.0
 			_charge_cooldown = BRUTE_CHARGE_COOLDOWN
+			_contact_kick_left = 0.14
 			_attack_lock_left = BRUTE_WALL_STUN
 			_contact_cooldown = maxf(_contact_cooldown, BRUTE_WALL_STUN)
 	var walking := Vector2(velocity.x, velocity.z).length_squared() > 0.000001
@@ -3005,6 +3079,9 @@ func _crowd_direction(forward: Vector3, delta := 1.0 / 60.0) -> Vector3:
 			continue
 		offset.y = 0.0
 		var distance_squared := offset.length_squared()
+		if distance_squared < 0.0001 and kind == EnemyKind.TOMATO_GRUNT:
+			steering += right * (1.0 if get_instance_id() < peer.get_instance_id() else -1.0)
+			continue
 		var spacing := radius + peer.radius + 0.7
 		var steering_range := spacing * 2.5
 		if distance_squared > steering_range * steering_range:

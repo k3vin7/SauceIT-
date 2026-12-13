@@ -32,6 +32,8 @@ var sealed_wall_span := 0.0
 var escape_active := false
 var escape_finished := false
 var escape_elapsed := 0.0
+var _farewell
+const FarewellRadio := preload("res://scripts/doctor_dialogue.gd")
 var escape_root: Node3D
 var escape_truck: Node3D
 var escape_riders: Array[Node3D] = []
@@ -53,7 +55,7 @@ func configure(owner_world) -> void:
 	_build_physical_wall()
 	_build_titles()
 	title.text = "소방차 도착"
-	subtitle.text = "생존 팀원과 집결한 뒤 [E] 탑승"
+	subtitle.text = "생존 팀원과 집결한 뒤 [%s] 탑승" % preload("res://scripts/game_options.gd").key_label("interact", "E")
 	barrier = StaticBody3D.new()
 	barrier.name = "EntireExtractionBayLocked"
 	barrier.position = Vector3(bay.get_center().x,3.4,bay.get_center().y)
@@ -185,6 +187,32 @@ func _truck_visual() -> Node3D:
 	holder.add_child(mesh)
 	return holder
 
+func _arrival_siren() -> void:
+	if world.muted:
+		return
+	var clip := AudioStreamWAV.new()
+	clip.mix_rate = 22050
+	clip.format = AudioStreamWAV.FORMAT_16_BITS
+	var bytes := PackedByteArray()
+	var frames := int(clip.mix_rate * 4.5)
+	bytes.resize(frames * 2)
+	var phase := 0.0
+	for i in frames:
+		var t := float(i) / clip.mix_rate
+		phase += TAU * (655.0 - 180.0 * cos(t * TAU / 1.4)) / clip.mix_rate
+		var envelope := smoothstep(0.0, 1.8, t) * (1.0 - smoothstep(2.6, 4.5, t))
+		bytes.encode_s16(i * 2, roundi((sin(phase) + 0.16 * sin(phase * 3.0)) * envelope * 15000))
+	clip.data = bytes
+	var siren := AudioStreamPlayer3D.new()
+	siren.bus = "SFX"
+	siren.stream = clip
+	siren.unit_size = 14.0
+	siren.volume_db = -10.0
+	actor.add_child(siren)
+	siren.finished.connect(siren.queue_free)
+	siren.play()
+
+
 func start(at: Vector3) -> void:
 	if played or active:
 		return
@@ -211,6 +239,7 @@ func start(at: Vector3) -> void:
 	actor.position = Vector3(final_at.x,0,wall_at.z-27.0)
 	add_child(actor)
 	actor.hide()
+	_arrival_siren()
 	layer.show()
 	set_process(true)
 	set_physics_process(true)
@@ -241,6 +270,20 @@ func start_escape() -> void:
 	_build_escape_road()
 	title.text = "축제를 빠져나갑니다"
 	subtitle.text = "모두 탑승 완료 · 부뇰 외곽 도로"
+	_farewell = FarewellRadio.new()
+	layer.add_child(_farewell)
+	var line := "전원 탑승했군! 이제 돌아오게."
+	if world.ines_all_returned():
+		line = "이네스가 고맙다더군! 다들 고생했네."
+	elif is_instance_valid(world._truck_rescue):
+		var rescued: int = world._truck_rescue.rescued_count()
+		if rescued > 0:
+			line = "주민 %d명이 무사하다네! 잘했어!" % rescued
+	_farewell.set_dialogue(line, minf(world.get_viewport().get_visible_rect().size.x - 48.0, 530.0))
+	_farewell.position = Vector2(24, 68)
+	_farewell.reveal_dialogue()
+	if not world.muted:
+		_farewell.play_voice(FarewellRadio.VoiceCue.AFFIRM)
 	blackout.modulate.a = 0.0
 	layer.show()
 	set_process(true)
@@ -384,6 +427,8 @@ func _process(delta: float) -> void:
 	var alpha := _escape_title_alpha()
 	title.modulate.a = alpha
 	subtitle.modulate.a = alpha
+	if is_instance_valid(_farewell) and escape_elapsed >= 2.75:
+		_farewell.modulate.a = alpha
 	for shooter in world._shooters.values():
 		if is_instance_valid(shooter.camera_viewmodel): shooter.camera_viewmodel.hide()
 		if is_instance_valid(shooter.first_person_arms): shooter.first_person_arms.hide()
@@ -409,9 +454,15 @@ func _update_escape_title_card() -> void:
 	if escape_elapsed < 3.4:
 		title.text = "축제를 빠져나갑니다"
 		subtitle.text = "모두 탑승 완료 · 부뇰 시내"
+		if is_instance_valid(world._truck_rescue):
+			subtitle.text += "  ·  " + world.resident_rescue_summary()
 	elif escape_elapsed < 7.2:
 		title.text = "LA TOMATINA"
 		subtitle.text = "토마토 범벅이 된 채, 전원 생환"
+		if is_instance_valid(world._truck_rescue):
+			subtitle.text = "부뇰 탈출  ·  주민 %d명 구조" % world._truck_rescue.rescued_count()
+			if world.ines_all_returned():
+				subtitle.text += "  ·  이네스의 부탁 완료"
 	else:
 		title.text = "SAUCE IT!"
 		subtitle.text = "임무 기록을 정리하는 중…"
@@ -428,6 +479,9 @@ func _finish_escape() -> void:
 	if not escape_active or escape_finished:
 		return
 	escape_finished = true
+	if is_instance_valid(_farewell):
+		_farewell.queue_free()
+		_farewell = null
 	# This only hands the mission summary to the app.  The travelling shot keeps
 	# processing behind the translucent results panel until the result flow frees
 	# the stage or returns the party to the lobby.
@@ -501,6 +555,9 @@ func finish() -> void:
 				shooter.player.reset_physics_interpolation()
 
 func reset_intro() -> void:
+	if is_instance_valid(_farewell):
+		_farewell.queue_free()
+		_farewell = null
 	if escape_active:
 		world._camera.global_transform = escape_camera_before
 		world._camera.fov = escape_fov_before

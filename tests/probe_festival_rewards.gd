@@ -201,9 +201,23 @@ func _solo() -> void:
 	slots[2] = 1
 	slots[3] = 1
 	_check(world.carried_tomato_count() == 3, "three tomatoes in the slots are not counted as three")
+	# Force a write failure without touching an existing user file.
+	app.save_store.path = app.save_path_override + ".missing/team.cfg"
+	app._on_stage_cleared()
 	app._on_stage_cleared()
 	_check(await _until(func(): return app.flow == SauceApp.Flow.RESULT), "clearing the festival gave no result")
 	var label := app._result_layer.find_child("RewardLabel", true, false) as Label
+	_check(label != null and label.text.contains("저장 실패") and not label.text.contains("입금됐어요"), "false deposit")
+	app.save_store.path = app.save_path_override
+	var retried := false
+	for button in app._result_layer.find_children("*", "Button", true, false):
+		if button.text == "보상 저장 다시 시도":
+			button.pressed.emit()
+			retried = not button.visible
+			break
+	var persisted := SauceSaveStore.new(app.save_path_override)
+	persisted.load_data()
+	_check(retried and persisted.money == 500 and int(persisted.team.tomatoes) == 3, "duplicate or lost reward after retry")
 	_check(label != null and label.text.contains("통장에 입금됐어요") and not label.text.contains("$") \
 		and label.text.contains("토마토 3개") and label.text.contains("토마티나 참가자"),
 		"the result does not say it went to the bankbook, or shows money: %s" % (label.text if label != null else "no label"))

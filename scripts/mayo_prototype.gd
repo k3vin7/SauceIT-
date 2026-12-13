@@ -278,6 +278,7 @@ class Shooter:
 	## long, so a click a moment early fires when the part comes back.
 	var part_press_left := 0.0
 	var part_shots_left := 0
+	var burst_range := 0.0
 	var part_cooldown := 0.0
 	var part_tip: Node3D
 	var part_shown := 0
@@ -1230,6 +1231,8 @@ var _completion_emitted := false
 var _stage_roster_initialized := false
 var _stage_clear_emitted := false
 var _stage_objective: Label
+var _objective_phase := ""
+var _objective_pulse: Tween
 var _objective_card: PanelContainer
 var _refuge_status_label: Label
 
@@ -1253,8 +1256,39 @@ const RETIRED_ENEMY_DEPTH := -60.0
 const FINALE_DURATION := 30.0
 const FINALE_WAVES := [0.0, 9.0, 19.0]
 const FINALE_SPAWN_INTERVAL := 0.28
+const WATER_READY_AT := 9.0
+const PLAZA_PENDING_TAG := -980
+const GUARD_X_TAG := -979
+const GUARD_Z_TAG := -978
+const SEARCH_TAG := -977
+const PLAZA_ENTRY_X := -973
+const PLAZA_ENTRY_Z := -972
+const PLAZA_ENTRY_LEFT := -971
+const PLAZA_FLANK_X := -970
+const PLAZA_FLANK_Z := -969
+const PLAZA_FLANK_LEFT := -968
+var _remote_searchers: Dictionary = {}
+var _plaza_stalled := 0.0
+var _sweep_wait := 0.0
+var _last_guard := Vector3.INF
+var _boss_wait := 0.0
+var _plaza_previous := -1
+var _flank := 2
+var _flank_reserve := 0
+var _flank_delay := 0.0
+var _last_push := false
+const FINAL_PUSH_AT := 24.0
+const HOSE_PARRY_CUE := 81
+const HOSE_CUT_CUE := 82
+var _announced_edge := Vector3.INF
+var _entry_wait := 0.0
+var _approach_at := Vector3.INF
+var _approach_left := 0.0
+var _flank_at := Vector3.INF
+var _flank_left := 0.0
 const PressKing := preload("res://scripts/tomatina_press_king.gd")
 const FINALE_COUNT_TAG := -999
+const RESCUE_CHIME := 80
 const ESCAPE_SHOVE_CUE := 2
 const PRESS_KING_LOB_CUE := 7
 const HOSE_COUNTERATTACK_CUE := 8
@@ -1281,6 +1315,9 @@ var _finale_specials_pending: Array[int] = []
 const FINALE_CHECKPOINT_TAG := -998
 const HOSE_PENDING_TAG := -997
 const PRESS_KING_WASH_TAG := -996
+const WASH_HIT_X := -976
+const WASH_HIT_Y := -975
+const WASH_HIT_Z := -974
 var _press_king: PressKing
 const TRUCK_ARRIVAL_CUE := 20
 const TRUCK_ARRIVAL_TAG := -995
@@ -1471,6 +1508,7 @@ var _hose_nozzles := {}
 var _hose_wave_pending := 0
 var _hose_wave_wait := 0.0
 var _hose_wave_called := false
+var _flank_requested := false
 var _plaza_reinforcement_frame := -1
 var _hose_floor_paint_revision := -1
 var _hose_washed_floor_cells: Dictionary[Vector2i, int] = {}
@@ -1567,6 +1605,7 @@ var _enemy_impact_clock: Dictionary = {}
 ## enemy instance id -> seconds until it may next be heard being hit. Keyed by
 ## the enemy rather than by the strand: see `splat_interval_min`.
 var _enemy_splat_clock: Dictionary = {}
+var _surface_accent_at := 0
 ## enemy instance id -> { peer id: seconds left of that peer's credit }.
 ##
 ## **The authority's book of who is hitting what.** A flinch or a kill shakes
@@ -1709,6 +1748,8 @@ func _exit_tree() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_approach_left = maxf(0.0, _approach_left - delta)
+	_flank_left = maxf(0.0, _flank_left - delta)
 	if is_instance_valid(_truck_arrival) \
 			and (_truck_arrival.active or _truck_arrival.escape_active):
 		if is_instance_valid(_net):
@@ -2107,6 +2148,7 @@ func _advance_part_trigger(shooter: Shooter, delta: float) -> void:
 				if not shooter.debug_infinite_sauce:
 					shooter.sauce -= cost
 				# 흔들어 쏘면 한 발 더 나간다.
+				shooter.burst_range = 0.0
 				shooter.part_shots_left = SauceParts.BURST_SHAKEN_SHOTS \
 					if shooter.bottle_charge >= SauceParts.SHAKE_THRESHOLD else SauceParts.BURST_SHOTS
 			if shooter.part_shots_left > 0:
@@ -2228,6 +2270,15 @@ func _part_aim_direction(shooter: Shooter, origin: Vector3) -> Vector3:
 	var profile: Dictionary = SauceParts.PROJECTILES[shooter.sauce_part]
 	var reach := float(profile.reach)
 	var target := _target_along_aim(shooter, reach)
+	if shooter.sauce_part == SauceParts.Part.BURST and map_kind == MapKind.TOMATINA:
+		# Keep the last measured distance within a burst when recoil lifts the
+		# reticle into sky. The pitch still follows the player's current view.
+		var eye := shooter.aim_pivot.global_position
+		var distance := eye.distance_to(target)
+		if distance < reach - 0.001:
+			shooter.burst_range = distance
+		elif shooter.burst_range > 0.0:
+			target = eye + forward * shooter.burst_range
 	shooter.stream_target = target
 	var to_target := target - origin
 	if to_target.dot(forward) <= 0.05:
@@ -2993,6 +3044,7 @@ const SHOVE_SOUND := preload("res://assets/audio/combat/shove.wav")
 const REVIVE_GRAB_SOUND := preload("res://assets/audio/combat/revive_grab.wav")
 const BRUTE_WINDUP_SOUND := preload("res://assets/audio/combat/brute_windup.wav")
 const BOWLER_WINDUP_SOUND := preload("res://assets/audio/combat/bowler_windup.wav")
+const SPITTER_PRESSURE_SOUND := preload("res://assets/audio/sauce/start.wav")
 const CREATURE_WINDUP_SOUND := preload("res://assets/audio/combat/creature_windup.wav")
 const HOSE_OPEN_SOUND := preload("res://assets/audio/combat/hose_open.wav")
 const HOSE_CLOSE_SOUND := preload("res://assets/audio/combat/hose_close.wav")
@@ -4102,6 +4154,8 @@ var _refuge_shop_room := -1
 var _refuge_shop: ColorRect
 var _refuge_shop_title: Label
 var _refuge_shop_wallet: Label
+var _shop_close: Button
+var _shop_list: ScrollContainer
 var _refuge_shop_buttons: Array[Button] = []
 var _refuge_shop_equipped := UI.box(Color("253f3e"), UI.MINT, 8, 14.0)
 var _sauce_parts: SauceParts
@@ -4138,14 +4192,22 @@ func _build_refuge_shop_panel() -> void:
 	content.add_child(_refuge_shop_title)
 	_refuge_shop_wallet = UI.eyebrow("", UI.GOLD)
 	content.add_child(_refuge_shop_wallet)
+	_shop_list = ScrollContainer.new()
+	_shop_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_shop_list.follow_focus = true
+	_refuge_shop.resized.connect(_fit_shop_list)
+	content.add_child(_shop_list)
+	var options := VBoxContainer.new()
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shop_list.add_child(options)
 	for part in SauceParts.CATALOG.size():
 		var choice := Button.new()
 		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		choice.pressed.connect(_request_sauce_part.bind(part))
-		content.add_child(choice)
+		options.add_child(choice)
 		_refuge_shop_buttons.append(choice)
 	var close := Button.new()
-	close.text = "닫기  [E / Esc]"
+	_shop_close = close
 	close.pressed.connect(_close_refuge_shop)
 	content.add_child(close)
 
@@ -4606,10 +4668,17 @@ var unlocked_parts := -1
 var case_free_slots := -1
 
 
+func _fit_shop_list() -> void:
+	var bounds := get_viewport().get_visible_rect().size
+	_shop_list.custom_minimum_size = Vector2(minf(760.0, bounds.x - 120.0), clampf(bounds.y - 284.0, 130.0, 565.0))
+
+
 func _refresh_refuge_shop() -> void:
 	if _refuge_shop_room < 0 or _local == null:
 		return
-	_refuge_shop_wallet.text = "보유 현금  %s" % LuxuryItems.money_text(_local.coins)
+	_shop_close.text = "닫기  [%s / Esc]" % preload("res://scripts/game_options.gd").key_label("interact", "E")
+	_fit_shop_list()
+	_refuge_shop_wallet.text = "보유 현금  %s   ·   현재 장착  %s" % [LuxuryItems.money_text(_local.coins), SauceParts.CATALOG[_local.sauce_part][0]]
 	for part in SauceParts.CATALOG.size():
 		var entry: Array = SauceParts.CATALOG[part]
 		var choice := _refuge_shop_buttons[part]
@@ -4627,7 +4696,11 @@ func _refresh_refuge_shop() -> void:
 		var action := "장착 중" if equipped else ("장착" if owned else LuxuryItems.money_text(int(entry[3])))
 		if locked:
 			action = "잠김 · 사무실 작업대에서 해금"
-		choice.text = "%s  ·  %s\n%s" % [entry[0], action, entry[1]]
+		var compare := ""
+		if SauceParts.PROJECTILES.has(part):
+			var stats: Dictionary = SauceParts.PROJECTILES[part]
+			compare = "  ·  1발 %d%% 소모  ·  재사용 %.2f초" % [roundi(stats.cost * 100), stats.cooldown]
+		choice.text = "%s  ·  %s%s\n%s" % [entry[0], action, compare, entry[1]]
 
 
 func _request_sauce_part(part: int) -> void:
@@ -5888,12 +5961,22 @@ func tomatina_supply_intro_active() -> bool:
 	return is_instance_valid(_tomatina_supply_intro) and _tomatina_supply_intro.active
 
 
+func plaza_briefing_active() -> bool:
+	return is_instance_valid(_tomatina_sectors) and is_instance_valid(_tomatina_sectors.briefing)
+
+
 func vote_tomatina_text_advance(peer_id: int, page: int) -> void:
+	if plaza_briefing_active():
+		_tomatina_sectors.briefing.vote(peer_id, page)
+		return
 	if tomatina_supply_intro_active():
 		_tomatina_supply_intro.vote_to_advance(peer_id, page)
 
 
 func confirm_tomatina_text_advance(page: int) -> void:
+	if plaza_briefing_active():
+		_tomatina_sectors.briefing.confirm(page)
+		return
 	if tomatina_supply_intro_active():
 		_tomatina_supply_intro.confirm_page_advance(page)
 
@@ -5951,6 +6034,7 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
 		piece.free()
 	if not TomatinaMap.authored.production_map:
 		art.add_arcades()
+	set_meta("festival_verges", art.dress_festival_route())
 	art.emit_batches(self)
 	map.name = "TomatinaMapNodes"
 	if TomatinaMap.authored.production_map:
@@ -6204,6 +6288,8 @@ func _apply_refuge_shower(peer: int, room: int) -> void:
 	# lenses made no sense. This runs on every peer, so the mask stays in step.
 	if shooter != null and shooter.player.visor != null:
 		shooter.player.visor.clear()
+	if shooter == _local and is_instance_valid(_health_hud):
+		_health_hud.notify_action("세척 완료 · 고글과 몸이 깨끗해졌어요", UI.MINT)
 	_refuge_shower_sprays[room].restart()
 	_refuge_shower_sprays[room].emitting = true
 
@@ -6275,6 +6361,8 @@ func break_tomatina_prop(prop: ChargeProp, direction: Vector3) -> void:
 		return
 	var drops := _charge_prop_drop_points(prop, direction)
 	apply_tomatina_prop_break(prop.index, direction, drops, 0, true)
+	if is_instance_valid(_rubble_gate) and _rubble_gate.prop == prop:
+		_rubble_gate.finish_break()
 	if is_instance_valid(_net) and _net.is_server():
 		_net.broadcast_tomatina_prop_break(prop.index, direction, drops)
 
@@ -7652,6 +7740,20 @@ func _finish_tomato_kill(enemy: MayoEnemy, shooter: Shooter) -> void:
 
 ## Authority: a brute's charge ran this grunt down. It goes like one a splash
 ## killed, burst and drops included, to nobody's credit.
+func _sweep_bowled_grunts(ball: MayoEnemy, start: Vector3) -> void:
+	var finish := ball.global_position
+	if start.distance_squared_to(finish) > 16.0:
+		return
+	for grunt in _blast_candidates(finish, 4.5):
+		if not is_instance_valid(grunt) or grunt.kind != MayoEnemy.EnemyKind.TOMATO_GRUNT \
+				or not grunt.is_alive() or grunt.get_meta(&"tomatina_suspended", false):
+			continue
+		var contact := Geometry3D.get_closest_point_to_segment(grunt.global_position, start, finish)
+		if grunt.global_position.distance_squared_to(contact) <= (ball.radius + grunt.radius) ** 2:
+			var side := grunt.global_position - contact
+			grunt.skid(ball.velocity * 0.72 + side * 3.0, 0.86)
+
+
 func _on_grunt_trampled(victim: MayoEnemy, brute: MayoEnemy) -> void:
 	victim.hurt_by = 0
 	if not victim.take_sauce_hit(brute.global_position, victim.health):
@@ -7699,11 +7801,40 @@ func show_overripe_burst(at: Vector3, radius: float, priming: bool) -> void:
 
 
 ## Burst bodies leave debris. Other bodies leave the path clear for movement.
+func _show_tomato_exit(enemy: MayoEnemy) -> void:
+	var source := enemy._tomatina_rig
+	if source == null or source.source_model == null or not enemy.is_visible_in_tree():
+		return
+	if is_instance_valid(_camera) and _camera.global_position.distance_squared_to(enemy.global_position) > 36.0 ** 2:
+		return
+	var rig := MayoEnemy.TomatinaEnemyRig.new()
+	var soles := enemy.stand_height()
+	rig.build(source.source_model, enemy.radius, soles)
+	MayoEnemy.EnemyInk.apply(rig, true)
+	var pivot := Node3D.new()
+	pivot.name = "TomatoExit"
+	add_child(pivot)
+	pivot.global_transform = Transform3D(Basis(Vector3.UP, enemy.facing_yaw), enemy.global_position)
+	pivot.add_child(rig)
+	rig.set_shadow(false)
+	var seed_id := _enemies.find(enemy)
+	var heavy := enemy.kind == MayoEnemy.EnemyKind.TOMATO_BRUTE
+	var style := 2 if heavy else posmod(seed_id, 2)
+	var side := 1.0 if (seed_id & 2) == 0 else -1.0
+	var size := enemy.radius
+	var sample_exit := func(t: float): rig.finish_motion(style, side, size, soles, t)
+	sample_exit.call(0.0)
+	var motion := pivot.create_tween()
+	motion.tween_method(sample_exit, 0.0, 1.0, 0.61 if heavy else enemy.fall_duration)
+	motion.tween_callback(pivot.queue_free)
+
+
 func _tomato_down(enemy: MayoEnemy) -> void:
 	if map_kind != MapKind.TOMATINA or enemy.vanished:
 		return
 	match enemy.kind:
 		MayoEnemy.EnemyKind.TOMATO_GRUNT, MayoEnemy.EnemyKind.TOMATO_BRUTE:
+			_show_tomato_exit(enemy)
 			var skin := TomatoVisuals.OVERRIPE if enemy.burst_tier >= 2 else TomatoVisuals.TOMATO
 			_leave_debris(enemy.global_position, enemy.radius, skin)
 			enemy.vanish()
@@ -8080,6 +8211,8 @@ func _update_juice_kickup(delta: float) -> void:
 
 
 func _reset_tomatina_finale() -> void:
+	if is_instance_valid(play_support):
+		play_support.reset_party_alerts()
 	for door in _refuge_doors:
 		door.authoritative = true
 		door.set_open(false, true)
@@ -8111,6 +8244,21 @@ func _reset_tomatina_finale() -> void:
 	_hose_users.clear()
 	_hose_wave_pending = 0
 	_hose_wave_called = false
+	_flank_reserve = 0
+	_flank_delay = 0.0
+	_last_push = false
+	_announced_edge = Vector3.INF
+	_approach_left = 0.0
+	_approach_at = Vector3.INF
+	_flank_at = Vector3.INF
+	_flank_left = 0.0
+	_flank_requested = false
+	_plaza_stalled = 0.0
+	_plaza_previous = -1
+	_entry_wait = 0.0
+	_sweep_wait = 0.0
+	_last_guard = Vector3.INF
+	_boss_wait = 0.0
 	_plaza_reinforcement_frame = -1
 	for shooter: Shooter in _shooters.values():
 		if is_instance_valid(shooter.player):
@@ -8157,6 +8305,7 @@ func _advance_horde_spawn(delta: float) -> void:
 		return
 	if not _horde_spawned or is_instance_valid(_press_king):
 		return
+	_entry_wait = maxf(0.0, _entry_wait - delta)
 	_finale_elapsed = minf(_finale_elapsed + delta, FINALE_DURATION)
 	while _finale_wave + 1 < FINALE_WAVES.size() and _finale_elapsed >= FINALE_WAVES[_finale_wave + 1]:
 		_finale_wave += 1
@@ -8164,14 +8313,20 @@ func _advance_horde_spawn(delta: float) -> void:
 		var share := float(minion_spawn_count(TOMATINA_HORDE_BASE)) / FINALE_WAVES.size()
 		_horde_pending += roundi(share * (_finale_wave + 1)) - roundi(share * _finale_wave)
 		_horde_spawn_wait = 0.0
-		var entry := TomatinaMap.at_cell(TomatinaMap.HORDE_EDGES[_finale_wave][0])
-		show_combat_warning(entry, Vector3.ZERO, 0.6, 1)
-		if is_instance_valid(_net) and _net.is_online():
-			_net.broadcast_combat_warning(entry, Vector3.ZERO, 0.6, 1)
+		_announce_plaza_side(_finale_wave, false)
+		if _flank_requested:
+			_queue_hose_wave()
+	# The last group crosses from the west instead of following the brute.
+	# Only divert grunts which have not already entered the square.
+	if not _last_push and _finale_elapsed >= FINAL_PUSH_AT and _finale_elapsed < FINALE_DURATION \
+			and _horde_pending > _finale_specials_pending.size() and _hose_wave_pending == 0:
+		_last_push = true
+		_announce_plaza_side(0, false)
+		_horde_spawn_wait = maxf(_horde_spawn_wait, 0.9 + delta)
 	_horde_spawn_wait -= delta
 	if _horde_pending <= 0 or _horde_spawn_wait > 0.0 or not _can_spawn_plaza_reinforcement():
 		return
-	_horde_spawn_wait = FINALE_SPAWN_INTERVAL
+	_horde_spawn_wait = FINALE_SPAWN_INTERVAL / (1.0 + 0.35 * (party_size() - 1))
 	# Keep the wave size and spread arrivals across separate ticks.
 	var slots := 1
 	if not _finale_specials_pending.is_empty():
@@ -8181,10 +8336,10 @@ func _advance_horde_spawn(delta: float) -> void:
 			_horde_pending -= 1
 			slots -= 1
 	var grunts := mini(slots, _horde_pending - _finale_specials_pending.size())
-	_horde_pending -= _spawn_plaza_grunts(grunts, _finale_wave)
+	_horde_pending -= _spawn_plaza_grunts(grunts, 0 if _last_push else _finale_wave)
 
 
-func _spawn_plaza_grunts(count: int, side: int, try_other_sides := true) -> int:
+func _spawn_plaza_grunts(count: int, side: int, try_other_sides := true, hose := false) -> int:
 	if count <= 0:
 		return 0
 	var active := 0
@@ -8195,14 +8350,21 @@ func _spawn_plaza_grunts(count: int, side: int, try_other_sides := true) -> int:
 			active += 1
 	var spawned := 0
 	for index in mini(count, maxi(0, active_grunt_limit() - active)):
-		if not _spawn_plaza_reinforcement(MayoTutorial.KIND_TOMATO_GRUNT, side, try_other_sides):
+		if not _spawn_plaza_reinforcement(MayoTutorial.KIND_TOMATO_GRUNT, side, try_other_sides, hose):
 			break
 		spawned += 1
 	return spawned
 
 
-func _spawn_plaza_reinforcement(kind: int, side: int, try_other_sides := true) -> bool:
+func _spawn_plaza_reinforcement(kind: int, side: int, try_other_sides := true, hose := false) -> bool:
 	var side_count := TomatinaMap.HORDE_EDGES.size()
+	var watching := []
+	for shooter: Shooter in _shooters.values():
+		if shooter.player.state == MayoPlayer.State.NORMAL:
+			watching.append(shooter.player)
+	if watching.is_empty():
+		return false
+	var visible_edge := Vector3.INF
 	for offset in (side_count if try_other_sides else 1):
 		var edges: Array = TomatinaMap.HORDE_EDGES[(side + offset) % side_count]
 		for attempt in edges.size():
@@ -8210,12 +8372,43 @@ func _spawn_plaza_reinforcement(kind: int, side: int, try_other_sides := true) -
 			_horde_spawned_count += 1
 			if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at):
 				continue
-			var index := tutorial_spawn_enemy(kind, at)
-			if index >= 0:
-				_enemies[index].set_meta(&"plaza_reinforcement", true)
-				_plaza_reinforcement_frame = Engine.get_process_frames()
-				return true
-	return false
+			if not watching.any(func(player): return _nav.line_is_walkable(at, player.global_position) or not _nav.route(at, player.global_position).is_empty()):
+				continue
+			if is_instance_valid(_spawner) and _spawner.in_front_of_any(at, watching):
+				if visible_edge == Vector3.INF or at == _announced_edge:
+					visible_edge = at
+				continue
+			return _place_reinforcement(kind, at, offset > 0, hose)
+	if visible_edge == Vector3.INF:
+		return false
+	# If every entrance is watched, show the stirring tomatoes before materialising.
+	if visible_edge != _announced_edge:
+		_announced_edge = visible_edge
+		_entry_wait = 0.85
+		show_combat_warning(visible_edge, Vector3.ZERO, _entry_wait, TomatinaSpawner.STIR_CUE)
+		if is_instance_valid(_net) and _net.is_online():
+			_net.broadcast_combat_warning(visible_edge, Vector3.ZERO, _entry_wait, TomatinaSpawner.STIR_CUE)
+		return false
+	if _entry_wait > 0.0:
+		return false
+	return _place_reinforcement(kind, visible_edge, true, hose)
+
+
+func _place_reinforcement(kind: int, at: Vector3, redirected: bool, hose: bool) -> bool:
+	var index := tutorial_spawn_enemy(kind, at)
+	if index < 0:
+		return false
+	_announced_edge = Vector3.INF
+	_enemies[index].set_meta(&"plaza_reinforcement", true)
+	_plaza_reinforcement_frame = Engine.get_process_frames()
+	var last := _flank_at if hose else _approach_at
+	var remaining := _flank_left if hose else _approach_left
+	if redirected and (remaining <= 0.0 or last.distance_squared_to(at) > 18.0 ** 2):
+		var cue := HOSE_COUNTERATTACK_CUE if hose else 1
+		show_combat_warning(at, Vector3.ZERO, 0.6, cue)
+		if is_instance_valid(_net) and _net.is_online():
+			_net.broadcast_combat_warning(at, Vector3.ZERO, 0.6, cue)
+	return true
 
 
 ## Share one arrival slot across plaza waves and any catch-up physics ticks.
@@ -8235,11 +8428,47 @@ func _horde_spawn_clear(at: Vector3) -> bool:
 	return true
 
 
+# After the timer, only recover guards that cannot reach anyone. Never award a kill.
+func _audit_plaza(delta: float, guards: Array[MayoEnemy]) -> void:
+	var pending := _horde_pending + _hose_wave_pending
+	_last_guard = guards[0].global_position if guards.size() == 1 and pending == 0 else Vector3.INF
+	_plaza_stalled = _plaza_stalled + delta if pending == _plaza_previous else 0.0
+	_plaza_previous = pending
+	if pending > 0 and guards.is_empty() and _plaza_stalled >= 6.0:
+		# No valid entry remained after repeatedly trying every edge.
+		_horde_pending = 0
+		_hose_wave_pending = 0
+		_finale_specials_pending.clear()
+	_sweep_wait -= delta
+	if _sweep_wait > 0.0 or guards.size() > 6:
+		return
+	_sweep_wait = 1.5
+	for guard in guards:
+		var reachable := false
+		var living := false
+		for shooter: Shooter in _shooters.values():
+			if shooter.player.state == MayoPlayer.State.DEAD:
+				continue
+			living = true
+			if _nav.is_walkable(StreetMap.cell_at(guard.global_position)) and not _nav.route(guard.global_position, shooter.player.global_position).is_empty():
+				reachable = true
+				break
+		if not living or reachable:
+			if guard.has_meta(&"plaza_blocked"):
+				guard.remove_meta(&"plaza_blocked")
+			continue
+		var checks := int(guard.get_meta(&"plaza_blocked", 0)) + 1
+		guard.set_meta(&"plaza_blocked", checks)
+		if checks >= 4:
+			retire_tomatina_enemy(_enemies.find(guard))
+
+
 func _advance_press_king_spawn(delta: float) -> void:
 	if is_instance_valid(_tomatina_sectors) and _tomatina_sectors.active_sector != TomatinaMap.safe_rooms().size():
 		return
 	if not _horde_spawned or _finale_elapsed < FINALE_DURATION or is_instance_valid(_press_king):
 		return
+	var guards: Array[MayoEnemy] = []
 	_finale_remaining = _horde_pending + _hose_wave_pending
 	var sweep_point := TomatinaMap.at_cell(TomatinaMap.PLAZA_SWEEP_CELL)
 	var sweep_walkable := _nav.is_walkable(StreetMap.cell_at(sweep_point))
@@ -8248,8 +8477,11 @@ func _advance_press_king_spawn(delta: float) -> void:
 				and (enemy.has_meta(&"finale_guard") or enemy.has_meta(&"plaza_reinforcement")) \
 				and (enemy.is_alive() or _overripe_bursts.has(enemy)):
 			_finale_remaining += 1
+			if enemy.is_alive():
+				guards.append(enemy)
 			if sweep_walkable and enemy.is_alive() and enemy.move_speed > 0.0:
 				enemy.plaza_sweep_point = sweep_point
+	_audit_plaza(delta, guards)
 	if _finale_remaining > 0:
 		_press_king_rise_at = Vector3.INF
 		return
@@ -8271,6 +8503,11 @@ func _advance_press_king_spawn(delta: float) -> void:
 		candidates.append(near_breach)
 	for cell: Vector2 in [TomatinaMap.PRESS_KING_CELL, Vector2(33.5, 26.5), Vector2(32.5, 31.5), Vector2(26.5, 32.5)]:
 		candidates.append(TomatinaMap.at_cell(cell))
+	_boss_wait += delta
+	if _boss_wait > 2.0:
+		for edge: Array in TomatinaMap.HORDE_EDGES:
+			for cell: Vector2 in edge:
+				candidates.append(TomatinaMap.at_cell(cell))
 	for at: Vector3 in candidates:
 		if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at):
 			continue
@@ -8286,10 +8523,28 @@ func horde_spawned() -> bool:
 	return _horde_spawned
 
 
+func needs_regroup(player: MayoPlayer) -> bool:
+	return player.state != MayoPlayer.State.DEAD or is_tomatina_rescuable(player)
+
+
+func truck_prompt() -> String:
+	var missing := PackedStringArray()
+	var total := 0
+	for shooter: Shooter in _shooters.values():
+		if not needs_regroup(shooter.player):
+			continue
+		total += 1
+		if not TomatinaMap.in_rect(_fire_truck_zone, shooter.player.global_position):
+			missing.append("P%d" % (shooter.spawn_slot + 1))
+	if not missing.is_empty():
+		return "소방차 집결 %d/%d · %s 대기" % [total - missing.size(), total, ", ".join(missing)]
+	return "소방차 탑승 · 탈출"
+
+
 func _party_at_fire_truck() -> bool:
 	var arrived := false
 	for shooter: Shooter in _shooters.values():
-		if shooter.player.state == MayoPlayer.State.DEAD:
+		if not needs_regroup(shooter.player):
 			continue
 		if not TomatinaMap.in_rect(_fire_truck_zone, shooter.player.global_position):
 			return false
@@ -8433,16 +8688,17 @@ func _tomatina_refuge_status() -> String:
 	var room := TomatinaMap.safe_room_at(StreetMap.cell_at(_local.player.global_position))
 	if room < 0:
 		return ""
-	if room <= _tomatina_checkpoint:
-		return "%s · 체크포인트 확보" % TomatinaMap.safe_room_names()[room]
 	var present := 0
 	var standing := 0
 	for shooter: Shooter in _shooters.values():
-		if shooter.player.state == MayoPlayer.State.DEAD:
+		if not needs_regroup(shooter.player):
 			continue
 		standing += 1
 		if TomatinaMap.safe_room_at(StreetMap.cell_at(shooter.player.global_position)) == room:
 			present += 1
+	if present == standing and room <= _tomatina_checkpoint:
+		var next := ["시장 골목", "축제 본부", "교회 광장"]
+		return "%s · 체크포인트 확보  /  다음 · %s" % [TomatinaMap.safe_room_names()[room], next[room]]
 	return "%s · 집결 %d/%d" % [TomatinaMap.safe_room_names()[room], present, standing]
 
 
@@ -8456,20 +8712,21 @@ func _tomatina_action_hint() -> String:
 	for teammate: Shooter in _shooters.values():
 		if _can_rescue_teammate(_local.player, teammate.player):
 			return ""
+	var key := "[%s] " % preload("res://scripts/game_options.gd").key_label("interact", "E")
 	var at := _local.player.global_position
 	if is_instance_valid(_press_king) and not _press_king.is_alive() and is_instance_valid(_truck_arrival) and _truck_arrival.in_reach(_local.player) and TomatinaMap.in_rect(_fire_truck_zone,at):
-		return "[E] 트럭 탑승 · 탈출" if _party_at_fire_truck() else "생존 팀원이 트럭에 모이면 탈출할 수 있어요"
+		return key + "트럭 탑승 · 탈출" if _party_at_fire_truck() else "생존 팀원이 트럭에 모이면 탈출할 수 있어요"
 	if not _horde_spawned and TomatinaMap.in_rect(_siren_zone, at):
-		return "[E] 발전기 켜기"
+		return key + "발전기 켜기"
 	if _hose_slot_of(_local.peer_id) >= 0:
-		return "[E] 호스 끄기"
+		return key + "호스 끄기"
 	var slot := _hose_slot(at)
 	if slot >= 0 and _hose_ready() and not _hose_users.has(slot):
-		return "[E] 물 호스 사용"
+		return key + "물 호스 사용"
 	if _refuge_shower_in_reach(at) >= 0:
-		return "[E] 몸에 묻은 토마토 자국 씻기"
+		return key + "몸에 묻은 토마토 자국 씻기"
 	if _refuge_shop_room < 0 and _refuge_shop_in_reach(at) >= 0:
-		return "[E] 상점 열기"
+		return key + "상점 열기"
 	return ""
 
 
@@ -8493,16 +8750,36 @@ func _update_stage_objective(alive := -1) -> void:
 			elif is_instance_valid(_rubble_gate) and _rubble_gate.is_active():
 				objective = _rubble_gate.objective_text()
 			if is_instance_valid(_lost_items):
-				objective += _lost_items.objective_suffix()
+				objective += _lost_items.objective_suffix().replace("\n", "\n◇  ")
 			if is_instance_valid(_truck_rescue):
-				objective += _truck_rescue.objective_suffix()
+				objective += _truck_rescue.objective_suffix().replace("\n", "\n◇  ")
 		elif _finale_elapsed < FINALE_DURATION:
-			objective = "발전기 가동 · 광장 방어 %d초" % ceili(FINALE_DURATION - _finale_elapsed)
-		elif not is_instance_valid(_press_king):
-			objective = "광장 방어 · 남은 적 %d" % _finale_remaining if _finale_remaining > 0 \
-				else "광장 방어 · 종소리가 들린다"
+			objective = "광장 방어 %d초" % ceili(FINALE_DURATION - _finale_elapsed)
+			var on_hose := _local != null and _hose_slot_of(_local.peer_id) >= 0
+			var flank := _hose_wave_pending > 0 and _flank_left > 0
+			if not _hose_ready():
+				objective += "  ·  소화전 급수 %d초" % _hose_wait_seconds()
+			elif on_hose:
+				objective += "  ·  정면 돌진 차단" if _finale_elapsed >= FINALE_WAVES[2] else "  ·  호스로 치즈 절단"
+			elif not _hose_users.is_empty():
+				objective += "  ·  호스 엄호"
+			else:
+				objective += "  ·  호스 사용 가능"
 			if _hose_wave_pending > 0:
-				objective += " · 반격 %d마리 접근 중" % _hose_wave_pending
+				objective += "\n측면 %d마리" % _hose_wave_pending
+			if (flank or (_hose_wave_pending == 0 and _approach_left > 0)) and _local != null:
+				var toward := _local.player.to_local(_flank_at if flank else _approach_at)
+				var direction := ["정면", "오른쪽", "뒤쪽", "왼쪽"][posmod(roundi(atan2(toward.x, -toward.z) / (PI * 0.5)), 4)] as String
+				objective += ("  ·  " if _hose_wave_pending > 0 else "\n") + direction + " 접근"
+		elif not is_instance_valid(_press_king):
+			var pending := _horde_pending + _hose_wave_pending
+			objective = "광장 방어 · 남은 적 %d" % maxi(0, _finale_remaining - pending) if _finale_remaining > 0 else "광장 방어 · 종소리가 들린다"
+			if pending > 0:
+				objective += " · 접근 중 %d" % pending
+			elif _last_guard.is_finite() and _local != null:
+				var offset := _local.player.to_local(_last_guard)
+				var bearing := ["정면", "오른쪽", "뒤쪽", "왼쪽"][posmod(roundi(atan2(offset.x, -offset.z) / (PI * 0.5)), 4)] as String
+				objective += " · %s %dm" % [bearing, roundi(offset.length())]
 		elif _press_king.is_alive():
 			var armor := "갑옷 · 호스를 맞혀 세척"
 			if _press_king.armor_broken:
@@ -8513,8 +8790,20 @@ func _update_stage_objective(alive := -1) -> void:
 				armor = "갑옷 세척 %d%%" % floori(_press_king.wash_progress() * 100.0)
 			objective = "토마토 압착왕  %d%%  |  %s" % [ceili(_press_king.health_fraction() * 100.0), armor]
 		else:
-			objective = "생존 팀원과 소방차로 이동 · [E] 탑승하여 탈출" if is_instance_valid(_truck_arrival) and _truck_arrival.arrived else "소방차가 외벽을 뚫고 진입합니다"
+			objective = "소방차가 외벽을 뚫고 진입합니다"
+			if is_instance_valid(_truck_arrival) and _truck_arrival.arrived:
+				objective = truck_prompt()
+				if _party_at_fire_truck():
+					objective = "[%s] " % preload("res://scripts/game_options.gd").key_label("interact", "E") + objective
 		var refuge := _tomatina_refuge_status()
+		var phase := objective.get_slice("\n", 0).get_slice(" ", 0)
+		if phase != _objective_phase:
+			_objective_phase = phase
+			if _objective_pulse != null and _objective_pulse.is_valid():
+				_objective_pulse.kill()
+			_stage_objective.modulate = Color("8cebd9")
+			_objective_pulse = _stage_objective.create_tween()
+			_objective_pulse.tween_property(_stage_objective, "modulate", Color.WHITE, 0.75)
 		_stage_objective.text = objective
 		_refuge_status_label.text = refuge
 		_refuge_status_label.visible = not refuge.is_empty()
@@ -8933,6 +9222,8 @@ func _advance_enemies(delta: float) -> void:
 				neighbours_by_cell[cell] = _crowd_neighbours(buckets, cell)
 			enemy.crowd_peers = neighbours_by_cell[cell]
 		var hit := enemy.advance(delta, chasing, target_load)
+		if map_kind == MapKind.TOMATINA and enemy.kind == MayoEnemy.EnemyKind.TOMATO_BALL and enemy.is_ball_live():
+			_sweep_bowled_grunts(enemy, previous_position)
 		if _blast_grid_built and _blast_grid_in_tick:
 			_update_blast_cell(index, enemy.global_position)
 			for ball_index in enemy.ball_pool.size():
@@ -9058,7 +9349,7 @@ func _add_encounter_target(groups: Array, bounds: Array[Rect2], leg: int, player
 func _update_tomatina_checkpoint(players: Array) -> void:
 	var room := -1
 	for player: MayoPlayer in players:
-		if player.state == MayoPlayer.State.DEAD:
+		if not needs_regroup(player):
 			continue
 		var current := TomatinaMap.safe_room_at(StreetMap.cell_at(player.global_position))
 		if current <= _tomatina_checkpoint or (room >= 0 and room != current):
@@ -9142,6 +9433,12 @@ func _clear_respawn_visor(shooter: Shooter) -> void:
 	_pending_splats.append_array(PackedInt32Array([SPLAT_VISOR_CLEAR, shooter.peer_id, 0, 0]))
 	shooter.player.damage_grace = 0.8
 	shooter.player.slip_grace = 1.2
+
+
+func resident_rescue_summary() -> String:
+	if not is_instance_valid(_truck_rescue) or _truck_rescue.vans.is_empty():
+		return ""
+	return "주민 구조 %d/%d" % [_truck_rescue.rescued_count(), _truck_rescue.vans.size()]
 
 
 func mission_report() -> Dictionary:
@@ -9427,6 +9724,11 @@ func _update_mustard_field() -> void:
 			continue
 		if enemy.kind != MayoEnemy.EnemyKind.TOMATO_BALL or enemy.is_ball_live():
 			enemy.in_mustard = _floor.is_slowing_at(enemy.global_position)
+			if enemy.grade == MayoEnemy.Grade.MINION and enemy.kind != MayoEnemy.EnemyKind.TOMATO_BALL \
+					and enemy.is_on_floor() and _floor.is_slippery_at(enemy.global_position):
+				var momentum := enemy.velocity + enemy._shove + enemy._blast_push
+				if Vector2(momentum.x, momentum.z).length() > 2.0:
+					enemy.skid(momentum * 1.4, 0.82)
 
 
 ## World-space aim for the nozzle and its shots.
@@ -9886,6 +10188,13 @@ func _simulate_points(delta: float, shooter: Shooter = null) -> void:
 							hit.normal, point.velocity, shooter, sauce)
 					else:
 						_spawn_impact_spray(hit.position, hit.normal, point.velocity, false, shooter, 1.0, false, sauce)
+						if not muted and not on_body and not splat_sounds.is_empty() and Time.get_ticks_msec() >= _surface_accent_at:
+							var local_hit := shooter == _local
+							_surface_accent_at = Time.get_ticks_msec() + (185 if local_hit else 290)
+							var pitch := 0.84 if on_floor else 1.18
+							var distance_gain := clampf(hit.position.distance_to(_camera.global_position) * 0.42, 0.0, 7.0)
+							_play_contact_accent(splat_sounds[_feel_rng.randi() % splat_sounds.size()], hit.position,
+								pitch + _feel_rng.randf_range(-0.04, 0.04), (-7.0 if local_hit else -12.0) - distance_gain)
 				if authority and collider != null:
 					if on_floor:
 						_record_floor_splat(shooter, point.burst_index, hit.position, sauce, point.velocity)
@@ -10127,9 +10436,13 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 			# that fills it sets it off. After the hit, so a body the stream has
 			# just killed goes off as the corpse it now is instead of soaking one
 			# more layer it will never use.
-			if sauce == ContaminationGrid.KIND_KETCHUP \
-					and enemy.soak_ketchup(Time.get_ticks_msec() * 0.001):
-				_burst_ketchup(enemy, shooter)
+			if sauce == ContaminationGrid.KIND_KETCHUP:
+				var before_stack := enemy.ketchup_stacks
+				var pop := enemy.soak_ketchup(Time.get_ticks_msec() * 0.001)
+				if before_stack != enemy.ketchup_stacks:
+					_show_sauce_build_up(enemy, index, stain_at, pop)
+				if pop:
+					_burst_ketchup(enemy, shooter)
 		if damaging and enemy.is_alive() and sauce == ContaminationGrid.KIND_MUSTARD:
 			enemy.splash_mustard()
 		if enemy.vanished:
@@ -10312,7 +10625,84 @@ func _apply_sauce_look(shooter: Shooter) -> void:
 ## has no business deciding where sauce lands. The stains are worked out here from
 ## the blast's own centre and radius -- deterministic, and the same on every peer
 ## because only the splats travel.
+# Only the dollop at the impact point grows. The actor and collision stay unchanged.
+func _show_sauce_build_up(enemy: MayoEnemy, index: int, at: Vector3, pop: bool) -> void:
+	var local_point := enemy.to_local(at)
+	var level := 0 if pop else enemy.ketchup_stacks
+	show_ketchup_layer(index, local_point, level)
+	if is_instance_valid(_net) and _net.is_online():
+		_net.send_ketchup_layer(index, local_point, level)
+
+
+func show_ketchup_layer(index: int, point: Vector3, level: int) -> void:
+	if index < 0 or index >= _enemies.size():
+		return
+	var enemy := _enemies[index]
+	if not is_instance_valid(enemy):
+		return
+	if not _is_authority():
+		enemy.ketchup_stacks = level
+	if level > 0 and is_instance_valid(_stage_music):
+		_stage_music.street_combat(enemy.global_position, false)
+	var dollop := enemy.get_node_or_null("KetchupDollop") as MeshInstance3D
+	if level == 0:
+		# Secondary releases use the carrier's local origin. Only the attached
+		# sauce flashes. Damage is resolved immediately on the authority.
+		var secondary := point.is_zero_approx()
+		if is_instance_valid(dollop):
+			dollop.remove_meta("placed")
+			point = dollop.position
+			dollop.hide()
+		if _local != null:
+			var at := enemy.to_global(point)
+			_spawn_impact_spray(at, Vector3.UP, Vector3.DOWN, true, _local, 2.5, true, ContaminationGrid.KIND_KETCHUP)
+			if secondary and map_kind == MapKind.TOMATINA and not practice_range:
+				var ground := Vector3(at.x, TomatinaMap.ground_height(at) + 0.06, at.z)
+				_pulse_blast_radius(ground, ketchup_burst_radius, 0.28, Color("ff9b42"))
+			_play_contact_accent(_tomato_blast_sound, at, 1.88 if secondary else 1.65, -2.0 if secondary else 1.5)
+		return
+	if not is_instance_valid(dollop):
+		dollop = MeshInstance3D.new()
+		dollop.name = "KetchupDollop"
+		var mesh := SphereMesh.new()
+		mesh.radial_segments = 12
+		mesh.rings = 6
+		dollop.mesh = mesh
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color("e62d13")
+		material.roughness = 0.18
+		dollop.material_override = material
+		dollop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		enemy.add_child(dollop)
+	if dollop.has_meta("pulse"):
+		var pulse: Tween = dollop.get_meta("pulse")
+		if pulse.is_valid():
+			pulse.kill()
+	dollop.show()
+	dollop.position = point if level == 1 or not dollop.has_meta("placed") else dollop.position.lerp(point, 0.22)
+	dollop.set_meta("placed", true)
+	var amount := float(level) / enemy.ketchup_burst_stacks
+	var radius := clampf(enemy.radius * 0.65, 0.24, 0.66) * (0.35 + amount)
+	dollop.scale = Vector3.ONE * radius
+	if level + 1 == enemy.ketchup_burst_stacks:
+		var pulse := dollop.create_tween().set_loops(4)
+		dollop.set_meta("pulse", pulse)
+		pulse.tween_property(dollop, "scale", Vector3(1.18, 0.86, 1.1) * radius, 0.07)
+		pulse.tween_property(dollop, "scale", Vector3.ONE * radius, 0.07)
+		_play_combat_warning(enemy.global_position, 345.0, 0.18, first_contact_sound, -2.0)
+
+
 func _burst_ketchup(enemy: MayoEnemy, shooter: Shooter) -> void:
+	var chain: Array[MayoEnemy] = [enemy]
+	var queued := {enemy: true}
+	while not chain.is_empty():
+		var source: MayoEnemy = chain.pop_front()
+		if source != enemy:
+			_show_sauce_build_up(source, _enemies.find(source), source.global_position, true)
+		_release_ketchup(source, shooter, chain, queued)
+
+
+func _release_ketchup(enemy: MayoEnemy, shooter: Shooter, chain: Array[MayoEnemy], queued: Dictionary) -> void:
 	var centre := enemy.global_position
 	enemy.clear_ketchup()
 	if _tutorial != null:
@@ -10333,8 +10723,11 @@ func _burst_ketchup(enemy: MayoEnemy, shooter: Shooter) -> void:
 		if not is_instance_valid(other) or not other.is_alive():
 			continue
 		var gap := other.global_position.distance_to(centre)
-		if gap > ketchup_burst_radius:
+		if gap > ketchup_burst_radius or other.get_meta(&"tomatina_suspended", false):
 			continue
+		if other.ketchup_stacks >= other.ketchup_burst_stacks - 1 and not queued.has(other):
+			queued[other] = true
+			chain.append(other)
 		var damage := ketchup_burst_damage
 		# Dealt through the same door a strand hit uses, one notional hit at a
 		# time, so a body killed by a blast dies the way a body killed by a stream
@@ -10351,7 +10744,9 @@ func _burst_ketchup(enemy: MayoEnemy, shooter: Shooter) -> void:
 		# outwards, so what it does to a body is what a stream does -- the same
 		# shove, once -- and not the throw a tomato gives.
 		other.take_shove(centre)
-		_broadcast_blast_hit(other)
+		if map_kind == MapKind.TOMATINA and other != enemy and other.is_alive() and other.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
+			other.take_blast(centre, 6.0)
+		_broadcast_blast_hit(other, ContaminationGrid.KIND_KETCHUP)
 		if killed or not other.is_alive():
 			_broadcast_enemy_shake(other, kill_shake_degrees, kill_shake_seconds, 2)
 			_finish_tomato_kill(other, shooter)
@@ -11635,7 +12030,7 @@ func _confirm_server_contact(shooter: Shooter) -> void:
 
 
 func _play_contact_accent(clip: AudioStream, at: Vector3, pitch: float, gain: float) -> void:
-	if clip == null:
+	if muted or clip == null:
 		return
 	var voice := _free_splat_voice()
 	if voice == null and not _splat_voices.is_empty():
@@ -11672,6 +12067,10 @@ func _play_enemy_splat(enemy: MayoEnemy, at: Vector3) -> void:
 		voice.volume_db += play_support.sound_duck_db()
 	voice.pitch_scale = _feel_rng.randf_range(
 		minf(splat_pitch_min, splat_pitch_max), maxf(splat_pitch_min, splat_pitch_max))
+	if _local != null:
+		var distance := at.distance_to(_local.player.global_position)
+		voice.pitch_scale *= lerpf(1.07, 0.91, clampf(distance / 14.0, 0.0, 1.0))
+		voice.pitch_scale *= 1.0 + 0.035 * enemy.ketchup_stacks
 	voice.stream = splat_sounds[_feel_rng.randi_range(0, splat_sounds.size() - 1)]
 	voice.play()
 
@@ -12276,6 +12675,7 @@ func rescue_hud_state() -> Dictionary:
 		any_in_reach = any_in_reach or in_reach
 		downed.append({
 			"peer": teammate.peer_id,
+			"seat": teammate.spawn_slot + 1,
 			"position": teammate.player.global_position,
 			"left": maxf(TOMATINA_RESCUE_WINDOW - teammate.player.state_time(), 0.0),
 			"in_reach": in_reach,
@@ -12325,6 +12725,9 @@ func _advance_tomatina_rescues(delta: float) -> void:
 			_clear_respawn_visor(target)
 			if is_instance_valid(play_support):
 				play_support.note_rescue(int(peer))
+				play_support.play_chime(play_support.Chime.RESCUE)
+				if is_instance_valid(_net) and _net.is_online():
+					_net.broadcast_combat_warning(target.player.global_position, Vector3.ZERO, 0.75, RESCUE_CHIME)
 			_wiping.erase(target.peer_id)
 			_rescue_attempts.erase(peer)
 
@@ -12441,6 +12844,15 @@ func _advance_local_loot_hold(delta: float) -> void:
 		_end_local_loot_hold("loot_finish")
 
 
+func searching_peer(body: int) -> int:
+	if not _is_authority():
+		return int(_remote_searchers.get(body, 0))
+	for peer in _loot_attempts:
+		if _loot_attempts[peer].body == body:
+			return int(peer)
+	return 0
+
+
 func _advance_body_loot(delta: float) -> void:
 	for peer in _loot_attempts.keys():
 		var attempt: Dictionary = _loot_attempts[peer]
@@ -12481,6 +12893,8 @@ func receive_body_search_result(code: int) -> void:
 	if code == TomatinaVictims.WOKE_UP_RESULT:
 		_health_hud.notify_action("살아 있는 사람이었어요! · 피난처로 도망쳤어요", UI.ACCENT)
 		return
+	if is_instance_valid(play_support):
+		play_support.play_chime(play_support.Chime.RARE)
 	var found := LuxuryItems.name_of(absi(code))
 	if code > 0:
 		_health_hud.notify_action("%s 발견! · 빈 칸에 넣었어요" % found, UI.GOLD)
@@ -12523,11 +12937,11 @@ func _hose_slot_of(peer: int) -> int:
 
 ## Tomatina's mains open once the truck is in. The office's hose is always on.
 func _hose_ready() -> bool:
-	return practice_range or (_horde_spawned and _finale_elapsed >= FINALE_DURATION)
+	return practice_range or (_horde_spawned and _finale_elapsed >= WATER_READY_AT)
 
 
 func _hose_wait_seconds() -> int:
-	return ceili(maxf(0.0, FINALE_DURATION - _finale_elapsed))
+	return ceili(maxf(0.0, WATER_READY_AT - _finale_elapsed))
 
 
 ## [E] at a hose stand. A toggle: the hose opens and stays open until the same
@@ -12872,7 +13286,7 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 			var size := mini(int(released_impact_age / HOSE_IMPACT_WASH_STEP), HOSE_FLOOR_WASH_RADII.size() - 1)
 			_wash_floor_cell(_floor.wash_cell_at(hit.position), size)
 	elif not hit.is_empty() and hit.collider is PressKing:
-		(hit.collider as PressKing).wash_armor(delta)
+		(hit.collider as PressKing).wash_armor(delta, hit.position)
 	elif not hit.is_empty():
 		_wash_hose_surface(hit)
 	if practice_range and not hit.is_empty():
@@ -12885,6 +13299,8 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 	if points.size() < 2:
 		return
 	_wash_players_in_jet(shooter, points)
+	if not _cheese_threads.is_empty():
+		_cut_cheese_in_jet(points)
 	var from := points[0]
 	var span := points[-1] - from
 	var flat_reach := Vector2(span.x, span.z).length()
@@ -12918,6 +13334,8 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 			continue
 		if shooter != null:
 			_credit_hit(enemy, shooter)
+		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_BRUTE and enemy.intercept_charge(from):
+			_hose_save(at, HOSE_PARRY_CUE)
 		var damage_rate := HOSE_BRUTE_DAMAGE_PER_SECOND if enemy.kind == MayoEnemy.EnemyKind.TOMATO_BRUTE \
 			else HOSE_DAMAGE_PER_SECOND
 		var damage := damage_rate * delta
@@ -12928,6 +13346,28 @@ func _apply_hose_water(shooter: Shooter, path: Dictionary, forward: Vector3, del
 		_broadcast_enemy_shake(enemy, kill_shake_degrees, kill_shake_seconds, 2)
 		_finish_tomato_kill(enemy, shooter)
 	_wash_hose_debris(path)
+
+
+func _cut_cheese_in_jet(points: PackedVector3Array) -> void:
+	for index: int in _cheese_threads.keys():
+		var thread: CheeseThread = _cheese_threads[index]
+		if not thread.armed():
+			continue
+		for i in range(1, points.size()):
+			var nearest := Geometry3D.get_closest_points_between_segments(points[i-1], points[i], thread.from, thread.to)
+			if nearest[0].distance_squared_to(nearest[1]) > (HOSE_JET_RADIUS + CheeseThread.CUT_RADIUS) ** 2:
+				continue
+			if not _tomatina_static_hit(nearest[0].move_toward(points[i-1], 0.02), nearest[1]).is_empty():
+				continue
+			_remove_cheese_thread(index)
+			_hose_save(nearest[1], HOSE_CUT_CUE)
+			break
+
+
+func _hose_save(at: Vector3, cue: int) -> void:
+	show_combat_warning(at, Vector3.ZERO, 0.35, cue)
+	if is_instance_valid(_net) and _net.is_online():
+		_net.broadcast_combat_warning(at, Vector3.ZERO, 0.35, cue)
 
 
 ## Measure against the curved path and the body's upright capsule.
@@ -13131,19 +13571,35 @@ func wash_under_shower(at: Vector3, reach: float) -> void:
 
 ## The first hose opening calls one announced counterattack before the boss.
 func _queue_hose_wave() -> void:
-	if _hose_wave_called or not _is_authority() or is_instance_valid(_press_king) \
+	if _hose_wave_called or _finale_elapsed >= FINALE_DURATION or not _is_authority() or is_instance_valid(_press_king) \
 			or _press_king_rise_at != Vector3.INF:
 		return
+	# Redirect already budgeted grunts. Taking a hose never adds a cleanup wave.
+	var available := maxi(0, _horde_pending - _finale_specials_pending.size())
+	_hose_wave_pending = mini(available, HOSE_WAVE_SOLO_COUNT if party_size() == 1 else minion_spawn_count(HOSE_WAVE_COUNT))
+	_horde_pending -= _hose_wave_pending
+	if _hose_wave_pending == 0:
+		_flank_requested = _finale_wave + 1 < FINALE_WAVES.size()
+		return
+	_flank_requested = false
 	_hose_wave_called = true
-	_hose_wave_pending = HOSE_WAVE_SOLO_COUNT if party_size() == 1 else minion_spawn_count(HOSE_WAVE_COUNT)
+	_flank_reserve = floori(_hose_wave_pending * 0.45) if _hose_wave_pending >= 5 and _finale_elapsed < 22.0 else 0
+	_flank_delay = 0.0
+	_flank = (_finale_wave + 1) % TomatinaMap.HORDE_EDGES.size()
 	_hose_wave_wait = 1.2
-	var entry := TomatinaMap.at_cell(TomatinaMap.HORDE_EDGES[2][0])
-	show_combat_warning(entry, Vector3.ZERO, 1.2, HOSE_COUNTERATTACK_CUE)
+	_announce_plaza_side(_flank, true)
+
+
+func _announce_plaza_side(side: int, hose: bool) -> void:
+	var entry := TomatinaMap.at_cell(TomatinaMap.HORDE_EDGES[side][0])
+	var cue := HOSE_COUNTERATTACK_CUE if hose else 1
+	var seconds := 1.2 if hose else 0.6
+	show_combat_warning(entry, Vector3.ZERO, seconds, cue)
 	if is_instance_valid(_net) and _net.is_online():
-		_net.broadcast_combat_warning(entry, Vector3.ZERO, 1.2, HOSE_COUNTERATTACK_CUE)
+		_net.broadcast_combat_warning(entry, Vector3.ZERO, seconds, cue)
 
 
-## The hose counterattack prefers the northern edge and tries the others when
+## The hose counterattack prefers the next flank and tries the others when
 ## it is blocked, using the finale's active cap and clearances.
 func _advance_hose_wave(delta: float) -> void:
 	if map_kind != MapKind.TOMATINA:
@@ -13152,11 +13608,33 @@ func _advance_hose_wave(delta: float) -> void:
 		return
 	if _hose_wave_pending <= 0:
 		return
+	# Leave time for a pickup instead of pinning the last standing teammate
+	# between two streams. The reserved flank returns to the normal budget.
+	for shooter: Shooter in _shooters.values():
+		if is_tomatina_rescuable(shooter.player):
+			_flank_reserve = 0
+			_flank_delay = 0.0
+			_horde_pending += _hose_wave_pending
+			_hose_wave_pending = 0
+			_horde_spawn_wait = maxf(_horde_spawn_wait, TOMATINA_RESCUE_TIME + 0.5)
+			_flank_left = 0.0
+			return
+	if _flank_delay > 0.0:
+		_flank_delay = maxf(0.0, _flank_delay - delta)
+		if _flank_delay <= 0.0:
+			_flank = (_flank + 1) % TomatinaMap.HORDE_EDGES.size()
+			_flank_reserve = 0
+			_announce_plaza_side(_flank, true)
+			_hose_wave_wait = 1.2
+		return
 	_hose_wave_wait -= delta
 	if _hose_wave_wait > 0.0 or not _can_spawn_plaza_reinforcement():
 		return
 	_hose_wave_wait = HOSE_REINFORCEMENT_INTERVAL
-	_hose_wave_pending -= _spawn_plaza_grunts(1, 2)
+	var arrived := _spawn_plaza_grunts(1, _flank, true, true)
+	_hose_wave_pending -= arrived
+	if arrived > 0 and _flank_reserve > 0 and _hose_wave_pending == _flank_reserve:
+		_flank_delay = 2.0 if party_size() == 1 else 1.3
 
 
 func _queue_press_king_wave() -> void:
@@ -13765,7 +14243,7 @@ func _update_hose_visuals(delta: float) -> void:
 		if not stand.is_empty() and is_instance_valid(stand["nozzle"]):
 			stand["nozzle"].visible = shooter == null
 			var label: Label3D = stand["label"]
-			var text := "발전기를 켜세요"
+			var text := "소화전 · 호스" if plaza_briefing_active() else "발전기를 켜세요"
 			if ready:
 				text = "사용 중" if shooter != null else "호스 사용 가능"
 			elif wait > 0:
@@ -13922,15 +14400,37 @@ func _on_special_warning(enemy: MayoEnemy, direction: Vector3, duration: float) 
 		cue = 4
 	elif enemy.kind == MayoEnemy.EnemyKind.CAPRESE_CRAWLER:
 		cue = 5
+	elif enemy.kind == MayoEnemy.EnemyKind.KETCHUP_SPITTER:
+		cue = 6
 	show_combat_warning(enemy.global_position, direction, duration, cue)
 	if is_instance_valid(_net) and _net.is_online():
 		_net.broadcast_combat_warning(enemy.global_position, direction, duration, cue)
 
 
 func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:
+	if cue in [3, 4, 5, 6] and is_instance_valid(_stage_music):
+		_stage_music.street_combat(at, true)
 	if cue >= TexasFairEncounters.WARN:
 		if is_instance_valid(_texas_encounters):
 			_texas_encounters.show_cue(at, direction, duration, cue)
+		return
+	if cue == HOSE_PARRY_CUE or cue == HOSE_CUT_CUE:
+		var stopped := cue == HOSE_PARRY_CUE
+		var burst := _make_hose_splash()
+		burst.global_position = at
+		burst.one_shot = true
+		burst.explosiveness = 0.92
+		burst.amount = 74 if stopped else 32
+		burst.show()
+		burst.restart()
+		get_tree().create_timer(1.1).timeout.connect(burst.queue_free)
+		_play_combat_warning(at, 190.0 if stopped else 310.0, duration, SHOVE_SOUND if stopped else CHEESE_SNAG_SOUND)
+		if is_instance_valid(_health_hud) and _local != null and _local.player.global_position.distance_squared_to(at) <= 24.0 ** 2:
+			_health_hud.notify_action("돌진 차단!" if stopped else "치즈 줄을 끊었어요", Color("83e2ff"))
+		return
+	if cue == RESCUE_CHIME:
+		if is_instance_valid(play_support):
+			play_support.play_chime(play_support.Chime.RESCUE)
 		return
 	if cue == TomatinaSpawner.STIR_CUE:
 		if is_instance_valid(_spawner):
@@ -13977,6 +14477,12 @@ func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: 
 			_truck_arrival.start_escape()
 		return
 	if map_kind == MapKind.TOMATINA and cue in [0, 1, HOSE_COUNTERATTACK_CUE, PRESS_KING_RISE_CUE]:
+		if cue == HOSE_COUNTERATTACK_CUE:
+			_flank_at = at
+			_flank_left = 3.5
+		elif cue == 1:
+			_approach_at = at
+			_approach_left = 3.5
 		if not muted:
 			_play_combat_warning(at, 220.0, duration, _tomatina_warning_sound(cue))
 		if cue == PRESS_KING_RISE_CUE:
@@ -14006,19 +14512,25 @@ func show_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: 
 		return
 	var charge := cue == PRESS_KING_CHARGE_CUE
 	var gain_db := LOUD_COMBAT_SFX_GAIN_DB if cue == ESCAPE_SHOVE_CUE else 0.0
+	if cue == 4:
+		gain_db -= 5.0
 	var cue_sound := _cue_sound(cue, duration)
-	if cue_sound != null:
+	if cue == 6:
+		# Compressing air and valve opening, ending just before the spray.
+		_play_combat_warning(at, 131.0, duration, SPITTER_PRESSURE_SOUND, 0.0)
+		get_tree().create_timer(0.33).timeout.connect(_spitter_release.bind(at))
+	elif cue_sound != null:
 		_play_combat_warning(at, 220.0, duration, cue_sound, gain_db)
 	else:
 		var pitch: float = 170.0 if charge else [180.0, 230.0, 110.0, 150.0, 310.0, 420.0, 500.0][cue]
 		_play_combat_warning(at, pitch, duration, null, gain_db)
 	if direction.is_zero_approx() or (cue == 3 and duration < 0.15):
 		return
-	var length: float = 22.0 if charge else [0.0, 0.0, 0.0, 9.0, 12.0, 5.0, 10.0][cue]
+	var length: float = 22.0 if charge else [0.0, 0.0, 0.0, 13.0, 15.0, 5.0, 10.0][cue]
 	if length <= 0.0:
 		return
 	var marker := MeshInstance3D.new()
-	var width := 3.64 if charge else (1.9 if cue == 4 and duration > MayoEnemy.SPECIAL_WINDUP else 0.48)
+	var width := 3.64 if charge else (1.9 if cue == 4 else (1.45 if cue == 3 else 0.48))
 	if map_kind == MapKind.TOMATINA and _floor.terrain_height.is_valid():
 		marker.mesh = _tomatina_ground_warning(at, direction, length, width)
 	else:
@@ -14060,6 +14572,10 @@ func _tomatina_ground_warning(at: Vector3, direction: Vector3, length: float, wi
 
 ## 토마티나 광장의 큰 신호들: 발전기가 돌기 시작한다(0), 무리가 몰려온다(1, 호스 반격 8),
 ## 보스가 다가온다(9).
+func _spitter_release(at: Vector3) -> void:
+	_play_combat_warning(at, 154.0, 0.18, AIR_PUFF_SOUNDS[1], -2.0)
+
+
 func _tomatina_warning_sound(cue: int) -> AudioStreamWAV:
 	match cue:
 		0:
@@ -14143,10 +14659,12 @@ func _try_cast_cheese_thread(index: int, enemy: MayoEnemy, delta: float) -> void
 		var to := _cheese_anchor(centre, side)
 		from.y = TomatinaMap.ground_height(from) + CheeseThread.HEIGHT
 		to.y = TomatinaMap.ground_height(to) + CheeseThread.HEIGHT
+		if not _tomatina_static_hit(from, to).is_empty():
+			continue
 		if from.distance_squared_to(to) < 4.0 ** 2:
 			continue
 		_add_cheese_thread(index, from, to)
-		enemy.cheese_cast_left = 6.5
+		enemy.cheese_cast_left = 8.0 if party_size() == 1 else 6.5
 		_play_combat_warning(centre, 220.0, CheeseThread.WINDUP, CHEESE_CAST_SOUND)
 		return
 	enemy.cheese_cast_left = 0.4
@@ -14182,6 +14700,10 @@ func _remove_cheese_thread(index: int) -> void:
 
 
 func _advance_cheese_threads(delta: float) -> void:
+	for peer in _cheese_snag_sources.keys():
+		var caught: Shooter = _shooters.get(peer)
+		if caught == null or caught.player.cheese_snag_left <= 0.0:
+			_cheese_snag_sources.erase(peer)
 	for index: int in _cheese_threads.keys():
 		var thread: CheeseThread = _cheese_threads[index]
 		var caster := enemy_at(index)
@@ -14261,10 +14783,16 @@ func tomatina_status() -> PackedFloat64Array:
 			broken_covers |= 1 << index
 	if broken_covers != 0:
 		data.append_array(PackedFloat64Array([BREAKOUT_TAG, broken_covers]))
-	data.append_array(PackedFloat64Array([FINALE_CHECKPOINT_TAG, _tomatina_checkpoint, HOSE_PENDING_TAG, _hose_wave_pending]))
+	data.append_array(PackedFloat64Array([FINALE_CHECKPOINT_TAG, _tomatina_checkpoint, HOSE_PENDING_TAG, _hose_wave_pending, PLAZA_PENDING_TAG, _horde_pending]))
+	# The warning RPC plays audio once. A later state packet can restore the
+	# remaining marker without replaying a cue or restarting its countdown.
+	if _approach_left > 0 and _approach_at.is_finite():
+		data.append_array(PackedFloat64Array([PLAZA_ENTRY_X, _approach_at.x, PLAZA_ENTRY_Z, _approach_at.z, PLAZA_ENTRY_LEFT, _approach_left]))
+	if _flank_left > 0 and _flank_at.is_finite():
+		data.append_array(PackedFloat64Array([PLAZA_FLANK_X, _flank_at.x, PLAZA_FLANK_Z, _flank_at.z, PLAZA_FLANK_LEFT, _flank_left]))
 	if is_instance_valid(_tomatina_sectors):
 		data.append_array(PackedFloat64Array([TOMATINA_SECTOR_TAG,
-			_tomatina_sectors.ticket * 16 + _tomatina_sectors.active_sector]))
+			_tomatina_sectors.committed_ticket * 16 + _tomatina_sectors.active_sector]))
 	if not _refuge_doors.is_empty():
 		var open_doors := 0
 		for index in _refuge_doors.size():
@@ -14281,14 +14809,22 @@ func tomatina_status() -> PackedFloat64Array:
 			data.append_array(PackedFloat64Array([LOST_DROP_TAG, lying]))
 	if is_instance_valid(_press_king):
 		data.append_array(PackedFloat64Array([PRESS_KING_WASH_TAG, _press_king.wash_progress()]))
+		if _press_king.wash_progress() > 0.0:
+			var contact := _press_king.wash_origin
+			data.append_array(PackedFloat64Array([WASH_HIT_X, contact.x, WASH_HIT_Y, contact.y, WASH_HIT_Z, contact.z]))
 	if _finale_elapsed >= FINALE_DURATION and not is_instance_valid(_press_king):
 		data.append(FINALE_COUNT_TAG)
 		data.append(_finale_remaining)
+		if _last_guard.is_finite():
+			data.append_array(PackedFloat64Array([GUARD_X_TAG, _last_guard.x, GUARD_Z_TAG, _last_guard.z]))
+	for peer in _loot_attempts:
+		data.append(SEARCH_TAG)
+		data.append(float((int(peer) << 16) | int(_loot_attempts[peer].body)))
 	# Open hoses ride in the same pair list, told apart by a negative first
 	# entry: -(slot + 1), then the peer holding it.
 	for slot in _hose_users:
 		data.append(-(int(slot) + 1))
-		data.append(int(_hose_users[slot]))
+		data.append(_hose_users[slot])
 	# Rescues under way, below -1000 so a hose slot can never be mistaken for
 	# one: -(1000 + rescuer), then the downed peer in the thousands and the
 	# time left on the hold in the units, as thousandths of a second. The HUD
@@ -14301,18 +14837,44 @@ func tomatina_status() -> PackedFloat64Array:
 	return data
 
 
-func apply_tomatina_status(data: PackedFloat64Array) -> void:
-	if data.is_empty():
-		return
-	_horde_spawned = data[0] >= 0.0
+func apply_generator_clock(elapsed: float) -> void:
+	_horde_spawned = elapsed >= 0.0
 	if is_instance_valid(_siren_label):
 		_siren_label.visible = true
 		_siren_label.text = "발전기 · 가동 중" if _horde_spawned else "발전기"
-	_finale_elapsed = maxf(0.0, data[0])
-	_hose_users.clear()
+	_finale_elapsed = maxf(0.0, elapsed)
+
+
+func apply_tomatina_status(data: PackedFloat64Array, include_generator := true) -> void:
+	if data.is_empty():
+		return
+	if include_generator:
+		apply_generator_clock(data[0])
+		_hose_users.clear()
 	_rescue_attempts.clear()
 	_finale_remaining = 0
+	_last_guard = Vector3.INF
+	_remote_searchers.clear()
 	for at in range(1, data.size() - 1, 2):
+		if data[at] >= PLAZA_ENTRY_X and data[at] <= PLAZA_FLANK_LEFT:
+			match int(data[at]):
+				PLAZA_ENTRY_X: _approach_at = Vector3(data[at + 1], 0.0, 0.0)
+				PLAZA_ENTRY_Z: _approach_at.z = data[at + 1]
+				PLAZA_ENTRY_LEFT: _approach_left = data[at + 1]
+				PLAZA_FLANK_X: _flank_at = Vector3(data[at + 1], 0.0, 0.0)
+				PLAZA_FLANK_Z: _flank_at.z = data[at + 1]
+				PLAZA_FLANK_LEFT: _flank_left = data[at + 1]
+			continue
+		if data[at] == SEARCH_TAG:
+			var search := int(data[at + 1])
+			_remote_searchers[search & 65535] = search >> 16
+			continue
+		if data[at] == GUARD_X_TAG:
+			_last_guard = Vector3(data[at + 1], 0, 0)
+			continue
+		if data[at] == GUARD_Z_TAG:
+			_last_guard.z = data[at + 1]
+			continue
 		if data[at] == TRUCK_ARRIVAL_TAG:
 			if is_instance_valid(_truck_arrival):
 				if data[at+1] < 0.0:
@@ -14360,8 +14922,15 @@ func apply_tomatina_status(data: PackedFloat64Array) -> void:
 			if is_instance_valid(_lost_items):
 				_lost_items.restore_drop(data[at + 1])
 			continue
+		if data[at] == PLAZA_PENDING_TAG:
+			_horde_pending = int(data[at + 1])
+			continue
 		if data[at] == HOSE_PENDING_TAG:
 			_hose_wave_pending = int(data[at + 1])
+			continue
+		if data[at] >= WASH_HIT_X and data[at] <= WASH_HIT_Z:
+			if is_instance_valid(_press_king):
+				_press_king.wash_origin[int(data[at]) - WASH_HIT_X] = data[at + 1]
 			continue
 		if data[at] == PRESS_KING_WASH_TAG:
 			if is_instance_valid(_press_king):
@@ -14379,9 +14948,21 @@ func apply_tomatina_status(data: PackedFloat64Array) -> void:
 			}
 			continue
 		if data[at] < 0.0:
-			_hose_users[-int(data[at]) - 1] = int(data[at + 1])
-			continue
+			if include_generator:
+				_hose_users[-int(data[at]) - 1] = int(data[at + 1])
 	_update_stage_objective()
+
+
+# Live ownership travels with flow age so a delayed objective cannot undo a grab.
+func apply_jet_holders(holders: Dictionary) -> void:
+	_hose_users.assign(holders)
+	# A close and reopen can arrive between two render ticks. Retain the last emitted jet.
+	if not _is_authority() and not is_cinematic_active():
+		for slot in _hose_visuals:
+			var previous: Dictionary = _hose_visuals[slot]
+			if previous.has("flow_path") and previous.get("flow_peer") != _hose_users.get(slot, -1):
+				_begin_hose_release(previous.flow_peer, previous.flow_path, previous.flow_tip)
+				previous.erase("flow_path")
 
 
 func receive_refuge_reaction(survivor_id: int) -> void:
@@ -14662,6 +15243,8 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 		return
 	var shooter: Shooter = _shooters[peer]
 	if kind == "loot":
+		if map_kind == MapKind.TOMATINA and searching_peer(target_id) != 0:
+			return
 		if not _loot_attempts.has(peer) and not _rescue_attempts.has(peer):
 			var hold := _new_loot_hold(shooter, target_id)
 			if _loot_hold_valid(shooter, hold):
@@ -15694,7 +16277,7 @@ func first_person_visual_transform(shooter: Shooter) -> Transform3D:
 func _sync_camera_viewmodel() -> void:
 	if not is_instance_valid(_camera):
 		return
-	var supply_shot := tomatina_supply_intro_active()
+	var supply_shot := tomatina_supply_intro_active() or plaza_briefing_active()
 	for shooter: Shooter in _shooters.values():
 		if not is_instance_valid(shooter.weapon_sway):
 			continue
@@ -15758,7 +16341,7 @@ func finish_truck_escape() -> void:
 
 
 func is_cinematic_active() -> bool:
-	return tomatina_intro_active() \
+	return plaza_briefing_active() or tomatina_intro_active() \
 		or tomatina_supply_intro_active() \
 		or (is_instance_valid(_boss_entrance) and _boss_entrance.active) \
 		or (is_instance_valid(_truck_arrival) \

@@ -533,6 +533,7 @@ func _push_shader_values() -> void:
 			tile.set_shader_parameter("pavement_origin", pavement_bounds.position)
 			tile.set_shader_parameter("pavement_size", pavement_bounds.size)
 		tile.set_shader_parameter("paint_only", paint_only)
+		tile.set_shader_parameter("slippery_depth", float(slip_thickness))
 
 
 func _rebuild_grid() -> void:

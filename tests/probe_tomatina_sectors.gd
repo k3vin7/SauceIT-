@@ -53,6 +53,22 @@ func _run() -> void:
 	if not failures.is_empty():
 		_finish()
 		return
+	# Exercise actual RPCs in addition to the solo charge and restart probe.
+	var gate = server_world._rubble_gate
+	var guest_gate = client_world._rubble_gate
+	gate._send(gate.NOTICE_CUE, 0.0)
+	_check(await _until(func(): return guest_gate.is_active(), 180), "guest missed rubble notice")
+	for step in [1, 2]:
+		server_world.crack_tomatina_prop(gate.prop, Vector3.RIGHT)
+		_check(await _until(func(): return guest_gate.hits_taken() == step and is_instance_valid(guest_gate.prop._fractures) and guest_gate.prop._fractures.get_child_count() == step, 180),
+			"guest missed rubble fracture %d" % step)
+		_check(guest_gate.prop.wall.collision_layer != 0, "guest passed the rubble too early")
+	server_world.break_tomatina_prop(gate.prop, Vector3.RIGHT)
+	gate.advance(0.016)
+	_check(await _until(func(): return guest_gate.prop.broken and guest_gate.state == guest_gate.State.DONE, 180),
+		"guest did not see the third charge open the passage")
+	for cell in guest_gate.prop.nav_cells:
+		_check(client_world._nav.is_walkable(cell) == server_world._nav.is_walkable(cell), "gate paths differ")
 	var sectors = server_world._tomatina_sectors
 	var art: Node3D = server_world.get_node("TomatinaVillageArt")
 	_check(art.has_node("TomatinaSector0") and not art.has_node("TomatinaSector1"), "inactive art was mounted")
@@ -180,6 +196,20 @@ func _run() -> void:
 			await physics_frame
 			await physics_frame
 			server_world.perform_context_action(server_world._local.peer_id, "refuge_door", door_index)
+			if room == 2:
+				_check(await _until(func(): return server_world.plaza_briefing_active() and client_world.plaza_briefing_active()), "missing plaza briefing")
+				for page in 4:
+					if not server_world.plaza_briefing_active() or not client_world.plaza_briefing_active():
+						break
+					var host_film = server_world._tomatina_sectors.briefing
+					var guest_film = client_world._tomatina_sectors.briefing
+					_check(await _until(func(): return host_film.page == page and guest_film.page == page and host_film.advance.can_advance() and guest_film.advance.can_advance()), "page mismatch")
+					_check(not host_film.LINES[page].contains("압착왕"), "revealed the boss")
+					host_film._request(100 + page)
+					await process_frame
+					_check(host_film.page == page, "one player advanced both screens")
+					guest_film._request(100 + page)
+					_check(await _until(func(): return not server_world.plaza_briefing_active() or server_world._tomatina_sectors.briefing.page != page), "party advance stalled")
 			_check(await _until(func(): return _arrived(room + 1)), "the party could not reach sector %d" % (room + 1))
 			break
 	if failures.is_empty():

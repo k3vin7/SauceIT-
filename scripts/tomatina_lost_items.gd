@@ -231,7 +231,21 @@ func prompt(index: int) -> String:
 func objective_suffix() -> String:
 	if not is_enabled() or not state_asked or returned == ALL:
 		return ""
-	return " · 이네스의 물건 %d/%d" % [count(in_hand()), ITEMS.size()]
+	var held := in_hand() & ~returned
+	var status := "\n이네스의 물건 %d/3 · 반환 %d" % [count(in_hand()), count(returned)]
+	for shooter in world._shooters.values():
+		var carried := carried_by(shooter.peer_id) & held
+		if carried:
+			status += "  P%d " % (shooter.spawn_slot + 1)
+			var names := PackedStringArray()
+			for index in ITEMS.size():
+				if carried & (1 << index):
+					names.append(ITEMS[index])
+			status += "·".join(names)
+	var ground := count((pending() & ~held) | (dropped & ~picked))
+	if ground > 0:
+		status += "  바닥 %d" % ground
+	return status
 
 
 ## What Inés says as `given` is handed over: the count after this hand-over, and

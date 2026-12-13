@@ -105,7 +105,7 @@ func _draw_standing(state: Dictionary) -> void:
 	if camera != null and is_instance_valid(camera):
 		for entry in downed:
 			var at: Vector3 = entry["position"] + Vector3.UP * TAG_LIFT
-			if camera.global_position.distance_to(at) > TAG_DRAW_RANGE:
+			if entry["left"] <= 0:
 				continue
 			var view := camera.to_local(at)
 			var screen: Vector2
@@ -114,7 +114,7 @@ func _draw_standing(state: Dictionary) -> void:
 			else:
 				screen = camera.unproject_position(at)
 			screen = screen.clamp(frame.position + Vector2(90.0, 110.0), frame.end - Vector2(90.0, 140.0))
-			var tag := "팀원 %.0fm · %d초" % [camera.global_position.distance_to(at), ceili(float(entry["left"]))]
+			var tag := "P%d  ·  %.0fm  ·  %d초" % [entry.seat, camera.global_position.distance_to(at), ceili(float(entry["left"]))]
 			_text(screen, tag, TAG_SIZE, RESCUE if entry.get("in_reach", false) else DOWN)
 	var centre := frame.get_center()
 	var rescue := float(state.get("rescue_progress", -1.0))

@@ -210,7 +210,12 @@ func burst(direction: Vector3) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 12491
 	for source in _pieces:
-		var piece := source.duplicate() as MeshInstance3D
+		# A board also owns paint collisions. Flying splinters only need its surface.
+		var piece := MeshInstance3D.new()
+		piece.mesh = source.mesh
+		piece.material_override = source.material_override
+		piece.material_overlay = source.material_overlay
+		piece.transform = source.transform
 		_fragments.add_child(piece)
 		var speed := direction * rng.randf_range(3.0, 7.0) + Vector3(
 			piece.position.x * 1.8, rng.randf_range(1.4, 4.7), 0.0)
@@ -225,7 +230,7 @@ func _throw_piece(time: float, piece: MeshInstance3D, start: Vector3,
 	piece.position = start + speed * time + Vector3.DOWN * (6.0 * time * time)
 	piece.position.y = maxf(piece.position.y, -solid.size.y * 0.5 + 0.08)
 	piece.rotation = spin * time
-	piece.scale = Vector3.ONE * (1.0 - smoothstep(0.66, 1.05, time))
+	piece.scale = Vector3.ONE * maxf(0.01, 1.0 - smoothstep(0.66, 1.05, time))
 
 
 func _box(parent: Node3D, at: Vector3, extent: Vector3, color: Color) -> MeshInstance3D:

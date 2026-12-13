@@ -18,6 +18,14 @@ func run() -> void:
 	assert(absf(music.stream.get_length() - 249.68) < 0.1,"unexpected main track duration")
 	assert(music.bus == "Music","music bus was not assigned")
 	music.volume_db = music.MIX_DB
+	music.street_combat(stage2._local.player.global_position, false)
+	music._process(1.0)
+	assert(music.pitch_scale > 1.05)
+	music.street_combat(stage2._local.player.global_position, true)
+	music._process(1.0)
+	assert(music.pitch_scale > 1.1)
+	music._process(8.0)
+	assert(is_equal_approx(music.pitch_scale, 1.0))
 	stage2._truck_arrival.active = true
 	music._process(1.0)
 	assert(music.volume_db < music.MIX_DB - 6.0,"music did not duck for truck cinematic")
@@ -35,16 +43,43 @@ func run() -> void:
 	assert(absf(music.stream.get_length() - 92.31) < 0.05,"unexpected boss track duration")
 	var entrance_playback := music.get_stream_playback()
 	var boss = stage2.PressKing.new()
+	boss.max_health = 100.0
 	boss.health = 100.0
 	stage2._press_king = boss
 	stage2._boss_entrance.active = false
 	music._process(1.0)
 	assert(music.current_mode == 1 and music.stream == music.tracks[1],"boss music did not continue into combat")
 	assert(music.get_stream_playback() == entrance_playback,"boss music restarted when combat began")
+	assert(is_equal_approx(music.pitch_scale, 1.0))
+	boss.health = 49
+	music._process(2.0)
+	var second_phase := music.pitch_scale
+	assert(second_phase > 1.05)
+	boss.health = 19
+	music._process(2.0)
+	assert(music.pitch_scale > second_phase and music.get_stream_playback() == entrance_playback)
 	boss.health = 0.0
 	music._process(4.0)
 	music._process(1.0)
+	assert(is_equal_approx(music.pitch_scale, 1.0))
 	assert(music.current_mode == 0 and music.stream == music.tracks[0],"boss music continued after death")
+	stage2._press_king = null
+	stage2._horde_spawned = true
+	stage2._finale_elapsed = 24.0
+	music._process(1.0)
+	music._process(1.0)
+	assert(music.current_mode == 3 and music.pitch_scale > 1 and music.stream.loop)
+	stage2._horde_spawned = false
+	stage2._tomatina_checkpoint = 0
+	stage2._local.player.global_position = stage2._tomatina_refuge_spawn(0, 0)
+	music._process(1.0)
+	music._process(1.0)
+	assert(music.current_mode == 2 and music.stream.loop)
+	stage2._truck_arrival.escape_active = true
+	music._process(1.0)
+	music._process(1.0)
+	assert(music.current_mode == 4 and music.stream.loop)
+	stage2._truck_arrival.escape_active = false
 	# Repeated scene/music initialization must retire the old source immediately.
 	var replacement = load("res://scripts/tomatina_music.gd").new()
 	replacement.world = stage2

@@ -167,7 +167,7 @@ const MAX_CLIENTS := 3
 ## a different fight. The host tosses it and sends the answer; the level rides
 ## along rather than being derived, so nobody has to guess which band a bottle
 ## is in either.
-const STATE_STRIDE := 29
+const STATE_STRIDE := 30
 const STATE_CHARACTER_INDEX := 17
 ## Where one occupant is standing in the truck: x, y, z and the yaw they are
 ## facing. The truck carries no bottle, no health and no aim pitch, so it needs
@@ -203,6 +203,7 @@ signal transition_requested(stage_id: String, transition_id: int)
 signal play_authorized(transition_id: int)
 signal transition_failed(reason: String)
 signal result_ready(summary: Dictionary)
+signal reward_saved
 signal result_votes_changed(ready: int, total: int)
 signal truck_returned
 signal session_ended(reason: String)
@@ -1473,7 +1474,7 @@ func request_tomatina_text_advance(page: int) -> void:
 		_vote_tomatina_text_advance.rpc_id(1, _transition_id, page)
 
 
-@rpc("any_peer", "call_remote", "reliable")
+@rpc("any_peer", "call_remote", "reliable", 1)
 func _vote_tomatina_text_advance(transition: int, page: int) -> void:
 	if is_server() and transition == _transition_id and _world_ready():
 		world.vote_tomatina_text_advance(multiplayer.get_remote_sender_id(), page)
@@ -1484,7 +1485,7 @@ func broadcast_tomatina_text_advance(page: int) -> void:
 		_confirm_tomatina_text_advance.rpc(_transition_id, page)
 
 
-@rpc("authority", "call_remote", "reliable")
+@rpc("authority", "call_remote", "reliable", 1)
 func _confirm_tomatina_text_advance(transition: int, page: int) -> void:
 	if transition == _transition_id and _world_ready():
 		world.confirm_tomatina_text_advance(page)
@@ -1504,6 +1505,17 @@ func finish_stage(summary := {}) -> void:
 		_show_result.rpc(summary)
 	result_ready.emit(summary)
 	result_votes_changed.emit(0, _slots.size())
+
+
+func notify_reward_saved() -> void:
+	if is_server() and session_phase == SessionPhase.RESULT and _online:
+		_reward_saved.rpc(_transition_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _reward_saved(transition: int) -> void:
+	if transition == _transition_id and session_phase == SessionPhase.RESULT:
+		reward_saved.emit()
 
 
 ## Every result screen owns one vote.  The host no longer drags guests away
@@ -3264,7 +3276,11 @@ func _collect_state(ids: PackedInt32Array) -> PackedFloat32Array:
 			shooter.player.mustard_slow, shooter.player.cheese_snag_left,
 			1.0 if shooter.player.in_mustard else 0.0, shooter.player.charge_effect_state(),
 			shooter.stream_recoil_pitch, shooter.stream_recoil_yaw, shooter.hose_flow_age,
-			shooter.player.external_drift.x, shooter.player.external_drift.z]))
+			shooter.player.external_drift.x, shooter.player.external_drift.z, world._hose_slot_of(id)]))
+	if world.map_kind == world.MapKind.TOMATINA:
+		data.append(world._finale_elapsed if world._horde_spawned else -1.0)
+		var gate = world._rubble_gate
+		data.append(float(gate.hits_taken()) if is_instance_valid(gate) and gate.state != TomatinaRubbleGate.State.WAITING else -1.0)
 	return data
 
 
@@ -3298,6 +3314,7 @@ func _apply_state(ids: PackedInt32Array, data: PackedFloat32Array) -> void:
 	if not _world_ready():
 		return
 	debug_state_packets += 1
+	var holders := {}
 	for slot in ids.size():
 		var index := slot * STATE_STRIDE
 		if index + STATE_STRIDE > data.size():
@@ -3322,6 +3339,8 @@ func _apply_state(ids: PackedInt32Array, data: PackedFloat32Array) -> void:
 		shooter.stream_recoil_pitch = data[index + 24]
 		shooter.stream_recoil_yaw = data[index + 25]
 		shooter.hose_flow_age = data[index + 26]
+		if data[index + 29] >= 0:
+			holders[int(data[index + 29])] = ids[slot]
 		# Lobby characters arrive through the reliable roster.
 		if not shooter.is_local:
 			if not lobby_flow:
@@ -3341,6 +3360,13 @@ func _apply_state(ids: PackedInt32Array, data: PackedFloat32Array) -> void:
 			shooter.aim_yaw = data[index + 3]
 		else:
 			shooter.player.rotation.y = shooter.aim_yaw
+	if world.map_kind == world.MapKind.TOMATINA:
+		world.apply_jet_holders(holders)
+		if data.size() == ids.size() * STATE_STRIDE + 2:
+			world.apply_generator_clock(data[-2])
+			var gate = world._rubble_gate
+			if data[-1] >= 0 and is_instance_valid(gate) and (gate.state == TomatinaRubbleGate.State.WAITING or data[-1] > gate.hits_taken()):
+				gate.restore(true, int(data[-1]))
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -3349,10 +3375,11 @@ func _apply_enemy_state(data: PackedFloat32Array, start: int, smooth: bool) -> v
 		world.apply_enemy_state(data, smooth, start)
 
 
-@rpc("authority", "call_remote", "unreliable_ordered")
+# Keep the small objective/jet snapshot ordered independently of the large enemy batches.
+@rpc("authority", "call_remote", "unreliable_ordered", 2)
 func _apply_tomatina_status(status: PackedFloat64Array, threads: PackedFloat32Array) -> void:
 	if _world_ready():
-		world.apply_tomatina_status(status)
+		world.apply_tomatina_status(status, false)
 		world.apply_cheese_thread_state(threads)
 
 
@@ -3363,6 +3390,17 @@ func _apply_tomatina_status(status: PackedFloat64Array, threads: PackedFloat32Ar
 ## something that *happened*, once. A dropped state packet is corrected by the
 ## next one, but a dropped event is simply never seen -- and a flinch is over in
 ## a fifth of a second, so there is no next one to correct it.
+func send_ketchup_layer(index: int, local_point: Vector3, level: int) -> void:
+	if _online and is_server():
+		_receive_ketchup_layer.rpc(_transition_id, index, local_point, level)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_ketchup_layer(transition: int, index: int, local_point: Vector3, level: int) -> void:
+	if _world_ready() and transition == _transition_id and local_point.is_finite() and level >= 0 and level <= 12:
+		world.show_ketchup_layer(index, local_point, level)
+
+
 func send_enemy_shake(enemy_index: int, peers: PackedInt32Array,
 		degrees: float, seconds: float, accent := 0, sauce := -1) -> void:
 	if not _online or not multiplayer.is_server():
@@ -3649,7 +3687,19 @@ func _apply_shove_clearance(peer: int, indices: PackedInt32Array) -> void:
 
 func broadcast_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:
 	if _online and multiplayer.is_server():
+		if cue in [TomatinaRubbleGate.NOTICE_CUE, TomatinaRubbleGate.CRACK_CUE,
+				TomatinaRubbleGate.REINFORCE_CUE, TomatinaRubbleGate.DONE_CUE,
+				TomatinaTruckRescue.NOTICE_CUE, TomatinaTruckRescue.CLEARED_CUE,
+				TomatinaTruckRescue.OPEN_CUE, TomatinaTruckRescue.TRAP_CUE]:
+			_objective_event.rpc(_transition_id, at, duration, cue)
+			return
 		_show_combat_warning.rpc(at, direction, duration, cue)
+
+
+@rpc("authority", "call_remote", "reliable", 1)
+func _objective_event(transition: int, at: Vector3, value: float, cue: int) -> void:
+	if transition == _transition_id and _world_ready():
+		world.show_combat_warning(at, Vector3.ZERO, value, cue)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -3675,6 +3725,7 @@ func request_context_action(kind: String, target: int) -> void:
 		_context_action.rpc_id(1, kind, target)
 
 
+# Reliable channel 1 keeps sector handshakes and briefing votes independent of paint snapshots.
 func broadcast_fair_sector_begin(ticket: int, sector: int) -> void:
 	if _online and is_server() and _world_ready():
 		_begin_fair_sector.rpc(_transition_id, ticket, sector)
@@ -3701,19 +3752,19 @@ func broadcast_fair_sector_finish(ticket: int, loaded: bool) -> void:
 		_finish_fair_sector.rpc(_transition_id, ticket, loaded)
 
 
-@rpc("authority", "call_remote", "reliable")
+@rpc("authority", "call_remote", "reliable", 1)
 func _begin_fair_sector(transition: int, ticket: int, sector: int) -> void:
 	if transition == _transition_id and _world_ready():
 		world.receive_fair_sector_begin(ticket, sector)
 
 
-@rpc("any_peer", "call_remote", "reliable")
+@rpc("any_peer", "call_remote", "reliable", 1)
 func _ready_fair_sector(transition: int, ticket: int, loaded: bool) -> void:
 	if is_server() and transition == _transition_id and _world_ready():
 		world.note_fair_sector_ready(multiplayer.get_remote_sender_id(), ticket, loaded)
 
 
-@rpc("authority", "call_remote", "reliable")
+@rpc("authority", "call_remote", "reliable", 1)
 func _finish_fair_sector(transition: int, ticket: int, loaded: bool) -> void:
 	if transition == _transition_id and _world_ready():
 		world.receive_fair_sector_finish(ticket, loaded)

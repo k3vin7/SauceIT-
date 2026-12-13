@@ -6,17 +6,12 @@ func _initialize() -> void:
 func check(ok: bool, text: String) -> void:
 	if not ok: failures.append(text)
 
-## The middle of a drawn hand, in the arms' own space: the average of its skin,
-## read off the pose the arm rig was just given. 0 is left, 1 is right.
+## The current viewmodel binds each hand bone to its hose grip.
 func _drawn_hand(arms, side: int) -> Vector3:
-	var sum := Vector3.ZERO
-	var count := 0.0
-	for bone: int in arms._hand_centres[side]:
-		var part: Vector4 = arms._hand_centres[side][bone]
-		var pose: Transform3D = arms._rig.get_bone_global_pose(bone)
-		sum += pose.basis * Vector3(part.x, part.y, part.z) + pose.origin * part.w
-		count += part.w
-	return sum / count
+	var rig: Skeleton3D = arms._rig
+	var bone := rig.find_bone("mixamorig_RightHand" if side == 1 else "mixamorig_LeftHand")
+	return rig.transform * rig.get_bone_global_pose(bone).origin
+
 
 func _check_first_person_hose(scene, player: MayoPlayer) -> void:
 	var shooter = scene._local
@@ -195,19 +190,21 @@ func run() -> void:
 	player.global_position = TomatinaMap.at_cell(scene.TOMATINA_HOSES[0])+Vector3.UP*1.28
 	scene.tomato_action(player.peer_id,0)
 	check(scene._hose_slot_of(player.peer_id) < 0, "water hose unlocked immediately")
-	scene._advance_horde_spawn(29.99)
+	scene._advance_horde_spawn(scene.WATER_READY_AT - 0.01)
 	scene._update_hose_visuals(0.0)
 	check(scene._hose_stands[0].label.text == "급수 준비 · 1초", "hose stand lost its countdown")
 	scene.perform_context_action(player.peer_id, "hose", 0)
-	check(scene._hose_slot_of(player.peer_id) < 0, "water hose unlocked before 30 seconds")
+	check(scene._hose_slot_of(player.peer_id) < 0, "water hose unlocked before pump pressure was ready")
 	scene._advance_horde_spawn(0.01)
+	var before_hose: int = scene._horde_pending
 	scene.perform_context_action(player.peer_id, "hose", 0)
-	check(scene._hose_slot_of(player.peer_id) == 0, "water hose did not unlock at 30 seconds")
+	check(scene._horde_pending + scene._hose_wave_pending == before_hose, "hose added an extra wave")
+	check(scene._hose_slot_of(player.peer_id) == 0, "water hose did not unlock during defense")
 	_check_first_person_hose(scene, player)
 	_check_hose_release(scene, player)
 	# Isolate the entry choice from the active grunt cap and the player clearance.
 	scene.debug_clear_enemies()
-	player.global_position = scene.spawn_position_for(0)
+	player.global_position = TomatinaMap.at_cell(TomatinaMap.PLAZA_SWEEP_CELL) + Vector3.UP * 1.28
 	var blocked_north: Array[Vector2i] = []
 	for edge in TomatinaMap.HORDE_EDGES[2]:
 		var cell := StreetMap.cell_at(TomatinaMap.at_cell(edge))
@@ -216,6 +213,10 @@ func run() -> void:
 			scene._nav.grid.set_point_solid(cell, true)
 	var pending: int = scene._hose_wave_pending
 	scene._advance_hose_wave(1.3)
+	if scene._announced_edge.is_finite():
+		check(scene._entry_wait > 0 and scene._hose_wave_pending == pending, "visible entry did not wait")
+		scene._advance_horde_spawn(0.9)
+		scene._advance_hose_wave(1.3)
 	check(scene._hose_wave_pending < pending, "the counterattack stalled with only north blocked")
 	for cell in blocked_north:
 		scene._nav.grid.set_point_solid(cell, false)
@@ -264,7 +265,10 @@ func run() -> void:
 	check(arrival.escape_active and not cleared[0],"truck interaction skipped the escape film")
 	check(is_instance_valid(arrival.escape_truck) and arrival.escape_root.get_child_count() > 100,
 		"escape film did not build the engine and endless road")
+	arrival._update_escape_title_card()
+	check(is_instance_valid(arrival._farewell) and arrival.subtitle.text.contains("주민 구조"), "escape omitted the rescue debrief")
 	arrival._finish_escape()
+	check(arrival._farewell == null, "doctor radio covered results")
 	check(cleared[0],"escape film completion did not end stage")
 	arrival.reset_intro()
 	check(not arrival.arrived and arrival.barrier.collision_layer == 1,"checkpoint failed to reset barricade")

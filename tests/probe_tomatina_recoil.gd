@@ -198,17 +198,11 @@ func _probe_offline() -> void:
 		"recoil at the pitch limit hid the player's downward mouse correction")
 
 
-## The middle of a drawn hand, in the arms' own space: the average of its skin,
-## read off the pose the arm rig was just given. 0 is left, 1 is right.
+## Sample the fitted wrist from the same Mixamo rig used by Grasp.fit.
 func _drawn_hand(arms, side: int) -> Vector3:
-	var sum := Vector3.ZERO
-	var count := 0.0
-	for bone: int in arms._hand_centres[side]:
-		var part: Vector4 = arms._hand_centres[side][bone]
-		var pose: Transform3D = arms._rig.get_bone_global_pose(bone)
-		sum += pose.basis * Vector3(part.x, part.y, part.z) + pose.origin * part.w
-		count += part.w
-	return sum / count
+	var bone: int = arms._rig.find_bone("mixamorig_" + ("Left" if side == 0 else "Right") + "Hand")
+	assert(bone >= 0)
+	return arms.to_local(arms._rig.to_global(arms._rig.get_bone_global_pose(bone).origin))
 
 
 func _reticle_direction(world) -> Vector3:

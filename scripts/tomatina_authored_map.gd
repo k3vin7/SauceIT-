@@ -80,6 +80,8 @@ static func from_root(root: Node) -> TomatinaAuthoredMap:
 				continue
 			var box: Dictionary = prop.to_box(relative_transform(prop, root))
 			box["node_path"] = root.get_path_to(prop)
+			if TomatinaMap.is_rubble_gate(box):
+				box["hits"] = TomatinaMap.RUBBLE_GATE_HITS
 			match prop.group:
 				TomatinaMapProp.Group.PARKED_TRUCK:
 					data.parked.append(box)

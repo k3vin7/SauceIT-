@@ -678,14 +678,23 @@ func _on_transition_failed(reason: String) -> void:
 	(current_space as OfficeLobby).show_notice(_status_text(reason), 5.0)
 
 
+var _settled_world := -1
+
 func _on_stage_cleared() -> void:
 	if flow != Flow.STAGE or not session.is_server():
 		return
+	if not is_instance_valid(current_space) or _settled_world == current_space.get_instance_id():
+		return
+	_settled_world = current_space.get_instance_id()
 	var summary := {"title": "STAGE CLEAR",
 		"stage": StageRegistry.display_name(session.selected_stage),
 		"players": session.seat_assignments().size()}
 	if current_space != null and current_space.has_method("party_size"):
 		summary.players = current_space.party_size()
+	if current_space != null and current_space.has_method("resident_rescue_summary"):
+		var rescue: String = current_space.call("resident_rescue_summary")
+		if not rescue.is_empty():
+			summary["residents"] = rescue
 	if current_space != null and current_space.has_method("damage_report"):
 		summary["damage"] = current_space.call("damage_report")
 	if current_space != null and current_space.has_method("mission_report"):
@@ -716,6 +725,7 @@ func _settle_reward(_players: int) -> Dictionary:
 	if int(outcome.get("error", OK)) != OK:
 		push_warning("보상 저장 실패 (오류 %d)" % int(outcome.error))
 	return {
+		"saved": int(outcome.get("error", OK)) == OK,
 		"tomatoes": int(reward.tomatoes),
 		"tomatoes_total": int(save_store.team.tomatoes),
 		"items": (reward.records as Array).size(),
@@ -726,7 +736,7 @@ func _settle_reward(_players: int) -> Dictionary:
 
 
 static func reward_text(reward: Dictionary) -> String:
-	var lines: Array[String] = ["통장에 입금됐어요"]
+	var lines: Array[String] = ["통장에 입금됐어요" if reward.get("saved", true) else "저장 실패 · 현재 세션에만 보상이 반영됐어요"]
 	lines.push_back("가져온 토마토 %d개" % int(reward.get("tomatoes", 0)))
 	var items := int(reward.get("items", 0))
 	if items > 0:
@@ -787,6 +797,8 @@ func _on_result_ready(summary: Dictionary) -> void:
 	column.add_child(title)
 	var detail := Label.new()
 	detail.text = "%s\n참가자 %d명" % [summary.get("stage", ""), summary.get("players", 1)]
+	if summary.has("residents"):
+		detail.text += "  ·  " + str(summary.residents)
 	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(detail)
 	if summary.get("reward") is Dictionary:
@@ -796,6 +808,25 @@ func _on_result_ready(summary: Dictionary) -> void:
 		reward_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		reward_label.add_theme_color_override("font_color", UI.GOLD)
 		column.add_child(reward_label)
+		if not session.is_server() and not summary.reward.get("saved", true):
+			var update_saved := func():
+				summary.reward.saved = true
+				reward_label.text = reward_text(summary.reward)
+			session.reward_saved.connect(update_saved)
+			reward_label.tree_exiting.connect(func(): session.reward_saved.disconnect(update_saved))
+		if session.is_server() and not summary.reward.get("saved", true):
+			var retry := _button("보상 저장 다시 시도", Callable())
+			retry.pressed.connect(func():
+				# Persist the existing result. Never settle or roll the items a second time.
+				if save_store.retry_save() == OK:
+					summary.reward.saved = true
+					reward_label.text = reward_text(summary.reward)
+					retry.hide()
+					session.notify_reward_saved()
+				else:
+					retry.text = "저장 실패 · 다시 시도"
+			)
+			column.add_child(retry)
 	var has_statistics: bool = not summary.get("statistics", {}).is_empty()
 	if has_statistics:
 		preload("res://scripts/mission_statistics.gd").build(column, summary.statistics)
@@ -1387,7 +1418,8 @@ func _button(text_value: String, callback: Callable, important := false) -> Butt
 	button.custom_minimum_size.y = 42.0
 	if important:
 		UI.primary(button)
-	button.pressed.connect(callback)
+	if callback.is_valid():
+		button.pressed.connect(callback)
 	return button
 
 

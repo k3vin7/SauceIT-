@@ -38,18 +38,37 @@ func _run() -> void:
 		await physics_frame
 	_check(server_world._hose_slot_of(remote_peer) < 0 and not client_world._hose_ready(),
 		"remote player bypassed the hose countdown")
-	server_world._finale_elapsed = server_world.FINALE_DURATION
+	server_world._finale_elapsed = server_world.WATER_READY_AT
 	await _until(func(): return client_world._hose_ready(),120)
 	_check(client_world._hose_ready(), "hose readiness did not replicate")
 	server_world._shooters[remote_peer].player.global_position = TomatinaMap.at_cell(server_world.TOMATINA_HOSES[0])+Vector3.UP*1.28
+	# A server-side warp and the client's first input can cross. Wait for
+	# the same physical position a guest walking up to the reel would see.
+	var reel_at: Vector3 = server_world._shooters[remote_peer].player.global_position
+	_check(await _until(func(): return client_world._local.player.global_position.distance_to(reel_at) < 2.0, 180),
+		"guest never reached the hose stand")
 	client_world.debug_set_aim(180.0, 24.0)
 	client_world._net.request_tomato_action(0)
 	await _until(func(): return server_world._hose_slot_of(remote_peer)==0,120)
-	_check(server_world._hose_slot_of(remote_peer)==0,"remote hose stayed locked after 30 seconds")
-	_check(await _until(func():
+	_check(server_world._hose_slot_of(remote_peer)==0,"remote hose stayed locked after pressurization")
+	var visible_jet := await _until(func():
 		var visual: Dictionary = client_world._hose_visuals.get(0, {})
-		return visual.has("flow_path") and visual.flow_path.duration > 0.1, 60),
-		"guest did not see the open hose stream")
+		return visual.has("flow_path") and visual.flow_path.duration > 0.1, 120)
+	_check(visible_jet, "guest did not see the open hose stream (slots %s/%s age %s pos %s)" % [
+		server_world._hose_users, client_world._hose_users, client_world._local.hose_flow_age,
+		client_world._local.player.global_position])
+	if visible_jet:
+		server_world._update_stage_objective()
+		client_world._update_stage_objective()
+		_check(server_world._stage_objective.text.contains("호스 엄호"), "host missing cover role")
+		_check(client_world._stage_objective.text.contains("치즈 절단") or client_world._stage_objective.text.contains("돌진 차단"),
+			"guest missing hose role")
+		var both := await _until(func(): return client_world._flank_at.is_finite() and client_world._approach_at.is_finite(), 90)
+		_check(both, "missing warning host %s %s (pending %s, wave %s, sector %s) guest %s %s" % [
+			server_world._approach_at, server_world._flank_at, server_world._horde_pending, server_world._finale_wave,
+			server_world._tomatina_sectors.active_sector if is_instance_valid(server_world._tomatina_sectors) else -1,
+			client_world._approach_at, client_world._flank_at])
+		print("CHECK_HOSE_ROLES ", server_world._stage_objective.text, " / ", client_world._stage_objective.text)
 	client_world._net.request_tomato_action(0)
 	_check(await _until(func(): return server_world._hose_slot_of(remote_peer) < 0, 120),
 		"remote player could not close the hose")

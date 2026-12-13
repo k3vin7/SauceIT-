@@ -5,6 +5,7 @@ uniform sampler2D mask_texture : filter_linear, repeat_disable, hint_default_bla
 uniform vec2 mask_uv_offset = vec2(0.0);
 uniform vec2 mask_uv_scale = vec2(1.0);
 uniform vec4 clean_color : source_color;
+uniform float slippery_depth = 256.0;
 uniform float clean_roughness = 0.92;
 uniform bool paint_only = false;
 uniform sampler2D contour_texture : filter_linear, repeat_disable, hint_default_black;
@@ -102,6 +103,17 @@ void fragment() {
 		}
 		ROUGHNESS = mix(clean_roughness, ketchup_roughness(fill), fill);
 		SPECULAR = mix(0.5, paved ? 0.29 : KETCHUP_COATING_SPECULAR, fill);
+		// Use the exact packed game cell. A thin cosmetic smear stays matte.
+		if (sauces.x > 0.0 && slippery_depth < 64.0) {
+			ivec2 cell = clamp(ivec2(mask_uv * vec2(size)), ivec2(0), size - ivec2(1));
+			float level = sauce_mask_byte(mask_texture, cell);
+			if (mod(level, 4.0) == 0.0 && floor(level * 0.25) >= slippery_depth) {
+				float slick = fill * sauces.x;
+				ROUGHNESS = mix(ROUGHNESS, 0.13, slick);
+				SPECULAR = mix(SPECULAR, 0.86, slick);
+				ALBEDO = mix(ALBEDO, vec3(1.0, 0.95, 0.77), slick * 0.28);
+			}
+		}
 	}
 	METALLIC = 0.0;
 }

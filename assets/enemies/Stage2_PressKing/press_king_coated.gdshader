@@ -22,6 +22,9 @@ varying vec3 body_position;
 varying float coating;
 varying float ketchup_gloss;
 
+uniform vec3 wet_origin = vec3(0.0);
+uniform float wet_fraction = 0.0;
+
 void vertex() {
 	// Bind coordinates are a vertex attribute, independent of GPU skinning.
 	body_position = (rest_to_body * vec4(CUSTOM0.xyz, 1.0)).xyz;
@@ -58,6 +61,15 @@ void fragment() {
 			EMISSION = ALBEDO * 0.28;
 			ROUGHNESS = sauce_coating_roughness(kind, 0.79);
 		}
+	}
+	if (wet_fraction > 0.0) {
+		float radius = 0.36 + 5.5 * wet_fraction;
+		float spread = distance(body_position, wet_origin);
+		float wet = 1.0 - smoothstep(radius - 0.26, radius + 0.16, spread);
+		float foam = 1.0 - smoothstep(0.02, 0.15, abs(spread - radius));
+		ALBEDO = mix(ALBEDO, color * vec3(0.43, 0.68, 0.84), wet);
+		ROUGHNESS = mix(ROUGHNESS, 0.23, wet);
+		EMISSION += vec3(0.3, 0.65, 0.75) * foam * min(1.0, wet_fraction * 9.0);
 	}
 }
 

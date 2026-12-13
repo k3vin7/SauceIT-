@@ -21,7 +21,7 @@ func run() -> void:
 		enemy.collision_layer = 0
 	var target: MayoPlayer = world._local.player
 	target.frozen = true
-	var crate = world._charge_props.filter(func(prop): return prop.box.name == "TomatoCratesPlazaCentre")[0]
+	var crate = world._charge_props.filter(func(prop): return prop.box.name == "TomatoCratesPlazaWestFlank")[0]
 	var centre: Vector3 = crate.global_position
 	var start := centre + Vector3.LEFT * 4.0
 	var end := centre + Vector3.RIGHT * 3.0

@@ -36,6 +36,7 @@ const LOB_SPLASH_DAMAGE := 18.0
 var charge_speed := 25.74
 var _boss_charge_direction := Vector3.FORWARD
 var _boss_charge_cooldown := 0.0
+var _wall_recovery := false
 var _next_charge_count := 2
 var _charges_left := 0
 var _roar_wait := 9.0
@@ -71,6 +72,11 @@ var act_time := 0.0
 var armor_broken := false
 var exposed_left := 0.0
 var _wash := 0.0
+var wash_origin := Vector3.ZERO
+var _wet_wood: Array[ShaderMaterial] = []
+var _target_glow: Array[ShaderMaterial] = []
+var _last_wet := -1.0
+var _previous_contact := Vector3.INF
 var _cooldown := 1.7
 var _shown_act := -1
 var _wave_hits := {}
@@ -239,6 +245,10 @@ func _coat_sauce_surface(view: MeshInstance3D) -> void:
 		paint.set_shader_parameter("body_height", contamination.height)
 		paint.set_shader_parameter("mayo_color", contamination.mayo_color)
 		view.set_surface_override_material(index, paint)
+		if view.name.begins_with("Armor_"):
+			_wet_wood.append(paint)
+		elif view == _weak_spot:
+			_target_glow.append(paint)
 
 
 func _surface_pose(surface: SauceSurface) -> Transform3D:
@@ -466,14 +476,33 @@ func _process(delta: float) -> void:
 		exposed_left = maxf(exposed_left - delta, 0.0)
 		_update_presentation()
 	_update_armor_pieces(delta)
+	_wash_feedback()
 	_update_sauce_surfaces()
 
 
-func wash_armor(delta: float) -> void:
+func _wash_feedback() -> void:
+	var wet := 0.0 if armor_broken or exposed_left > 0.0 else wash_progress()
+	if wet != _last_wet or wash_origin != _previous_contact:
+		for material in _wet_wood:
+			material.set_shader_parameter("wet_origin", wash_origin)
+			material.set_shader_parameter("wet_fraction", wet)
+		_previous_contact = wash_origin
+		_last_wet = wet
+	if armor_broken or exposed_left > 0:
+		var glow := 0.44
+		if not armor_broken and exposed_left < 2.0:
+			glow += 0.56 * (1.0 + sin(exposed_left * TAU * 3.0))
+		for material in _target_glow:
+			material.set_shader_parameter("glow", glow)
+
+
+func wash_armor(delta: float, contact := Vector3.INF) -> void:
 	if not is_alive() or act == Act.RISE or armor_broken:
 		return
 	if exposed_left > 0.0:
 		return
+	if contact.is_finite():
+		wash_origin = to_local(contact)
 	_wash += delta
 	if _wash >= WASH_SECONDS:
 		_wash = 0.0
@@ -518,6 +547,9 @@ func _take_sauce_damage(damage: float) -> bool:
 		return true
 	if not armor_broken and health_fraction() <= ARMOR_BREAK_FRACTION:
 		armor_broken = true
+		_charges_left = 0
+		_roar_wait = 0.0
+		_cooldown = 1.1
 		_set_act(Act.STAGGER)
 	return false
 
@@ -572,6 +604,7 @@ func advance(delta: float, targets: Array, _target_load: Dictionary = {}) -> May
 	match act:
 		Act.RISE:
 			if act_time >= 2.2:
+				_cooldown = maxf(_cooldown, 2.1)
 				_set_act(Act.IDLE)
 		Act.STAGGER:
 			if act_time >= 1.3:
@@ -642,7 +675,7 @@ func _recover_charge(targets: Array) -> void:
 			_start_charge(gap)
 			return
 		_charges_left = 0
-	if _charges_left == 0 and act_time >= CHARGE_RECOVERY:
+	if _charges_left == 0 and act_time >= CHARGE_RECOVERY + (0.85 if _wall_recovery else 0.0):
 		_boss_charge_cooldown = CHARGE_COOLDOWN
 		_cooldown = maxf(_cooldown, 0.8)
 		_set_act(Act.IDLE)
@@ -689,7 +722,7 @@ func _chase(delta: float, targets: Array) -> void:
 		special_warning.emit(self, Vector3.ZERO, ROAR_LENGTH)
 		return
 	if distance >= 6.0 and distance <= 30.0 and _cooldown <= 0.0 and _boss_charge_cooldown <= 0.0:
-		_charges_left = _next_charge_count
+		_charges_left = 3 if armor_broken else _next_charge_count
 		_next_charge_count = 3 if _next_charge_count == 2 else 2
 		_boss_charge_cooldown = CHARGE_COOLDOWN
 		_start_charge(gap)
@@ -795,6 +828,9 @@ func _advance_boss_charge(delta: float, targets: Array) -> void:
 	var flat_move := Vector2(after.x - before.x, after.z - before.z).length()
 	var stalled := flat_move < charge_speed * delta * 0.35 and (not hit_prop or hit_wall or not contacts.is_empty())
 	if boundary or stalled or act_time >= CHARGE_SECONDS:
+		_wall_recovery = hit_wall and stalled
+		if _wall_recovery:
+			_charges_left = 0
 		if boundary:
 			var safe := Vector2(after.x, after.z).clamp(inset.position, inset.end)
 			global_position.x = safe.x
