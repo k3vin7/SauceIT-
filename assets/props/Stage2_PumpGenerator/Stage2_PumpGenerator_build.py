@@ -1,6 +1,7 @@
 import bpy, math, os
 from mathutils import Vector
 bpy.context.preferences.filepaths.file_preview_type='NONE'
+bpy.context.preferences.filepaths.save_version=0
 bpy.ops.object.select_all(action='SELECT'); bpy.ops.object.delete(use_global=False)
 bpy.context.scene.unit_settings.system='METRIC'
 def mat(name,color):
@@ -41,19 +42,38 @@ cylinder('StartSwitch',(.36,-.88,1.1),.10,.06,yellow,'Y')
 box('Exhaust',(-.65,.56,1.33),(.18,.18,.7),black)
 for x in [-1.12,1.12]:
  for y in [-.64,.64]:cylinder('RubberMount',(x,y,.31),.14,.22,black)
+for x in (-.32,.05):
+ needle=box('GaugeNeedle',(x,-.9,1.275),(.019,.026,.139),red)
+ needle.rotation_euler.y=x*3+.5
+for x in (-1.35,1.35):
+ for z in (.61,.82,1.03,1.24):
+  box('SafetyStripe',(x,-.917,z),(.146,.031,.089),yellow)
+for i in range(3):
+ cylinder('ExhaustBaffle',(-.65,.56,1.46+i*.093),.155,.05,steel)
+for x in (-.65,.65):
+ box('FuelStrap',(x,0,1.55),(.083,1.35,.42),steel)
+cylinder('Beacon',(-.25,0,1.84),.123,.19,yellow)
 for obj in bpy.context.scene.objects:
  if obj.type=='MESH':
   assert min(obj.scale)>0
   if not obj.data.color_attributes:
    color=obj.data.color_attributes.new(name='Color',type='FLOAT_COLOR',domain='CORNER')
    for item in color.data:item.color=obj.data.materials[0].diffuse_color
+bpy.ops.object.select_all(action='SELECT')
+bpy.context.view_layer.objects.active=bpy.data.objects['Skid']
+bpy.ops.object.join()
+bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
+bpy.context.object.name='Stage2_PumpGenerator'
 for screen in bpy.data.screens:
  for area in screen.areas:
   if area.type=='VIEW_3D':area.spaces.active.shading.color_type='MATERIAL'
 root=os.path.dirname(os.path.abspath(__file__))
 blend=os.path.join(root,'Stage2_PumpGenerator.blend'); glb=os.path.join(root,'Stage2_PumpGenerator.glb')
 bpy.ops.wm.save_as_mainfile(filepath=blend)
-bpy.ops.export_scene.gltf(filepath=glb,export_format='GLB',export_animations=False)
+for obj in bpy.context.scene.objects:
+    if obj.type=='MESH':
+        obj.data.materials.clear()
+bpy.ops.export_scene.gltf(filepath=glb,export_materials="NONE",export_vertex_color="ACTIVE",export_animations=False)
 bpy.ops.wm.open_mainfile(filepath=blend)
-assert len([o for o in bpy.context.scene.objects if o.type=='MESH'])>20
+assert len([o for o in bpy.context.scene.objects if o.type=='MESH'])==1
 print('PUMP_GENERATOR_VALIDATED')

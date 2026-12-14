@@ -5453,7 +5453,7 @@ func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3,
 ## not standing on a floor, so there is no jump, and a body thrown into the slot
 ## itself overlaps both sides and cannot move at all.
 ##
-## So every such slot gets an unseen block as tall as the lower of its two
+## So every such slot gets a timber block as tall as the lower of its two
 ## sides, flush with both: the top of the crate simply runs on to the wall.
 ## Between a prop and a wall, and between two props. Slots a player fits through
 ## are left alone, as is anything low enough to be stepped over.
@@ -5519,17 +5519,10 @@ func _fill_narrow_slots(props: Array, charge_props := {}) -> void:
 				block_at[axis] = (near + far) * 0.5
 				block_at[across] = (from + to) * 0.5
 				block_at.y = (bottom + top) * 0.5
-				var body := StaticBody3D.new()
-				body.name = "SlotFill%03d" % filled
-				# Nothing is drawn here: the sauce falls on into the slot.
-				body.set_meta(&"sauce_pass_through", true)
-				var collision := CollisionShape3D.new()
-				var shape := BoxShape3D.new()
-				shape.size = block_size
-				collision.shape = shape
-				body.add_child(collision)
-				add_child(body)
-				body.position = block_at
+				# Keep the anti-trap footprint visible and paintable. Its lifetime
+				# follows the breakable(s) on either side.
+				_create_wall("SlotFill%03d" % filled, block_at, block_size, Color("946346"))
+				var body := _walls[-1] as StaticBody3D
 				for endpoint in [index, other]:
 					if breakables.has(endpoint):
 						var prop: ChargeProp = breakables[endpoint]
@@ -6088,6 +6081,23 @@ func _paint_tomatina_village(art: TomatinaVillageArt, charge_props: Dictionary,
 		for frontage in village.get_children():
 			if frontage is MeshInstance3D and String(frontage.name).begins_with("StreetFrontage_"):
 				_add_mesh_paint(frontage)
+		# Individual poses at the plaza can disappear in the boss entrance.
+		# Elsewhere use a single paint collider per spatial batch.
+		var breach := TomatinaMap.plaza_rect().grow(2.0 * StreetMap.CELL)
+		for batch: MultiMeshInstance3D in art.paint_batches:
+			var faces := batch.multimesh.mesh.get_faces()
+			var joined := PackedVector3Array()
+			var poses: Array = art.paint_batches[batch]
+			for i in poses.size():
+				var xf: Transform3D = poses[i]
+				if breach.has_point(Vector2(xf.origin.x, xf.origin.z)):
+					var target := _mesh_paint_from(xf * faces, batch)
+					if target != null:
+						target.name = "InstanceSauce%d" % i
+				else:
+					joined.append_array(xf * faces)
+			_mesh_paint_from(joined, batch)
+		art.paint_batches.clear()
 	var bunting := get_node_or_null("FestivalBunting") as Node3D
 	if bunting != null:
 		_add_mesh_paint(bunting)
@@ -6104,8 +6114,7 @@ func _paint_tomatina_village(art: TomatinaVillageArt, charge_props: Dictionary,
 			if mesh == null:
 				continue
 			var placement: Transform3D = into * (drawn[1] as Transform3D)
-			for point in mesh.get_faces():
-				points.append(placement * point)
+			points.append_array(placement * mesh.get_faces())
 		var paint := _mesh_paint_from(points, prop_holder if prop_holder != null else self)
 		if paint == null:
 			continue
@@ -6179,15 +6188,17 @@ func _build_tomatina() -> void:
 		# Flat food smears are scenery; navigation already treats them as open.
 		if box.get("jumpable", false) and float(box["size"].y) <= 0.12:
 			continue
+		# Register the authored interaction point before the roof fit adjusts
+		# the collision box's height and centre for parked vehicles.
+		var supply := TomatinaMap.is_supply_prop(box)
+		if supply:
+			_add_tomatina_supply(box)
 		var faces := PackedVector3Array()
 		if has_art and prop_index >= debris.size():
 			faces = _parked_truck_faces(box)
 		_create_wall("Prop%02d_%s" % [_walls.size(), box["name"]], box["position"],
 			box["size"], box["color"], not has_art, false, 0.14, false, faces)
 		prop_walls[box] = _walls[-1]
-		var supply := TomatinaMap.is_supply_prop(box)
-		if supply:
-			_add_tomatina_supply(box)
 		if not practice_range and TomatinaMap.is_charge_prop(box):
 			var station := _refill_stations.size() - 1 if supply else -1
 			charge_props[box] = _add_tomatina_charge_prop(box, _walls[-1], station)
@@ -6243,20 +6254,31 @@ func _build_tomatina() -> void:
 	_boss_entrance.configure(self)
 	_register_paint_surfaces(_boss_entrance)
 	var siren := TomatinaMap.at_cell(TomatinaMap.siren_cell())
+	# Siren is the walkable activation marker. The actual pump stands on
+	# SirenColumn, one grid cell behind it in the authored plaza.
+	var pump_at := siren
 	_siren_zone = Rect2(Vector2(siren.x, siren.z) - Vector2.ONE * 1.7, Vector2.ONE * 3.4)
+	for box in prop_walls:
+		if box.name == "SirenColumn":
+			pump_at = TomatinaMapProp.generator_at(box)
+			(prop_walls[box] as Node).set_meta(&"sauce_pass_through", true)
+			var apron := Vector2(pump_at.x, pump_at.z).move_toward(Vector2(siren.x, siren.z), 1.2)
+			_siren_zone = _siren_zone.expand(apron)
+			break
 	_build_zone_marker("Siren", _siren_zone, Color(1.0, 0.74, 0.18, 0.55))
 	_truck_arrival = load("res://scripts/fire_truck_arrival.gd").new()
 	add_child(_truck_arrival)
 	_truck_arrival.configure(self)
-	_pump_generator = load("res://assets/props/Stage2_PumpGenerator/Stage2_PumpGenerator.glb").instantiate()
+	_pump_generator = TomatinaMapProp.GENERATOR.instantiate()
 	_pump_generator.name = "PumpGenerator"
-	_pump_generator.position = siren
+	_pump_generator.position = pump_at
 	add_child(_pump_generator)
+	TomatinaVillageArt.shade_kit(_pump_generator)
 	_add_mesh_paint(_pump_generator)
 	var label := Label3D.new()
 	label.text = "발전기"
 	_siren_label = label
-	label.position = siren + Vector3.UP * 2.4
+	label.position = pump_at + Vector3.UP * 2.4
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.pixel_size = 0.013
 	add_child(label)
@@ -6383,9 +6405,14 @@ func _build_tomatina_route_signs() -> void:
 			var landmarks := _tomatina_map_nodes.get_node_or_null("Art/Signs/TomatinaRouteLandmarks")
 			if landmarks != null:
 				landmarks.reparent(self)
+				for panel in landmarks.get_children():
+					if panel is MeshInstance3D:
+						_add_mesh_paint(panel)
 		return
 	_register_paint_surfaces(TomatinaVillageArt.build_plaza_waymarks(self))
 	TomatinaVillageArt.build_route_landmarks(self)
+	for panel in get_node("TomatinaRouteLandmarks").get_children():
+		_add_mesh_paint(panel)
 
 
 func _add_tomatina_supply(box: Dictionary) -> void:
@@ -6566,9 +6593,9 @@ func _build_zone_marker(marker_name: String, zone: Rect2, color: Color) -> void:
 	var marker := MeshInstance3D.new()
 	marker.name = marker_name
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(zone.size.x, 0.04, zone.size.y)
+	mesh.size = Vector3(zone.size.x, 0.004, zone.size.y)
 	marker.mesh = mesh
-	marker.position = Vector3(zone.position.x + zone.size.x * 0.5, 0.02,
+	marker.position = Vector3(zone.position.x + zone.size.x * 0.5, 0.002,
 		zone.position.y + zone.size.y * 0.5)
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
@@ -6838,8 +6865,7 @@ func _add_mesh_paint(holder: Node3D) -> ContaminableObject:
 		if view.mesh == null or not view.is_visible_in_tree():
 			continue
 		var placement := into_holder * view.global_transform
-		for point in view.mesh.get_faces():
-			points.append(placement * point)
+		points.append_array(placement * view.mesh.get_faces())
 	return _mesh_paint_from(points, holder)
 
 
@@ -6867,9 +6893,7 @@ func _mesh_paint_from(points: PackedVector3Array, parent: Node3D) -> Contaminabl
 	target.name = "MeshSauce"
 	target.position = (low + high) * 0.5
 	target.size = (high - low).max(Vector3.ONE * 0.05) + Vector3.ONE * 0.002
-	for i in points.size():
-		points[i] -= target.position
-	target.triangles = points
+	target.triangles = Transform3D(Basis(), -target.position) * points
 	target.paint_only = true
 	target.lazy_paint = true
 	target.collision_layer = CORPSE_LAYER
@@ -8663,7 +8687,7 @@ func truck_prompt() -> String:
 			missing.append("P%d" % (shooter.spawn_slot + 1))
 	if not missing.is_empty():
 		return "소방차 집결 %d/%d · %s 대기" % [total - missing.size(), total, ", ".join(missing)]
-	return "소방차 탑승 · 탈출"
+	return "구조대에 현장 인계"
 
 
 func _party_at_fire_truck() -> bool:
@@ -8840,7 +8864,7 @@ func _tomatina_action_hint() -> String:
 	var key := "[%s] " % preload("res://scripts/game_options.gd").key_label("interact", "E")
 	var at := _local.player.global_position
 	if is_instance_valid(_press_king) and not _press_king.is_alive() and is_instance_valid(_truck_arrival) and _truck_arrival.in_reach(_local.player) and TomatinaMap.in_rect(_fire_truck_zone,at):
-		return key + "트럭 탑승 · 탈출" if _party_at_fire_truck() else "생존 팀원이 트럭에 모이면 탈출할 수 있어요"
+		return key + "구조대에 맡기고 출발" if _party_at_fire_truck() else "생존 팀원이 소방차에 모이면 출발할 수 있어요"
 	if not _horde_spawned and TomatinaMap.in_rect(_siren_zone, at):
 		return key + "발전기 켜기"
 	if _hose_slot_of(_local.peer_id) >= 0:
@@ -9759,7 +9783,7 @@ func _build_start_marker(at := Vector3.ZERO) -> void:
 	add_child(marker)
 	marker.position = at
 	if map_kind == MapKind.TOMATINA:
-		marker.scale = Vector3(0.36, 1.0, 0.36)
+		marker.scale = Vector3(0.36, 0.10, 0.36)
 
 	# Painted on the road, so it is sized by the road rather than in metres.
 	var scale: float = StreetMap.SCALE
@@ -13935,13 +13959,14 @@ func _build_hose_stand(slot: int, at: Vector3) -> void:
 	resting.position = Vector3(0.36, 0.95, 0.0)
 	resting.rotation_degrees = Vector3(-55.0, 0.0, 0.0)
 	stand.add_child(resting)
+	var nozzle_paint := _add_mesh_paint(resting)
 	var hose_label := Label3D.new()
 	hose_label.text = "급수 대기"
 	hose_label.position = Vector3.UP * 1.6
 	hose_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	hose_label.pixel_size = 0.009
 	stand.add_child(hose_label)
-	_hose_stands[slot] = {"anchor": anchor, "nozzle": resting, "label": hose_label}
+	_hose_stands[slot] = {"anchor": anchor, "nozzle": resting, "paint": nozzle_paint, "label": hose_label}
 
 
 ## First-person hands and nozzle share the same render-rate camera transform.
@@ -14395,6 +14420,8 @@ func _update_hose_visuals(delta: float) -> void:
 		var stand: Dictionary = _hose_stands.get(slot, {})
 		if not stand.is_empty() and is_instance_valid(stand["nozzle"]):
 			stand["nozzle"].visible = shooter == null
+			if stand.get("paint") != null:
+				stand["paint"].collision_layer = CORPSE_LAYER if shooter == null else 0
 			var label: Label3D = stand["label"]
 			var text := "소화전 · 호스" if plaza_briefing_active() else "발전기를 켜세요"
 			if ready:
@@ -16500,11 +16527,10 @@ func _try_truck_exit(shooter: Shooter) -> bool:
 		return true
 	if not _truck_exit_requested:
 		_truck_exit_requested = true
-		show_combat_warning(_truck_arrival.final_at, Vector3.ZERO,
-			_truck_arrival.ESCAPE_DURATION, TRUCK_ESCAPE_CUE)
+		var report := mission_report()
+		_truck_arrival.start_escape(report)
 		if is_instance_valid(_net) and _net.is_online():
-			_net.broadcast_combat_warning(_truck_arrival.final_at, Vector3.ZERO,
-				_truck_arrival.ESCAPE_DURATION, TRUCK_ESCAPE_CUE)
+			_net.broadcast_tomatina_credits(report)
 	return true
 
 

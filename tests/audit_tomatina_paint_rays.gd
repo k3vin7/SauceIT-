@@ -102,20 +102,30 @@ func _collect_visuals(node: Node, holder: Node3D) -> void:
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
 		var view := node as MeshInstance3D
 		if view.transparency < 0.5 and not String(view.name).contains("Flame"):
-			_add_visual(holder, view.mesh.get_faces(), view.global_transform, view)
+			var visual := view.mesh
+			if view.skin != null and DisplayServer.get_name() != "headless":
+				var posed := view.bake_mesh_from_current_skeleton_pose()
+				if posed != null:
+					visual = posed
+			_add_visual(holder, visual.get_faces(), view.global_transform, view)
 	elif node is MultiMeshInstance3D and (node as MultiMeshInstance3D).multimesh != null:
 		var batch := node as MultiMeshInstance3D
 		var multimesh := batch.multimesh
 		if multimesh.mesh != null:
 			var faces := multimesh.mesh.get_faces()
-			for index in multimesh.instance_count:
-				_add_visual(holder, faces, batch.global_transform * multimesh.get_instance_transform(index), batch)
+			var poses: Array = batch.get_meta(&"authored_poses", [])
+			var count := multimesh.visible_instance_count
+			if count < 0:
+				count = multimesh.instance_count
+			for index in count:
+				var pose: Transform3D = poses[index] if not poses.is_empty() else multimesh.get_instance_transform(index)
+				_add_visual(holder, faces, batch.global_transform * pose, batch)
 	for child in node.get_children():
 		_collect_visuals(child, holder)
 
 
 func _add_visual(holder: Node3D, faces: PackedVector3Array, placement: Transform3D, source: Node) -> void:
-	if faces.is_empty():
+	if faces.is_empty() or is_zero_approx(placement.basis.determinant()):
 		return
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)

@@ -154,7 +154,8 @@ func run() -> void:
 		var visual := body.find_child("Wreckage", true, false) as MeshInstance3D
 		if visual != null:
 			wreck_meshes[visual.mesh] = true
-	check(wreck_meshes.size() >= 5, "Truck wall is missing its mix of breakable festival props")
+	check(wreck_meshes.size() == 54, "Missing pieces of the collapsed houses")
+	_check_sightlines(arrival, space)
 	for cell in arrival.nav_backup:
 		check(not scene._nav.is_walkable(cell),"bay barricade missing from navigation")
 	check(scene._siren_label.text == "발전기","generator name incorrect")
@@ -264,10 +265,22 @@ func run() -> void:
 	scene.tomato_action(player.peer_id,0)
 	check(arrival.escape_active and not cleared[0],"truck interaction skipped the escape film")
 	check(is_instance_valid(arrival.escape_truck) and arrival.escape_root.get_child_count() > 100,
-		"escape film did not build the engine and endless road")
+		"escape film did not build the party truck and endless road")
 	arrival._update_escape_title_card()
 	check(is_instance_valid(arrival._farewell) and arrival.subtitle.text.contains("주민 구조"), "escape omitted the rescue debrief")
-	arrival._finish_escape()
+	check(arrival.escape_truck.name == "PartyBongo" and not arrival.escape_truck.visible,"wrong departure vehicle or timing")
+	arrival._process(3.25)
+	check(arrival.rescue.jet.visible and arrival.rescue.attackers[0].position.y>0,"water did not launch tomatoes")
+	arrival._process(7.0)
+	check(arrival.rescue == null and arrival.escape_truck.visible and not arrival.rigs.is_empty(),"dance shot missing")
+	check(arrival.credits.visible and arrival.credits.text.contains("P1") and not cleared[0],"cast missing")
+	arrival._process(4.)
+	check(arrival.credits.text.contains("처치") and not cleared[0],"combat credit missing")
+	arrival._process(4.)
+	check(arrival.credits.text.contains("피해") and not cleared[0],"team credit missing")
+	arrival._process(4.)
+	check(arrival.credits.text.contains("감사") and not cleared[0],"closing card missing")
+	arrival._process(3.)
 	check(arrival._farewell == null, "doctor radio covered results")
 	check(cleared[0],"escape film completion did not end stage")
 	arrival.reset_intro()
@@ -277,3 +290,33 @@ func run() -> void:
 	scene.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
+
+
+# The blocker is deliberately excluded. Only triangles belonging to the
+# visible breakable assembly should cover these lines into the approach lane.
+func _check_sightlines(arrival, space: PhysicsDirectSpaceState3D) -> void:
+	var misses := 0
+	var rays := 0
+	var query := PhysicsRayQueryParameters3D.new()
+	query.collision_mask = 2
+	var half: float = arrival.bay.size.x * 0.5
+	for eye: Vector3 in [Vector3(10.5, 5.3, 20.5), Vector3(-12, 1.62, 10), Vector3(12, 1.62, 10)]:
+		for col in 113:
+			for row in 28:
+				var target := Vector3(lerpf(-half, half, col / 112.0), 0.05 + row * 0.25, -1.45)
+				var direction := (target - eye).normalized()
+				query.from = arrival.wall_at + eye.lerp(target, (eye.z - 4.5) / (eye.z - target.z))
+				query.to = arrival.wall_at + target + direction * 1.5
+				var hit := space.intersect_ray(query)
+				# A hose stand can occlude this ray in front of the rubble.
+				var excluded: Array[RID] = []
+				while not hit.is_empty() and not arrival.facade.is_ancestor_of(hit.collider):
+					excluded.append(hit.rid)
+					query.exclude = excluded
+					hit = space.intersect_ray(query)
+				query.exclude = []
+				rays += 1
+				if hit.is_empty():
+					misses += 1
+	print("Extraction sight lines: %d, misses: %d" % [rays, misses])
+	check(misses == 0, "Gaps in the truck approach from the cutscene or street")

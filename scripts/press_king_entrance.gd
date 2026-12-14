@@ -13,7 +13,8 @@ const BLACKOUT_OUT_END := 0.82
 const RETURN_START := 5.0
 const RETURN_CUT := 5.55
 const BREACH_FRONTAGE := ["BoundaryWall", "UrbanUpperShutters", "UrbanUpperCasements",
-	"FacadeWindow", "FacadeLantern", "FacadePots", "TrimStone", "FestivalFront"]
+	"FacadeWindow", "FacadeLantern", "FacadePots", "TrimStone", "FestivalFront",
+	"ShopCafe", "ShopBakery", "ShopProduce", "ShopShutter"]
 ## The world's corpse layer: the sauce finds it, bodies walk through it.
 const SAUCE_ONLY_LAYER := 2
 
@@ -243,11 +244,16 @@ func _remove_old_wall() -> void:
 	for batch in art.find_children("*", "MultiMeshInstance3D", true, false):
 		if str(batch.name).get_slice("_", 0) not in BREACH_FRONTAGE:
 			continue
+		var poses: Array = batch.get_meta(&"authored_poses", [])
 		for index in batch.multimesh.instance_count:
-			var pose: Transform3D = batch.multimesh.get_instance_transform(index)
+			var pose: Transform3D = poses[index] if not poses.is_empty() else batch.multimesh.get_instance_transform(index)
 			var at: Vector3 = batch.global_transform * pose.origin
 			if absf(at.x - wall_at.x) < 2.0 and absf(at.z - wall_at.z) < 5.0:
-				removed_instances.append({"batch": batch, "index": index, "pose": pose})
+				var paint := batch.get_node_or_null("InstanceSauce%d" % index) as StaticBody3D
+				if paint != null:
+					paint.hide()
+					paint.collision_layer = 0
+				removed_instances.append({"batch": batch, "index": index, "pose": pose, "paint": paint})
 				batch.multimesh.set_instance_transform(index, Transform3D(Basis().scaled(Vector3.ZERO), pose.origin))
 
 func _process(delta: float) -> void:
@@ -354,7 +360,11 @@ func reset_intro() -> void:
 	finish()
 	played = false
 	for entry in removed_instances:
-		if is_instance_valid(entry.batch): entry.batch.multimesh.set_instance_transform(entry.index,entry.pose)
+		if is_instance_valid(entry.batch):
+			entry.batch.multimesh.set_instance_transform(entry.index,entry.pose)
+		if is_instance_valid(entry.paint):
+			entry.paint.show()
+			entry.paint.collision_layer = world.CORPSE_LAYER
 	removed_instances.clear()
 	for i in chunks.size():
 		chunks[i].position = chunk_rests[i]

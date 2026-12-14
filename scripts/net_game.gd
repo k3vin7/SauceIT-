@@ -3697,6 +3697,20 @@ func broadcast_combat_warning(at: Vector3, direction: Vector3, duration: float, 
 		_show_combat_warning.rpc(at, direction, duration, cue)
 
 
+func broadcast_tomatina_credits(report: Dictionary) -> void:
+	if _online and multiplayer.is_server():
+		_tomatina_credits.rpc(_transition_id, report)
+
+
+@rpc("authority", "call_remote", "reliable", 1)
+func _tomatina_credits(transition: int, report: Dictionary) -> void:
+	if transition == _transition_id and _world_ready() and is_instance_valid(world._truck_arrival):
+		var film = world._truck_arrival
+		if not film.arrived:
+			film.restore_arrival()
+		film.start_escape(report)
+
+
 @rpc("authority", "call_remote", "reliable", 1)
 func _objective_event(transition: int, at: Vector3, value: float, cue: int) -> void:
 	if transition == _transition_id and _world_ready():

@@ -599,6 +599,11 @@ def make_ines_wardrobe():
 if IS_INES:
     make_ines_wardrobe()
 
+# Optional uniform builder uses the same facial rig and authored clips.
+uniform = globals().get("uniform_builder")
+if uniform:
+    uniform.dress(globals())
+
 # Equipment stays separate so the same guest rig can work in both shots.
 cup_start = len(parts)
 for obj in [
@@ -810,6 +815,8 @@ pose(11,.28, "squint", Body=(44,0,-19), Head=(-16,0,4),
 pose(25, expression="closed", Body=(12,0,-13), Head=(12,0,14),
      **{"Upper.L":(-105,-50,0), "Upper.R":(-66,35,0), "Thigh.L":(-27,0,0), "Shin.L":(48,0,0)})
 
+if uniform:
+    idle = uniform.actions(globals())
 rig.animation_data.action = idle
 scene.frame_set(0)
 bpy.ops.object.select_all(action="DESELECT")
@@ -829,10 +836,15 @@ export_path = OUT / (NAME + suffix)
 if IS_INES:
     export_path = OUT.parent / "Stage2_Ines" / "Stage2_Ines"
     export_path.parent.mkdir(exist_ok=True)
-if IS_INES or not suffix:
+if uniform:
+    export_path = uniform.destination(PROFILE)
+    for equipment in (mug, helmet):
+        bpy.data.objects.remove(equipment, do_unlink=True)
+if IS_INES or not suffix or uniform:
     bpy.ops.wm.save_as_mainfile(filepath=str(export_path.with_suffix(".blend")))
-for equipment in (mug, helmet):
-    equipment.hide_set(False)
+if not uniform:
+    for equipment in (mug, helmet):
+        equipment.hide_set(False)
 bpy.ops.export_scene.gltf(filepath=str(export_path.with_suffix(".glb")),
                           export_animation_mode="ACTIONS",
                           export_vertex_color="NONE")

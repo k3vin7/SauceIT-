@@ -437,14 +437,14 @@ func _add_guest(anchor: Vector3, offset: Vector3, yaw: float, action: String, ph
 	var index := guests.size()
 	var role := HUMAN_CAST.crowd_role(index)
 	var look := 1 if index == 14 else 1 + posmod(index * 7 + index / 3, 3)
-	guest.actor = HUMAN_CAST.make(role, look)
+	guest.actor = HUMAN_CAST.firefighter() if action == "Hose" else HUMAN_CAST.make(role, look)
 	party.add_child(guest.actor)
 	guest.start = anchor + offset
 	guest.start.y = TomatinaMap.ground_height(guest.start) + offset.y
 	guest.actor.position = guest.start
 	guest.yaw = yaw
 	guest.phase = phase
-	guest.action = action
+	guest.action = "Brace" if action == "Hose" else action
 	guest.at_square = anchor == square
 	var size := [1.0, .92, 1.11, .98, .86][index % 5] as float
 	if HUMAN_CAST.is_child(role):
@@ -452,19 +452,15 @@ func _add_guest(anchor: Vector3, offset: Vector3, yaw: float, action: String, ph
 		if action == "Sip":
 			guest.action = "Cheer"
 	guest.actor.scale = Vector3(size * (1 + .05 * sin(index * 2.3)), size, size)
-	var body := guest.actor.find_child("GuestBody", true, false) as MeshInstance3D
-	for surface in body.mesh.get_surface_count():
-		var original := body.mesh.surface_get_material(surface) as StandardMaterial3D
-		if action != "Hose" or original.resource_name not in ["Shirt", "Scarf"]:
-			continue
-		var material := original.duplicate() as StandardMaterial3D
-		material.albedo_color = Color("344e69") if original.resource_name=="Shirt" else Color("f0bc51")
-		body.set_surface_override_material(surface, material)
+	if action == "Hose":
+		guest.actor.scale = Vector3.ONE
+		guest.yaw = PI/2
 	guest.animation = guest.actor.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	guest.animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	guest.mug = guest.actor.find_child("BeerMug", true, false) as Node3D
 	var helmet := guest.actor.find_child("FireHelmet", true, false) as Node3D
-	helmet.visible = action == "Hose"
+	if helmet:
+		helmet.hide()
 	var skeleton := guest.actor.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	guest.skeleton = skeleton
 	guest.head = skeleton.find_bone("Head")
@@ -582,7 +578,8 @@ func _pose_guest(guest: Guest, action: String, time: float) -> void:
 	var sample := (fposmod(time, clip.length) if clip.loop_mode
 		else clampf(time, 0.0, clip.length))
 	guest.animation.seek(sample, true)
-	guest.mug.visible = action == "Sip"
+	if guest.mug:
+		guest.mug.visible = action == "Sip"
 	if is_instance_valid(guest.tomato):
 		guest.tomato.visible = action == "Throw"
 
@@ -714,7 +711,7 @@ func _truck_jump(monster: Node3D, time: float, toward: Vector3, height: float, s
 
 
 func _build_water() -> void:
-	nozzle = square + Vector3(-5.05, 1.63, .16)
+	nozzle = square + Vector3(-5.05, 1.63, -.44)
 	hose_from = square + Vector3(-7.5, 1.1, -2.65)
 	var hose_material := _material(Color("b28a49"))
 	var last := hose_from
@@ -752,11 +749,11 @@ func _animate_water(time: float) -> void:
 	var last := hose_from
 	for index in hose_sections.size():
 		var progress := float(index + 1) / hose_sections.size()
-		var point := hose_from.lerp(tip, progress)
+		var point := hose_from.lerp(tip - Vector3(.74,.09,0), progress)
 		point.y = maxf(.12, point.y - sin(progress * PI) * lerpf(1.21, .9, released))
 		_place_tube(hose_sections[index], last, point)
 		last = point
-	_place_tube(hose_tip, tip - Vector3(.32, .12 * (1 - released), .06), tip + Vector3(.25, .1, .05))
+	_place_tube(hose_tip, tip - Vector3(.74,.09,0), tip)
 	hose_cloud.visible = time >= PLAZA_WIDE and time < CRATE_ATTACK - .16
 	if not hose_cloud.visible:
 		for segment in water_core:

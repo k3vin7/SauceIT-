@@ -104,6 +104,21 @@ for index in range(9):
     shape = [(x-.31,z),(x+.31,z),(x+.12,z-.39),(x-.07,z-.59)]
     prism("Festival pennant", list(reversed(shape)), .028, (white, gold, sign)[index%3], -1.04)
 
+# Enamel marquee bulbs, a tomato crest and decorative corner finials.
+for side in (-1,1):
+    x=side*5.95
+    box("Finial base",x,4.79,.66,.24,.72,trim)
+    box("Banner pole",x,5.87,.079,2.16,.079,gold)
+    prism("Forked silk",[(x,6.75),(x-side*1.11,6.75),(x-side*.83,6.42),(x-side*1.11,6.08),(x,6.08)][::side],.065,sign)
+    box("Flag stripe",x-side*.36,6.42,.14,.66,.08,white)
+    for i in range(10):
+        x1=side*(.19+i*.388)
+        for z in (5.497,6.75):
+            prism("Marquee bulb",[(x1+.047*cos(j*pi/3),z+.047*sin(j*pi/3)) for j in range(6)],.062,white,-1.191)
+for radius,y,mat in [(.79,-1.02,trim),(.705,-1.09,gold),(.585,-1.16,sign)]:
+    prism("Sunburst crest",[(radius*cos(i*pi/10),7.19+radius*.91*sin(i*pi/10)) for i in range(20)],.105,mat,y)
+prism("Leaf crown",[(-.49,7.6),(-.18,7.62),(0,7.85),(.15,7.62),(.48,7.65),(.12,7.41),(-.09,7.47)][::-1],.075,leaf,-1.25)
+prism("Glaze",[(-.35+.078*cos(i*pi/4),7.27+.11*sin(i*pi/4)) for i in range(8)],.03,white,-1.24)
 bpy.ops.object.select_all(action="SELECT")
 bpy.context.view_layer.objects.active = pieces[0]
 bpy.ops.object.join()
@@ -115,4 +130,7 @@ for screen in bpy.data.screens:
             area.spaces.active.region_3d.view_distance = 18
             area.spaces.active.region_3d.view_location = (0, 0, 3.3)
 bpy.ops.wm.save_as_mainfile(filepath=str(OUT / (NAME + ".blend")))
-bpy.ops.export_scene.gltf(filepath=str(OUT / (NAME + ".glb")), export_vertex_color="NONE")
+for obj in bpy.context.scene.objects:
+    if obj.type=='MESH':
+        obj.data.materials.clear()
+bpy.ops.export_scene.gltf(filepath=str(OUT / (NAME + ".glb")),export_materials="NONE",export_vertex_color="ACTIVE",export_animations=False)

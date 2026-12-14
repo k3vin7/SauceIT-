@@ -6,7 +6,11 @@ var triangles: PackedVector3Array
 var _paint_triangles: Array[PackedVector3Array] = []
 
 
-func _ready() -> void:
+# Static scenery only needs collision faces until the first mark. Avoid
+# classifying the whole village and retaining two copies of every triangle.
+func _prepare_paint_faces() -> void:
+	if not _paint_triangles.is_empty():
+		return
 	_paint_triangles.resize(FACE_BASIS.size())
 	for i in range(0, triangles.size(), 3):
 		var a := triangles[i]
@@ -14,8 +18,9 @@ func _ready() -> void:
 		var c := triangles[i + 2]
 		var face := _face_for_normal((c - a).cross(b - a))
 		if face >= 0:
-			_paint_triangles[face].append_array([a, b, c])
-	super._ready()
+			_paint_triangles[face].append(a)
+			_paint_triangles[face].append(b)
+			_paint_triangles[face].append(c)
 
 
 func _build_collision_shape() -> Shape3D:
@@ -29,6 +34,7 @@ func _build_face_quad(normal: Vector3, u_axis: Vector3, v_axis: Vector3,
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	_prepare_paint_faces()
 	var points := _paint_triangles[_face_for_normal(normal)]
 	for i in range(0, points.size(), 3):
 		var outward := (points[i + 2] - points[i]).cross(points[i + 1] - points[i]).normalized()

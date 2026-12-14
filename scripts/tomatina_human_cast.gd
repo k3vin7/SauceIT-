@@ -21,6 +21,13 @@ const PLAZA_CAST := [
 const RESCUE_CAST := ["Woman", "Grandfather", "Vendor", "Grandmother"]
 
 
+static func firefighter(guide := false) -> Node3D:
+	var scene := preload("res://assets/characters/Stage2_RescueCrew/Stage2_RescueCrew_Woman.glb") if guide else preload("res://assets/characters/Stage2_RescueCrew/Stage2_RescueCrew_Man.glb")
+	var actor := scene.instantiate() as Node3D
+	actor.set_meta(&"tomatina_role", "Firefighter")
+	return actor
+
+
 static func make(role: String, look := 1) -> Node3D:
 	assert(role in ROLES or role == "Ines")
 	assert(look >= 1 and look <= 3)

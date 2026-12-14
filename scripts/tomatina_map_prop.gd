@@ -42,6 +42,11 @@ enum Group { DEBRIS, PARKED_TRUCK, FIRE_TRUCK }
 @export var closed_passage := false
 
 static var _materials := {}
+const GENERATOR := preload("res://assets/props/Stage2_PumpGenerator/Stage2_PumpGenerator.glb")
+
+
+static func generator_at(box: Dictionary) -> Vector3:
+	return box.position - Vector3.UP * box.size.y * 0.5
 
 
 func _validate_property(property: Dictionary) -> void:
@@ -82,6 +87,15 @@ func to_box(xf: Transform3D) -> Dictionary:
 func _refresh() -> void:
 	if not Engine.is_editor_hint() or not is_inside_tree():
 		return
+	if prop_name == "SirenColumn":
+		var generator := GENERATOR.instantiate()
+		var visual := generator.find_child("Stage2_PumpGenerator", true, false) as MeshInstance3D
+		if visual != null:
+			mesh = visual.mesh
+			material_override = TomatinaVillageArt.finish_for("toon", _materials)
+		generator.free()
+		return
+	material_override = null
 	var box := BoxMesh.new()
 	box.size = size
 	box.material = _material(color)

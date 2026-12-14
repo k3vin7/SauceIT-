@@ -1,18 +1,26 @@
 extends "res://scripts/press_king_entrance.gd"
 
-const FESTIVAL_BARRICADE := preload("res://scripts/festival_barricade.gd")
-## The whole bay is locked until the post-boss arrival, not just a visual gate.
-const ESCAPE_DURATION := 12.0
+const COLLAPSE := preload("res://assets/props/Stage2_ExtractionRubble/Stage2_ExtractionRubble.glb")
+const AUTHORED_SPAN := 31.648
+const ESCAPE_DURATION := 24.5
+const RESCUE_TIME := 5.25
 const ESCAPE_SPEED := 22.0
-## The first village blocks give way to open road here.  Results begin at the
-## same beat, but the road film remains alive behind them until the party leaves
-## the result screen.
-const RESULT_START_TIME := 3.6
+const Finale := preload("res://scripts/tomatina_rescue_finale.gd")
+var rescue: Finale
+var sky: MeshInstance3D
+var wheels: Array[Node3D] = []
+var dancers: Array[AnimationPlayer] = []
+var rigs: Array[Skeleton3D] = []
+var heading: Label
+var credits: Label
+var pages: Array = []
 const COUNTRY_LOOP_START := 80.0
 const COUNTRY_LOOP_LENGTH := 300.0
 const RIDER_BEATS_PER_SECOND := 2.0
 const WALL_RETURN_DEPTH := 4.8
 const WALL_RETURN_THICKNESS := 1.35
+var plume: MeshInstance3D
+var plume_material: ShaderMaterial
 var arrived := false
 var bay := Rect2()
 var barrier: StaticBody3D
@@ -55,7 +63,7 @@ func configure(owner_world) -> void:
 	_build_physical_wall()
 	_build_titles()
 	title.text = "소방차 도착"
-	subtitle.text = "생존 팀원과 집결한 뒤 [%s] 탑승" % preload("res://scripts/game_options.gd").key_label("interact", "E")
+	subtitle.text = "생존 팀원과 집결한 뒤 [%s] 구조대에 인계" % preload("res://scripts/game_options.gd").key_label("interact", "E")
 	barrier = StaticBody3D.new()
 	barrier.name = "EntireExtractionBayLocked"
 	barrier.position = Vector3(bay.get_center().x,3.4,bay.get_center().y)
@@ -124,23 +132,34 @@ func _build_facade() -> void:
 		wall_return.name = "ExtractionWallReturn%s" % ("Left" if side < 0 else "Right")
 	world._register_paint_surfaces(facade)
 	var facing := Basis(Vector3.UP, PI * .5)
-	for piece in FESTIVAL_BARRICADE.pile(width, true, 71):
-		var at := facing * piece.position
+	# The Blender assembly is authored in plaza space, with +Z toward the
+	# camera. Preserve each shard's pivot and the laps between masonry courses.
+	var collapse := COLLAPSE.instantiate()
+	var finish_material := TomatinaVillageArt.finish_for("toon", {})
+	# Keep the apron clear of both hose stands one cell ahead. Compress
+	# depth around the common masonry section, preserving all overlaps.
+	var section := Vector3(0, 0, -1.45)
+	var fit := Vector3(width / AUTHORED_SPAN, 1.0, 0.68)
+	for source: MeshInstance3D in collapse.find_children("*", "MeshInstance3D", true, false):
 		var chunk := MeshInstance3D.new()
-		chunk.position = at
-		chunk.rotation = (facing * Basis.from_euler(piece.rotation)).get_euler()
-		chunk.set_meta(&"body_size", piece.size)
+		chunk.name = source.name
+		chunk.position = facing * (section + (source.position - section) * fit)
+		chunk.basis = facing
+		# Thin exposed joists shouldn't cause early contact behind the pile.
+		var bounds := source.mesh.get_aabb()
+		chunk.set_meta(&"body_size", (bounds.size * fit).min(Vector3(width / 9.0, 2.6, 2.1)))
 		facade.add_child(chunk)
 		var visual := MeshInstance3D.new()
 		visual.name = "Wreckage"
-		visual.mesh = piece.mesh
-		visual.material_override = FESTIVAL_BARRICADE.material()
-		visual.transform = piece.visual_transform()
+		visual.mesh = source.mesh
+		visual.material_override = finish_material
+		visual.scale = fit
 		chunk.add_child(visual)
 		world._add_mesh_paint(chunk)
 		chunks.append(chunk)
-		chunk_rests.append(at)
+		chunk_rests.append(chunk.position)
 		chunk_rest_rotations.append(chunk.rotation)
+	collapse.free()
 	dust = CPUParticles3D.new()
 	dust.emitting = false
 	dust.one_shot = true
@@ -161,6 +180,20 @@ func _build_facade() -> void:
 	dust.mesh = puff
 	dust.position = wall_at+Vector3.UP*3
 	add_child(dust)
+	# A short-lived dust sheet inside the bay masks the service lane after
+	# the bricks separate. No collision, no hidden wall after the camera cut.
+	plume = MeshInstance3D.new()
+	plume.name = "PlasterDust"
+	var sheet := QuadMesh.new()
+	sheet.size = Vector2(wall_span, 12.0)
+	plume.mesh = sheet
+	plume_material = ShaderMaterial.new()
+	plume_material.shader = preload("res://assets/props/Stage2_ExtractionRubble/plaster_dust.gdshader")
+	plume.material_override = plume_material
+	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	plume.position = wall_at + Vector3(0, 5.85, -1.72)
+	plume.hide()
+	add_child(plume)
 
 func _truck_visual() -> Node3D:
 	var holder := AnimatableBody3D.new()
@@ -249,7 +282,7 @@ func start(at: Vector3) -> void:
 ## in-engine film rather than a prerecorded clip: the chosen player characters
 ## ride the same fire engine down a long recycled-looking festival road, so a
 ## one-to-four-player party sees its actual roster escaping together.
-func start_escape() -> void:
+func start_escape(report: Dictionary = {}) -> void:
 	if escape_active or escape_finished or not arrived:
 		return
 	world.finish_tomatina_supply_intro()
@@ -268,11 +301,10 @@ func start_escape() -> void:
 	if is_instance_valid(actor):
 		actor.hide()
 	_build_escape_road()
-	title.text = "축제를 빠져나갑니다"
-	subtitle.text = "모두 탑승 완료 · 부뇰 외곽 도로"
+	_build_credits(world.mission_report() if report.is_empty() else report)
 	_farewell = FarewellRadio.new()
 	layer.add_child(_farewell)
-	var line := "전원 탑승했군! 이제 돌아오게."
+	var line := "구조대가 왔네! 이제 우리 트럭으로 돌아오게."
 	if world.ines_all_returned():
 		line = "이네스가 고맙다더군! 다들 고생했네."
 	elif is_instance_valid(world._truck_rescue):
@@ -280,13 +312,24 @@ func start_escape() -> void:
 		if rescued > 0:
 			line = "주민 %d명이 무사하다네! 잘했어!" % rescued
 	_farewell.set_dialogue(line, minf(world.get_viewport().get_visible_rect().size.x - 48.0, 530.0))
-	_farewell.position = Vector2(24, 68)
+	_farewell.position = Vector2(24, 8)
 	_farewell.reveal_dialogue()
 	if not world.muted:
 		_farewell.play_voice(FarewellRadio.VoiceCue.AFFIRM)
 	blackout.modulate.a = 0.0
 	layer.show()
 	set_process(true)
+	_process(0.)
+
+
+func _scenery(parent: Node3D, at: Vector3, size: Vector3, mat: Material) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = mat
+	var piece := MeshInstance3D.new()
+	piece.mesh = mesh
+	piece.position = at
+	parent.add_child(piece)
 
 
 func _build_escape_road() -> void:
@@ -294,34 +337,35 @@ func _build_escape_road() -> void:
 	escape_root.name = "TomatinaEscapeRoad"
 	escape_root.position = Vector3(0.0, 180.0, -40.0)
 	add_child(escape_root)
-	var asphalt := _material(Color("353a3d"))
+	var asphalt := _material(Color("544452"))
 	var shoulder := _material(Color("b9a47d"))
 	var stripe := _material(Color("eee4c7"))
-	var field := _material(Color("6f8b55"))
+	var field := _material(Color("a86a50"))
 	var trunk := _material(Color("76513b"))
-	var leaves := _material(Color("3f6d48"))
+	var leaves := _material(Color("654052"))
 	var village := [_material(Color("c9826c")), _material(Color("d8ad73")),
 		_material(Color("83a06d")), _material(Color("7996a3"))]
 	var roof := _material(Color("793b32"))
 	var flags := [_material(Color("d9473f")), _material(Color("e5bd45")),
 		_material(Color("4b8f91")), _material(Color("e9dfad"))]
-	for segment in 34:
+	var rail := _material(Color("b99a98"))
+	for segment in 26:
 		var z := -20.0 + float(segment) * 20.0
-		_box(escape_root, Vector3(0.0, -0.24, z), Vector3(18.0, 0.42, 20.2), asphalt)
-		_box(escape_root, Vector3(-11.0, -0.30, z), Vector3(4.0, 0.30, 20.2), shoulder)
-		_box(escape_root, Vector3(11.0, -0.30, z), Vector3(4.0, 0.30, 20.2), shoulder)
-		_box(escape_root, Vector3(-18.0, -0.46, z), Vector3(10.0, 0.20, 20.2), field)
-		_box(escape_root, Vector3(18.0, -0.46, z), Vector3(10.0, 0.20, 20.2), field)
+		_scenery(escape_root, Vector3(0.0, -0.24, z), Vector3(18.0, 0.42, 20.0), asphalt)
+		_scenery(escape_root, Vector3(-11.0, -0.30, z), Vector3(4.0, 0.30, 20.2), shoulder)
+		_scenery(escape_root, Vector3(11.0, -0.30, z), Vector3(4.0, 0.30, 20.2), shoulder)
+		_scenery(escape_root, Vector3(-68.0, -0.46, z), Vector3(110.0, 0.20, 20.0), field)
+		_scenery(escape_root, Vector3(68.0, -0.46, z), Vector3(110.0, 0.20, 20.0), field)
 		for dash in 2:
-			_box(escape_root, Vector3(0.0, 0.012, z - 5.0 + dash * 10.0),
+			_scenery(escape_root, Vector3(0.0, 0.012, z - 5.0 + dash * 10.0),
 				Vector3(0.24, 0.025, 4.8), stripe)
 		for side in [-1.0, 1.0]:
 			if segment < 5:
 				# The last village blocks use the same overhangs as the playable town.
 				var house_at := Vector3(side * 15.0, 3.6, z)
-				_box(escape_root, house_at, Vector3(7.2, 7.2, 12.5),
+				_scenery(escape_root, house_at, Vector3(7.2, 7.2, 12.5),
 					village[(segment + (0 if side < 0.0 else 2)) % village.size()])
-				_box(escape_root, house_at + Vector3.UP * 4.0,
+				_scenery(escape_root, house_at + Vector3.UP * 4.0,
 					Vector3(7.7, 1.25, 13.0), roof)
 				var frontage := Basis(Vector3.UP, -float(side) * PI * 0.5)
 				for bay_offset in [-StreetMap.CELL * 0.5, StreetMap.CELL * 0.5]:
@@ -331,11 +375,14 @@ func _build_escape_road() -> void:
 				# The country repeats every fifteen segments.  The truck can loop this
 				# exact 300 m stretch indefinitely without a different tree pattern
 				# revealing the wrap behind a result screen.
+				_scenery(escape_root,Vector3(side*9.,.82,z),Vector3(.17,.32,20.),rail)
+				_scenery(escape_root,Vector3(side*9.,.36,z),Vector3(.23,.92,.25),rail)
+				_scenery(escape_root,Vector3(side*7.9,.01,z),Vector3(.15,.025,20.),stripe)
 				var country_segment := segment - 5
 				var offset := float(posmod(country_segment * 7 + int(side), 5)) * 0.55
 				var tree_at := Vector3(side * (14.0 + offset), 1.4,
 					z + float((country_segment * 3) % 5) - 2.0)
-				_box(escape_root, tree_at, Vector3(0.55, 3.0, 0.55), trunk)
+				_scenery(escape_root, tree_at, Vector3(0.55, 3.0, 0.55), trunk)
 				var crown := MeshInstance3D.new()
 				var crown_mesh := SphereMesh.new()
 				crown_mesh.radius = 2.0 + float(country_segment % 3) * 0.25
@@ -348,44 +395,82 @@ func _build_escape_road() -> void:
 				escape_root.add_child(crown)
 		if segment < 4:
 			for flag in 9:
-				_box(escape_root, Vector3(-8.0 + flag * 2.0, 7.2, z + 4.0),
+				_scenery(escape_root, Vector3(-8.0 + flag * 2.0, 7.2, z + 4.0),
 					Vector3(0.72, 0.82 + float(flag % 2) * 0.28, 0.10),
 					flags[(segment + flag) % flags.size()])
-	escape_truck = _truck_visual()
-	escape_truck.name = "EscapingFireEngine"
-	escape_truck.collision_layer = 0
-	escape_truck.collision_mask = 0
-	escape_truck.position = Vector3(2.8, 0.0, 0.0)
+	sky = MeshInstance3D.new()
+	var dome := SphereMesh.new()
+	dome.radius = 110.
+	dome.height = 220.
+	var dusk := ShaderMaterial.new()
+	dusk.shader = preload("res://scripts/tomatina_sunset.gdshader")
+	dome.material = dusk
+	sky.mesh = dome
+	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	escape_root.add_child(sky)
+	rescue = Finale.new()
+	escape_root.add_child(rescue)
+	rescue.build(_truck_visual(),world.muted)
+	# Reuse the collapsed street behind the responders without gameplay bodies.
+	var debris := COLLAPSE.instantiate() as Node3D
+	rescue.add_child(debris)
+	debris.position = Vector3(2.7,-1.8,-15.6)
+	debris.scale = Vector3(.89,.79,.85)
+	TomatinaVillageArt.shade_kit(debris)
+	escape_truck = preload("res://scripts/tomatina_entrance.gd").BONGO.instantiate()
+	escape_truck.name = "PartyBongo"
 	escape_root.add_child(escape_truck)
+	TomatinaVillageArt.shade_kit(escape_truck)
+	for wheel in escape_truck.find_children("Wheel*","Node3D",true,false):
+		wheels.append(wheel)
+	escape_truck.rotation.y = PI
+	escape_truck.position.x = 2.8
 	_build_escape_riders()
 
 
 func _build_escape_riders() -> void:
-	escape_riders.clear()
-	escape_rider_bases.clear()
 	var riders: Array = world._shooters.values()
 	riders.sort_custom(func(a, b): return a.spawn_slot < b.spawn_slot)
-	var seats := [Vector3(-0.85, 3.05, -1.15), Vector3(0.85, 3.05, -1.15),
-		Vector3(-0.85, 3.05, -2.45), Vector3(0.85, 3.05, -2.45)]
-	for index in mini(riders.size(), seats.size()):
-		var shooter = riders[index]
-		if not is_instance_valid(shooter.player_visual):
-			continue
-		var rider := shooter.player_visual.duplicate(Node.DUPLICATE_USE_INSTANTIATION) as Node3D
-		if rider == null:
-			continue
+	for i in mini(riders.size(), 4):
+		var shooter = riders[i]
+		var rider := world.PLAYER_CHARACTERS[shooter.character_index].instantiate() as Node3D
 		rider.name = "EscapeRider%d" % shooter.peer_id
-		rider.position = seats[index]
-		rider.rotation = Vector3(0.0, PI, 0.0)
-		rider.visible = true
+		var x := 0.0 if riders.size() == 1 else (-.57 if i%2 == 0 else .57)
+		rider.position = Vector3(x,2.96,2.21 if i<2 else -.18)
+		rider.scale = shooter.player_visual.scale * (.54 if riders.size()>2 else .58)
 		escape_truck.add_child(rider)
-		escape_riders.push_back(rider)
-		escape_rider_bases.push_back(seats[index])
-		var animations := rider.find_children("*", "AnimationPlayer", true, false)
-		if not animations.is_empty():
-			var animation := animations[0] as AnimationPlayer
-			if animation.has_animation(&"Idle"):
-				animation.play(&"Idle")
+		escape_riders.append(rider)
+		escape_rider_bases.append(rider.position)
+		var animation := rider.find_children("*","AnimationPlayer",true,false)[0] as AnimationPlayer
+		animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		animation.play(&"Walk")
+		dancers.append(animation)
+		rigs.append(rider.find_children("*","Skeleton3D",true,false)[0])
+
+
+func _update_escape_riders(t: float) -> void:
+	for i in escape_riders.size():
+		var rider := escape_riders[i]
+		var phase := t*TAU*RIDER_BEATS_PER_SECOND + .42*i
+		var sway := sin(phase*.5 + PI*(i%2))
+		var hop := maxf(0., sin(phase))
+		rider.position = escape_rider_bases[i] + Vector3(.09*sway,.13*hop,0)
+		# Start facing the chase camera, then turn to watch the sun.
+		rider.rotation = Vector3(.044*cos(phase), PI*smoothstep(4.+.22*i,5.+.22*i,t)+.25*sway,-.115*sway)
+		var anim := dancers[i]
+		anim.seek(fposmod(phase/TAU*.5,1.)*anim.current_animation_length,true)
+		var rig := rigs[i]
+		for side: String in ["Left","Right"]:
+			var sign_x := 1. if side=="Left" else -1.
+			var reach := .55+.45*sway*sign_x
+			for part in ["Arm","ForeArm"]:
+				var bone := rig.find_bone("mixamorig_"+side+part)
+				var child := rig.find_bone("mixamorig_"+side+("ForeArm" if part=="Arm" else "Hand"))
+				var pose := rig.get_bone_global_pose(bone)
+				var direction := pose.origin.direction_to(rig.get_bone_global_pose(child).origin)
+				var aim := Vector3(sign_x*.85,reach-.36,.24) if part=="Arm" else Vector3(.37*sway,.85,.46-.3*hop)
+				pose.basis = Basis(Quaternion(direction,aim.normalized()))*pose.basis
+				rig.set_bone_global_pose(bone,pose)
 
 
 func _process(delta: float) -> void:
@@ -393,92 +478,116 @@ func _process(delta: float) -> void:
 		super._process(delta)
 		return
 	escape_elapsed += delta
-	var distance := escape_elapsed * ESCAPE_SPEED
-	if distance >= COUNTRY_LOOP_START + COUNTRY_LOOP_LENGTH:
-		distance = COUNTRY_LOOP_START + fposmod(
-			distance - COUNTRY_LOOP_START, COUNTRY_LOOP_LENGTH)
-	escape_truck.position.z = distance
-	escape_truck.rotation.z = sin(escape_elapsed * 2.1) * 0.008
-	_update_escape_riders()
-	# Like a travelling end-credit shot, the vehicle stays readable while the
-	# framing opens from a close three-quarter departure to a calm, wide road.
-	var close_offset := Vector3(3.6, 5.7, -11.8)
-	var follow_offset := Vector3(1.8, 6.0, -16.8)
-	var wide_offset := Vector3(-7.5, 8.1, -21.5)
-	var camera_offset := close_offset.lerp(follow_offset,
-		smoothstep(1.6, 4.0, escape_elapsed)).lerp(wide_offset,
-		smoothstep(8.0, 11.4, escape_elapsed))
-	camera_offset.y += sin(escape_elapsed * 2.4) * 0.08
-	var camera_at := escape_root.global_position + escape_truck.position + camera_offset
-	var focus := escape_root.global_position + escape_truck.position + Vector3(0.0, 2.6, 5.5)
-	world._camera.global_transform = Transform3D(
-		Basis.looking_at((focus - camera_at).normalized()), camera_at)
-	world._camera.fov = lerpf(60.0, 70.0, smoothstep(4.0, ESCAPE_DURATION, escape_elapsed))
-	var viewport_size: Vector2 = world.get_viewport().get_visible_rect().size
-	var bars := 1.0 - smoothstep(10.7, ESCAPE_DURATION, escape_elapsed)
-	top_bar.size = Vector2(viewport_size.x, 58.0 * bars)
-	bottom_bar.position = Vector2(0.0, viewport_size.y - 90.0 * bars)
-	bottom_bar.size = Vector2(viewport_size.x, 90.0 * bars)
-	title.position = Vector2(0.0, viewport_size.y - 173.0)
-	title.size = Vector2(viewport_size.x, 60.0)
-	subtitle.position = Vector2(0.0, viewport_size.y - 119.0)
-	subtitle.size = Vector2(viewport_size.x, 34.0)
+	var t := escape_elapsed-RESCUE_TIME
+	escape_truck.visible = t >= 0
+	if t < 0:
+		rescue.sample(escape_elapsed,world._camera)
+	else:
+		if is_instance_valid(rescue):
+			rescue.hide()
+			rescue.queue_free()
+			rescue = null
+		_drive(t)
+	sky.position = world._camera.global_position-escape_root.global_position
+	if escape_finished:
+		return
+	var size: Vector2 = world.get_viewport().get_visible_rect().size
+	var bars := 1.0-smoothstep(ESCAPE_DURATION-1.,ESCAPE_DURATION,escape_elapsed)
+	top_bar.size = Vector2(size.x,42.*bars)
+	bottom_bar.position = Vector2(0,size.y-60.*bars)
+	bottom_bar.size = Vector2(size.x,60.*bars)
+	blackout.modulate.a = 1.-smoothstep(.02,.38,absf(t))
+	title.position = Vector2(0,size.y-142)
+	title.size = Vector2(size.x,60)
+	subtitle.position = Vector2(0,size.y-47)
+	subtitle.size = Vector2(size.x,34)
 	_update_escape_title_card()
-	var alpha := _escape_title_alpha()
+	var alpha := smoothstep(.1,.56,t)*(1.-smoothstep(2.85,3.45,t))
 	title.modulate.a = alpha
-	subtitle.modulate.a = alpha
-	if is_instance_valid(_farewell) and escape_elapsed >= 2.75:
-		_farewell.modulate.a = alpha
+	subtitle.modulate.a = maxf(alpha, smoothstep(.1,.5,escape_elapsed)*(1.-smoothstep(-.8,-.36,t)))
+	_farewell.modulate.a = 1.-smoothstep(1.55,2.15,escape_elapsed)
+	_update_credits(t-3.45,size)
 	for shooter in world._shooters.values():
 		if is_instance_valid(shooter.camera_viewmodel): shooter.camera_viewmodel.hide()
 		if is_instance_valid(shooter.first_person_arms): shooter.first_person_arms.hide()
-	if escape_elapsed >= RESULT_START_TIME and not escape_finished:
+	if escape_elapsed >= ESCAPE_DURATION:
 		_finish_escape()
 
 
-func _update_escape_riders() -> void:
-	for index in escape_riders.size():
-		var rider := escape_riders[index]
-		if not is_instance_valid(rider):
-			continue
-		var phase := float(index % 2) * PI + float(index / 2) * 0.38
-		var beat := sin(escape_elapsed * TAU * RIDER_BEATS_PER_SECOND + phase)
-		# Lift on every beat, with a smaller shoulder sway so it reads as the
-		# passengers celebrating rather than suspension jitter from the engine.
-		var lift := maxf(0.0, beat) * 0.22
-		rider.position = escape_rider_bases[index] + Vector3.UP * lift
-		rider.rotation = Vector3(beat * 0.035, PI, beat * 0.045)
+func _drive(t: float) -> void:
+	var distance := 24.+t*ESCAPE_SPEED
+	if distance >= COUNTRY_LOOP_START + COUNTRY_LOOP_LENGTH:
+		distance = COUNTRY_LOOP_START + fposmod(distance-COUNTRY_LOOP_START,COUNTRY_LOOP_LENGTH)
+	escape_truck.position.z = distance
+	escape_truck.rotation.z = sin(t*2.1)*.012
+	for wheel in wheels:
+		wheel.rotation.x = -t*ESCAPE_SPEED/.54
+	_update_escape_riders(t)
+	var offset := Vector3(4.4,5.65,-7.6).lerp(Vector3(.2,4.95,-10.4),smoothstep(.4,4.,t))
+	offset = offset.lerp(Vector3(-4.3,5.8,-13.),smoothstep(6.,15.,t))
+	offset = offset.lerp(Vector3(.4,6.1,-16.),smoothstep(15.,19.,t))
+	var at := escape_truck.global_position
+	world._camera.global_position = at+offset+Vector3.UP*.046*sin(t*2.4)
+	world._camera.look_at(at+Vector3(1.72*smoothstep(2.6,4.,t),2.86,1.))
+	world._camera.fov = lerpf(40.,47.,smoothstep(1.,16.,t))
 
 
 func _update_escape_title_card() -> void:
-	if escape_elapsed < 3.4:
-		title.text = "축제를 빠져나갑니다"
-		subtitle.text = "모두 탑승 완료 · 부뇰 시내"
-		if is_instance_valid(world._truck_rescue):
-			subtitle.text += "  ·  " + world.resident_rescue_summary()
-	elif escape_elapsed < 7.2:
-		title.text = "LA TOMATINA"
-		subtitle.text = "토마토 범벅이 된 채, 전원 생환"
-		if is_instance_valid(world._truck_rescue):
-			subtitle.text = "부뇰 탈출  ·  주민 %d명 구조" % world._truck_rescue.rescued_count()
-			if world.ines_all_returned():
-				subtitle.text += "  ·  이네스의 부탁 완료"
+	title.text = "LA TOMATINA"
+	if escape_elapsed < 2.35:
+		subtitle.text = "주민 구조  ·  이쪽입니다! 소방차 뒤로 오세요!"
+	elif escape_elapsed < RESCUE_TIME:
+		subtitle.text = "여긴 우리가 맡을게요! 먼저 출발하세요!"
 	else:
-		title.text = "SAUCE IT!"
-		subtitle.text = "임무 기록을 정리하는 중…"
+		subtitle.text = "부뇰 외곽  ·  " + world.resident_rescue_summary()
 
 
-func _escape_title_alpha() -> float:
-	# Later title cards used to occupy the same frame as the result UI.  Keep one
-	# clean departure card, then hand the typography over to the stat reveal.
-	return smoothstep(0.45, 1.05, escape_elapsed) \
-		* (1.0 - smoothstep(2.75, 3.35, escape_elapsed))
+func _build_credits(report: Dictionary) -> void:
+	var cast := ""
+	var kills := ""
+	var acts := ""
+	for row in report.get("players",[]):
+		var who := "P%d" % (int(row.seat)+1)
+		cast += "\n%s     CHARACTER  %02d" % [who,int(row.character)+1]
+		kills += "\n%s     %d 처치   ·   특수 %d" % [who,row.kills,row.specials]
+		acts += "\n%s     피해 %d   ·   구조 %d" % [who,roundi(row.damage),row.rescues]
+	var seconds := int(report.get("seconds",0))
+	pages = ["STARRING   /   출연\n"+cast,"TOMATO COUNT   /   전투\n"+kills,
+		"TEAM PLAY   /   활약\n"+acts,"SAUCE IT!\n\nLA TOMATINA    %02d:%02d\n%s\n\n함께해 주셔서 감사합니다!" % [seconds/60,seconds%60,world.resident_rescue_summary()]]
+	credits = Label.new()
+	credits.name = "HighwayCredits"
+	credits.add_theme_color_override("font_color",Color("fff1c2"))
+	credits.add_theme_color_override("font_outline_color",Color("321c38"))
+	credits.add_theme_constant_override("outline_size",6)
+	credits.add_theme_constant_override("line_spacing",8)
+	layer.add_child(credits)
+	heading = Label.new()
+	heading.add_theme_color_override("font_color",Color("ffc65c"))
+	heading.add_theme_color_override("font_outline_color",Color("321c38"))
+	heading.add_theme_constant_override("outline_size",7)
+	credits.add_child(heading)
+
+
+func _update_credits(t: float, size: Vector2) -> void:
+	credits.visible = t >= 0 and t < pages.size()*3.8
+	if not credits.visible:
+		return
+	var local := fposmod(t,3.8)
+	var page: String = pages[int(t/3.8)]
+	heading.text = page.get_slice("\n",0)
+	heading.add_theme_font_size_override("font_size",clampi(roundi(size.x*.023),18,44))
+	heading.position.y = -size.y*.087
+	credits.text = page.substr(page.find("\n")+2)
+	credits.add_theme_font_size_override("font_size",clampi(roundi(size.x*.019),15,32))
+	credits.position = Vector2(size.x*.065,size.y*.465-local*size.y*.019)
+	credits.modulate.a = smoothstep(0.,.46,local)*(1.-smoothstep(3.37,3.8,local))
 
 
 func _finish_escape() -> void:
 	if not escape_active or escape_finished:
 		return
 	escape_finished = true
+	layer.hide()
 	if is_instance_valid(_farewell):
 		_farewell.queue_free()
 		_farewell = null
@@ -489,6 +598,9 @@ func _finish_escape() -> void:
 
 func present(t: float) -> void:
 	var camera: Camera3D = world._camera
+	plume.visible = breached and t < RETURN_CUT
+	if plume.visible:
+		plume_material.set_shader_parameter("age", maxf(0.0, t - impact_time))
 	var shot_at := wall_at + Vector3(10.5, 5.3, 20.5)
 	var focus := wall_at + Vector3.UP * 2.7
 	if breached and is_instance_valid(actor):
@@ -525,6 +637,7 @@ func present(t: float) -> void:
 
 func finish() -> void:
 	if not active or not breached: return
+	plume.hide()
 	set_physics_process(false)
 	var truck := actor
 	actor = null
@@ -569,6 +682,15 @@ func reset_intro() -> void:
 			shooter.player.frozen = false
 	if is_instance_valid(escape_root):
 		escape_root.queue_free()
+	plume.hide()
+	if is_instance_valid(credits):
+		credits.queue_free()
+	credits = null
+	rescue = null
+	sky = null
+	wheels.clear()
+	rigs.clear()
+	dancers.clear()
 	escape_root = null
 	escape_truck = null
 	escape_riders.clear()
@@ -595,9 +717,12 @@ func reset_intro() -> void:
 	for cell: Vector2i in nav_backup: world._nav.grid.set_point_solid(cell,true)
 	for i in wall_bodies.size():
 		wall_bodies[i].freeze = true
+		wall_bodies[i].linear_velocity = Vector3.ZERO
+		wall_bodies[i].angular_velocity = Vector3.ZERO
 		wall_bodies[i].collision_layer = 32
 		wall_bodies[i].position = chunk_rests[i]
 		wall_bodies[i].rotation = chunk_rest_rotations[i]
+		wall_bodies[i].reset_physics_interpolation()
 
 func restore_arrival() -> void:
 	if arrived: return
@@ -622,7 +747,9 @@ func _build_physical_wall() -> void:
 		body.mass = 5.0
 		body.freeze = true
 		body.collision_layer = 32
-		body.collision_mask = 65 # Ground and moving vehicle; debris never traps players.
+		# The bumper sweep triggers the impulse. Continued contacts with the
+		# moving roof could otherwise carry whole floor slabs over the cab.
+		body.collision_mask = 1
 		body.continuous_cd = true
 		body.linear_damp = .8
 		body.angular_damp = 1.4
@@ -670,12 +797,28 @@ func _break_wall(vehicle_velocity: Vector3, effects: bool) -> void:
 	impact_count += 1
 	impact_time = elapsed
 	barrier.collision_layer = 0
+	if is_instance_valid(actor):
+		actor.collision_mask = 0
 	if effects:
 		dust.restart()
 		world._play_combat_warning(wall_at,220.0,.8,WALL_CRASH_SOUND)
 	for i in wall_bodies.size():
 		var body := wall_bodies[i]
 		body.freeze = false
-		var impulse := Vector3((float(i%7)-3)*.45,2.0+i%3,clampf(vehicle_velocity.z*.6,5.0,11.0))*body.mass
-		body.apply_central_impulse(impulse)
-		body.apply_torque_impulse(Vector3(1+i%3,.5,1)*body.mass*.4)
+		var offset := body.global_position.x - wall_at.x
+		var side := signf(offset) if absf(offset) > 0.8 else (-1.0 if i % 2 else 1.0)
+		var force := 1.0 - smoothstep(1.0, wall_span * 0.46, absf(offset))
+		if not effects:
+			# Snapshot restore skips physics. Leave the lane open immediately.
+			var bank := 6.8 + absf(offset) * 0.49
+			body.global_position = wall_at + Vector3(side * bank, 0.26 + (i % 3) * 0.34,
+				-3.8 + float(i % 7) * 1.15)
+			body.rotation.x += side * 1.2
+			body.reset_physics_interpolation()
+			continue
+		var speed := clampf(vehicle_velocity.z * 0.5, 7.5, 10.0)
+		var central := 1.0 - smoothstep(0.0, 6.0, absf(offset))
+		var kick := Vector3(side * (0.65 + force * 2.5 + central * speed),
+			force * (1.6 + i % 3), 0.8 + force * speed * (0.24 + 0.045 * (i % 5)))
+		body.apply_central_impulse(kick * body.mass)
+		body.apply_torque_impulse(Vector3(1 + i % 3, 0.5, -side) * body.mass * (0.42 + force))

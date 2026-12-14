@@ -168,6 +168,7 @@ func set_intact(intact: bool) -> void:
 	wall.visible = intact
 	wall.collision_layer = 1 if intact else 0
 	for slot in slot_fills:
+		slot.visible = intact
 		slot.collision_layer = wall.collision_layer
 	if paint != null:
 		paint.collision_layer = world.CORPSE_LAYER if intact else 0

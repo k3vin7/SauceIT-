@@ -121,6 +121,64 @@ const PEOPLE := [
 ## travels the splat batch like every other wall, and washes off like one.
 class SauceTarget extends TomatinaVictimCorpse:
 	var survivor_id: int
+	var wrap: MeshInstance3D
+
+	# Seat poses expose knees, hair and bandages beyond the generic capsules.
+	# Fit one convex hull per existing hit bone in bind space. Keep the
+	# capsule if a costume has no usable skin data for that bone.
+	func use_character_collision(skeleton: Skeleton3D) -> void:
+		super.use_character_collision(skeleton)
+		if _view == null or _view.skin == null:
+			return
+		var skin := _view.skin
+		var groups := {}
+		for bone in _hit_bones:
+			groups[bone] = PackedVector3Array()
+		for surface in _view.mesh.get_surface_count():
+			var arrays := _view.mesh.surface_get_arrays(surface)
+			if arrays[Mesh.ARRAY_BONES] == null:
+				continue
+			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			var stride := 8 if indices.size() == points.size() * 8 else 4
+			for i in points.size():
+				# Blend seams belong to both sides of a flexed joint.
+				for j in range(i * stride, (i + 1) * stride):
+					if weights[j] < 0.22:
+						continue
+					var bind := indices[j]
+					var bone := skin.get_bind_bone(bind)
+					if bone < 0:
+						bone = skeleton.find_bone(skin.get_bind_name(bind))
+					if groups.has(bone):
+						groups[bone].append(skin.get_bind_pose(bind) * points[i])
+		if is_instance_valid(wrap):
+			var attachment := wrap.get_parent() as BoneAttachment3D
+			var injured := skeleton.find_bone(attachment.bone_name)
+			if groups.has(injured):
+				groups[injured].append_array(wrap.transform * wrap.mesh.get_faces())
+		for i in _hit_bones.size():
+			var vertices: PackedVector3Array = groups[_hit_bones[i]]
+			if vertices.size() < 8:
+				continue
+			var hull := ConvexPolygonShape3D.new()
+			# Allow a centimetre for compressed skin vertices and cloth.
+			var center := Vector3.ZERO
+			for vertex in vertices:
+				center += vertex
+			center /= vertices.size()
+			for j in vertices.size():
+				vertices[j] += (vertices[j] - center).normalized() * 0.01
+			hull.points = vertices
+			_bone_colliders[i].shape = hull
+			_hit_offsets[i] = Transform3D.IDENTITY
+		update_character_collision()
+
+	func _update_overlay() -> void:
+		super._update_overlay()
+		if is_instance_valid(wrap) and is_instance_valid(_view):
+			wrap.material_overlay = _view.material_overlay
 
 
 class Survivor extends Node3D:
@@ -136,7 +194,7 @@ class Survivor extends Node3D:
 	var mouth_rest: Vector3
 	var phase := 0.0
 	var replying := 0.0
-	var sauce_target: TomatinaVictimCorpse
+	var sauce_target: SauceTarget
 
 	func talk_point() -> Vector3:
 		if is_instance_valid(skeleton) and head_bone >= 0:
@@ -407,6 +465,8 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 		wrap.scale.z = 0.91
 		wrap.position.z = -0.025
 	attachment.add_child(wrap)
+	if survivor.sauce_target != null:
+		survivor.sauce_target.wrap = wrap
 
 
 static func _pose(skeleton: Skeleton3D, bone: int, degrees: float) -> void:

@@ -23,7 +23,7 @@ const OVERVIEW_CHUNK_SIZE := CHUNK_SIZE * 2.0
 const HOUSE_CHUNK_WIDTH := 56.0
 const MERGED_FRONTAGE_MODELS := ["UrbanArcade", "UrbanArcadePier", "UrbanUpperShutters", "UrbanUpperCasements"]
 const OVERVIEW_STRUCTURES := ["BoundaryWall", "Church", "UrbanArcade", "UrbanArcadePier"]
-const DISTANT_DETAILS := ["FacadeWindow", "FacadeLantern", "FacadePots",
+const DISTANT_DETAILS := ["FestivalTrashPile", "TomatoBasketSpill", "FacadeWindow", "FacadeLantern", "FacadePots",
 	"CrushedTomatoes", "BrokenBoards", "TornBuntingHeap"]
 const WALL_DEPTH := 0.54
 const STREET_ACCENTS := {"WaterFront": Color("447d87"), "MarketFront": Color("b87e41"), "FestivalFront": Color("934950"), "TrimStone": Color("dcc5a0")}
@@ -54,6 +54,13 @@ var _aftermath: Array[MultiMeshInstance3D] = []
 var aftermath_nodes: Array[Node3D] = []
 var _intact_stalls: Array[Node3D] = []
 var _stained_materials: Array[ShaderMaterial] = []
+# Preserve original poses until the paint pass. RenderingServer readback can
+# return identity transforms on a headless host.
+const DETAIL_PAINT := ["BoundaryWall", "RefugeShower", "WaterAwning", "ShopShutter", "ShopCafe", "ShopBakery", "ShopProduce",
+	"FacadeWindow", "FacadeLantern", "FacadePots", "TrimStone", "WaterFront",
+	"MarketFront", "FestivalFront", "Church", "FestivalTrashPile", "BrokenBoards",
+	"TornBuntingHeap", "TomatoBasketSpill", "CrushedTomatoes"]
+var paint_batches: Dictionary[MultiMeshInstance3D, Array] = {}
 var _film_arcade_finish: ShaderMaterial
 static var _merged_victim_meshes: Dictionary[String, Mesh] = {}
 
@@ -224,6 +231,7 @@ func load_kit() -> bool:
 	for legacy: String in LEGACY_VICTIM_MODELS:
 		_meshes[legacy] = _meshes.get(LEGACY_VICTIM_MODELS[legacy])
 	_meshes["BoundaryWall"] = _boundary_mesh()
+	_meshes["WaterAwning"] = _water_awning()
 	_meshes["UrbanArcade"] = _arcade_mesh()
 	_meshes["UrbanArcadePier"] = _arcade_pier_mesh()
 	_meshes["UrbanUpperShutters"] = _upper_storey_mesh(Color("536b6c"))
@@ -335,6 +343,24 @@ func dress_festival_route() -> int:
 	return count
 
 
+# Door and lintel use the same baked key. Only the tall panel becomes a shop.
+# Use the baked pose (also in the editor), never the random game seed.
+static func frontage_model(key: String, placement: Transform3D) -> String:
+	if key == "WaterFront" and placement.basis.x.length() > 3.0:
+		return "WaterAwning"
+	if key not in ["MarketFront", "FestivalFront"] or placement.basis.y.length() < 1.8:
+		return key
+	var cell := StreetMap.cell_at(placement.origin)
+	var variant := posmod(cell.x * 17 + cell.y * 31 + roundi(placement.basis.z.x * 10), 7)
+	if variant == 0 or variant == 5:
+		return "ShopShutter"
+	if variant == 1 or variant == 4:
+		return "ShopCafe"
+	if variant == 2:
+		return "ShopBakery"
+	return "ShopProduce" if key == "MarketFront" else "ShopBakery"
+
+
 func add_placement(key: String, placement: Transform3D) -> void:
 	if not _meshes.has(key):
 		return
@@ -343,6 +369,7 @@ func add_placement(key: String, placement: Transform3D) -> void:
 	if _prop_art_parent != null:
 		add_prop_placement(_prop_art_parent, key, placement)
 		return
+	key = frontage_model(key, placement)
 	var chunk_width := HOUSE_CHUNK_WIDTH if key in HOUSES else CHUNK_SIZE
 	var chunk := Vector2i(floori(placement.origin.x / chunk_width), floori(placement.origin.z / CHUNK_SIZE))
 	if not _batches.has(key):
@@ -405,6 +432,10 @@ func emit_batches(parent: Node3D) -> void:
 			var batch := MultiMeshInstance3D.new()
 			batch.name = "%s_%d_%d" % [name, chunk.x, chunk.y]
 			batch.multimesh = multimesh
+			if DisplayServer.get_name() == "headless":
+				batch.set_meta(&"authored_poses", transforms)
+			if name in DETAIL_PAINT or name in MERGED_FRONTAGE_MODELS or name in HOUSES:
+				paint_batches[batch] = transforms
 			batch.material_override = finish
 			if split_sectors:
 				batch.set_meta(&"tomatina_sector", sector)
@@ -578,7 +609,7 @@ func film_arcade(parent: Node3D, frontage: Transform3D) -> void:
 		parent.add_child(instance)
 
 
-const NO_SHADOW := ["BrokenBoards", "FestivalTrashPile",
+const NO_SHADOW := ["BrokenBoards", "FestivalTrashPile", "CrushedTomatoes", "TomatoBasketSpill",
 	"TornBuntingHeap", "FacadeWindow", "FacadeLantern", "FacadePots"]
 
 
@@ -727,6 +758,38 @@ func _place_street_front(base: Vector3, facing: Vector3, cell: Vector2i) -> void
 		_place(key, front + Vector3.UP * 3.07, facing, Vector3(3.1, 0.22, 0.20))
 
 
+# This pipe is baked with a 3.65 x .20 x .20 transform. The canvas
+# and brackets sit above the pipe, with clearance below the valance.
+func _water_awning() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var teal := Color("347780")
+	var ivory := Color("ffdfa4")
+	_append_box(surface, Vector3.ZERO, Vector3.ONE, teal)
+	_append_box(surface, Vector3(0, 1.91, -0.16), Vector3(0.78, 3.62, 0.38), Color("28505b"))
+	for i in range(-3, 4):
+		_append_box(surface, Vector3(i * 0.106, 1.95, 0.09), Vector3(0.097, 3.16, 0.17), Color("78aba6"))
+	for i in [-1, 1]:
+		_append_box(surface, Vector3(i * 0.33, -1.53, 0.12), Vector3(0.029, 3.50, 0.54), teal)
+		_append_box(surface, Vector3(i * 0.33, -2.61, 0.50), Vector3(0.058, 0.33, 1.10), Color("e9ae41"))
+	for x in [-0.41, 0.41]:
+		_append_box(surface, Vector3(x, 2.25, 0.0), Vector3(0.026, 4.55, 0.57), Color("6e4937"))
+		_append_box(surface, Vector3(x, 4.1, 1.56), Vector3(0.026, 0.40, 3.48), Color("6e4937"))
+	for i in 9:
+		var x := (i - 4) / 9.0
+		var cloth := ivory if i % 2 else teal
+		_append_box(surface, Vector3(x, 4.52, 1.61), Vector3(1.0 / 9, 0.46, 4.4), cloth)
+		_append_box(surface, Vector3(x, 3.92, 3.71), Vector3(1.0 / 9, 1.13, 0.26), cloth)
+	surface.index()
+	return surface.commit()
+
+
+static func shade_kit(root: Node3D) -> void:
+	var finish := finish_for("toon", {})
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_override = finish
+
+
 func _boundary_mesh() -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -742,6 +805,7 @@ func _boundary_mesh() -> ArrayMesh:
 			surface.set_color(tint)
 			surface.set_normal(arrays[Mesh.ARRAY_NORMAL][index])
 			surface.add_vertex(arrays[Mesh.ARRAY_VERTEX][index] + base)
+	surface.index()
 	return surface.commit()
 
 
@@ -769,6 +833,7 @@ func _arcade_mesh() -> ArrayMesh:
 		_append_box(surface, Vector3(x, top + 0.50, depth - 0.13), Vector3(0.048, 0.82, 0.052), iron)
 	for x in [-1.62, 0.0, 1.62]:
 		_append_box(surface, Vector3(x, clearance - 0.066, depth * 0.48), Vector3(0.18, 0.15, depth), stone.darkened(0.18))
+	surface.index()
 	return surface.commit()
 
 
@@ -779,8 +844,12 @@ func _arcade_pier_mesh() -> ArrayMesh:
 	var rise := TomatinaMap.ARCADE_CLEARANCE
 	var stone := Color("b39980")
 	_append_box(surface, centre + Vector3.UP * (rise * 0.5 - 0.20), Vector3(0.62, rise + 0.4, 0.62), stone)
+	for side in [-1, 1]:
+		_append_box(surface, centre + Vector3(side * 0.36, rise - 0.37, 0), Vector3(0.31, 0.23, 0.67), stone)
+		_append_box(surface, centre + Vector3(side * 0.48, rise - 0.15, 0), Vector3(0.54, 0.24, 0.68), stone)
 	for level in [0.08, 0.37, rise - 0.18]:
 		_append_box(surface, centre + Vector3.UP * level, Vector3(0.81, 0.18, 0.81), stone.lightened(0.14))
+	surface.index()
 	return surface.commit()
 
 
@@ -788,18 +857,39 @@ func _upper_storey_mesh(shutter: Color) -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var limestone := Color("d9baa0")
-	var shade := Color("393737")
+	var shade := Color("263441")
+	var balcony := shutter.b > shutter.r
+	var iron := Color("34323a")
+	if balcony:
+		_append_box(surface, Vector3(0, 4.31, 0.36), Vector3(3.8, 0.16, 0.81), limestone)
+		for level in [4.50, 5.11]:
+			_append_box(surface, Vector3(0, level, 0.72), Vector3(3.76, 0.067, 0.072), iron)
+		for i in range(-6, 7):
+			_append_box(surface, Vector3(i * 0.307, 4.8, 0.72), Vector3(0.044, 0.74, 0.047), iron)
+		for side in [-1, 1]:
+			_append_box(surface, Vector3(side * 1.84, 5.11, 0.35), Vector3(0.068, 0.07, 0.72), iron)
+	else:
+		_append_box(surface, Vector3(0, 6.32, 0.15), Vector3(4.6, 0.12, 0.36), Color("aa523c"))
+		for i in range(-3, 4):
+			_append_box(surface, Vector3(i * 0.65, 6.18, 0.13), Vector3(0.14, 0.21, 0.28), Color("734331"))
 	_append_box(surface, Vector3(0, 3.77, 0.06), Vector3(StreetMap.CELL + 0.015, 0.16, 0.16), limestone)
 	for x in [-1.06, 1.06]:
 		_append_box(surface, Vector3(x, 5.18, 0.078), Vector3(1.05, 1.56, 0.16), limestone)
 		_append_box(surface, Vector3(x, 5.19, 0.165), Vector3(0.74, 1.30, 0.04), shade)
 		_append_box(surface, Vector3(x, 4.41, 0.20), Vector3(1.16, 0.15, 0.26), limestone.lightened(0.08))
 		_append_box(surface, Vector3(x, 6.00, 0.13), Vector3(1.14, 0.13, 0.20), limestone)
+		_append_box(surface, Vector3(x, 5.45, 0.204), Vector3(0.71, 0.062, 0.05), limestone)
+		if not balcony:
+			_append_box(surface, Vector3(x, 4.57, 0.28), Vector3(0.93, 0.21, 0.27), Color("97422e"))
+			for i in range(-1, 2):
+				_append_box(surface, Vector3(x + i * 0.27, 4.73, 0.27), Vector3(0.25, 0.19, 0.22), Color("567536"))
+				_append_box(surface, Vector3(x + i * 0.27, 4.83, 0.36), Vector3(0.135, 0.14, 0.13), Color("f6ac51") if i == 0 else Color("d64740"))
 		for side in [-1.0, 1.0]:
 			var shutter_x: float = x + side * 0.48
 			_append_box(surface, Vector3(shutter_x, 5.18, 0.15), Vector3(0.30, 1.26, 0.15), shutter)
 			for level in [4.86, 5.17, 5.48]:
 				_append_box(surface, Vector3(shutter_x, level, 0.24), Vector3(0.27, 0.035, 0.04), shutter.darkened(0.22))
+	surface.index()
 	return surface.commit()
 
 

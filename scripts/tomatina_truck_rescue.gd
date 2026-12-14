@@ -231,6 +231,8 @@ func _build_lamps(van: Dictionary, size: Vector3, reach: float) -> void:
 		add_child(light)
 		light.global_position = (van["at"] as Vector3) + nose * (reach + 0.04) \
 			+ across * side * (half_width - 0.3) + Vector3.UP * (size.y * 0.5 + 0.18)
+		# A fixed lens remains on the van even when its bulb is off.
+		world._add_mesh_paint(light)
 		(van["lamps"] as Array[MeshInstance3D]).push_back(light)
 
 
@@ -437,7 +439,10 @@ func _process(delta: float) -> void:
 		# Hazard lights: blinking while somebody is inside, out once they are not.
 		var lit := state != State.RESCUED and (state == State.CLEARED or fmod(_clock, 0.9) < 0.45)
 		for lamp: MeshInstance3D in van["lamps"]:
-			lamp.visible = lit
+			var lens := lamp.material_override as StandardMaterial3D
+			if lens.emission_enabled != lit:
+				lens.emission_enabled = lit
+				lens.albedo_color = Color("ffb02e") if lit else Color("764632")
 		if state == State.SIEGED and ear != Vector3.INF and not world.muted \
 				and world._stage_input_enabled and not world.is_cinematic_active():
 			var distance := ear.distance_squared_to(van["at"])

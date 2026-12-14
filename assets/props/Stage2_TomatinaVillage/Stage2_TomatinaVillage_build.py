@@ -201,6 +201,27 @@ def finish(name):
     return obj
 
 
+def disc(x, y, z, r, color, depth=.06, sides=12):
+    return cone((x,y,z),r,r,depth,color,sides,math.pi/2)
+
+
+def fruit_badge(x,y,z,r):
+    disc(x,y,z,r,"Cream")
+    disc(x,y-.044,z,r*.78,"Scarlet")
+    for sign in (-1,1):
+        leaf=box((x+sign*.23*r,y-.09,z+.65*r),(.64*r,.035,.24*r),"LeafDark")
+        leaf.rotation_euler.y=-sign*.43
+    disc(x-.34*r,y-.093,z+.18*r,r*.135,"White",.025,6)
+
+
+def rail(x,y,z,width):
+    box((x,y+.24,z),(width,.68,.15),"Sand")
+    for dz in (.19,.84):
+        box((x,y,z+dz),(width,.075,.075),"Shade")
+    for i in range(9):
+        box((x+width*(i-4)*.12,y,z+.46),(.048,.048,.78),"Shade")
+
+
 def window(x, y, z):
     box((x, y, z), (.91, .16, 1.03), "Wood")
     box((x, y - .09, z), (.65, .04, .76), "Glass")
@@ -212,11 +233,30 @@ def house(name, height, body, roof, shutters, flowers):
     box((0, 0, .38), (7.8, 6.1, .76), "Stone")
     box((0, 0, height / 2), (7.65, 6, height), body)
     box((0, 0, height - .12), (7.93, 6.22, .26), "Lime")
-    gable(8.4, 6.7, height, 2.05, roof)
-    box((0, 0, height + 2.06), (.28, 6.75, .18), roof)
-    for side in (-1, 1):
-        box((side * 4.11, 0, height + .04), (.21, 6.73, .21), roof)
-    box((2.1, .97, height + 1.37), (.6, .68, 1.74), "Door")
+    if name in ("HouseBlue","HousePeach"):
+        box((0,0,height+.17),(8.4,6.7,.34),roof)
+        box((1.22,.44,height+1.1),(3.8,4.1,1.7),body)
+        box((1.22,.44,height+2.03),(4.05,4.3,.24),"Lime")
+        window(1.22,-1.63,height+1.14)
+        rail(0,-3.23,height+.35,7.8)
+        for x in (-3.68,3.68):
+            cone((x,-2.72,height+.71),.24,.35,.7,"Terracotta")
+            gem((x,-2.72,height+1.39),(.46,.46,.73),"Leaf",1)
+    else:
+        gable(8.4,6.7,height,2.05,roof)
+        box((0,0,height+2.06),(.28,6.75,.18),"RoofDark")
+        for side in (-1,1):
+            box((side*4.11,0,height+.04),(.21,6.73,.21),roof)
+            rake=box((side*2.06,-3.35,height+1.01),(4.66,.13,.16),"Lime")
+            rake.rotation_euler.y=side*.455
+        x=-2.1 if name=="HouseSage" else 2.1
+        box((x,.97,height+1.37),(.6,.68,1.74),"Door")
+        box((x,.97,height+2.17),(.81,.87,.18),"Sand")
+        disc(0,-3.375,height+.76,.46,"Cream")
+        disc(0,-3.419,height+.76,.32,"Glass")
+        box((0,-3.464,height+.76),(.06,.05,.65),"Wood")
+    if name in ("HouseLime","HouseHoney"):
+        rail(2.09,-3.71,height-2.18,3.1)
     box((-.8, -3.06, 1.22), (1.45, .24, 2.44), "Door")
     box((-.8, -3.2, 2.45), (1.75, .43, .16), "Sand")
     for x in (-2.8, 1.35, 2.95):
@@ -245,6 +285,56 @@ house("HouseSage", 6.6, "PlasterSage", "RoofSage", "Wood", "FlowerGold")
 house("HouseBlue", 6.0, "PlasterBlue", "RoofSlate", "ShutterTeal", "FlowerPink")
 house("HouseHoney", 5.6, "PlasterHoney", "RoofCopper", "ShutterWine", "FlowerGold")
 
+# Baked door panels are 2.25 x 2.72 x .16. Model in metres, then
+# convert to their local unit space so existing edits remain authoritative.
+def shop_front(name,color,kind):
+    box((0,0,0),(2.25,.16,2.72),color)
+    for x in (-.99,.99):
+        box((x,-.11,0),(.15,.1,2.65),"Door")
+    for x in (-.46,.46):
+        box((x,-.1,.22),(.81,.09,1.69),"Shade")
+        box((x,-.16,.29),(.72,.05,1.41),"Glass")
+        box((x,-.21,.69),(.81,.06,.07),"CanvasDark")
+        box((x,-.15,-.94),(.72,.07,.43),"Door")
+        box((x,-.20,-.94),(.61,.04,.32),color)
+        box((x*.32,-.22,-.29),(.055,.09,.24),"Gold")
+    if kind==0:
+        for i in range(7):
+            box((0,-.25,.95-i*.175),(1.87,.075,.158),"ShutterTeal")
+        box((0,-.28,-.24),(1.87,.09,.09),"Chrome")
+    else:
+        for i in range(9):
+            x=(i-4)*.313
+            cloth=color if i%2==0 else "White"
+            box((x,-.44,1.37),(.313,.99,.08),cloth,.36)
+            box((x,-.89,1.11),(.313,.08,.19),cloth)
+            disc(x,-.89,1.02,.155,cloth,.078,8)
+        box((0,-.22,1.74),(1.75,.14,.44),"Door")
+        for x in (-.61,.61):
+            box((x,-.31,1.74),(.35,.04,.05),"Gold")
+        if kind==1:
+            fruit_badge(0,-.32,1.74,.34)
+            box((-.46,-.29,-.42),(.99,.38,.17),"Wood")
+            for i in range(4):
+                gem((-.82+i*.24,-.31,-.25),(.14,.14,.14),"Scarlet" if i%2 else "Flame",1)
+        elif kind==2:
+            disc(.24,-.32,1.76,.125,"Cream")
+            disc(.24,-.36,1.76,.072,"Door")
+            cone((0,-.38,1.74),.17,.24,.26,"White")
+            box((0,-.39,1.58),(.61,.18,.046),"Gold")
+        else:
+            for i in range(3):
+                roll=gem(((i-1)*.21,-.32,1.73),(.101,.1,.22),"Gold",1)
+                roll.rotation_euler.y=.42
+    obj=finish(name)
+    obj.data.transform(Matrix.Diagonal((1/2.25,1/.16,1/2.72,1)))
+
+
+shop_front("ShopShutter","ShutterTeal",0)
+shop_front("ShopProduce","Scarlet",1)
+shop_front("ShopCafe","ShutterTeal",2)
+shop_front("ShopBakery","Ochre",3)
+
 # Street-facing accents fit against the masonry boundary on the town kit.
 window(0, -.03, .74)
 for side in (-1, 1):
@@ -252,6 +342,8 @@ for side in (-1, 1):
     for lift in (.47, .73, .99):
         box((side * .68, -.19, lift), (.33, .05, .055), "Glass")
 flower_box(0, -.31, .06, "FlowerPink")
+box((0,-.16,1.34),(1.83,.35,.09),"Terracotta")
+box((0,-.21,.99),(.67,.045,.06),"Cream")
 finish("FacadeWindow")
 
 box((0, 0, .69), (.17, .09, .34), "Rubber")
@@ -262,6 +354,8 @@ for x in (-.14, .14):
         box((x, y, .40), (.035, .035, .49), "Rubber")
 box((0, -.38, .15), (.33, .31, .09), "Rubber")
 cone((0, -.38, .72), .23, .065, .19, "Rubber", sides=4)
+cone((0,-.38,.09),.045,.14,.12,"Gold")
+box((0,-.53,.37),(.31,.03,.046),"Door")
 finish("FacadeLantern")
 
 for x, y, height, color in [(-.29, -.26, .44, "Terracotta"), (.28, -.23, .35, "ShutterTeal")]:
@@ -269,6 +363,9 @@ for x, y, height, color in [(-.29, -.26, .44, "Terracotta"), (.28, -.23, .35, "S
     cone((x, y, height - .03), .23, .23, .08, color)
     gem((x, y, height + .14), (.20, .20, .23), "LeafDark", subdivisions=1)
     gem((x + .09, y - .10, height + .27), (.11, .10, .12), "LeafLight", subdivisions=1)
+    cone((x,y,height*.61),.215,.22,.038,"Cream")
+    for dx in (-.12,.06):
+        gem((x+dx,y-.11,height+.32),(.078,.08,.09),"FlowerGold",1)
 finish("FacadePots")
 
 box((0, 0, .38), (8.0, 2.6, .76), "Stone")
@@ -286,11 +383,41 @@ for z, width in [(10.3, 3.7), (10.7, 2.8), (11.05, 1.8)]:
     box((0, -3.6, z), (width, 1.9, .34), "Cream")
 box((0, -4.46, 1.33), (2.1, .16, 2.66), "Door")
 cone((0, -4.49, 2.52), 1.05, 1.05, .2, "Door", 16, math.pi / 2)
-box((0, -4.64, 5.07), (3.75, .24, .72), "Red")
-box((0, -4.52, 8.82), (1.4, .22, 1.64), "Shade")
-cone((0, -4.68, 8.66), .43, .27, .56, "Gold")
-for x in (-4.2, 4.2):
-    window(x, -3.66, 2.55)
+# Carved portal, a petalled rose window and a bell crown.
+for side in (-1,1):
+    box((side*1.27,-4.53,1.25),(.34,.38,2.5),"Sand")
+    for z in (.23,2.44):
+        box((side*1.27,-4.56,z),(.49,.44,.24),"Cream")
+    for z in (.62,1.93):
+        box((side*.58,-4.57,z),(.86,.08,.11),"Shade")
+    disc(side*.17,-4.62,1.24,.09,"Gold")
+    for x in (2.9,5.54):
+        box((side*x,-3.81,2.92),(.39,.5,5.84),"Sand")
+    x=side*4.2
+    box((x,-3.72,2.94),(1.42,.23,3.14),"Door")
+    disc(x,-3.72,4.51,.71,"Door",.23)
+    box((x,-3.86,2.94),(1.12,.09,2.94),"ShutterTeal")
+    disc(x,-3.86,4.41,.56,"ShutterTeal",.09)
+    box((x,-3.94,3.12),(.1,.1,3.7),"Gold")
+    box((x,-3.94,3.45),(1.14,.1,.12),"Gold")
+    box((side*1.38,-4.51,8.78),(.29,.27,2.95),"Sand")
+for i in range(13):
+    a=math.pi*i/12
+    key=box((1.27*math.cos(a),-4.56,2.54+1.27*math.sin(a)),(.39,.32,.29),"Cream" if i%2 else "Sand")
+    key.rotation_euler.y=-a
+for y,r,col in [(-4.48,1.36,"Sand"),(-4.57,1.19,"Door"),(-4.65,1.04,"Glass")]:
+    disc(0,y,5.71,r,col,.16,20)
+for i in range(10):
+    a=math.tau*i/10
+    disc(.72*math.cos(a),-4.76,5.71+.72*math.sin(a),.19,"Gold" if i%2 else "PlasterBlue",.07,8)
+fruit_badge(0,-4.77,5.71,.44)
+box((0,-4.52,8.76),(1.86,.22,1.73),"Shade")
+disc(0,-4.54,9.51,.92,"Shade",.19)
+cone((0,-4.79,8.87),.54,.26,.87,"Gold")
+cone((0,-4.79,8.42),.63,.56,.14,"Ochre")
+gem((0,-4.8,8.25),(.17,.17,.2),"Door",1)
+cone((0,-3.6,11.86),1.13,.09,1.46,"ShutterTeal",8)
+gem((0,-3.6,12.69),(.21,.21,.24),"Gold",1)
 finish("Church")
 
 for z, radius, height, color in [(.16, 2.4, .32, "Stone"), (.43, 1.95, .24, "Sand"),
@@ -310,6 +437,15 @@ for i in range(8):
     box((x, -1.5, 2.77), (.56, .09, .33), color)
 box((0, .38, 1.0), (4.05, .94, .21), "Wood")
 box((0, .49, .57), (3.74, .66, .76), "Door")
+for i in range(4):
+    x=(i-1.5)*.96
+    box((x,.38,1.17),(.89,.84,.18),"CanvasDark")
+    for j in range(5):
+        gem((x+(j%3-1)*.255,.21+(j//3)*.32,1.33),(.155,.16,.15),
+            ("Scarlet","FlowerGold","Leaf","Red")[i],1)
+    box((x,-.08,1.09),(.42,.052,.26),"Cream",.15)
+    box((x,-.12,1.11),(.26,.03,.06),"Door")
+fruit_badge(0,-1.56,2.75,.36)
 finish("MarketStall")
 
 gable(4.85, 3.1, .055, 2.4, "Canvas")
@@ -322,6 +458,9 @@ for i in range(8):
     angle = i * math.tau / 8
     gem((.62 * math.cos(angle), .62 * math.sin(angle), .17), (.25, .24, .17), "Stone")
 cone((0, 0, .28), .44, .25, .28, "Door")
+for i in range(5):
+    a=i*math.tau/5
+    gem((.25*math.cos(a),.25*math.sin(a),.4),(.14,.14,.09),"Flame",1)
 finish("Brazier")
 
 # An open hearth with a cut-out arch, inset logs and a stepped stone chimney.
@@ -366,11 +505,16 @@ for at, size, color in [((0, 0, 2.65), (1.0, 1.0, 1.15), "Leaf"),
                         ((.66, .17, 2.75), (.75, .72, .78), "LeafLight"),
                         ((-.58, .18, 2.51), (.68, .63, .71), "LeafDark")]:
     gem(at, size, color)
+for i in range(11):
+    a=i*2.4
+    gem((1.06*math.cos(a),.89*math.sin(a),2.42+.28*(i%3)),(.14,.14,.15),"Flame",1)
+for z in (.13,.56):
+    box((0,0,z),(2.39,2.39,.094),"Terracotta")
 finish("PlanterTree")
 
 def tomato(at, radius, index, stem=False):
     color = ("Scarlet", "Red", "Flame", "Scarlet")[index % 4]
-    gem(at, (radius, radius, radius * .94), color)
+    gem(at, (radius, radius, radius * .94), color, 2 if radius >= .23 else 1)
     if stem:
         cone((at[0], at[1], at[2] + radius * .96), radius * .22,
              radius * .11, radius * .35, "LeafDark", sides=5)
@@ -401,6 +545,8 @@ def truck_wheel(x, y):
     hub.rotation_euler.y = math.pi / 2
     cap = cone((x * 1.047, y, .48), .13, .13, .33, "Chrome", 8)
     cap.rotation_euler.y = math.pi / 2
+    ring=cone((x*1.01,y,.48),.326,.326,.34,"Canvas",12)
+    ring.rotation_euler.y=math.pi/2
 
 
 def truck_cab(body, emergency=False):
@@ -503,6 +649,59 @@ for name, body, stripe in [("FireEngine", "Scarlet", "White"), ("SauceVan", "Och
     else:
         closed_truck_body(body, stripe)
     truck_cab(body, name == "FireEngine")
+    # Sun visor, enamel brow, wipers and inset destination lamps.
+    box((0,-2.21,2.39),(2.08,.46,.094),stripe,.09)
+    for side in (-1,1):
+        wiper=box((side*.45,-2.505,1.82),(.57,.055,.038),"Rubber")
+        wiper.rotation_euler.y=side*.14
+        disc(side*.744,-2.689,1.24,.134,"Chrome",.056,10)
+        disc(side*.744,-2.725,1.24,.102,"White",.042,10)
+        box((side*1.067,-1.73,1.33),(.066,1.04,.12),stripe)
+        box((side*1.11,-1.76,.81),(.22,1.04,.095),"Chrome")
+        if carries_tomatoes:
+            cone((side*.72,-1.71,2.46),.14,.14,.085,"Shade")
+            cone((side*.72,-1.71,2.59),.124,.089,.185,"Flame")
+            for y in (-.91,.32,1.56,2.24):
+                box((side*1.102,y,1.49),(.068,.072,.74),"ShutterTeal")
+            box((side*1.115,.55,1.45),(.078,1.33,.46),"Cream")
+            gem((side*1.16,.55,1.45),(.058,.24,.2),"Scarlet",1)
+            box((side*1.18,.55,1.65),(.052,.22,.06),"Leaf")
+        elif name=="SauceVan":
+            for j in range(5):
+                box((side*1.066,.60+.27*j,1.38-.04*(j%3)),(.047,.18,.34+.08*(j%3)),"Red")
+            gem((side*1.092,.66,1.86),(.058,.64,.53),"Cream")
+            box((side*1.16,.66,1.82),(.06,.36,.55),"Scarlet")
+            box((side*1.16,.66,2.16),(.06,.19,.2),"Red")
+            box((side*1.20,.66,1.83),(.035,.37,.18),"White")
+        elif name=="FestivalMinibus":
+            for y in (-.63,.45,1.54):
+                box((side*1.07,y,2.21),(.12,.86,.075),"White")
+                box((side*1.065,y-.28,1.94),(.042,.128,.46),"Gold")
+            box((side*.74,.58,2.65),(.06,3.13,.11),"Shade")
+        elif name=="FestivalServicePickup":
+            box((side*.54,.77,1.32),(.86,1.73,.57),"CanvasDark")
+            for y in (.14,1.38):
+                box((side*.54,y,1.62),(.84,.085,.07),"Shade")
+    if name=="FestivalMinibus":
+        for i in range(3):
+            box((0,.35+i*.36,2.74),(1.46,.32,.29),("ShutterWine","Ochre","Blue")[i])
+        box((0,-1.84,2.56),(1.54,.25,.29),"Shade")
+        for i in range(5):
+            box(((i-2)*.22,-1.98,2.55),(.13,.045,.108),"Gold")
+    if name=="FestivalServicePickup":
+        for x in (-.74,.74):
+            box((x,.49,1.86),(.09,2.96,.09),"Chrome")
+            for y in (-.91,1.89):
+                box((x,y,1.52),(.09,.09,.68),"Slate")
+        for i in range(7):
+            box((0,-.72+i*.4,1.86),(1.46,.062,.075),"Chrome")
+    if carries_tomatoes:
+        for i in range(4):
+            tomato((.13*(-1)**i,-.11+i*.47,2.14),.264,i,True)
+        for x in (-.87,.87):
+            box((x,2.422,1.31),(.17,.065,.22),"Red")
+        disc(0,2.432,1.44,.22,"Cream")
+
     for x in (-1.08, 1.08):
         for y in (-1.60, 1.58):
             truck_wheel(x, y)
@@ -525,6 +724,8 @@ for side in (-1, 1):
     truck_wheel(side * 1.08, 1.48)
     box((side * .66, -.76, .28), (.26, .68, .56), "Slate", tilt=.10 * side)
     box((side * .63, -1.04, .96), (.38, .12, .50), "Terracotta", tilt=.25 * side)
+for x in (-.74,.74):
+    box((x,2.41,1.32),(.28,.09,.24),"Red",.14)
 wreck = finish("WreckBody")
 for vertex in wreck.data.vertices:
     vertex.co.y += .85 if vertex.co.y > .65 else -.85
@@ -532,6 +733,9 @@ wreck.data.update()
 
 for name, paint_name in [("WreckCab", "Blue"), ("AmbushTruckCab", "PlasterSage")]:
     truck_cab(paint_name)
+    box((0,-2.19,2.38),(2.08,.42,.085),"Canvas",.13)
+    for x in (-.76,.76):
+        cone((x,-1.61,2.45),.11,.08,.16,"Flame")
     for side in (-1, 1):
         truck_wheel(side * 1.08, -2.02)
     if name == "WreckCab":
@@ -556,6 +760,8 @@ for level, offset in [(0, -.67), (0, .67), (1, -.61)]:
         tomato((offset + (index % 3 - 1) * .36, (index // 3 - 1) * .38,
                 z + .57 - .035 * (index % 2)), .18 + .011 * (index % 3),
                index + level, index % 2 == 0)
+    box((offset,-.707,z+.46),(.61,.04,.29),"Cream")
+    disc(offset,-.744,z+.46,.122,"Scarlet")
 finish("TomatoCrateStack")
 
 def extruded_fragment(outline, height, location, angle, top, sides):
@@ -595,9 +801,11 @@ for index, (x, y, radius) in enumerate([
         outline.append((math.cos(angle) * edge, math.sin(angle) * edge * .62))
     extruded_fragment(outline, .024, (x, y, .004), index * 1.43,
                        "Scarlet" if index % 3 else "Red", "Red")
-    for seed in range(2):
+    for seed in range(1):
         gem((x - .07 + seed * .065, y + .036, .055), (.021, .012, .007),
             "Gold", subdivisions=1)
+for i in range(3):
+    box((.21,.09,.043),(.26,.058,.021),"LeafDark").rotation_euler.z=i*1.05
 finish("CrushedTomatoes")
 
 for x, y, length, width, angle in [
@@ -614,6 +822,7 @@ for x, y, length, width, angle in [
     stripe.rotation_euler.z = angle
     cone((x - math.cos(angle) * length * .27, y - math.sin(angle) * length * .27, .08),
                 .017, .017, .017, "Slate", sides=6)
+box((.26,-.02,.093),(.38,.11,.033),"ShutterTeal").rotation_euler.z=.48
 finish("BrokenBoards")
 
 # Cups, napkins, a bottle and a cracked serving tray left after the crowd.
@@ -632,6 +841,8 @@ for x, y, angle in [(-.56, .04, .28), (.15, -.35, -.34), (.66, .38, .51)]:
 bottle = box((.03, .10, .055), (.38, .095, .09), "Glass")
 bottle.rotation_euler.z = -.58
 box((-.92, .25, .035), (.42, .31, .055), "Slate", .04).rotation_euler.z = .31
+box((-.91,.24,.07),(.31,.22,.022),"Cream").rotation_euler.z=.31
+disc(-.91,.24,.09,.082,"Red",.02,6).rotation_euler.x=0
 finish("FestivalTrashPile")
 
 # A split produce basket with tomatoes rolling away from it.
@@ -648,6 +859,8 @@ for index, (x, y, radius) in enumerate([
         (.04, -.30, .18), (.27, -.09, .16), (.49, .18, .19), (.72, -.22, .15),
         (.93, .13, .17), (.32, .39, .14), (.67, .43, .16), (1.02, -.42, .13)]):
     tomato((x, y, radius * .94), radius, index, index % 3 == 0)
+for y in (-.31,.31):
+    box((-.42,y,.19),(.71,.063,.081),"ShutterTeal")
 finish("TomatoBasketSpill")
 
 # Snapped bunting rope with bright triangular pennants tangled on the road.
@@ -662,6 +875,8 @@ for index, (x, y, angle) in enumerate([
     flag = extruded_fragment([(-.17, -.07), (.17, -.07), (0, .24)], .018,
                              (x, y, .045 + .006 * (index % 2)), angle, color, "CanvasDark")
     flag.rotation_euler.z = angle
+for i in range(4):
+    box((-.42+i*.24,-.15,.079),(.11,.066,.02),"ShutterTeal").rotation_euler.z=i*.77
 finish("TornBuntingHeap")
 
 for x, radius, height in [(-.59, .43, 1.02), (.47, .49, 1.19)]:
@@ -669,11 +884,16 @@ for x, radius, height in [(-.59, .43, 1.02), (.47, .49, 1.19)]:
     for z in (height * .19, height * .75):
         cone((x, 0, z), radius * .98, radius * .98, .10, "Slate", sides=10)
     cone((x, 0, height), radius, radius * .96, .075, "CanvasDark", sides=10)
+    cone((x,0,height+.053),radius*.81,radius*.81,.04,"Door",10)
+    cone((x+.16,0,height+.09),.08,.08,.055,"Ochre")
+    disc(x,-radius*.98,height*.49,.13,"Gold")
 finish("MarketBarrels")
 
 for at, scale in [((-.36, .0, .31), (.57, .49, .44)), ((.37, .24, .33), (.51, .4, .44)),
                   ((.18, -.31, .19), (.51, .33, .29))]:
     gem(at, scale, "Stone" if at[0] < 0 else "Sand")
+for i in range(3):
+    box((-.46+i*.27,-.47,.14),(.22,.34,.19),"RoofLight",.2*i).rotation_euler.z=.5*i
 finish("Rubble")
 
 def beam(a, b, width, depth, color):
@@ -754,6 +974,10 @@ for index in range(8):
 box((.48, .84, .30), (2.0, .69, .16), "Wood", .32)
 beam((-1.75, -.96, .13), (-.74, -1.23, .34), .16, .12, "Wood")
 beam((.32, -1.15, .09), (1.80, -.94, .18), .17, .12, "Door")
+for i in range(6):
+    gem((-.83+i*.29,-.94,.134),(.156,.14,.14),"FlowerGold" if i%2 else "Red",1)
+box((1.16,-.83,.33),(.79,.07,.44),"ShutterTeal",.47)
+box((1.14,-.91,.39),(.51,.035,.057),"White",.47)
 finish("CollapsedStall")
 
 # A produce handcart on its side, with its wheel spokes and split bed exposed.
@@ -774,6 +998,8 @@ for x in (-.73, .73):
         beam((x * 1.15, .03, .50),
              (x * 1.15, .03 + math.cos(angle) * .36, .50 + math.sin(angle) * .36),
              .058, .06, "CanvasDark")
+for i in range(5):
+    tomato((-.53+i*.26,-.73,.17),.16,i,True)
 cart = finish("OverturnedHandcart")
 cart.data.transform(Matrix.Rotation(math.radians(104), 4, "Y"))
 cart.data.transform(Matrix.Translation((0, 0, -min(v.co.z for v in cart.data.vertices))))
@@ -792,6 +1018,8 @@ for index, (x, y, size) in enumerate([
     gem((x, y, size * .47), (size * 1.25, size, size * .52),
         ("Stone", "Sand", "Grout")[index % 3], subdivisions=1)
 beam((-1.42, -.22, .73), (.56, -.71, .18), .17, .21, "Wood")
+for x in (-.62,.54):
+    beam((x,-.34,.14),(x+.46,-.63,.52),.43,.17,"Terracotta")
 finish("CollapsedStoneWall")
 
 # The remnants of a festival barricade, with snapped posts and torn pennants.
@@ -805,6 +1033,7 @@ for x, z, color in [(-1.04, .99, "Scarlet"), (-.58, .91, "Gold"), (.17, .83, "Sc
     panel = extruded_fragment([(-.14, -.06), (.13, -.05), (.04, .24), (-.03, .16), (-.15, .25)],
                               .02, (x, -.15, z), 0, color, "CanvasDark")
     panel.rotation_euler.x = -math.pi / 2
+disc(-1.04,-.24,.99,.114,"Gold")
 finish("BrokenFestivalBarrier")
 
 # Freestanding festival crowd barrier with timber feet and a painted warning rail.
@@ -819,6 +1048,9 @@ box((0, -.10, .62), (2.75, .16, .22), "Wood")
 for i in range(7):
     box(((i - 3) * .38, -.12, 1.095), (.375, .20, .37),
         "Scarlet" if i % 2 == 0 else "Canvas")
+for x in (-1.035,1.035):
+    disc(x,-.245,1.09,.128,"Shade")
+    disc(x,-.284,1.09,.086,"Gold")
 finish("FestivalTimberBarricade")
 
 # Temporary water storage in a bolted metal cage on a short pallet.
@@ -839,6 +1071,9 @@ for y in (-.62, .62):
     for x in (-.31, .31):
         box((x, y, .76), (.046, .046, .91), "Slate")
 cone((0, -.639, .37), .11, .08, .19, "ShutterTeal", sides=8, rotate=math.pi / 2)
+box((0,-.68,.81),(.6,.042,.48),"Blue")
+for w,h in ((.33,.08),(.08,.33)):
+    box((0,-.716,.81),(w,.038,h),"White")
 finish("FestivalWaterTank")
 
 def supply_crate(name, width, depth, height, columns, rows):
@@ -860,7 +1095,7 @@ def supply_crate(name, width, depth, height, columns, rows):
             x = (col - (columns - 1) / 2) * step_x + (.015 if row % 2 else -.015)
             y = (row - (rows - 1) / 2) * step_y
             z = height - radius - .07 - .025 * (index % 3)
-            for lower_z in ((.33, .60) if height > 1.0 else (.33,)):
+            for lower_z in ((.49,) if height > 1.0 else (.33,)):
                 gem((x, y, lower_z), (radius, radius, radius * .94), "Red", subdivisions=1)
             gem((x, y, z), (radius, radius, radius * .94),
                 ("Scarlet", "Red", "Scarlet")[index % 3])
@@ -871,6 +1106,9 @@ def supply_crate(name, width, depth, height, columns, rows):
                        y + math.sin(angle) * radius * .45, crown - radius * .12)
                 beam((x, y, crown), tip, radius * .15, .023, "LeafDark")
             cone((x, y, crown + .035), .028, .019, .07, "Leaf", sides=5)
+    for side in (-1,1):
+        box((0,side*(depth*.5+.02),rim*.7),(.62,.046,.28),"Cream")
+        disc(0,side*(depth*.5+.06),rim*.7,.114,"Scarlet")
     finish(name)
 
 
@@ -891,6 +1129,9 @@ box((0, 1.04, 1.83), (.56, .13, .49), "Blue")
 box((0, .964, 1.83), (.11, .03, .32), "White")
 box((0, .964, 1.83), (.32, .03, .11), "White")
 cone((0, .93, 1.15), .12, .12, .08, "Gold", sides=8, rotate=math.pi / 2)
+for i in range(3):
+    cone((0,1.04,.45+i*.12),.095,.095,.067,"ShutterTeal")
+disc(0,.858,1.15,.065,"Scarlet")
 finish("RefugeShower")
 
 for index, obj in enumerate(models):

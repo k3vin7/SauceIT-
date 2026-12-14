@@ -206,14 +206,21 @@ func _build_door(door: Door, slide_side: float, exterior: String, interior: Stri
 	var blocker := box_shape(Vector3(DOOR_WIDTH + 0.08, DOOR_HEIGHT, 0.46))
 	blocker.position = Vector3(0, DOOR_HEIGHT * 0.5, TRACK_Z - 0.08)
 	body.add_child(blocker)
-	# The blocker is deeper than the planks and stays put while the leaf slides,
-	# so the sauce it stops is drawn on a leaf-sized surface riding the leaf.
-	var stain := paint_box(Vector3(3.78, 3.39, 0.16))
+	# The blocker stays in the doorway. Paint the moving planks, braces
+	# and handle on their own triangles, including during sliding.
+	var stain := preload("res://scripts/texas_fair_paint_mesh.gd").new()
 	stain.name = "LeafSauce"
-	stain.position = Vector3.UP * (DOOR_HEIGHT * 0.5)
-	stain.collision_layer = 0
+	var planks := leaf.get_node("PlankDoor") as MeshInstance3D
+	var bounds := planks.mesh.get_aabb()
+	stain.position = bounds.get_center()
+	stain.size = bounds.size + Vector3.ONE * 0.002
+	stain.triangles = Transform3D(Basis(), -stain.position) * planks.mesh.get_faces()
+	stain.paint_only = true
+	stain.lazy_paint = true
+	stain.collision_layer = SAUCE_ONLY_LAYER
+	stain.collision_mask = 0
 	leaf.add_child(stain)
-	body.set_meta(&"sauce_paint_proxy", stain)
+	body.set_meta(&"sauce_pass_through", true)
 	door.configure(blocker, leaf, slide_side)
 
 

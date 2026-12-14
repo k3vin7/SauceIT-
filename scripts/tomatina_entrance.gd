@@ -31,11 +31,13 @@ func build(world: Node3D) -> void:
 	for wheel in truck.find_children("Wheel*", "Node3D", true, false):
 		wheels.append(wheel)
 	park()
+	TomatinaVillageArt.shade_kit(self)
 	# Neither the gate nor the party truck had anything for the sauce to land on.
 	world._add_mesh_paint(gate)
 	world._add_mesh_paint_each(truck)
 	for box in TomatinaMap.entrance_obstacles():
 		world._create_wall(box.name, box.position, box.size, Color("885e49"), false)
+		world._walls[-1].set_meta(&"sauce_pass_through", true)
 
 
 func approach(distance: float, bounce: float) -> void:
