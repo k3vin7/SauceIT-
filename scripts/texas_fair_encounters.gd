@@ -112,7 +112,7 @@ var _route_packs: Dictionary[Vector2i, bool] = {}
 var _return_packs: Dictionary[int, bool] = {}
 var _hazards: Array[Dictionary] = []
 var _footprint_material: StandardMaterial3D
-var _poofs: TomatinaSpawner
+var _poofs: SpawnPoof
 var _boss: MayoEnemy
 var _clock := 0.0
 var _spawn_frame := -1
@@ -124,7 +124,7 @@ var _site_progress: Dictionary[String, Vector2i] = {}
 
 
 func build() -> void:
-	_poofs = TomatinaSpawner.new()
+	_poofs = SpawnPoof.new()
 	_poofs.world = world
 	add_child(_poofs)
 	_bind_sites()
@@ -308,7 +308,7 @@ func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 
 func _poof(at: Vector3) -> void:
 	if DisplayServer.get_name() != "headless":
-		_poofs.show_poof(at)
+		_poofs.show_at(at)
 
 
 func can_extract() -> bool:
@@ -911,7 +911,7 @@ func add_spawn_warmup(viewport: SubViewport) -> void:
 	ring.rotation.x = PI * .4
 	ring.position = Vector3(-.7, .1, 0)
 	viewport.add_child(ring)
-	_poofs.warm_poofs(viewport)
+	_poofs.warm(viewport)
 
 
 func _show_footprint(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:

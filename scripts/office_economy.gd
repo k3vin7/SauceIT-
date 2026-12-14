@@ -9,7 +9,7 @@ extends RefCounted
 ##   ledger       통장에 찍힌 줄 [{n, text, amount, balance}], 최근 `LEDGER_KEEP`줄
 ##   ledger_seq   지금까지 찍은 줄 수(줄 번호 n의 마지막 값)
 ##   clears       축제별 완료 횟수
-##   parts        해금한 파츠(비트마다 하나, `TomatinaSauceParts.UNLOCK_PRICES`)
+##   parts        해금한 파츠(비트마다 하나, `SauceParts.UNLOCK_PRICES`)
 ##   case         진열장 `CASE_SIZE`칸. 빈칸은 {}, 물건은 `LuxuryItems.roll_record`의 기록
 ##   pending      진열장이 넘쳐 트럭에서 정리를 기다리는 물건
 ##   tomatoes     지금까지 지닌물건 칸에 담아 온 토마토 총합(도전과제)

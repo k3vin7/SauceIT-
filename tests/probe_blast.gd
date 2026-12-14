@@ -171,7 +171,7 @@ func _run() -> void:
 
 
 func _probe_part_sauce(scene, landing: Vector3) -> void:
-	var parts := preload("res://scripts/tomatina_sauce_parts.gd")
+	var parts := preload("res://scripts/sauce_parts.gd")
 	for enemy in scene._enemies:
 		enemy.global_position = Vector3(4000.0, -300.0, 4000.0)
 	var target := _grunt(scene, landing + Vector3(-1.0, 0.5, 0.0))

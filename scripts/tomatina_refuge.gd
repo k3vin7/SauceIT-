@@ -13,7 +13,7 @@ const DOOR_WIDTH := 3.7
 const DOOR_HEIGHT := 3.48
 const TRACK_Z := 0.52
 const ACCENTS := [Color("427379"), Color("916136"), Color("874b51")]
-const ACTOR_MASK := preload("res://scripts/tomatina_sauce_parts.gd").MORTAR_PREVIEW_ACTOR_MASK
+const ACTOR_MASK := preload("res://scripts/sauce_parts.gd").MORTAR_PREVIEW_ACTOR_MASK
 ## The world's corpse layer: found by the sauce, walked through by bodies.
 const SAUCE_ONLY_LAYER := 2
 

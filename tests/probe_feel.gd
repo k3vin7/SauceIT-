@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
+const Parts := preload("res://scripts/sauce_parts.gd")
 const SCENES := ["res://stage_1_festival.tscn", "res://tutorial_world.tscn"]
 
 var failures: Array[String] = []

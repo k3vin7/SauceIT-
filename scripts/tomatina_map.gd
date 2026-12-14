@@ -15,7 +15,6 @@ extends RefCounted
 const SEED := 0x70A7A70
 const STREET_PROFILE := preload("res://scripts/tomatina_street_profile.gd")
 const BOUNDARY_HEIGHT := 6.8
-const BOUNDARY_GUARD_MASK := 1 << 31
 const START_PLAZA := Rect2i(26, 224, 8, 6)
 const FESTIVAL_ENTRANCE := Rect2i(26, 230, 8, 6)
 const ENTRANCE_CELL := Vector2(29.8, 230.75)

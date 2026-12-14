@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
+const Parts := preload("res://scripts/sauce_parts.gd")
 const Stage := preload("res://stage_2_tomatina.tscn")
 const StageOne := preload("res://stage_1_festival.tscn")
 const Tutorial := preload("res://tutorial_world.tscn")

@@ -1,9 +1,8 @@
 extends RefCounted
-## Shared appearance and dialogue identities for the Tomatina actors.
+## Who plays whom at La Tomatina: the refuge survivors by name, the street and
+## plaza crowds, the people in the rescue truck. The models themselves are the
+## common `human_models.gd` (2026-12-14).
 
-const ROOT := "res://assets/characters/Stage2_FestivalGuest/Stage2_FestivalGuest"
-const INES_MODEL := "res://assets/characters/Stage2_Ines/Stage2_Ines.glb"
-const ROLES := ["Man", "Woman", "Boy", "Girl", "Grandmother", "Grandfather", "Cook", "Vendor"]
 const REFUGE_CAST := {
 	"루시아": ["Woman", 1], "파블로": ["Man", 2], "알바": ["Vendor", 3],
 	"이네스": ["Ines", 1], "라울": ["Grandfather", 2], "카르멘": ["Grandmother", 1],
@@ -21,24 +20,5 @@ const PLAZA_CAST := [
 const RESCUE_CAST := ["Woman", "Grandfather", "Vendor", "Grandmother"]
 
 
-static func make(role: String, look := 1) -> Node3D:
-	assert(role in ROLES or role == "Ines")
-	assert(look >= 1 and look <= 3)
-	var suffix := "" if role == "Man" and look == 1 else "_" + role
-	if look > 1:
-		suffix += "_" + str(look)
-	var path := INES_MODEL if role == "Ines" else ROOT + suffix + ".glb"
-	var scene := load(path) as PackedScene
-	assert(scene != null, "Missing Tomatina human: " + role)
-	var actor := scene.instantiate() as Node3D
-	actor.set_meta(&"tomatina_role", role)
-	actor.set_meta(&"tomatina_look", look)
-	return actor
-
-
 static func crowd_role(index: int) -> String:
 	return STREET_CAST[index] if index < STREET_CAST.size() else PLAZA_CAST[(index - STREET_CAST.size()) % PLAZA_CAST.size()]
-
-
-static func is_child(role: String) -> bool:
-	return role == "Boy" or role == "Girl"

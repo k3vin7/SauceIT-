@@ -89,7 +89,7 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 	parts.add_theme_constant_override("h_separation", 8)
 	parts.add_theme_constant_override("v_separation", 8)
 	page.add_child(parts)
-	var catalog: Array = preload("res://scripts/tomatina_sauce_parts.gd").CATALOG
+	var catalog: Array = preload("res://scripts/sauce_parts.gd").CATALOG
 	var part_buttons: Array[Button] = []
 	for part in catalog.size():
 		var choice := Button.new()

@@ -118,7 +118,7 @@ func _draw_standing(state: Dictionary) -> void:
 			if seconds <= 0:
 				continue
 			var tag := "P%d · %.0fm · %d초" % [entry.seat, camera.global_position.distance_to(at), seconds]
-			const Art := preload("res://scripts/tomatina_hud_art.gd")
+			const Art := preload("res://scripts/hud_art.gd")
 			var text_width := ceilf(ThemeDB.fallback_font.get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,TAG_SIZE).x)
 			var strip := Rect2(screen - Vector2((text_width + 44)*0.5,38), Vector2(text_width + 44,29))
 			Art.signboard(self, strip, Art.INK)

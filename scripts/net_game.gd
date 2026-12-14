@@ -1,7 +1,7 @@
 class_name MayoNet
 extends Node
 
-const SauceParts := preload("res://scripts/tomatina_sauce_parts.gd")
+const SauceParts := preload("res://scripts/sauce_parts.gd")
 
 ## LAN session for two players over ENet. One peer hosts, the other types an IP.
 ## There is no lobby and no matchmaking: pressing Host opens the port, and the
@@ -545,7 +545,7 @@ func can_start_stage() -> bool:
 signal team_parts_changed
 ## 사무실 소품의 상태가 바뀌었다(`office_props`).
 signal office_props_changed
-## 팀이 사무실 작업대에서 해금한 파츠, 비트마다 하나(`TomatinaSauceParts.UNLOCK_PRICES`).
+## 팀이 사무실 작업대에서 해금한 파츠, 비트마다 하나(`SauceParts.UNLOCK_PRICES`).
 ## 팀 진행(`team.parts`)의 것이다.
 var team_parts: int:
 	get:

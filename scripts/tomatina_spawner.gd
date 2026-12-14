@@ -37,8 +37,6 @@ const SECTIONS := [
 	{"interval": 0.8, "cap": 30},
 ]
 const PLAZA_SECTION := 4
-## 토마토가 땅에서 튀어나올 때 나는 소리.
-const SPAWN_POP_SOUND := preload("res://assets/audio/combat/spawn_pop.wav")
 ## Each player past the first: this many more alive at once, and summons this
 ## much more often.
 const CAP_PER_PLAYER := 3
@@ -74,7 +72,6 @@ const SOURCE_WEIGHT := [1.0, 1.4, 0.25]
 const FRONT_WEIGHT := 12.0
 const FRONT_HALF_ANGLE := 50.0
 const STREET_SPAWN := &"street_spawn"
-const POOF_POOL := 10
 
 var world
 ## Every place a grunt can come from: "origin" where it appears, "land" the
@@ -99,12 +96,9 @@ var _spawned: Array[int] = []
 var _rest: Dictionary[int, float] = {}
 var _clock := 0.0
 var _stirs: Array[Node3D] = []
-var _poofs: Array[CPUParticles3D] = []
-var _poof_cursor := 0
+## The puff a summons pops in: the common `SpawnPoof`, made the first time it is wanted.
+var _poofs: SpawnPoof
 var _tomato_material: StandardMaterial3D
-var _smoke_mesh: SphereMesh
-var _smoke_grow: Curve
-var _smoke_fade: Gradient
 
 
 func build() -> void:
@@ -625,70 +619,18 @@ func _make_stir() -> Node3D:
 	return stir
 
 
-## The pop: a small, thin puff of smoke where the grunt appeared.
 func show_poof(at: Vector3) -> void:
-	var poof: CPUParticles3D
-	if _poofs.size() < POOF_POOL:
-		poof = _make_poof()
-		_poofs.push_back(poof)
-	else:
-		poof = _poofs[_poof_cursor]
-		_poof_cursor = (_poof_cursor + 1) % _poofs.size()
-	poof.global_position = at
-	poof.restart()
-	poof.emitting = true
-	if not world.muted:
-		world._play_contact_accent(SPAWN_POP_SOUND, at, world._feel_rng.randf_range(0.92, 1.08), -9.0)
+	_poof_node().show_at(at)
 
 
 func warm_poofs(parent: Node) -> void:
-	while _poofs.size() < POOF_POOL:
-		_poofs.append(_make_poof())
-	var sample := _make_poof(parent)
-	sample.position = Vector3(.75, .1, 0.0)
-	sample.emitting = true
+	_poof_node().warm(parent)
 
 
-func _make_poof(parent: Node = null) -> CPUParticles3D:
-	var poof := CPUParticles3D.new()
-	poof.name = "SpawnPoof"
-	poof.emitting = false
-	poof.one_shot = true
-	poof.amount = 16
-	poof.lifetime = 0.6
-	poof.explosiveness = 1.0
-	poof.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	poof.emission_sphere_radius = 0.5
-	poof.direction = Vector3.UP
-	poof.spread = 180.0
-	poof.initial_velocity_min = 1.1
-	poof.initial_velocity_max = 2.4
-	poof.gravity = Vector3(0.0, 1.1, 0.0)
-	poof.damping_min = 2.5
-	poof.damping_max = 3.5
-	poof.scale_amount_min = 0.7
-	poof.scale_amount_max = 1.3
-	if _smoke_mesh == null:
-		_smoke_grow = Curve.new()
-		_smoke_grow.add_point(Vector2(0.0, 0.45))
-		_smoke_grow.add_point(Vector2(0.35, 1.0))
-		_smoke_grow.add_point(Vector2(1.0, 0.7))
-		_smoke_fade = Gradient.new()
-		_smoke_fade.set_color(0, Color(1.0, 0.97, 0.93, 0.6))
-		_smoke_fade.set_color(1, Color(1.0, 0.97, 0.93, 0.0))
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.vertex_color_use_as_albedo = true
-		_smoke_mesh = SphereMesh.new()
-		_smoke_mesh.radius = 0.4
-		_smoke_mesh.height = 0.8
-		_smoke_mesh.radial_segments = 8
-		_smoke_mesh.rings = 4
-		_smoke_mesh.material = material
-	poof.scale_amount_curve = _smoke_grow
-	poof.color_ramp = _smoke_fade
-	poof.mesh = _smoke_mesh
-	poof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	(parent if parent != null else self).add_child(poof)
-	return poof
+func _poof_node() -> SpawnPoof:
+	if _poofs == null:
+		_poofs = SpawnPoof.new()
+		_poofs.name = "SpawnPoofs"
+		_poofs.world = world
+		add_child(_poofs)
+	return _poofs

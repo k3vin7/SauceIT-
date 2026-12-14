@@ -26,6 +26,7 @@ enum State { SIEGED, CLEARED, RESCUED }
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
+const HUMANS := preload("res://scripts/human_models.gd")
 const SCREAM := preload("res://assets/audio/tomatina/trapped_cry.wav")
 const RELIEF_BREATH := preload("res://assets/audio/tomatina_intro/panic_breath.wav")
 const HORN := preload("res://assets/audio/tomatina/truck_horn.wav")
@@ -472,7 +473,7 @@ func _advance_distress(van: Dictionary, delta: float) -> void:
 ## at its beginning.
 func _let_out(van: Dictionary) -> void:
 	var number := maxi(0, vans.find(van))
-	var person := HUMAN_CAST.make(HUMAN_CAST.RESCUE_CAST[number % HUMAN_CAST.RESCUE_CAST.size()],
+	var person := HUMANS.make(HUMAN_CAST.RESCUE_CAST[number % HUMAN_CAST.RESCUE_CAST.size()],
 		1 + number % 3)
 	person.name = "RescuedGuest"
 	add_child(person)

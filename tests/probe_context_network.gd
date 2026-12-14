@@ -70,7 +70,7 @@ func _probe_woken_guest(peer: int) -> void:
 		return
 	var here: Dictionary = victims._runners[0]
 	var there: Dictionary = client_world._victims._runners[0]
-	_check(here.path == there.path and here.person.get_meta(&"tomatina_role") == there.person.get_meta(&"tomatina_role"),
+	_check(here.path == there.path and here.person.get_meta(&"human_role") == there.person.get_meta(&"human_role"),
 		"the two screens show a different person or a different way")
 
 

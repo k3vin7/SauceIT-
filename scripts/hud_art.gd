@@ -1,5 +1,7 @@
 extends RefCounted
-## La Tomatina's painted signs and die-cut stickers, in HUD coordinates.
+## The game's painted signs and die-cut stickers, in HUD coordinates: every stage
+## and the office draw their HUD with these. 처음에는 토마티나용으로 그려서
+## `tomatina_hud_art.gd`였다(2026-12-14 공통 부품으로 옮김).
 const INK := Color("291b24")
 const PAPER := Color("fff3cf")
 const RED := Color("ed3921")
