@@ -1117,7 +1117,7 @@ var _local: Shooter
 ## peer id -> Shooter. Offline this holds the local player alone under id 1.
 var _shooters: Dictionary = {}
 var _net: MayoNet
-## 캐릭터마다 고른 꾸미기(`Cosmetics`, 팀 진행의 `outfits`: 캐릭터 번호 -> {hat, bottle}).
+## 캐릭터마다 고른 꾸미기(`Cosmetics`, 팀 진행의 `outfits`: 캐릭터 번호 -> {hat, bottle, hands, feet}).
 ## 축제는 `AppRoot`이, 사무실 연습장은 `OfficeLobby`가 넣는다.
 var outfits: Dictionary = {}
 ## Assigned before this node enters the tree by AppRoot. Keeping it outside the

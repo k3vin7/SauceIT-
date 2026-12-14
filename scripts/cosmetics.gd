@@ -1,12 +1,13 @@
 class_name Cosmetics
 extends RefCounted
 
-## 캐릭터 꾸미기(모자)와 소스통 꾸미기(2026-12-06, `reports/luxury_economy_plan_2026_12_06.md`).
+## 캐릭터 꾸미기(모자, 2026-12-14부터 장갑·신발)와 소스통 꾸미기(2026-12-06,
+## `reports/luxury_economy_plan_2026_12_06.md`).
 ##
 ## 정가로 산다. 랜덤 상자는 없다. 산 것은 팀 것이고(`OfficeEconomy`의 `owned`), 무엇을 쓸지는
-## 캐릭터마다 정한다(`outfits`: 캐릭터 번호 -> {"hat": id, "bottle": id}). 한 방에서 한 캐릭터는
-## 한 사람만 고르므로 그 캐릭터를 고른 사람이 정한다. 모자는 락커에서, 소스통은 작업대에서 사고
-## 바꾸며, 모자 쓴 모습은 샤워실 거울로 본다.
+## 캐릭터마다 정한다(`outfits`: 캐릭터 번호 -> {"hat": id, "bottle": id, "hands": id, "feet": id}).
+## 한 방에서 한 캐릭터는 한 사람만 고르므로 그 캐릭터를 고른 사람이 정한다. 모자·장갑·신발은 락커에서,
+## 소스통은 작업대에서 사고 바꾸며, 입은 모습은 샤워실 거울로 본다. 장갑과 신발의 모양은 `CosmeticShell`.
 ##
 ## 모자는 머리 꼭대기에 얹는 작은 모자다. 네 캐릭터 중 셋은 모델에 이미 모자(요리사 모자, 야구
 ## 모자, 종이 모자)를 쓰고 있어서 그 위에 얹는다. 자리는 모델에서 잰다: 머리 뼈에 붙은 정점(모델의
@@ -15,7 +16,9 @@ extends RefCounted
 
 const SLOT_HAT := "hat"
 const SLOT_BOTTLE := "bottle"
-const SLOTS: Array[String] = [SLOT_HAT, SLOT_BOTTLE]
+const SLOT_HANDS := "hands"
+const SLOT_FEET := "feet"
+const SLOTS: Array[String] = [SLOT_HAT, SLOT_BOTTLE, SLOT_HANDS, SLOT_FEET]
 
 ## 이름, 값(0은 팔지 않음: 도전과제 보상). 값 순서.
 const HATS := {
@@ -26,6 +29,22 @@ const HATS := {
 	"hat_cowboy": ["카우보이 모자", 3000],
 	"hat_tophat": ["실크햇", 4000],
 	"hat_crown": ["왕관", 5000],
+}
+## 장갑과 신발(2026-12-14): 이름, 값. 모양과 색은 `CosmeticShell`. 능력은 없고 모습만 바뀐다.
+const GLOVES := {
+	"gloves_rubber": ["고무장갑", 1000],
+	"gloves_white": ["하얀 장갑", 1200],
+	"gloves_oven": ["오븐 장갑", 1500],
+	"gloves_leather": ["가죽 장갑", 2000],
+	"gloves_boxing": ["권투 장갑", 2500],
+	"gloves_boxing_gold": ["황금 권투 장갑", 5000],
+}
+const SHOES := {
+	"shoes_rainboot": ["고무장화", 1000],
+	"shoes_sneaker": ["운동화", 1500],
+	"shoes_flipper": ["오리발", 2000],
+	"shoes_bunny": ["토끼 슬리퍼", 3000],
+	"shoes_gold": ["황금 구두", 4000],
 }
 ## 이름, 값, 통 색, 뚜껑 색, 뚜껑 금속성, 뚜껑 거칠기, 빛(알파 0이면 없음).
 const BOTTLES := {
@@ -67,34 +86,40 @@ const PAINT_META := &"cosmetic_paint"
 
 
 static func slot_of(id: String) -> String:
-	if HATS.has(id):
-		return SLOT_HAT
-	if BOTTLES.has(id):
-		return SLOT_BOTTLE
+	for slot in SLOTS:
+		if _table(slot).has(id):
+			return slot
 	return ""
 
 
 static func name_of(id: String) -> String:
-	if HATS.has(id):
-		return str(HATS[id][0])
-	if BOTTLES.has(id):
-		return str(BOTTLES[id][0])
-	return "기본"
+	var table := _table(slot_of(id))
+	return str(table[id][0]) if table.has(id) else "기본"
 
 
 ## 정가. 0이면 팔지 않는다(도전과제 보상).
 static func price_of(id: String) -> int:
-	if HATS.has(id):
-		return int(HATS[id][1])
-	if BOTTLES.has(id):
-		return int(BOTTLES[id][1])
-	return 0
+	var table := _table(slot_of(id))
+	return int(table[id][1]) if table.has(id) else 0
+
+
+static func _table(slot: String) -> Dictionary:
+	match slot:
+		SLOT_HAT:
+			return HATS
+		SLOT_BOTTLE:
+			return BOTTLES
+		SLOT_HANDS:
+			return GLOVES
+		SLOT_FEET:
+			return SHOES
+	return {}
 
 
 ## 그 자리의 꾸미기 전부(값 순서, 보상 먼저).
 static func ids(slot: String) -> Array[String]:
 	var found: Array[String] = []
-	var table: Dictionary = HATS if slot == SLOT_HAT else (BOTTLES if slot == SLOT_BOTTLE else {})
+	var table := _table(slot)
 	for id in table:
 		found.push_back(id)
 	found.sort_custom(func(a: String, b: String) -> bool: return price_of(a) < price_of(b))
@@ -148,6 +173,7 @@ static func dress(visual: Node3D, outfit: Dictionary) -> void:
 			pony.visible = not HATS.has(hat)
 		if HATS.has(hat):
 			_attach_hat(visual, skeleton, hat)
+		CosmeticShell.dress(skeleton, str(outfit.get(SLOT_HANDS, "")), str(outfit.get(SLOT_FEET, "")))
 	for found in visual.find_children("*SauceTube_Bottle*", "MeshInstance3D", true, false):
 		paint_bottle(found as MeshInstance3D, str(outfit.get(SLOT_BOTTLE, "")))
 

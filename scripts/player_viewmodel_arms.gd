@@ -6,6 +6,8 @@ var shooter
 var world
 var _source: Skeleton3D
 var _rig: Skeleton3D
+## 1인칭 팔에 낀 장갑의 메시(3인칭 몸의 `CosmeticShell` 장갑과 같은 것). 몸의 장갑이 바뀌면 다시 짓는다.
+var _gloves: Mesh
 
 func configure(owner_shooter, owner_world) -> void:
 	shooter = owner_shooter
@@ -35,6 +37,19 @@ func _rebuild() -> void:
 	view.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	view.custom_aabb=AABB(Vector3(-3,-3,-3),Vector3(6,6,6))
 	_rig.add_child(view)
+	# 장갑: 몸의 장갑 껍질을 같은 Skin으로 이 뼈대에 단다(재질은 껍질 메시에 들어 있다).
+	var worn:=CosmeticShell.worn_gloves(_source)
+	_gloves=worn.mesh if worn!=null else null
+	if worn!=null:
+		var gloves:=MeshInstance3D.new()
+		gloves.name="Gloves"
+		gloves.mesh=worn.mesh
+		gloves.skin=worn.skin
+		gloves.skeleton=NodePath("..")
+		gloves.layers=view.layers
+		gloves.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gloves.custom_aabb=view.custom_aabb
+		_rig.add_child(gloves)
 
 func refresh_pose(hose_nozzle:Node3D) -> void:
 	var hose:=is_instance_valid(hose_nozzle)
@@ -44,6 +59,10 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 		return
 	if not is_instance_valid(_source) or not shooter.player_visual.is_ancestor_of(_source):
 		_rebuild()
+	else:
+		var worn:=CosmeticShell.worn_gloves(_source)
+		if (worn.mesh if worn!=null else null)!=_gloves:
+			_rebuild()
 	var item:Node3D=world.held_object(shooter.peer_id) if world.selected_item_slot(shooter.peer_id)>0 else null
 	var tomato:bool=is_instance_valid(item) and world.item_slots(shooter.peer_id)[world.selected_item_slot(shooter.peer_id)]==1
 	# 오른손에 든 것(토마토, 명품)이 있으면 빈 왼손이 안경을 닦는다: 든 것은 오른손에 그대로 있다.

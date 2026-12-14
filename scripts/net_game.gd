@@ -124,7 +124,8 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## before it can become a player.
 ## 58 (2026-12-13): the office state carries what is in hand, and the face wipe
 ## travels as its own splat (`MayoPrototype.SPLAT_FACE_WIPE`).
-const PROTOCOL_VERSION := 58
+## 59 (2026-12-14): outfits carry gloves and shoes (`Cosmetics.SLOT_HANDS`, `SLOT_FEET`).
+const PROTOCOL_VERSION := 59
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5

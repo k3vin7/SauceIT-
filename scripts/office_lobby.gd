@@ -305,7 +305,7 @@ func _physics_process(delta: float) -> void:
 		if target == Target.MAP:
 			_prompt.text = "축제 지도 보기"
 		elif target == Target.LOCKER:
-			_prompt.text = "락커 열기 · 캐릭터 · 모자"
+			_prompt.text = "락커 열기 · 캐릭터 · 모자 · 장갑 · 신발"
 		elif target == Target.DOCTOR:
 			_prompt.text = "박사에게 말 걸기"
 		elif target == Target.WORKBENCH:
@@ -1365,9 +1365,19 @@ func _on_team_state_changed() -> void:
 		_fill_storage(_panel_column)
 
 
-# -- 락커(캐릭터·모자)와 꾸미기 상점 ---------------------------------------------------
+# -- 락커(캐릭터·모자·장갑·신발)와 꾸미기 상점 ---------------------------------------------
 
-## 락커: 캐릭터 바꾸기와 모자(`Cosmetics`). 모자는 캐릭터마다 따로 쓰고 샤워실 거울로 본다.
+## 락커에서 보고 있는 꾸미기 자리(모자, 장갑, 신발). 패널에 스크롤이 없어 한 번에 한 자리만 펼친다.
+var _locker_slot := Cosmetics.SLOT_HAT
+## 락커 탭: 자리, 탭 이름, 빈칸 이름, 입는 동사, 설명.
+const LOCKER_TABS := [
+	["hat", "모자", "모자 없음", "쓰기", "모자는 캐릭터마다 따로 씁니다."],
+	["hands", "장갑", "맨손", "끼기", "장갑은 캐릭터마다 따로 낍니다. 모습만 바뀌고 능력은 그대로예요."],
+	["feet", "신발", "맨발", "신기", "신발은 캐릭터마다 따로 신습니다. 모습만 바뀌고 능력은 그대로예요."],
+]
+
+
+## 락커: 캐릭터 바꾸기와 모자·장갑·신발(`Cosmetics`). 꾸미기는 캐릭터마다 따로 하고 샤워실 거울로 본다.
 func open_locker() -> void:
 	if session == null:
 		return
@@ -1388,17 +1398,42 @@ func _fill_locker(column: VBoxContainer) -> void:
 	UI.primary(change)
 	change.pressed.connect(_change_character)
 	column.add_child(change)
-	column.add_child(UI.eyebrow("모자", UI.GOLD))
-	column.add_child(_panel_label("모자는 캐릭터마다 따로 씁니다. 산 모자는 팀 모두가 쓸 수 있고, 값은 통장에서 나갑니다. "
-		+ "쓴 모습은 샤워실 거울에서 확인하세요.", 14, UI.MUTED))
+	var tabs := HBoxContainer.new()
+	tabs.name = "LockerTabs"
+	tabs.add_theme_constant_override("separation", 6)
+	column.add_child(tabs)
+	var tab_entry: Array = LOCKER_TABS[0]
+	for entry: Array in LOCKER_TABS:
+		var tab := Button.new()
+		tab.name = "LockerTab_%s" % entry[0]
+		tab.text = entry[1]
+		tab.focus_mode = Control.FOCUS_NONE
+		tab.custom_minimum_size.y = 40.0
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.toggle_mode = true
+		tab.button_pressed = entry[0] == _locker_slot
+		tab.disabled = entry[0] == _locker_slot
+		if entry[0] == _locker_slot:
+			tab_entry = entry
+			tab.add_theme_color_override("font_disabled_color", UI.GOLD)
+		tab.pressed.connect(_show_locker_slot.bind(str(entry[0])))
+		tabs.add_child(tab)
+	column.add_child(_panel_label("%s 산 것은 팀 모두가 쓸 수 있고, 값은 통장에서 나갑니다. " % tab_entry[4]
+		+ "입은 모습은 샤워실 거울에서 확인하세요.", 14, UI.MUTED))
 	var grid := GridContainer.new()
-	grid.name = "Hats"
+	grid.name = {"hat": "Hats", "hands": "Gloves", "feet": "Shoes"}[_locker_slot]
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 6)
 	column.add_child(grid)
-	_fill_cosmetics(grid, Cosmetics.SLOT_HAT)
+	_fill_cosmetics(grid, _locker_slot)
 	_panel_close_button(column)
+
+
+func _show_locker_slot(slot: String) -> void:
+	_locker_slot = slot
+	if _panel_kind == "locker" and is_instance_valid(_panel_column):
+		_fill_locker(_panel_column)
 
 
 func _change_character() -> void:
@@ -1427,12 +1462,13 @@ func _cosmetic_button(slot: String, id: String, character: int) -> Button:
 	var owned: bool = id.is_empty() or (session.team.owned as PackedStringArray).has(id)
 	var worn: bool = character >= 0 and str(Cosmetics.outfit_of(session.team, character).get(slot, "")) == id
 	var price := Cosmetics.price_of(id)
-	var label := Cosmetics.name_of(id) if not id.is_empty() else ("모자 없음" if slot == Cosmetics.SLOT_HAT else "기본 병")
+	var tab := _locker_tab(slot)
+	var label := Cosmetics.name_of(id) if not id.is_empty() else (str(tab[2]) if not tab.is_empty() else "기본 병")
 	var state := ""
 	if worn:
 		state = "지금 모습"
 	elif owned:
-		state = "쓰기" if slot == Cosmetics.SLOT_HAT else "끼우기"
+		state = str(tab[3]) if not tab.is_empty() else "끼우기"
 	elif price <= 0:
 		state = "도전과제 보상"
 	elif session.team_money >= price:
@@ -1445,6 +1481,8 @@ func _cosmetic_button(slot: String, id: String, character: int) -> Button:
 		button.add_theme_color_override("font_disabled_color", UI.MINT)
 	if slot == Cosmetics.SLOT_BOTTLE:
 		button.icon = _bottle_swatch(id)
+	elif slot == Cosmetics.SLOT_HANDS or slot == Cosmetics.SLOT_FEET:
+		button.icon = _shell_swatch(id)
 	button.pressed.connect(_use_cosmetic.bind(slot, id, owned))
 	return button
 
@@ -1457,6 +1495,32 @@ func _use_cosmetic(slot: String, id: String, owned: bool) -> void:
 		session.request_outfit(slot, id)
 	else:
 		session.request_cosmetic_buy(id)
+
+
+static func _locker_tab(slot: String) -> Array:
+	for entry: Array in LOCKER_TABS:
+		if entry[0] == slot:
+			return entry
+	return []
+
+
+## 장갑·신발 견본: 구역 색을 위에서 아래로 쌓는다(장갑: 손, 손목 / 신발: 윗부분, 앞코, 밑창).
+## 빈칸(맨손, 맨발)은 살색.
+static func _shell_swatch(id: String) -> ImageTexture:
+	var style: Dictionary = CosmeticShell.GLOVES.get(id, CosmeticShell.SHOES.get(id, {}))
+	var bands: Array[Color] = []
+	for zone in ["hand", "cuff", "arm", "shaft", "upper", "toe", "sole"]:
+		if style.has(zone):
+			bands.push_back(style[zone][0])
+	if bands.is_empty():
+		bands.push_back(Color("f0c3a0"))
+	var image := Image.create(28, 28, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	var each := 24 / bands.size()
+	for index in bands.size():
+		var height := each if index < bands.size() - 1 else 24 - each * index
+		image.fill_rect(Rect2i(2, 2 + each * index, 24, height), bands[index])
+	return ImageTexture.create_from_image(image)
 
 
 static func _bottle_swatch(id: String) -> ImageTexture:
