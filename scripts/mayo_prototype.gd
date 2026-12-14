@@ -6030,7 +6030,7 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
 		var drawn := []
 		for piece in prop.find_children("*", "", true, false):
 			if piece is TomatinaArtPiece:
-				drawn.append([piece.model, TomatinaAuthoredMap.relative_transform(piece, map)])
+				drawn.append([piece.model, AuthoredMap.relative_transform(piece, map)])
 		placements[box] = drawn
 	for pruned in ["Floor", "Enemies", "Victims", "Routes", "Spawns"]:
 		var node := map.get_node_or_null(pruned)
@@ -6040,7 +6040,7 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
 	var pieces := map.find_children("*", "", true, false).filter(func(node: Node) -> bool:
 		return node is TomatinaArtPiece)
 	for piece in pieces:
-		var placement := TomatinaAuthoredMap.relative_transform(piece, map)
+		var placement := AuthoredMap.relative_transform(piece, map)
 		var ancestor: Node = piece.get_parent()
 		while ancestor != map and not prop_art.has(ancestor):
 			ancestor = ancestor.get_parent()
@@ -6051,12 +6051,12 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
 	for piece in pieces:
 		piece.get_parent().remove_child(piece)
 		piece.free()
-	if not TomatinaMap.authored.production_map:
+	if not TomatinaMap.is_production_map():
 		art.add_arcades()
 	set_meta("festival_verges", art.dress_festival_route())
 	art.emit_batches(self)
 	map.name = "TomatinaMapNodes"
-	if TomatinaMap.authored.production_map:
+	if TomatinaMap.is_production_map():
 		for stain in map.find_children("WaymarkSauce", "StaticBody3D", true, false):
 			stain.paint_only = true
 			stain.lazy_paint = true
@@ -6294,7 +6294,7 @@ func _parked_truck_faces(box: Dictionary) -> PackedVector3Array:
 			continue
 		if not _van_faces.has(piece.model):
 			_van_faces[piece.model] = mesh.get_faces()
-		var placement := TomatinaAuthoredMap.relative_transform(piece, _tomatina_map_nodes)
+		var placement := AuthoredMap.relative_transform(piece, _tomatina_map_nodes)
 		faces.append_array(placement * (_van_faces[piece.model] as PackedVector3Array))
 	if faces.is_empty():
 		return faces
@@ -6377,7 +6377,7 @@ func _build_tomatina_route_signs() -> void:
 	# 노드 맵은 안내판·표지를 Art/Signs 노드로 가지고 있다.
 	if _tomatina_map_nodes != null:
 		var waymarks := _tomatina_map_nodes.get_node_or_null("Art/Signs/PlazaWaymarks")
-		if waymarks != null and TomatinaMap.authored.production_map:
+		if waymarks != null and TomatinaMap.is_production_map():
 			waymarks.reparent(self)
 			_register_paint_surfaces(waymarks)
 			var landmarks := _tomatina_map_nodes.get_node_or_null("Art/Signs/TomatinaRouteLandmarks")

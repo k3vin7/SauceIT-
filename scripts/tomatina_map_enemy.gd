@@ -36,7 +36,7 @@ func _ready() -> void:
 
 
 func to_entry(xf: Transform3D) -> Array:
-	var entry: Array = [kind, TomatinaAuthoredMap.world_to_cell(xf.origin)]
+	var entry: Array = [kind, AuthoredMap.world_to_cell(xf.origin)]
 	if tag == String(TomatinaMap.ALLEY_REINFORCEMENT):
 		entry.append(TomatinaMap.ALLEY_REINFORCEMENT)
 	elif tag.is_valid_int():

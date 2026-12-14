@@ -43,7 +43,7 @@ func _drawn_vans() -> Array:
 			var mesh := art.kit_mesh(piece.model)
 			if mesh == null:
 				continue
-			var placement := TomatinaAuthoredMap.relative_transform(piece, map)
+			var placement := AuthoredMap.relative_transform(piece, map)
 			faces.append_array(placement * mesh.get_faces())
 			var placed: AABB = placement * mesh.get_aabb()
 			drawn = placed if first else drawn.merge(placed)

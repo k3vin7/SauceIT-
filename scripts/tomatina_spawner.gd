@@ -175,7 +175,7 @@ func along_street(at: Vector3) -> float:
 	var leg := TomatinaMap.encounter_at(StreetMap.cell_at(at))
 	if leg < 0 or leg >= _leg_start.size():
 		return -1.0
-	var here := TomatinaAuthoredMap.world_to_cell(at)
+	var here := AuthoredMap.world_to_cell(at)
 	var curve: PackedVector2Array = TomatinaMap._routes[leg]
 	var closest := INF
 	var along := 0.0

@@ -536,7 +536,7 @@ func _let_out(van: Dictionary) -> void:
 func escape_path(door: Vector3, leg: int, number := 0) -> PackedVector3Array:
 	var path := PackedVector3Array([door])
 	var curve: PackedVector2Array = TomatinaMap._routes[leg]
-	var here := TomatinaAuthoredMap.world_to_cell(door)
+	var here := AuthoredMap.world_to_cell(door)
 	var closest := INF
 	var segment := 1
 	var joined := curve[0]
