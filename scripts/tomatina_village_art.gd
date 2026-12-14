@@ -26,7 +26,7 @@ const OVERVIEW_STRUCTURES := ["BoundaryWall", "Church", "UrbanArcade", "UrbanArc
 const DISTANT_DETAILS := ["FestivalTrashPile", "TomatoBasketSpill", "FacadeWindow", "FacadeLantern", "FacadePots",
 	"CrushedTomatoes", "BrokenBoards", "TornBuntingHeap"]
 const WALL_DEPTH := 0.54
-const STREET_ACCENTS := {"WaterFront": Color("447d87"), "MarketFront": Color("b87e41"), "FestivalFront": Color("934950"), "TrimStone": Color("dcc5a0")}
+const STREET_ACCENTS := {"MarketFront": Color("b87e41"), "FestivalFront": Color("934950"), "TrimStone": Color("dcc5a0")}
 
 # The cell is inside the street. The step points through its exterior wall.
 # Arrows read from the approach to each bend, with the market marking the main street.
@@ -56,8 +56,8 @@ var _intact_stalls: Array[Node3D] = []
 var _stained_materials: Array[ShaderMaterial] = []
 # Preserve original poses until the paint pass. RenderingServer readback can
 # return identity transforms on a headless host.
-const DETAIL_PAINT := ["BoundaryWall", "RefugeShower", "WaterAwning", "ShopShutter", "ShopCafe", "ShopBakery", "ShopProduce",
-	"FacadeWindow", "FacadeLantern", "FacadePots", "TrimStone", "WaterFront",
+const DETAIL_PAINT := ["BoundaryWall", "RefugeShower", "ShopShutter", "ShopCafe", "ShopBakery", "ShopProduce",
+	"FacadeWindow", "FacadeLantern", "FacadePots", "TrimStone",
 	"MarketFront", "FestivalFront", "Church", "FestivalTrashPile", "BrokenBoards",
 	"TornBuntingHeap", "TomatoBasketSpill", "CrushedTomatoes"]
 var paint_batches: Dictionary[MultiMeshInstance3D, Array] = {}
@@ -231,7 +231,6 @@ func load_kit() -> bool:
 	for legacy: String in LEGACY_VICTIM_MODELS:
 		_meshes[legacy] = _meshes.get(LEGACY_VICTIM_MODELS[legacy])
 	_meshes["BoundaryWall"] = _boundary_mesh()
-	_meshes["WaterAwning"] = _water_awning()
 	_meshes["UrbanArcade"] = _arcade_mesh()
 	_meshes["UrbanArcadePier"] = _arcade_pier_mesh()
 	_meshes["UrbanUpperShutters"] = _upper_storey_mesh(Color("536b6c"))
@@ -346,8 +345,6 @@ func dress_festival_route() -> int:
 # Door and lintel use the same baked key. Only the tall panel becomes a shop.
 # Use the baked pose (also in the editor), never the random game seed.
 static func frontage_model(key: String, placement: Transform3D) -> String:
-	if key == "WaterFront" and placement.basis.x.length() > 3.0:
-		return "WaterAwning"
 	if key not in ["MarketFront", "FestivalFront"] or placement.basis.y.length() < 1.8:
 		return key
 	var cell := StreetMap.cell_at(placement.origin)
@@ -677,10 +674,14 @@ func _build_frontages() -> void:
 			if street_profile and not at_entrance and scatter < 15 and not arcade_edges.has(edge_key):
 				var panel := "UrbanUpperShutters" if scatter < 8 else "UrbanUpperCasements"
 				add_placement(panel, Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.z)), base))
+			var detail_base := base
+			if cell.y >= 190 and TomatinaMap.safe_room_at(cell) >= 0:
+				# Refuge plaster is centred on the curb, unlike the set-back street wall.
+				detail_base += facing * (preload("res://scripts/tomatina_refuge.gd").WALL_DEPTH * 0.5)
 			if scatter < 6:
-				_place_street_front(base, facing, cell)
+				_place_street_front(detail_base, facing, cell)
 			elif scatter < 15:
-				_place_facade_detail(base, facing, scatter)
+				_place_facade_detail(detail_base, facing, scatter)
 			if scatter < 5 and open and not at_entrance:
 				var at := base + facing * (0.82 + float(scatter) * 0.68)
 				at += Vector3(tangent.x, 0.0, tangent.y) * 0.44
@@ -745,43 +746,16 @@ func _place_facade_detail(base: Vector3, facing: Vector3, scatter: int) -> void:
 
 
 func _place_street_front(base: Vector3, facing: Vector3, cell: Vector2i) -> void:
-	var key := "WaterFront" if cell.y >= 190 else ("MarketFront" if cell.y >= 120 else "FestivalFront")
-	var tangent := facing.cross(Vector3.UP)
+	if cell.y >= 190:
+		# Set the sill above the stone course and keep the window back against the wall.
+		var frame := Basis(Vector3.UP, atan2(facing.x, facing.z)).scaled(Vector3.ONE * 1.2)
+		add_placement("FacadeWindow", Transform3D(frame, base + Vector3.UP * 1.55))
+		return
+	var key := "MarketFront" if cell.y >= 120 else "FestivalFront"
 	var front := base + facing * 0.10
-	if key == "WaterFront":
-		_place(key, front + Vector3.UP * 1.7, facing, Vector3(3.65, 0.20, 0.20))
-		_place(key, front - tangent * 1.62, facing, Vector3(0.20, 1.9, 0.20))
-		_place("TrimStone", front + tangent * 0.7, facing, Vector3(1.22, 0.48, 0.26))
-	else:
-		_place("TrimStone", front, facing, Vector3(2.65, 3.12, 0.22))
-		_place(key, front + facing * 0.15 + Vector3.UP * 0.16, facing, Vector3(2.25, 2.72, 0.16))
-		_place(key, front + Vector3.UP * 3.07, facing, Vector3(3.1, 0.22, 0.20))
-
-
-# This pipe is baked with a 3.65 x .20 x .20 transform. The canvas
-# and brackets sit above the pipe, with clearance below the valance.
-func _water_awning() -> ArrayMesh:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var teal := Color("347780")
-	var ivory := Color("ffdfa4")
-	_append_box(surface, Vector3.ZERO, Vector3.ONE, teal)
-	_append_box(surface, Vector3(0, 1.91, -0.16), Vector3(0.78, 3.62, 0.38), Color("28505b"))
-	for i in range(-3, 4):
-		_append_box(surface, Vector3(i * 0.106, 1.95, 0.09), Vector3(0.097, 3.16, 0.17), Color("78aba6"))
-	for i in [-1, 1]:
-		_append_box(surface, Vector3(i * 0.33, -1.53, 0.12), Vector3(0.029, 3.50, 0.54), teal)
-		_append_box(surface, Vector3(i * 0.33, -2.61, 0.50), Vector3(0.058, 0.33, 1.10), Color("e9ae41"))
-	for x in [-0.41, 0.41]:
-		_append_box(surface, Vector3(x, 2.25, 0.0), Vector3(0.026, 4.55, 0.57), Color("6e4937"))
-		_append_box(surface, Vector3(x, 4.1, 1.56), Vector3(0.026, 0.40, 3.48), Color("6e4937"))
-	for i in 9:
-		var x := (i - 4) / 9.0
-		var cloth := ivory if i % 2 else teal
-		_append_box(surface, Vector3(x, 4.52, 1.61), Vector3(1.0 / 9, 0.46, 4.4), cloth)
-		_append_box(surface, Vector3(x, 3.92, 3.71), Vector3(1.0 / 9, 1.13, 0.26), cloth)
-	surface.index()
-	return surface.commit()
+	_place("TrimStone", front, facing, Vector3(2.65, 3.12, 0.22))
+	_place(key, front + facing * 0.15 + Vector3.UP * 0.16, facing, Vector3(2.25, 2.72, 0.16))
+	_place(key, front + Vector3.UP * 3.07, facing, Vector3(3.1, 0.22, 0.20))
 
 
 static func shade_kit(root: Node3D) -> void:

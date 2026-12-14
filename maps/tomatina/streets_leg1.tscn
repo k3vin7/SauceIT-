@@ -8548,31 +8548,13 @@ metadata/generated_visible = true
 
 [node name="StreetFronts" type="Node3D" parent="." unique_id=200841505]
 
-[node name="WaterFront_0068" type="MeshInstance3D" parent="StreetFronts" unique_id=1716330164 instance=ExtResource("1_loe46")]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 25.344, 1.8000001, 447.07602)
+[node name="QuayWindow_0068" type="MeshInstance3D" parent="StreetFronts" unique_id=1716330164 instance=ExtResource("1_loe46")]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 25.344, 1.55, 447.23602)
 script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0068")
-metadata/generated_transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 25.344, 1.8000001, 447.07602)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="WaterFront_0069" type="MeshInstance3D" parent="StreetFronts" unique_id=1565293219 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, 26.964, 0.95, 447.07602)
-script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0069")
-metadata/generated_transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, 26.964, 0.95, 447.07602)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="TrimStone_0034" type="MeshInstance3D" parent="StreetFronts" unique_id=195670166 instance=ExtResource("1_loe46")]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, 24.644, 0.24, 447.07602)
-script = ExtResource("2_qm41i")
-model = "TrimStone"
-metadata/generated_path = NodePath("StreetFronts/TrimStone_0034")
-metadata/generated_transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, 24.644, 0.24, 447.07602)
-metadata/generated_model = "TrimStone"
+model = "FacadeWindow"
+metadata/generated_path = NodePath("StreetFronts/QuayWindow_0068")
+metadata/generated_transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 25.344, 1.55, 447.23602)
+metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="TrimStone_0035" type="MeshInstance3D" parent="StreetFronts" unique_id=1291305029 instance=ExtResource("1_loe46")]
@@ -8656,58 +8638,22 @@ metadata/generated_transform = Transform3D(3.1, 0, 0, 0, 0.22, 0, 0, 0, 0.2, 20.
 metadata/generated_model = "MarketFront"
 metadata/generated_visible = true
 
-[node name="WaterFront_0070" type="MeshInstance3D" parent="StreetFronts" unique_id=477580082 instance=ExtResource("1_loe46")]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 6.912, 1.8000001, 460.69998)
+[node name="QuayWindow_0070" type="MeshInstance3D" parent="StreetFronts" unique_id=477580082 instance=ExtResource("1_loe46")]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 6.912, 1.55, 460.79998)
 script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0070")
-metadata/generated_transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 6.912, 1.8000001, 460.69998)
-metadata/generated_model = "WaterFront"
+model = "FacadeWindow"
+metadata/generated_path = NodePath("StreetFronts/QuayWindow_0070")
+metadata/generated_transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 6.912, 1.55, 460.79998)
+metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
-[node name="WaterFront_0071" type="MeshInstance3D" parent="StreetFronts" unique_id=870972010 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 5.2920003, 0.95, 460.69998)
+[node name="QuayWindow_0072" type="MeshInstance3D" parent="StreetFronts" unique_id=1219408057 instance=ExtResource("1_loe46")]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 16.128, 1.55, 465.40798)
 script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0071")
-metadata/generated_transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 5.2920003, 0.95, 460.69998)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="TrimStone_0038" type="MeshInstance3D" parent="StreetFronts" unique_id=1152690161 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 7.612, 0.24, 460.69998)
-script = ExtResource("2_qm41i")
-model = "TrimStone"
-metadata/generated_path = NodePath("StreetFronts/TrimStone_0038")
-metadata/generated_transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 7.612, 0.24, 460.69998)
-metadata/generated_model = "TrimStone"
-metadata/generated_visible = true
-
-[node name="WaterFront_0072" type="MeshInstance3D" parent="StreetFronts" unique_id=1219408057 instance=ExtResource("1_loe46")]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 16.128, 1.8000001, 465.30798)
-script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0072")
-metadata/generated_transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 16.128, 1.8000001, 465.30798)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="WaterFront_0073" type="MeshInstance3D" parent="StreetFronts" unique_id=959181730 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 14.508, 0.95, 465.30798)
-script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0073")
-metadata/generated_transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 14.508, 0.95, 465.30798)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="TrimStone_0039" type="MeshInstance3D" parent="StreetFronts" unique_id=1917374445 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 16.828001, 0.24, 465.30798)
-script = ExtResource("2_qm41i")
-model = "TrimStone"
-metadata/generated_path = NodePath("StreetFronts/TrimStone_0039")
-metadata/generated_transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 16.828001, 0.24, 465.30798)
-metadata/generated_model = "TrimStone"
+model = "FacadeWindow"
+metadata/generated_path = NodePath("StreetFronts/QuayWindow_0072")
+metadata/generated_transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 16.128, 1.55, 465.40798)
+metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="TrimStone_0040" type="MeshInstance3D" parent="StreetFronts" unique_id=515116728 instance=ExtResource("1_loe46")]
@@ -8737,31 +8683,13 @@ metadata/generated_transform = Transform3D(3.1, 0, 0, 0, 0.22, 0, 0, 0, 0.2, -6.
 metadata/generated_model = "MarketFront"
 metadata/generated_visible = true
 
-[node name="WaterFront_0074" type="MeshInstance3D" parent="StreetFronts" unique_id=1485837840 instance=ExtResource("1_loe46")]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -2.304, 1.8000001, 460.69998)
+[node name="QuayWindow_0074" type="MeshInstance3D" parent="StreetFronts" unique_id=1485837840 instance=ExtResource("1_loe46")]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -2.304, 1.55, 460.79998)
 script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0074")
-metadata/generated_transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -2.304, 1.8000001, 460.69998)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="WaterFront_0075" type="MeshInstance3D" parent="StreetFronts" unique_id=436148544 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -3.9239998, 0.95, 460.69998)
-script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0075")
-metadata/generated_transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -3.9239998, 0.95, 460.69998)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="TrimStone_0041" type="MeshInstance3D" parent="StreetFronts" unique_id=889900105 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -1.6039999, 0.24, 460.69998)
-script = ExtResource("2_qm41i")
-model = "TrimStone"
-metadata/generated_path = NodePath("StreetFronts/TrimStone_0041")
-metadata/generated_transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -1.6039999, 0.24, 460.69998)
-metadata/generated_model = "TrimStone"
+model = "FacadeWindow"
+metadata/generated_path = NodePath("StreetFronts/QuayWindow_0074")
+metadata/generated_transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -2.304, 1.55, 460.79998)
+metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="TrimStone_0042" type="MeshInstance3D" parent="StreetFronts" unique_id=687206315 instance=ExtResource("1_loe46")]
@@ -8818,58 +8746,22 @@ metadata/generated_transform = Transform3D(3.1, 0, 0, 0, 0.22, 0, 0, 0, 0.2, -29
 metadata/generated_model = "MarketFront"
 metadata/generated_visible = true
 
-[node name="WaterFront_0076" type="MeshInstance3D" parent="StreetFronts" unique_id=140407243 instance=ExtResource("1_loe46")]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -29.952, 1.8000001, 460.69998)
+[node name="QuayWindow_0076" type="MeshInstance3D" parent="StreetFronts" unique_id=140407243 instance=ExtResource("1_loe46")]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -29.952, 1.55, 460.79998)
 script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0076")
-metadata/generated_transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -29.952, 1.8000001, 460.69998)
-metadata/generated_model = "WaterFront"
+model = "FacadeWindow"
+metadata/generated_path = NodePath("StreetFronts/QuayWindow_0076")
+metadata/generated_transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -29.952, 1.55, 460.79998)
+metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
-[node name="WaterFront_0077" type="MeshInstance3D" parent="StreetFronts" unique_id=1777973774 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -31.572, 0.95, 460.69998)
+[node name="QuayWindow_0078" type="MeshInstance3D" parent="StreetFronts" unique_id=1206262376 instance=ExtResource("1_loe46")]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -16.128, 1.55, 460.79998)
 script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0077")
-metadata/generated_transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -31.572, 0.95, 460.69998)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="TrimStone_0044" type="MeshInstance3D" parent="StreetFronts" unique_id=147265930 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -29.251999, 0.24, 460.69998)
-script = ExtResource("2_qm41i")
-model = "TrimStone"
-metadata/generated_path = NodePath("StreetFronts/TrimStone_0044")
-metadata/generated_transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -29.251999, 0.24, 460.69998)
-metadata/generated_model = "TrimStone"
-metadata/generated_visible = true
-
-[node name="WaterFront_0078" type="MeshInstance3D" parent="StreetFronts" unique_id=1206262376 instance=ExtResource("1_loe46")]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -16.128, 1.8000001, 460.69998)
-script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0078")
-metadata/generated_transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -16.128, 1.8000001, 460.69998)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="WaterFront_0079" type="MeshInstance3D" parent="StreetFronts" unique_id=43596642 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -17.748001, 0.95, 460.69998)
-script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0079")
-metadata/generated_transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -17.748001, 0.95, 460.69998)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="TrimStone_0045" type="MeshInstance3D" parent="StreetFronts" unique_id=814631486 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -15.428, 0.24, 460.69998)
-script = ExtResource("2_qm41i")
-model = "TrimStone"
-metadata/generated_path = NodePath("StreetFronts/TrimStone_0045")
-metadata/generated_transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -15.428, 0.24, 460.69998)
-metadata/generated_model = "TrimStone"
+model = "FacadeWindow"
+metadata/generated_path = NodePath("StreetFronts/QuayWindow_0078")
+metadata/generated_transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -16.128, 1.55, 460.79998)
+metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="TrimStone_0046" type="MeshInstance3D" parent="StreetFronts" unique_id=1665860457 instance=ExtResource("1_loe46")]
@@ -9034,58 +8926,22 @@ metadata/generated_transform = Transform3D(3.1, 0, 0, 0, 0.22, 0, 0, 0, 0.2, -66
 metadata/generated_model = "MarketFront"
 metadata/generated_visible = true
 
-[node name="WaterFront_0080" type="MeshInstance3D" parent="StreetFronts" unique_id=270315989 instance=ExtResource("1_loe46")]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -71.424, 1.8000001, 456.09198)
+[node name="QuayWindow_0080" type="MeshInstance3D" parent="StreetFronts" unique_id=270315989 instance=ExtResource("1_loe46")]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -71.424, 1.55, 456.19198)
 script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0080")
-metadata/generated_transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -71.424, 1.8000001, 456.09198)
-metadata/generated_model = "WaterFront"
+model = "FacadeWindow"
+metadata/generated_path = NodePath("StreetFronts/QuayWindow_0080")
+metadata/generated_transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -71.424, 1.55, 456.19198)
+metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
-[node name="WaterFront_0081" type="MeshInstance3D" parent="StreetFronts" unique_id=1272693533 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -73.04401, 0.95, 456.09198)
+[node name="QuayWindow_0082" type="MeshInstance3D" parent="StreetFronts" unique_id=358662031 instance=ExtResource("1_loe46")]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -73.728, 1.55, 453.888)
 script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0081")
-metadata/generated_transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -73.04401, 0.95, 456.09198)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="TrimStone_0052" type="MeshInstance3D" parent="StreetFronts" unique_id=1483046757 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -70.72401, 0.24, 456.09198)
-script = ExtResource("2_qm41i")
-model = "TrimStone"
-metadata/generated_path = NodePath("StreetFronts/TrimStone_0052")
-metadata/generated_transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -70.72401, 0.24, 456.09198)
-metadata/generated_model = "TrimStone"
-metadata/generated_visible = true
-
-[node name="WaterFront_0082" type="MeshInstance3D" parent="StreetFronts" unique_id=358662031 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -73.628, 1.8000001, 453.888)
-script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0082")
-metadata/generated_transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -73.628, 1.8000001, 453.888)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="WaterFront_0083" type="MeshInstance3D" parent="StreetFronts" unique_id=916170698 instance=ExtResource("1_loe46")]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -73.628, 0.95, 452.268)
-script = ExtResource("2_qm41i")
-model = "WaterFront"
-metadata/generated_path = NodePath("StreetFronts/WaterFront_0083")
-metadata/generated_transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -73.628, 0.95, 452.268)
-metadata/generated_model = "WaterFront"
-metadata/generated_visible = true
-
-[node name="TrimStone_0053" type="MeshInstance3D" parent="StreetFronts" unique_id=1413437992 instance=ExtResource("1_loe46")]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -73.628, 0.24, 454.588)
-script = ExtResource("2_qm41i")
-model = "TrimStone"
-metadata/generated_path = NodePath("StreetFronts/TrimStone_0053")
-metadata/generated_transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -73.628, 0.24, 454.588)
-metadata/generated_model = "TrimStone"
+model = "FacadeWindow"
+metadata/generated_path = NodePath("StreetFronts/QuayWindow_0082")
+metadata/generated_transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -73.728, 1.55, 453.888)
+metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="TrimStone_0054" type="MeshInstance3D" parent="StreetFronts" unique_id=116982753 instance=ExtResource("1_loe46")]
@@ -11008,20 +10864,20 @@ metadata/generated_visible = true
 [node name="Facades" type="Node3D" parent="." unique_id=624379800]
 
 [node name="FacadePots_0011" type="MeshInstance3D" parent="Facades" unique_id=1335991788 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28.706999, 0.04, 446.96103)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28.706999, 0.04, 447.22103)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0011")
-metadata/generated_transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28.706999, 0.04, 446.96103)
+metadata/generated_transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28.706999, 0.04, 447.22103)
 metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadeWindow_0010" type="MeshInstance3D" parent="Facades" unique_id=1768834545 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.56, 3.39, 446.98102)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.56, 3.39, 447.24102)
 script = ExtResource("2_qm41i")
 model = "FacadeWindow"
 metadata/generated_path = NodePath("Facades/FacadeWindow_0010")
-metadata/generated_transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.56, 3.39, 446.98102)
+metadata/generated_transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.56, 3.39, 447.24102)
 metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 

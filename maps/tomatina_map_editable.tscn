@@ -10585,682 +10585,232 @@ model = "HouseHoney"
 
 [node name="Leg0" type="Node3D" parent="Art/Streets/StreetFronts" unique_id=1856112130]
 
-[node name="WaterFront_0000" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=388268319]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -9.115999, 1.8000001, 601.344)
+[node name="QuayWindow_0000" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=388268319]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -9.215999, 1.55, 601.344)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0001" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1831036199]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -9.115999, 0.95, 599.724)
+[node name="QuayWindow_0002" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=110134565]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 9.215999, 1.55, 601.344)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0000" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1144346804]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -9.115999, 0.24, 602.044)
+[node name="QuayWindow_0004" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1867592266]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -9.215999, 1.55, 592.128)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0002" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=110134565]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 9.115999, 1.8000001, 601.344)
+[node name="QuayWindow_0006" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1373894933]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 4.608, 1.55, 578.304)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0003" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2114854492]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 9.115999, 0.95, 602.964)
+[node name="QuayWindow_0008" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=880933978]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 2.304, 1.55, 576)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0001" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1642207172]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 9.115999, 0.24, 600.644)
+[node name="QuayWindow_0010" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1647588690]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 0, 1.55, 573.696)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0004" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1867592266]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -9.115999, 1.8000001, 592.128)
+[node name="QuayWindow_0012" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=257290243]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -13.824, 1.55, 578.304)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0005" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1377520494]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -9.115999, 0.95, 590.508)
+[node name="QuayWindow_0014" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1347717326]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -18.431999, 1.55, 546.048)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0002" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=859874498]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -9.115999, 0.24, 592.828)
+[node name="QuayWindow_0016" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2077935819]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, -20.736, 1.55, 548.35197)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0006" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1373894933]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 4.508, 1.8000001, 578.304)
+[node name="QuayWindow_0018" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1371447924]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 0, 1.55, 555.264)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0007" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1231750756]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 4.508, 0.95, 579.924)
+[node name="QuayWindow_0020" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1782382844]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 0, 1.55, 564.48)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0003" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=12683369]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 4.508, 0.24, 577.604)
+[node name="QuayWindow_0022" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1493952802]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -18.431999, 1.55, 527.616)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0008" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=880933978]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 2.304, 1.8000001, 576.1)
+[node name="QuayWindow_0024" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1972716087]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -18.431999, 1.55, 536.832)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0009" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1927635159]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, 3.9239998, 0.95, 576.1)
+[node name="QuayWindow_0026" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=107859628]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 13.824, 1.55, 536.832)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0004" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1447622919]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, 1.6039999, 0.24, 576.1)
+[node name="QuayWindow_0028" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=501805712]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 9.215999, 1.55, 541.44)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0010" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1647588690]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, -0.1, 1.8000001, 573.696)
+[node name="QuayWindow_0030" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1452509525]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 2.304, 1.55, 552.96005)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0011" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=717049123]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, -0.1, 0.95, 575.316)
+[node name="QuayWindow_0032" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1177290217]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 18.431999, 1.55, 509.184)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0005" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1321058813]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, -0.1, 0.24, 572.996)
+[node name="QuayWindow_0034" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1053665794]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 16.128, 1.55, 506.88)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0012" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=257290243]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -13.724, 1.8000001, 578.304)
+[node name="QuayWindow_0036" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=893780669]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -18.431999, 1.55, 518.4)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0013" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=926889882]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -13.724, 0.95, 576.684)
+[node name="QuayWindow_0038" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2047934855]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 18.431999, 1.55, 518.4)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0006" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2119094744]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -13.724, 0.24, 579.004)
+[node name="QuayWindow_0040" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1624015435]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 16.128, 1.55, 525.31204)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0014" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1347717326]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -18.331999, 1.8000001, 546.048)
+[node name="QuayWindow_0042" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1782531584]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -9.215999, 1.55, 486.144)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0015" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=947462167]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -18.331999, 0.95, 544.428)
+[node name="QuayWindow_0044" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=594356791]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -13.824, 1.55, 490.752)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0007" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=57189808]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -18.331999, 0.24, 546.748)
+[node name="QuayWindow_0046" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2032870214]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, -16.128, 1.55, 493.056)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0016" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2077935819]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, -20.736, 1.8000001, 548.45197)
+[node name="QuayWindow_0048" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=534045581]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -18.431999, 1.55, 509.184)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0017" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1605548536]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, -19.116, 0.95, 548.45197)
+[node name="QuayWindow_0050" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1176457638]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 2.304, 1.55, 479.232)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0008" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1600644641]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, -21.436, 0.24, 548.45197)
+[node name="QuayWindow_0052" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1155748945]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 16.128, 1.55, 479.232)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0018" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1371447924]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, -0.1, 1.8000001, 555.264)
+[node name="QuayWindow_0054" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=613398352]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 32.256002, 1.55, 490.752)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0019" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=544341051]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, -0.1, 0.95, 556.884)
+[node name="QuayWindow_0056" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=853482004]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 18.431999, 1.55, 499.968)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0009" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=389874114]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, -0.1, 0.24, 554.56396)
+[node name="QuayWindow_0058" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=295628754]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 36.864, 1.55, 486.144)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0020" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1782382844]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, -0.1, 1.8000001, 564.48)
+[node name="QuayWindow_0060" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1547546401]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, 23.040001, 1.55, 472.32)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0021" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=225631912]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, -0.1, 0.95, 566.1)
+[node name="QuayWindow_0062" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2071423114]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 39.168, 1.55, 447.23602)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0010" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1442334582]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, -0.1, 0.24, 563.77997)
+[node name="QuayWindow_0064" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=191124877]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 45.820003, 1.55, 453.888)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0022" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1493952802]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -18.331999, 1.8000001, 527.616)
+[node name="QuayWindow_0066" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=243754111]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 45.820003, 1.55, 463.104)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0023" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1340301090]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -18.331999, 0.95, 525.99603)
+[node name="QuayWindow_0084" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1935509534]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, -11.52, 1.55, 603.648)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0011" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=536594956]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -18.331999, 0.24, 528.31604)
+[node name="QuayWindow_0086" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=684039008]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 23.04, 1.55, 610.56)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0024" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1972716087]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -18.331999, 1.8000001, 536.832)
+[node name="QuayWindow_0088" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=298460447]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -13.824, 1.55, 619.776)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0025" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=64937030]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -18.331999, 0.95, 535.212)
+[node name="QuayWindow_0090" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1838898520]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 23.04, 1.55, 619.776)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0012" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1488031856]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -18.331999, 0.24, 537.532)
+[node name="QuayWindow_0092" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=376155287]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -11.52, 1.55, 631.29604)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0026" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=107859628]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 13.724, 1.8000001, 536.832)
+[node name="QuayWindow_0094" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1967413247]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -13.824, 1.55, 628.992)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0027" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=947184358]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 13.724, 0.95, 538.45197)
+[node name="QuayWindow_0096" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2124233413]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 2.304, 1.55, 631.29604)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="TrimStone_0013" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=816584402]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 13.724, 0.24, 536.13196)
+[node name="QuayWindow_0098" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1134305330]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 16.128, 1.55, 631.29604)
 script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
-[node name="WaterFront_0028" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=501805712]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 9.115999, 1.8000001, 541.44)
+[node name="QuayWindow_0100" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=863910565]
+transform = Transform3D(0, 0, -1.2, 0, 1.2, 0, 1.2, 0, 0, 23.04, 1.55, 628.992)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0029" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=959708231]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 9.115999, 0.95, 543.06)
+[node name="QuayWindow_0102" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1679742118]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 43.776, 1.55, 469.756)
 script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0014" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=448546360]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 9.115999, 0.24, 540.74)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0030" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1452509525]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 2.304, 1.8000001, 552.86005)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0031" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1655567661]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 0.6839999, 0.95, 552.86005)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0015" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=591293470]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 3.004, 0.24, 552.86005)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0032" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1177290217]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 18.331999, 1.8000001, 509.184)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0033" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=780729434]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 18.331999, 0.95, 510.804)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0016" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=335802695]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 18.331999, 0.24, 508.48398)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0034" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1053665794]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 16.128, 1.8000001, 506.98)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0035" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=554252423]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, 17.748001, 0.95, 506.98)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0017" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2041880696]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, 15.428, 0.24, 506.98)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0036" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=893780669]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -18.331999, 1.8000001, 518.4)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0037" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=322776150]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -18.331999, 0.95, 516.78)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0018" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1089017049]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -18.331999, 0.24, 519.10004)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0038" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2047934855]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 18.331999, 1.8000001, 518.4)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0039" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=620059057]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 18.331999, 0.95, 520.02)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0019" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=128082005]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 18.331999, 0.24, 517.7)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0040" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1624015435]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 16.128, 1.8000001, 525.21204)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0041" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=712600781]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 14.508, 0.95, 525.21204)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0020" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=778584974]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 16.828001, 0.24, 525.21204)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0042" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1782531584]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -9.115999, 1.8000001, 486.144)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0043" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1323026096]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -9.115999, 0.95, 484.52402)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0021" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=241947832]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -9.115999, 0.24, 486.84402)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0044" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=594356791]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -13.724, 1.8000001, 490.752)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0045" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=124779830]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -13.724, 0.95, 489.13202)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0022" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=906661548]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -13.724, 0.24, 491.45203)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0046" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2032870214]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, -16.128, 1.8000001, 493.156)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0047" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1939362498]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, -14.508, 0.95, 493.156)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0023" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=684890829]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, -16.828001, 0.24, 493.156)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0048" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=534045581]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -18.331999, 1.8000001, 509.184)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0049" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1785579642]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -18.331999, 0.95, 507.564)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0024" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1757934770]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -18.331999, 0.24, 509.884)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0050" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1176457638]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 2.304, 1.8000001, 479.332)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0051" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=746368024]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, 3.9239998, 0.95, 479.332)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0025" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1781265429]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, 1.6039999, 0.24, 479.332)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0052" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1155748945]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 16.128, 1.8000001, 479.332)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0053" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=255471936]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, 17.748001, 0.95, 479.332)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0026" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=740261004]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, 15.428, 0.24, 479.332)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0054" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=613398352]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 32.156002, 1.8000001, 490.752)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0055" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=376668235]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 32.156002, 0.95, 492.372)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0027" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1645978534]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 32.156002, 0.24, 490.052)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0056" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=853482004]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 18.331999, 1.8000001, 499.968)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0057" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1075459523]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 18.331999, 0.95, 501.58798)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0028" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2086380221]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 18.331999, 0.24, 499.26797)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0058" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=295628754]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 36.764, 1.8000001, 486.144)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0059" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1263886127]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 36.764, 0.95, 487.764)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0029" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1679964363]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 36.764, 0.24, 485.444)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0060" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1547546401]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, 23.140001, 1.8000001, 472.32)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0061" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1654162173]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, 23.140001, 0.95, 470.7)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0030" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=849499286]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, 23.140001, 0.24, 473.02002)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0062" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2071423114]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 39.168, 1.8000001, 447.07602)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0063" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2088680971]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, 40.788, 0.95, 447.07602)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0031" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1321871203]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, 38.468, 0.24, 447.07602)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0064" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=191124877]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 45.980003, 1.8000001, 453.888)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0065" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2063877881]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 45.980003, 0.95, 455.508)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0032" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=780426699]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 45.980003, 0.24, 453.188)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0066" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=243754111]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 45.980003, 1.8000001, 463.104)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0067" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1659347610]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 45.980003, 0.95, 464.724)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0033" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1900961441]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 45.980003, 0.24, 462.404)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0084" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1935509534]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, -11.52, 1.8000001, 603.748)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0085" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2040314119]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, -9.900001, 0.95, 603.748)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1104" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=667610186]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, -12.22, 0.24, 603.748)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0086" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=684039008]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 22.94, 1.8000001, 610.56)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0087" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2030323632]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 22.94, 0.95, 612.18)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1105" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1843283602]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 22.94, 0.24, 609.86)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0088" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=298460447]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -13.724, 1.8000001, 619.776)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0089" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=803263884]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -13.724, 0.95, 618.156)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1106" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=330749616]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -13.724, 0.24, 620.476)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0090" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1838898520]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 22.94, 1.8000001, 619.776)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0091" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1007145033]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 22.94, 0.95, 621.396)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1107" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=244799603]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 22.94, 0.24, 619.076)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0092" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=376155287]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -11.52, 1.8000001, 631.19604)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0093" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1845974603]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -13.14, 0.95, 631.19604)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1108" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1504836373]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -10.820001, 0.24, 631.19604)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0094" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1967413247]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -13.724, 1.8000001, 628.992)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0095" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=728006310]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -13.724, 0.95, 627.372)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1109" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=708734459]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -13.724, 0.24, 629.692)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0096" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=2124233413]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 2.304, 1.8000001, 631.19604)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0097" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1080720783]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 0.6839999, 0.95, 631.19604)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1110" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=253439916]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 3.004, 0.24, 631.19604)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0098" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1134305330]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 16.128, 1.8000001, 631.19604)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0099" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1755683710]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 14.508, 0.95, 631.19604)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1111" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1076695901]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 16.828001, 0.24, 631.19604)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0100" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=863910565]
-transform = Transform3D(-1.5954657e-07, 0, -0.2, 0, 0.2, 0, 3.65, 0, -8.742278e-09, 22.94, 1.8000001, 628.992)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0101" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=438795562]
-transform = Transform3D(-8.742278e-09, 0, -0.2, 0, 1.9, 0, 0.2, 0, -8.742278e-09, 22.94, 0.95, 630.612)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1112" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1972884417]
-transform = Transform3D(-5.3327895e-08, 0, -0.26, 0, 0.48, 0, 1.22, 0, -1.13649605e-08, 22.94, 0.24, 628.292)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0102" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1679742118]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 43.776, 1.8000001, 469.916)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0103" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1742621497]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 42.156002, 0.95, 469.916)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_1299" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg0" unique_id=1846744046]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 44.476, 0.24, 469.916)
-script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
 [node name="Leg1" type="Node3D" parent="Art/Streets/StreetFronts" unique_id=1782586561]
 
-[node name="WaterFront_0068" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=342334459]
-transform = Transform3D(3.65, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 25.344, 1.8000001, 447.07602)
+[node name="QuayWindow_0068" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=342334459]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 25.344, 1.55, 447.23602)
 script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0069" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=12737199]
-transform = Transform3D(0.2, 0, 0, 0, 1.9, 0, 0, 0, 0.2, 26.964, 0.95, 447.07602)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0034" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1807675164]
-transform = Transform3D(1.22, 0, 0, 0, 0.48, 0, 0, 0, 0.26, 24.644, 0.24, 447.07602)
-script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
 [node name="TrimStone_0035" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=624434094]
 transform = Transform3D(2.65, 0, 0, 0, 3.12, 0, 0, 0, 0.22, 6.912, 1.56, 442.46802)
@@ -11382,35 +10932,15 @@ transform = Transform3D(3.1, 0, 0, 0, 0.22, 0, 0, 0, 0.55, 20.736, 3.1799998, 44
 script = ExtResource("5_qby28")
 model = "MarketFront"
 
-[node name="WaterFront_0070" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1620880497]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 6.912, 1.8000001, 460.69998)
+[node name="QuayWindow_0070" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1620880497]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 6.912, 1.55, 460.79998)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0071" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1223677277]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 5.2920003, 0.95, 460.69998)
+[node name="QuayWindow_0072" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1551346056]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, 16.128, 1.55, 465.40798)
 script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0053" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=160127686]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 7.612, 0.24, 460.69998)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0072" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1551346056]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, 16.128, 1.8000001, 465.30798)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0073" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1325951670]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, 14.508, 0.95, 465.30798)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0054" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=601060687]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, 16.828001, 0.24, 465.30798)
-script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
 [node name="TrimStone_0055" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=239435939]
 transform = Transform3D(2.65, 0, 0, 0, 3.12, 0, 0, 0, 0.22, -6.912, 1.56, 442.46802)
@@ -11452,20 +10982,10 @@ transform = Transform3D(3.1, 0, 0, 0, 0.22, 0, 0, 0, 0.55, -6.912, 3.1799998, 44
 script = ExtResource("5_qby28")
 model = "MarketFront"
 
-[node name="WaterFront_0074" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=124315719]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -2.304, 1.8000001, 460.69998)
+[node name="QuayWindow_0074" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=124315719]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -2.304, 1.55, 460.79998)
 script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0075" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1906775684]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -3.9239998, 0.95, 460.69998)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0061" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1632384915]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -1.6039999, 0.24, 460.69998)
-script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
 [node name="TrimStone_0062" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1320160441]
 transform = Transform3D(2.65, 0, 0, 0, 3.12, 0, 0, 0, 0.22, -43.776, 1.56, 442.46802)
@@ -11547,35 +11067,15 @@ transform = Transform3D(3.1, 0, 0, 0, 0.22, 0, 0, 0, 0.55, -29.952, 3.1799998, 4
 script = ExtResource("5_qby28")
 model = "MarketFront"
 
-[node name="WaterFront_0076" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1247926311]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -29.952, 1.8000001, 460.69998)
+[node name="QuayWindow_0076" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1247926311]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -29.952, 1.55, 460.79998)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0077" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=138567370]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -31.572, 0.95, 460.69998)
+[node name="QuayWindow_0078" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1318921385]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -16.128, 1.55, 460.79998)
 script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0074" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1245326062]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -29.251999, 0.24, 460.69998)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0078" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1318921385]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -16.128, 1.8000001, 460.69998)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0079" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=982365746]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -17.748001, 0.95, 460.69998)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0075" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1978158993]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -15.428, 0.24, 460.69998)
-script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
 [node name="TrimStone_0076" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=316273513]
 transform = Transform3D(2.65, 0, 0, 0, 3.12, 0, 0, 0, 0.22, -62.208, 1.56, 437.86002)
@@ -11817,35 +11317,15 @@ transform = Transform3D(3.1, 0, 0, 0, 0.22, 0, 0, 0, 0.55, -66.816, 3.1799998, 4
 script = ExtResource("5_qby28")
 model = "MarketFront"
 
-[node name="WaterFront_0080" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=206935283]
-transform = Transform3D(-3.65, 0, -1.7484556e-08, 0, 0.2, 0, 3.1909315e-07, 0, -0.2, -71.424, 1.8000001, 456.09198)
+[node name="QuayWindow_0080" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=206935283]
+transform = Transform3D(-1.2, 0, 0, 0, 1.2, 0, 0, 0, -1.2, -71.424, 1.55, 456.19198)
 script = ExtResource("5_qby28")
-model = "WaterFront"
+model = "FacadeWindow"
 
-[node name="WaterFront_0081" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=158615743]
-transform = Transform3D(-0.2, 0, -1.7484556e-08, 0, 1.9, 0, 1.7484556e-08, 0, -0.2, -73.04401, 0.95, 456.09198)
+[node name="QuayWindow_0082" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=453836626]
+transform = Transform3D(0, 0, 1.2, 0, 1.2, 0, -1.2, 0, 0, -73.728, 1.55, 453.888)
 script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0112" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1739016128]
-transform = Transform3D(-1.22, 0, -2.2729921e-08, 0, 0.48, 0, 1.0665579e-07, 0, -0.26, -70.72401, 0.24, 456.09198)
-script = ExtResource("5_qby28")
-model = "TrimStone"
-
-[node name="WaterFront_0082" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=453836626]
-transform = Transform3D(-1.5954657e-07, 0, 0.2, 0, 0.2, 0, -3.65, 0, -8.742278e-09, -73.628, 1.8000001, 453.888)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="WaterFront_0083" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=1398571606]
-transform = Transform3D(-8.742278e-09, 0, 0.2, 0, 1.9, 0, -0.2, 0, -8.742278e-09, -73.628, 0.95, 452.268)
-script = ExtResource("5_qby28")
-model = "WaterFront"
-
-[node name="TrimStone_0113" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=794924227]
-transform = Transform3D(-5.3327895e-08, 0, 0.26, 0, 0.48, 0, -1.22, 0, -1.13649605e-08, -73.628, 0.24, 454.588)
-script = ExtResource("5_qby28")
-model = "TrimStone"
+model = "FacadeWindow"
 
 [node name="TrimStone_0114" type="MeshInstance3D" parent="Art/Streets/StreetFronts/Leg1" unique_id=285055097]
 transform = Transform3D(-1.15835185e-07, 0, -0.22, 0, 3.12, 0, 2.65, 0, -9.616506e-09, -87.652, 1.56, 417.024)
@@ -23301,7 +22781,7 @@ script = ExtResource("5_qby28")
 model = "FacadePots"
 
 [node name="FacadePots_0010" type="MeshInstance3D" parent="Art/Streets/Facades/Leg0" unique_id=1181068239]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 23.025, 0.04, 468.957)
+transform = Transform3D(-0, 0, 1, 0, 1, 0, -1, 0, -0, 23.285, 0.04, 468.957)
 script = ExtResource("5_qby28")
 model = "FacadePots"
 
@@ -23316,7 +22796,7 @@ script = ExtResource("5_qby28")
 model = "FacadeLantern"
 
 [node name="FacadePots_0012" type="MeshInstance3D" parent="Art/Streets/Facades/Leg0" unique_id=285806732]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.095, 0.04, 457.251)
+transform = Transform3D(-0, 0, -1, 0, 1, 0, 1, 0, -0, 45.835, 0.04, 457.251)
 script = ExtResource("5_qby28")
 model = "FacadePots"
 
@@ -23366,29 +22846,29 @@ script = ExtResource("5_qby28")
 model = "FacadePots"
 
 [node name="FacadePots_0129" type="MeshInstance3D" parent="Art/Streets/Facades/Leg0" unique_id=25406416]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.095, 0.04, 448.035)
+transform = Transform3D(-0, 0, -1, 0, 1, 0, 1, 0, -0, 45.835, 0.04, 448.035)
 script = ExtResource("5_qby28")
 model = "FacadePots"
 
 [node name="FacadePots_0130" type="MeshInstance3D" parent="Art/Streets/Facades/Leg0" unique_id=1771229209]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42.531002, 0.04, 446.96103)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42.531002, 0.04, 447.22103)
 script = ExtResource("5_qby28")
 model = "FacadePots"
 
 [node name="FacadeLantern_0155" type="MeshInstance3D" parent="Art/Streets/Facades/Leg0" unique_id=339303751]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.132504, 2.545, 466.462)
+transform = Transform3D(-0, 0, -1, 0, 1, 0, 1, 0, -0, 45.872504, 2.545, 466.462)
 script = ExtResource("5_qby28")
 model = "FacadeLantern"
 
 [node name="Leg1" type="Node3D" parent="Art/Streets/Facades" unique_id=1443947182]
 
 [node name="FacadePots_0011" type="MeshInstance3D" parent="Art/Streets/Facades/Leg1" unique_id=2023772873]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28.706999, 0.04, 446.96103)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28.706999, 0.04, 447.22103)
 script = ExtResource("5_qby28")
 model = "FacadePots"
 
 [node name="FacadeWindow_0010" type="MeshInstance3D" parent="Art/Streets/Facades/Leg1" unique_id=1301004848]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.56, 3.39, 446.98102)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.56, 3.39, 447.24102)
 script = ExtResource("5_qby28")
 model = "FacadeWindow"
 
