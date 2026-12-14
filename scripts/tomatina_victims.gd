@@ -4,9 +4,9 @@ extends Node3D
 ##
 ## Each has a `TomatinaVictimCorpse` for sauce and water hits. Each body can be searched once by holding
 ## interact for a full second. The cash (dollars) goes straight into every purse
-## (`TomatinaSauceParts.grant_coins`) and the HUD flies it in ten dollars at a time,
+## (`SauceParts.grant_coins`) and the HUD flies it in ten dollars at a time,
 ## so the only new state on the wire is which bodies have been searched, and
-## that rides on the coin state (see `TomatinaSauceParts.coin_state`).
+## that rides on the coin state (see `SauceParts.coin_state`).
 ## Now and then a body holds a luxury item instead of cash (`LuxuryItems`, 2026-12-06): it goes
 ## into the searcher's item slots, or onto the ground beside the body when they are full.
 ## As often as that, at the Tomatina, the body was never dead at all (`wake_chance`, 2026-12-07): the
@@ -35,7 +35,7 @@ const WOKE_UP := -3
 ## The searcher is told this code (`MayoPrototype.receive_body_search_result`). Item codes are small.
 const WOKE_UP_RESULT := 999
 const TomatinaRefuge := preload("res://scripts/tomatina_refuge.gd")
-const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
+const HUMANS := preload("res://scripts/human_models.gd")
 const WAKE_LINE := "지금 뭐 하시는 거예요?!\n고소하겠어요!"
 ## How long they sit up and shout before they run, and how fast they run (the rescued run at 6.2).
 const WAKE_PAUSE := 1.4
@@ -369,12 +369,12 @@ func _wake(index: int) -> void:
 		corpse._view.hide()
 	var model := models[index] if index < models.size() else ""
 	var role := model.get_slice("_", 0).trim_prefix("Fallen")
-	if role not in HUMAN_CAST.ROLES:
-		role = HUMAN_CAST.ROLES[index % HUMAN_CAST.ROLES.size()]
+	if role not in HUMANS.ROLES:
+		role = HUMANS.ROLES[index % HUMANS.ROLES.size()]
 	var look := clampi(model.get_slice("_", 2).to_int(), 0, 3)
 	if look == 0:
 		look = 1 + index % 3
-	var person := HUMAN_CAST.make(role, look)
+	var person := HUMANS.make(role, look)
 	person.name = "WokenGuest%02d" % index
 	add_child(person)
 	for hidden: String in ["FireHelmet", "BeerMug"]:

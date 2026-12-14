@@ -64,7 +64,7 @@ const OFFICE_PIN := Vector2(0.12, 0.2)
 enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER, CASE, TRANSMITTER, SAFE, RECORDS,
 	STORAGE, PIECE }
 
-const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
+const Parts := preload("res://scripts/sauce_parts.gd")
 const Controls := preload("res://scripts/game_options.gd")
 ## 사무실 소품의 상태 비트(`MayoNet.office_props`): 샤워 커튼이 닫혔다, 샤워기가 나온다.
 const PROP_CURTAIN := 1

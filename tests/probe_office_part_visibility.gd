@@ -1,7 +1,7 @@
 extends SceneTree
 
 const OfficeMirror := preload("res://scripts/office_mirror.gd")
-const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
+const Parts := preload("res://scripts/sauce_parts.gd")
 
 var failures: Array[String] = []
 

@@ -139,7 +139,7 @@ static func _street_category(key: String, tag: String) -> String:
 
 ## 가장 가까운 도로 구간 이름.
 static func _region(at: Vector3) -> String:
-	var cell := TomatinaAuthoredMap.world_to_cell(at)
+	var cell := AuthoredMap.world_to_cell(at)
 	var best := 0
 	var best_distance := INF
 	for leg in TomatinaMap.route_points().size():

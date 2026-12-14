@@ -149,6 +149,10 @@ func _solo() -> void:
 	_check(app.flow == SauceApp.Flow.OFFICE and app.current_space == office, "entering the range left the office")
 	_check(world.is_embedded_active() and world.gameplay_input_enabled(), "the range did not take over")
 	_check(world._enemies.size() == PracticeRange.TARGET_ROWS.size(), "the range has the wrong targets")
+	# 연습장 맵은 토마티나 맵이 아니다: 쓰러진 사람(수색 지점)도 피난처도 없다(2026-12-14).
+	_check(world._victims.bodies.is_empty() and world._victims.positions.is_empty(),
+		"the office has %d bodies to search" % world._victims.bodies.size())
+	_check(TomatinaMap.safe_rooms().is_empty(), "the office has a refuge")
 	_check(office.is_occupant_pinned(1), "the office body is not following the range body")
 
 	# 진열대: 병마다 E 안내가 뜨고, 누르면 그 소스로 가득 찬다.

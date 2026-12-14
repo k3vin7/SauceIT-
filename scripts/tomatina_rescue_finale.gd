@@ -1,6 +1,8 @@
 extends Node3D
 ## A cast on the film street. None of these actors affect rescue or kill scores.
 const Cast := preload("res://scripts/tomatina_human_cast.gd")
+## 사람 모델은 공통 파일에서 만든다. 구조대 소방관만 토마티나 배역 파일(`Cast.firefighter`)에 있다.
+const HUMANS := preload("res://scripts/human_models.gd")
 const Tomato := preload("res://scripts/tomatina_enemy_rig.gd")
 const TIP := Vector3(-2.05, 1.63, .16)
 const SPRAY := 2.35
@@ -61,7 +63,7 @@ func build(engine: Node3D, muted: bool) -> void:
 		add_child(sound)
 
 func _guest(role: String, clip: String, at: Vector3, yaw: float, crew: bool) -> Node3D:
-	var guest := Cast.firefighter(role == "Woman") if crew else Cast.make(role)
+	var guest := Cast.firefighter(role == "Woman") if crew else HUMANS.make(role)
 	add_child(guest)
 	guest.position = at
 	guest.rotation.y = yaw

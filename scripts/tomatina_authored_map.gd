@@ -1,7 +1,12 @@
 class_name TomatinaAuthoredMap
-extends RefCounted
+extends AuthoredMap
 
 ## 노드로 편집한 토마티나 맵에서 읽어 낸 설계 데이터.
+##
+## 어느 맵이나 가지는 부분(바닥, 땅 높이, 벽, 소품, 적, 시작 자리, 길)은 `AuthoredMap`이고,
+## 여기에는 토마티나만의 것이 더 있다: 피난처(`safe_rooms`), 쓰러진 축제 참가자(`victims`),
+## 발전기·사이렌 자리(`siren_cell`), 소방차(`fire_truck`), 거리 높낮이(`street_profile_enabled`),
+## 실제 게임 맵 표시(`production_map`). 2026-12-14에 둘로 나눴다.
 ##
 ## `TomatinaMap.use_authored`에 넘기면 `TomatinaMap`의 정적 함수들이 원래 코드 대신
 ## 이 값을 돌려준다. 읽는 쪽 노드 구성은 `TomatinaMapEditor`(맵 씬의 루트)를 본다.
@@ -25,21 +30,10 @@ const FLOOR_SAFE_ITEM := 4
 const GROUND_POINT := preload("res://scripts/tomatina_ground_point.gd")
 const STREET_PROFILE := preload("res://scripts/tomatina_street_profile.gd")
 
-var floor_legs := {}
-# X/Z centre, height delta, radius.
-var ground_edits: Array[Vector4] = []
-var route_points: Array = []
 var safe_rooms: Array[Rect2i] = []
 var safe_room_names: Array = []
-var debris: Array[Dictionary] = []
-var parked: Array[Dictionary] = []
 var fire_truck := {}
-var roster: Array = []
-var spawns: Array[Vector3] = []
-var start_arrow := Vector3.ZERO
 var siren_cell := TomatinaMap.SIREN_CELL
-var has_walls := false
-var walls: Array[Dictionary] = []
 var has_victims := false
 var victims: Array[Dictionary] = []
 var street_profile_enabled := false
@@ -61,12 +55,12 @@ static func from_root(root: Node) -> TomatinaAuthoredMap:
 		for path in routes.get_children():
 			if not path is Path3D:
 				continue
-			var xf := relative_transform(path, root)
+			var xf := AuthoredMap.relative_transform(path, root)
 			var points: Array = []
 			var curve: Curve3D = path.curve
 			if curve != null:
 				for index in curve.point_count:
-					points.append(world_to_cell(xf * curve.get_point_position(index)))
+					points.append(AuthoredMap.world_to_cell(xf * curve.get_point_position(index)))
 			data.route_points.append(points)
 
 
@@ -78,7 +72,7 @@ static func from_root(root: Node) -> TomatinaAuthoredMap:
 		for prop in entries:
 			if not prop is TomatinaMapProp:
 				continue
-			var box: Dictionary = prop.to_box(relative_transform(prop, root))
+			var box: Dictionary = prop.to_box(AuthoredMap.relative_transform(prop, root))
 			box["node_path"] = root.get_path_to(prop)
 			if TomatinaMap.is_rubble_gate(box):
 				box["hits"] = TomatinaMap.RUBBLE_GATE_HITS
@@ -96,35 +90,35 @@ static func from_root(root: Node) -> TomatinaAuthoredMap:
 		data.has_walls = true
 		for wall in walls.find_children("*", "", true, false):
 			if wall is TomatinaMapWall:
-				data.walls.append(wall.to_box(relative_transform(wall, root)))
+				data.walls.append(wall.to_box(AuthoredMap.relative_transform(wall, root)))
 
 	var victims := root.get_node_or_null("Victims")
 	if victims != null:
 		data.has_victims = true
 		for victim in victims.find_children("*", "", true, false):
 			if victim is TomatinaMapVictim:
-				data.victims.append(victim.to_placement(relative_transform(victim, root)))
+				data.victims.append(victim.to_placement(AuthoredMap.relative_transform(victim, root)))
 
 	var enemies := root.get_node_or_null("Enemies")
 	if enemies != null:
 		for enemy in enemies.find_children("*", "", true, false):
 			if enemy is TomatinaMapEnemy:
-				data.roster.append(enemy.to_entry(relative_transform(enemy, root)))
+				data.roster.append(enemy.to_entry(AuthoredMap.relative_transform(enemy, root)))
 
 	var spawns := root.get_node_or_null("Spawns")
 	if spawns != null:
 		for spawn in spawns.get_children():
 			if spawn is Node3D:
-				data.spawns.append(relative_transform(spawn, root).origin)
+				data.spawns.append(AuthoredMap.relative_transform(spawn, root).origin)
 	var arrow := root.get_node_or_null("StartArrow") as Node3D
 	# 화살표 노드가 없으면 첫 출발 지점 바닥에 그린다.
 	if arrow != null:
-		data.start_arrow = relative_transform(arrow, root).origin
+		data.start_arrow = AuthoredMap.relative_transform(arrow, root).origin
 	elif not data.spawns.is_empty():
 		data.start_arrow = Vector3(data.spawns[0].x, 0.0, data.spawns[0].z)
 	var siren := root.get_node_or_null("Siren") as Node3D
 	if siren != null:
-		data.siren_cell = world_to_cell(relative_transform(siren, root).origin)
+		data.siren_cell = AuthoredMap.world_to_cell(AuthoredMap.relative_transform(siren, root).origin)
 	return data
 
 
@@ -146,7 +140,7 @@ static func read_ground(root: Node) -> TomatinaAuthoredMap:
 		for room in rooms.get_children():
 			if not room is TomatinaMapRoom:
 				continue
-			var rect: Rect2i = room.cell_rect(relative_transform(room, root))
+			var rect: Rect2i = room.cell_rect(AuthoredMap.relative_transform(room, root))
 			data.safe_rooms.append(rect)
 			data.safe_room_names.append(room.room_name)
 			for y in range(rect.position.y, rect.end.y):
@@ -158,7 +152,7 @@ static func read_ground(root: Node) -> TomatinaAuthoredMap:
 		for marker in heights.get_children():
 			if not marker is GROUND_POINT:
 				continue
-			var at := relative_transform(marker, root).origin
+			var at := AuthoredMap.relative_transform(marker, root).origin
 			var delta := at.y - data.base_ground_height(at)
 			if not is_zero_approx(delta):
 				data.ground_edits.append(Vector4(at.x, at.z, delta, maxf(marker.radius, 4.0)))
@@ -169,51 +163,9 @@ func base_ground_height(at: Vector3) -> float:
 	return STREET_PROFILE.height_at(at, safe_rooms) if street_profile_enabled else 0.0
 
 
-func ground_height(at: Vector3) -> float:
-	return base_ground_height(at) + ground_delta(at)
-
-
-func ground_delta(at: Vector3) -> float:
-	var weighted_delta := 0.0
-	var total_weight := 0.0
-	for edit in ground_edits:
-		var distance := Vector2(at.x - edit.x, at.z - edit.y).length()
-		if distance < edit.w:
-			var weight := 1.0 - smoothstep(edit.w * 0.15, edit.w, distance)
-			weighted_delta += weight * edit.z
-			total_weight += weight
-	return weighted_delta / maxf(1.0, total_weight)
-
-
 func relief_bounds() -> Array[Rect2]:
 	var regions: Array[Rect2] = []
 	if street_profile_enabled:
 		regions = STREET_PROFILE.relief_bounds()
-	for edit in ground_edits:
-		var radius := Vector2.ONE * edit.w
-		regions.append(Rect2(Vector2(edit.x, edit.y) - radius, radius * 2.0))
+	regions.append_array(super.relief_bounds())
 	return regions
-
-
-func floor_bounds() -> Rect2i:
-	var bounds := Rect2i()
-	for cell: Vector2i in floor_legs:
-		var tile := Rect2i(cell, Vector2i.ONE)
-		bounds = bounds.merge(tile) if bounds.has_area() else tile
-	return bounds
-
-
-## 루트 기준 변환. 씬을 트리에 넣지 않고 읽으므로 global_transform 대신 직접 곱한다.
-static func relative_transform(node: Node, root: Node) -> Transform3D:
-	var xf := Transform3D.IDENTITY
-	var walk := node
-	while walk != null and walk != root:
-		if walk is Node3D:
-			xf = (walk as Node3D).transform * xf
-		walk = walk.get_parent()
-	return xf
-
-
-static func world_to_cell(at: Vector3) -> Vector2:
-	return Vector2(at.x / StreetMap.CELL + float(StreetMap.ORIGIN_CELL.x),
-		at.z / StreetMap.CELL + float(StreetMap.ORIGIN_CELL.y))

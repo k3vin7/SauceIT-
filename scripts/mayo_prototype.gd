@@ -8,7 +8,7 @@ const MeshPaintScript := preload("res://scripts/texas_fair_paint_mesh.gd")
 const CrosshairScript := preload("res://scripts/crosshair.gd")
 const NetPanelScript := preload("res://scripts/net_panel.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
-const SauceParts := preload("res://scripts/tomatina_sauce_parts.gd")
+const SauceParts := preload("res://scripts/sauce_parts.gd")
 const SauceAimFeedback := preload("res://scripts/sauce_aim_feedback.gd")
 const BodyContaminationScript := preload("res://scripts/body_contamination.gd")
 const VisorScript := preload("res://scripts/visor_contamination.gd")
@@ -4031,7 +4031,7 @@ func _create_shooter(peer_id: int, is_local: bool, slot := 0) -> Shooter:
 	shooter.player = PlayerScript.new()
 	if (map_kind == MapKind.TOMATINA and not practice_range) \
 			or (map_kind == MapKind.TEXAS_FAIR and stream_texas_fair_sectors):
-		shooter.player.collision_mask |= TomatinaMap.BOUNDARY_GUARD_MASK
+		shooter.player.collision_mask |= StageBoundary.GUARD_MASK
 	shooter.player.peer_id = peer_id
 	# The name is the address the network state is applied through, so it must
 	# be derived from the peer id and nothing else.
@@ -4138,7 +4138,7 @@ func _build_crosshair() -> void:
 			blank.content_margin_left = 16
 			blank.content_margin_right = 16
 			_objective_card.add_theme_stylebox_override("panel",blank)
-			_objective_card.draw.connect(preload("res://scripts/tomatina_hud_art.gd").mission.bind(_objective_card))
+			_objective_card.draw.connect(preload("res://scripts/hud_art.gd").mission.bind(_objective_card))
 			_objective_card.resized.connect(_objective_card.queue_redraw)
 		else:
 			objective_content.add_child(UI.eyebrow("임무 목표"))
@@ -6023,7 +6023,7 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
 		var drawn := []
 		for piece in prop.find_children("*", "", true, false):
 			if piece is TomatinaArtPiece:
-				drawn.append([piece.model, TomatinaAuthoredMap.relative_transform(piece, map)])
+				drawn.append([piece.model, AuthoredMap.relative_transform(piece, map)])
 		placements[box] = drawn
 	for pruned in ["Floor", "Enemies", "Victims", "Routes", "Spawns"]:
 		var node := map.get_node_or_null(pruned)
@@ -6033,7 +6033,7 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
 	var pieces := map.find_children("*", "", true, false).filter(func(node: Node) -> bool:
 		return node is TomatinaArtPiece)
 	for piece in pieces:
-		var placement := TomatinaAuthoredMap.relative_transform(piece, map)
+		var placement := AuthoredMap.relative_transform(piece, map)
 		var ancestor: Node = piece.get_parent()
 		while ancestor != map and not prop_art.has(ancestor):
 			ancestor = ancestor.get_parent()
@@ -6044,12 +6044,12 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
 	for piece in pieces:
 		piece.get_parent().remove_child(piece)
 		piece.free()
-	if not TomatinaMap.authored.production_map:
+	if not TomatinaMap.is_production_map():
 		art.add_arcades()
 	set_meta("festival_verges", art.dress_festival_route())
 	art.emit_batches(self)
 	map.name = "TomatinaMapNodes"
-	if TomatinaMap.authored.production_map:
+	if TomatinaMap.is_production_map():
 		for stain in map.find_children("WaymarkSauce", "StaticBody3D", true, false):
 			stain.paint_only = true
 			stain.lazy_paint = true
@@ -6149,7 +6149,7 @@ func _build_tomatina_boundary_guard() -> void:
 	collider.shape = shell
 	var boundary := StaticBody3D.new()
 	boundary.name = "TomatinaBoundaryGuard"
-	boundary.collision_layer = TomatinaMap.BOUNDARY_GUARD_MASK
+	boundary.collision_layer = StageBoundary.GUARD_MASK
 	boundary.collision_mask = 0
 	boundary.add_child(collider)
 	add_child(boundary)
@@ -6316,7 +6316,7 @@ func _parked_truck_faces(box: Dictionary) -> PackedVector3Array:
 			continue
 		if not _van_faces.has(piece.model):
 			_van_faces[piece.model] = mesh.get_faces()
-		var placement := TomatinaAuthoredMap.relative_transform(piece, _tomatina_map_nodes)
+		var placement := AuthoredMap.relative_transform(piece, _tomatina_map_nodes)
 		faces.append_array(placement * (_van_faces[piece.model] as PackedVector3Array))
 	if faces.is_empty():
 		return faces
@@ -6399,7 +6399,7 @@ func _build_tomatina_route_signs() -> void:
 	# 노드 맵은 안내판·표지를 Art/Signs 노드로 가지고 있다.
 	if _tomatina_map_nodes != null:
 		var waymarks := _tomatina_map_nodes.get_node_or_null("Art/Signs/PlazaWaymarks")
-		if waymarks != null and TomatinaMap.authored.production_map:
+		if waymarks != null and TomatinaMap.is_production_map():
 			waymarks.reparent(self)
 			_register_paint_surfaces(waymarks)
 			var landmarks := _tomatina_map_nodes.get_node_or_null("Art/Signs/TomatinaRouteLandmarks")
@@ -8711,7 +8711,7 @@ func refill_stations() -> Array:
 ## stream's raycast still finds, so a corpse can be painted but cannot be leant on.
 const CORPSE_LAYER := 2
 const HOSE_RAY_MASK := 1 | CORPSE_LAYER | PressKing.SAUCE_SURFACE_LAYER
-const GAMEPLAY_RAY_MASK := 0xffffffff ^ (TomatinaMap.BOUNDARY_GUARD_MASK | PressKing.SAUCE_SURFACE_LAYER)
+const GAMEPLAY_RAY_MASK := 0xffffffff ^ (StageBoundary.GUARD_MASK | PressKing.SAUCE_SURFACE_LAYER)
 
 
 ## Takes a body that is down out of everybody's way.

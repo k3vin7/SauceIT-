@@ -14,7 +14,7 @@ var bank_seen := 0
 var money: int:
 	get:
 		return int(team.money)
-## 해금한 파츠(비트마다 하나, `TomatinaSauceParts.UNLOCK_PRICES`).
+## 해금한 파츠(비트마다 하나, `SauceParts.UNLOCK_PRICES`).
 var parts: int:
 	get:
 		return int(team.parts)

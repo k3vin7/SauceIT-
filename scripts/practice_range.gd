@@ -7,8 +7,9 @@ extends RefCounted
 ## 쏘는 것은 스테이지 2의 코드 그대로다(소스 막힘·압력·파츠·반동까지). 사무실은
 ## `MayoPrototype` 월드를 하나 품고 있고(`OfficeLobby`), 문을 지나 방에 들어서면 그 월드의
 ## 플레이어로 바뀌어 걷는다. 그 월드의 맵이 이 파일이다: 씬이 아니라 값으로 만들어
-## `TomatinaAuthoredMap`에 채워 넘기면 바닥·벽·길찾기가 전부 그 값을 따른다
-## (`MayoPrototype._build_world`). 좌표는 전부 사무실 방 씬(`maps/command.tscn`)의 것이고,
+## `AuthoredMap`에 채워 넘기면 바닥·벽·길찾기가 전부 그 값을 따른다
+## (`MayoPrototype._build_world`). 토마티나만의 것(피난처, 쓰러진 사람, 사이렌, 소방차)이 없는
+## 공통 맵 데이터다(2026-12-14 전에는 `TomatinaAuthoredMap`이라 사무실에 시신 수색 지점이 생겼다). 좌표는 전부 사무실 방 씬(`maps/command.tscn`)의 것이고,
 ## 방의 벽·진열대·선택대는 그 씬에 놓여 있다 -- 여기 숫자와 맞춰 고친다.
 ##
 ## 병은 방 밖으로 들고 나갈 수 있다(2026-11-28). 한번 집어 든 사람은 사무실 어디에서나 그
@@ -167,23 +168,23 @@ static func _office_boxes(state: SceneState) -> Array:
 	return []
 
 
-static func map_data() -> TomatinaAuthoredMap:
-	var data := TomatinaAuthoredMap.new()
+static func map_data() -> AuthoredMap:
+	var data := AuthoredMap.new()
 	# 걸을 수 있는 칸: 건물을 덮는 칸 전부. 길찾기와 범위 계산에만 쓰인다(표적은 걷지 않는다).
-	var low := TomatinaAuthoredMap.world_to_cell(Vector3(BUILDING.position.x, 0.0, BUILDING.position.y))
-	var high := TomatinaAuthoredMap.world_to_cell(Vector3(BUILDING.end.x, 0.0, BUILDING.end.y))
+	var low := AuthoredMap.world_to_cell(Vector3(BUILDING.position.x, 0.0, BUILDING.position.y))
+	var high := AuthoredMap.world_to_cell(Vector3(BUILDING.end.x, 0.0, BUILDING.end.y))
 	for y in range(floori(low.y), ceili(high.y)):
 		for x in range(floori(low.x), ceili(high.x)):
 			data.floor_legs[Vector2i(x, y)] = 0
 	data.has_walls = true
 	data.walls = walls()
 	for entry in targets():
-		data.roster.append([entry[0], TomatinaAuthoredMap.world_to_cell(entry[1])])
+		data.roster.append([entry[0], AuthoredMap.world_to_cell(entry[1])])
 	for slot in 4:
 		data.spawns.append(SPAWN + Vector3(0.0, 1.28, 0.0))
 	data.start_arrow = SPAWN
-	# 발전기(사이렌)는 아주 먼 곳에 둔다 -- 여기에는 최종전이 없다.
-	data.siren_cell = Vector2(29.0, 20.0)
+	# 발전기(사이렌)는 적지 않는다: 여기에는 최종전이 없고, 월드가 그래도 세우는 발전기는
+	# `TomatinaMap.NO_SIREN_CELL`(아주 먼 곳)에 선다.
 	return data
 
 

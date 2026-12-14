@@ -24,13 +24,13 @@ func _check_refuge_grades() -> void:
 
 func _check_boundary_guard(player: MayoPlayer) -> void:
 	var guard := runtime.get_node_or_null("TomatinaBoundaryGuard") as StaticBody3D
-	_check(guard != null and player.collision_mask & TomatinaMap.BOUNDARY_GUARD_MASK != 0,
+	_check(guard != null and player.collision_mask & StageBoundary.GUARD_MASK != 0,
 		"players must collide with the exterior guard")
 	if guard == null:
 		return
 	var floor := TomatinaMap.floor_cells()
 	var ray := PhysicsRayQueryParameters3D.new()
-	ray.collision_mask = TomatinaMap.BOUNDARY_GUARD_MASK
+	ray.collision_mask = StageBoundary.GUARD_MASK
 	var tested := {}
 	for cell: Vector2i in floor:
 		for side: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]:
