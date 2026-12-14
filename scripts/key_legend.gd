@@ -113,11 +113,11 @@ func _draw() -> void:
 			text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_size).x)
 	var size := Vector2(key_width + widest + PADDING.x * 2.0,
 		float(rows.size()) * LINE_HEIGHT + PADDING.y * 2.0 + 24.0)
-	# Bottom left of the view frame: the bars own the bottom middle and the map
-	# owns the top right.
+	# 왼쪽 아래, 내 체력·소스 묶음 바로 위(`HealthHud.STATUS_CLEARANCE`). 아이템 칸은 아래
+	# 가운데, 지도는 오른쪽 위에 있다.
 	var frame := _frame if _frame.size.x > 1.0 else Rect2(Vector2.ZERO, get_viewport_rect().size)
 	var at := Vector2(frame.position.x + MARGIN,
-		frame.position.y + frame.size.y - size.y - MARGIN)
+		frame.position.y + frame.size.y - size.y - MARGIN - HealthHud.STATUS_CLEARANCE)
 	var box := Rect2(at, size)
 	draw_style_box(_plate, box)
 	draw_string(_font, at + Vector2(PADDING.x, 21.0), "조작표",

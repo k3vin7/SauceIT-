@@ -17,6 +17,17 @@ const PressKingScript := preload("res://scripts/tomatina_press_king.gd")
 
 const HUD_WIDTH := 344.0
 const PLAYER_HUD_TOP_OFFSET := 194.0
+## 소스통 상태 글자("노즐 막힘" 등)의 윗변: 화면 아래에서 이만큼. 아이템 칸 바로 위다.
+const NOTICE_LIFT := 135.0
+## 내 체력과 소스 묶음(모든 스테이지 공통): 왼쪽 아래 구석에 캐릭터 얼굴 스티커, 그 오른쪽에
+## 체력바, 바로 아래에 붙은 소스 잔량바, 잔량바 끝에 지금 든 소스의 통 그림.
+const STATUS_BAR := Vector2(352.0, 34.0)
+const STATUS_GAP := 5.0
+const STATUS_MARGIN := Vector2(24.0, 22.0)
+const STATUS_PORTRAIT_ZOOM := 1.25
+const STATUS_BOTTLE_SCALE := 1.4
+## 화면 아래에서 이 묶음의 맨 위(뒤판 위에 뜨는 흔들기 글자)까지. 조작표(F4)가 이만큼 비켜 선다.
+const STATUS_CLEARANCE := 126.0
 const ENEMY_BAR := Vector2(120.0, 10.0)
 ## How far above the enemy's own top the bar floats, in metres.
 const ENEMY_LIFT := 0.9
@@ -27,7 +38,6 @@ const ENEMY_SIGHT_REFRESH_TICKS := 8
 
 const BACKING := Color(0.04, 0.05, 0.06, 0.78)
 const EDGE := Color(0.86, 0.90, 0.94, 0.5)
-const PLAYER_FULL := UI.MINT
 const PLAYER_LOW := Color("d4564a")
 const ENEMY_FULL := Color("e2683c")
 const ENEMY_LOW := Color("7a2a20")
@@ -58,7 +68,6 @@ var _plate := UI.box(Color(0.07, 0.11, 0.14, 0.93), UI.EDGE, 10)
 var _slot_idle := UI.box(Color(0.08, 0.12, 0.15, 0.88), UI.EDGE, 7)
 var _slot_outline := UI.box(Color.TRANSPARENT, UI.MINT, 7)
 var _slot_active := UI.box(Color("443632"), UI.ACCENT, 7)
-var _bottle_glass := UI.box(Color(0.85, 0.94, 1.0, 0.5), Color.TRANSPARENT, 5)
 
 
 ## 현금이 들어오는 연출. 지갑(`world._local.coins`, 달러)이 늘어난 것을 이 화면이 스스로
@@ -180,11 +189,14 @@ func _festival() -> bool:
 	return world.map_kind == world.MapKind.TOMATINA and not world.practice_range
 
 
-## 코인 숫자가 적힌 자리(동전이 날아가 닿는 곳).
+## 코인 숫자가 적힌 자리(동전이 날아가 닿는 곳): 오른쪽 아래 구석.
 func _coin_counter_at() -> Vector2:
-	if _festival():
-		return Vector2(frame.end.x - 60, frame.end.y - 112)
-	return Vector2(frame.get_center().x + HUD_WIDTH * 0.5 - 34.0, frame.end.y - 108.0 + 14.0)
+	return Vector2(frame.end.x - 60, frame.end.y - 50)
+
+
+## 지금 든 소스(0 마요네즈, 1 머스타드, 2 케첩). 소스통이 아직 없으면 마요네즈로 그린다.
+func _sauce_index() -> int:
+	return clampi(world.local_sauce_kind(), 0, Art.SAUCES.size() - 1)
 
 
 func _draw_coin(at: Vector2, radius: float, spin: float, alpha := 1.0) -> void:
@@ -417,7 +429,8 @@ func _draw_slots() -> void:
 	var width := 52.0 if festival else 62.0
 	var gap := 8.0
 	var left := frame.get_center().x - (width * 5.0 + gap * 4.0) * 0.5
-	var y := frame.end.y - (88.0 if festival else 163.0)
+	# 체력과 소스는 왼쪽 아래 구석에 있으므로 모든 스테이지에서 칸이 화면 아래 가운데에 붙는다.
+	var y := frame.end.y - 88.0
 	for slot in 5:
 		var rect := Rect2(left + slot * (width + gap), y, width, 48.0)
 		if festival:
@@ -439,10 +452,7 @@ func _draw_slots() -> void:
 			draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 14.0), str(slot + 1),
 				HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UI.ACCENT if selected == slot else UI.MUTED)
 		if slot == 0:
-			if festival:
-				Art.bottle(self,rect.get_center() + Vector2(4,2),0.81)
-			else:
-				_draw_bottle_icon(rect.get_center() + Vector2(5.0, 0.0))
+			Art.bottle(self, rect.get_center() + Vector2(4,2), 0.81, _sauce_index())
 		elif slots[slot] == 1:
 			_draw_tomato_icon(rect.get_center() + Vector2(5.0, 2.0))
 		elif LuxuryItems.is_item(int(slots[slot])):
@@ -556,63 +566,40 @@ func _draw_player() -> void:
 	var part: int = world._local.sauce_part
 	var level: float = world.local_sauce()
 	var cannon := part == Parts.Part.CANNON
-	var panel := Rect2(frame.get_center().x - HUD_WIDTH * 0.5, frame.end.y - 108.0, HUD_WIDTH, 73.0)
-	var at := panel.position + Vector2(12.0, 19.0)
-	var hp := Rect2(panel.position + Vector2(57.0, 27.0), Vector2(207.0, 15.0))
-	var tank := Rect2(hp.position + Vector2(0.0, 22.0), hp.size)
-	var sauce := "%d / 4발" % floori(level * 4.0) if cannon else "%d%%" % roundi(level * 100.0)
+	var sauce_text := "%d / 4발" % floori(level * 4.0) if cannon else "%d%%" % roundi(level * 100.0)
 	var markers: Array = [0.25, 0.5, 0.75] if cannon else [world.get("burst_midpoint")]
-	if _festival():
-		var length := clampf(frame.size.x * 0.5 - 252.0, 118.0, 176.0)
-		var base := Vector2(frame.position.x + 81, frame.end.y - 45)
-		hp = Rect2(base, Vector2(length, 17))
-		tank = Rect2(Vector2(frame.end.x - 73 - length, base.y), hp.size)
-		var fraction := player.health_fraction()
-		Art.signboard(self, Rect2(base + Vector2(-9,-35),Vector2(146,39)), Art.PLATE, 9)
-		Art.signboard(self, Rect2(tank.position + Vector2(-3,-35),Vector2(length+20,39)), Art.PLATE, 8)
-		Art.meter(self,hp,fraction,Art.RED if fraction < LOW_AT else Art.LIME,[0.25,0.5,0.75])
-		Art.portrait(self, base + Vector2(-27,-4), world._local.character_index, fraction < LOW_AT)
-		Art.lettering(self, str(ceili(player.health)), base + Vector2(9,-8), 30, Art.PAPER)
-		var digits := font.get_string_size(str(ceili(player.health)), HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-		Art.lettering(self, "/ %d" % ceili(player.max_health), base + Vector2(16 + digits,-9), 16, Color("efcfa9"))
-		Art.meter(self,tank,level,Art.SUN if level < 0.25 else Art.RED,markers)
-		Art.bottle(self,Vector2(tank.end.x + 28, base.y - 6),1.45)
-		var compact := length < 160
-		Art.lettering(self,sauce,tank.position + Vector2(-2,-9),19 if cannon else 26,Art.SUN if level < 0.25 else Art.PAPER,length,HORIZONTAL_ALIGNMENT_RIGHT)
-		var nozzle_at := tank.position + (Vector2(-18,-46) if compact else Vector2(6,-12))
-		Art.lettering(self,Parts.CATALOG[part][0],nozzle_at,13 if cannon else 14,Art.SUN)
+	var layout := status_layout()
+	var health: Rect2 = layout.health
+	var tank: Rect2 = layout.sauce
+	var plate: Rect2 = layout.plate
+	var fraction := player.health_fraction()
+	Art.signboard(self, plate, Art.PLATE, 9)
+	Art.meter(self, health, fraction, Art.RED if fraction < LOW_AT else Art.LIME, [0.25, 0.5, 0.75])
+	# 잔량바는 늘 그 소스의 색이다. 바닥이 가까운 것은 숫자가 노랗게 바뀌어 알린다.
+	Art.meter(self, tank, level, Art.SAUCES[_sauce_index()], markers)
+	var hp_text := str(ceili(player.health))
+	Art.lettering(self, hp_text, health.position + Vector2(18, 26), 26, Art.PAPER)
+	var digits := font.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+	Art.lettering(self, "/ %d" % ceili(player.max_health), health.position + Vector2(25 + digits, 26), 16, Color("efcfa9"))
+	Art.lettering(self, sauce_text, tank.position + Vector2(18, 26), 20 if cannon else 24,
+		Art.SUN if level < 0.25 else Art.PAPER)
+	Art.lettering(self, Parts.CATALOG[part][0], tank.position + Vector2(0, 25), 15, Art.SUN,
+		tank.size.x - 16, HORIZONTAL_ALIGNMENT_RIGHT)
+	Art.portrait(self, layout.face, world._local.character_index, fraction < LOW_AT, STATUS_PORTRAIT_ZOOM)
+	Art.bottle(self, layout.bottle, STATUS_BOTTLE_SCALE, _sauce_index())
+	if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
 		var coin := _coin_counter_at()
+		# 코인을 하나 셀 때마다 숫자가 잠깐 커진다.
 		var cash := LuxuryItems.money_text(shown_coins())
 		var cash_px := 17 + roundi(4*_coin_pulse)
 		var cash_width := font.get_string_size(cash,HORIZONTAL_ALIGNMENT_LEFT,-1,cash_px).x
 		Art.signboard(self, Rect2(coin + Vector2(2 - cash_width,-13),Vector2(47 + cash_width,26)), Art.PLATE, 5)
 		_draw_coin(coin + Vector2(21 - cash_width,0),9,0)
 		Art.lettering(self,cash,coin + Vector2(37 - cash_width,6),cash_px,Art.SUN)
-		at = tank.position - Vector2(160,61 if not compact else 79)
-	else:
-		draw_style_box(_plate, panel)
-		draw_string(font, at, Parts.CATALOG[part][0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UI.CREAM)
-		if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
-			# 코인을 하나 셀 때마다 숫자가 잠깐 커지고 밝아진다.
-			draw_string(font, at + Vector2(215.0, 0.0), LuxuryItems.money_text(shown_coins()),
-				HORIZONTAL_ALIGNMENT_RIGHT, HUD_WIDTH - 239.0, 14 + roundi(4.0 * _coin_pulse),
-				UI.GOLD.lerp(Color.WHITE, _coin_pulse * 0.7))
-		var sauce_color: Color = [UI.CREAM, UI.GOLD, UI.ACCENT][clampi(world.local_sauce_kind(), 0, 2)]
-		_draw_bar(hp, player.health_fraction(), PLAYER_FULL, PLAYER_LOW, 1.0)
-		_draw_bar(tank, level, UI.GOLD if level < 0.25 else sauce_color, sauce_color.darkened(0.35), 1.0)
-		for fraction: float in markers:
-			var notch := tank.position.x + tank.size.x * fraction
-			draw_line(Vector2(notch, tank.position.y + 1.0), Vector2(notch, tank.end.y - 1.0), UI.INK, 1.0)
-		draw_string(font, at + Vector2(0.0, 19.0), "체력", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
-		draw_string(font, at + Vector2(0.0, 41.0), "소스", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
-		var health := "%d / %d" % [ceili(player.health), ceili(player.max_health)]
-		draw_string(font, at + Vector2(256.0, 19.0), health, HORIZONTAL_ALIGNMENT_RIGHT, 64.0, 13, UI.CREAM)
-		draw_string(font, at + Vector2(256.0, 41.0), sauce, HORIZONTAL_ALIGNMENT_RIGHT, 64.0, 13, sauce_color)
 	var status := _bottle_status()
 	if not status.is_empty():
-		var notice := Rect2(panel.position.x, frame.end.y - PLAYER_HUD_TOP_OFFSET, HUD_WIDTH, 25.0)
+		var notice := Rect2(frame.get_center().x - HUD_WIDTH * 0.5, frame.end.y - NOTICE_LIFT, HUD_WIDTH, 25.0)
 		if _festival():
-			notice.position.y = frame.end.y - 135
 			Art.signboard(self, notice, Art.INK)
 		else:
 			draw_style_box(_plate, notice)
@@ -642,11 +629,26 @@ func _draw_player() -> void:
 			note = "강화 감소 중 %d%%" % roundi(charge.x * 100.0)
 		draw_rect(strip, BACKING, true)
 		draw_rect(Rect2(strip.position, Vector2(strip.size.x * clampf(fill, 0.0, 1.0), strip.size.y)), tint, true)
-		if _festival():
-			Art.lettering(self,note,at + Vector2(104,0),14,Art.PAPER)
-			return
-		draw_string(font, at + Vector2(104.0, 0.0), note,
-			HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, tint)
+		Art.lettering(self, note, Vector2(health.position.x + 8.0, plate.position.y - 6.0), 14, tint)
+
+
+## 체력·소스 묶음의 자리: 얼굴 스티커 중심(`face`)과 반지름(`radius`), 체력바(`health`), 그 바로
+## 아래의 소스 잔량바(`sauce`), 소스통 그림의 중심(`bottle`), 뒤판(`plate`). 그리는 것과 검사가
+## 같은 답을 쓴다. 바는 가운데 아이템 칸(가장 넓은 62픽셀 칸 기준)에 닿기 전에서 멈춘다.
+func status_layout() -> Dictionary:
+	var radius := 37.0 * STATUS_PORTRAIT_ZOOM
+	var bottom := frame.end.y - STATUS_MARGIN.y
+	var stack := STATUS_BAR.y * 2.0 + STATUS_GAP
+	var face := Vector2(frame.position.x + STATUS_MARGIN.x + radius, bottom - stack * 0.5)
+	var start := face.x + radius - 10.0
+	var slots_left := frame.get_center().x - (62.0 * 5.0 + 8.0 * 4.0) * 0.5
+	var length := clampf(slots_left - 24.0 - 56.0 - start, 200.0, STATUS_BAR.x)
+	var health := Rect2(start, bottom - stack, length, STATUS_BAR.y)
+	var sauce := Rect2(start, health.end.y + STATUS_GAP, length, STATUS_BAR.y)
+	var bottle := Vector2(sauce.end.x + 26.0, sauce.get_center().y - 6.0)
+	var plate := Rect2(face.x, health.position.y - 8.0, bottle.x + 26.0 - face.x, stack + 16.0)
+	return {"face": face, "radius": radius, "health": health, "sauce": sauce,
+		"bottle": bottle, "plate": plate}
 
 
 func _bottle_status() -> String:
@@ -927,21 +929,6 @@ func _draw_tomato_icon(at: Vector2) -> void:
 		var angle := TAU * float(i) / 5.0
 		draw_line(at + Vector2(0,-10), at + Vector2(cos(angle)*8, -10+sin(angle)*5), Color("69bc43"), 3, true)
 	draw_line(at + Vector2(0,-10), at + Vector2(2,-19), Color("75cf4a"), 3, true)
-
-
-func _draw_bottle_icon(at: Vector2) -> void:
-	var fill := Color("fff0a8")
-	var kind: int = world.local_sauce_kind()
-	if kind == 1:
-		fill = Color("e5b939")
-	elif kind == 2:
-		fill = Color("e84b32")
-	var body := Rect2(at + Vector2(-10,-9),Vector2(20,27))
-	draw_style_box(_bottle_glass, body)
-	draw_rect(Rect2(at + Vector2(-7, 0), Vector2(14, 15)), fill)
-	draw_rect(Rect2(at+Vector2(-7,-14),Vector2(14,6)), Color("f3d052"))
-	draw_colored_polygon(PackedVector2Array([at+Vector2(-3,-14),at+Vector2(3,-14),at+Vector2(1,-22)]),Color("fff3bf"))
-	draw_line(at+Vector2(-6,-6),at+Vector2(-6,12),Color(1,1,1,0.8),2,true)
 
 
 func _draw_pickup_hint() -> void:
