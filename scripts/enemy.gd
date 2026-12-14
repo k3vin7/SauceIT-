@@ -274,6 +274,8 @@ var health := 240.0:
 		var was_alive := health > 0.0
 		health = value
 		if was_alive and health <= 0.0:
+			# 쌓이던 케첩 덩어리도 함께 없앤다. 죽은 몸은 더 쌓이지도 터지지도 않는다.
+			clear_ketchup()
 			_request_simulation_wake()
 			defeated.emit()
 var attack_permission := Callable()
@@ -1881,6 +1883,9 @@ func vanish() -> void:
 	collision_layer = 0
 	if _visual_root != null and _fuse_progress < 0.0:
 		_visual_root.visible = false
+	# 케첩 덩어리(`KetchupDollop`)는 그림 뿌리가 아니라 몸에 직접 붙어 있어서, 따로 숨기지 않으면
+	# 몸이 사라진 자리의 허공에 그대로 떠 있었다(2026-12-14).
+	clear_ketchup()
 	var body := get_node_or_null("Body") as CollisionShape3D
 	if body != null:
 		body.set_deferred("disabled", true)

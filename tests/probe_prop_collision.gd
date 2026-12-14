@@ -27,9 +27,16 @@ func run() -> void:
 			audited += 1
 			check(not str(child.name).contains("CrushedTomatoes"), "floor smear blocks walking")
 			var collider := child.get_node("WallCollision") as CollisionShape3D
-			check(collider.shape is ConvexPolygonShape3D, "prop still has sharp box corners")
+			# 주차된 차는 그려진 차의 면 그대로 충돌한다(2026-12-14, probe_parked_van_collision).
+			check(collider.shape is ConvexPolygonShape3D or collider.shape is ConcavePolygonShape3D,
+				"prop still has sharp box corners")
+			var points: PackedVector3Array = []
 			if collider.shape is ConvexPolygonShape3D:
-				for point in collider.shape.points:
+				points = collider.shape.points
+			elif collider.shape is ConcavePolygonShape3D:
+				points = collider.shape.get_faces()
+			if true:
+				for point in points:
 					check(absf(point.x) <= child.size.x*0.5+0.001 and absf(point.z) <= child.size.z*0.5+0.001, "collision protrudes outside prop bounds")
 	check(audited > 30,"prop audit did not cover map")
 	var first: int = scene.get_child_count()

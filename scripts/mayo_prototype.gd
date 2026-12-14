@@ -5426,7 +5426,8 @@ func _update_bottle_gauge(shooter: Shooter) -> void:
 ## `lazy`: a face's grid and quad are made only when sauce first lands on it
 ## (`ContaminableObject.lazy_paint`), for the many small paint boxes nobody may hit.
 func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3, color: Color,
-		visible_surface := true, paint_only := false, corner_cut := 0.0, lazy := false) -> void:
+		visible_surface := true, paint_only := false, corner_cut := 0.0, lazy := false,
+		collision_faces := PackedVector3Array()) -> void:
 	var wall := WallScript.new()
 	wall.name = wall_name
 	wall.position = wall_position
@@ -5436,6 +5437,7 @@ func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3,
 	wall.paint_only = paint_only
 	wall.lazy_paint = lazy
 	wall.collision_corner_cut = corner_cut
+	wall.collision_faces = collision_faces
 	wall.cell_size = grid_cell_size
 	wall.brush_radius = contamination_brush_radius
 	add_child(wall)
@@ -6171,12 +6173,17 @@ func _build_tomatina() -> void:
 			_walls[-1].collision_mask = 0
 		if staged_loading and _walls.size() % LOAD_WALL_BATCH == 0:
 			await get_tree().process_frame
-	for box in debris + parked_trucks:
+	var props := debris + parked_trucks
+	for prop_index in props.size():
+		var box: Dictionary = props[prop_index]
 		# Flat food smears are scenery; navigation already treats them as open.
 		if box.get("jumpable", false) and float(box["size"].y) <= 0.12:
 			continue
+		var faces := PackedVector3Array()
+		if has_art and prop_index >= debris.size():
+			faces = _parked_truck_faces(box)
 		_create_wall("Prop%02d_%s" % [_walls.size(), box["name"]], box["position"],
-			box["size"], box["color"], not has_art, false, 0.14)
+			box["size"], box["color"], not has_art, false, 0.14, false, faces)
 		prop_walls[box] = _walls[-1]
 		var supply := TomatinaMap.is_supply_prop(box)
 		if supply:
@@ -6260,6 +6267,61 @@ func _build_tomatina() -> void:
 		_build_range_props()
 	else:
 		_build_start_marker(TomatinaMap.start_arrow())
+
+
+## 주차된 차(승합차, 픽업, 토마토 트럭)의 충돌: 상자가 아니라 그 위에 그려진 차 모형의 삼각형
+## 그대로다(2026-12-14). 지도의 상자는 모두 3×3.2×6.4 m인데 모형은 높이 2.8~3.0 m에 앞뒤로
+## 0.4~0.5 m 짧고, 보닛과 짐칸은 지붕보다 1 m 넘게 낮아서, 그 위에 서면 허공에 떠 있었다.
+## 처음에는 차를 길이로 잘라 토막마다 볼록 덩어리로 감쌌는데, 토막 안의 가장 높은 곳이 차 폭
+## 전체로 퍼져 모서리와 짐칸 위에서 여전히 최대 2 m 남짓 떠 있었다. 짐을 실은 토마토 트럭 하나가
+## 삼각형 3,600개 남짓이라 차 26대면 4만 개쯤이다(움직이지 않는 몸이라 물리 서버가 나무 구조로 찾는다).
+## 상자 사전의 높이도 모형의 지붕에 맞춰 줄인다: 차와 벽 사이의 좁은 틈을 메우는 보이지 않는
+## 블록(`_fill_narrow_slots`)이 그 높이를 쓴다. 바닥 칸과 길찾기는 상자의 넓이를 그대로 쓴다.
+## 돌려주는 점은 (줄인) 상자 가운데 기준 좌표다. 그림 조각이 없으면 빈 배열(상자 그대로).
+func _parked_truck_faces(box: Dictionary) -> PackedVector3Array:
+	var faces := PackedVector3Array()
+	var path: NodePath = box.get("node_path", NodePath())
+	if _tomatina_map_nodes == null or path.is_empty():
+		return faces
+	var prop := _tomatina_map_nodes.get_node_or_null(path)
+	if prop == null:
+		return faces
+	for piece in prop.find_children("*", "", true, false):
+		if not piece is TomatinaArtPiece:
+			continue
+		var mesh := _tomatina_art.kit_mesh(piece.model)
+		if mesh == null:
+			continue
+		if not _van_faces.has(piece.model):
+			_van_faces[piece.model] = mesh.get_faces()
+		var placement := TomatinaAuthoredMap.relative_transform(piece, _tomatina_map_nodes)
+		faces.append_array(placement * (_van_faces[piece.model] as PackedVector3Array))
+	if faces.is_empty():
+		return faces
+	var top := -INF
+	for point in faces:
+		top = maxf(top, point.y)
+	var size: Vector3 = box["size"]
+	var centre: Vector3 = box["position"]
+	var bottom := centre.y - size.y * 0.5
+	if top > bottom + 0.5 and top < bottom + size.y:
+		size.y = top - bottom
+		centre.y = bottom + size.y * 0.5
+		box["size"] = size
+		box["position"] = centre
+	# 상자의 바닥 넓이와 밑면 안으로 묶는다: 길찾기와 바닥 칸은 그 넓이를 쓴다. 모형이 상자 옆으로
+	# 조금 나가거나(비탈에 기운 차) 땅속으로 들어간 만큼은 눌러 넣는다.
+	faces = Transform3D(Basis.IDENTITY, -centre) * faces
+	var half := size * 0.5
+	for k in faces.size():
+		var point := faces[k]
+		faces[k] = Vector3(clampf(point.x, -half.x, half.x), maxf(point.y, -half.y),
+			clampf(point.z, -half.z, half.z))
+	return faces
+
+
+## 차 모형 이름 -> 그 삼각형들(모형 기준 좌표). 모형마다 한 번만 꺼낸다.
+static var _van_faces := {}
 
 
 var _refuge_shower_sprays: Array[GPUParticles3D] = []
@@ -10709,6 +10771,9 @@ func show_ketchup_layer(index: int, point: Vector3, level: int) -> void:
 		return
 	var enemy := _enemies[index]
 	if not is_instance_valid(enemy):
+		return
+	# 죽었거나 사라진 몸에는 덩어리를 다시 붙이지 않는다: 늦게 도착한 쌓임 소식이 허공에 띄운다.
+	if level > 0 and (enemy.vanished or not enemy.is_alive()):
 		return
 	if not _is_authority():
 		enemy.ketchup_stacks = level

@@ -24,6 +24,9 @@ var paint_only := false
 var lazy_paint := false
 ## Prop-only footprint bevel; ordinary walls retain exact box collision.
 var collision_corner_cut := 0.0
+## 비어 있지 않으면 충돌은 상자가 아니라 이 삼각형들이다(세 점씩, 이 벽 기준 좌표).
+## 자국 칠하기와 `size`는 그대로 상자를 쓴다.
+var collision_faces := PackedVector3Array()
 
 @export_group("Contamination Grid")
 @export_range(0.05, 0.5, 0.005, "suffix:m") var cell_size := 0.1
@@ -239,6 +242,12 @@ func _rebuild() -> void:
 
 
 func _build_collision_shape() -> Shape3D:
+	if not collision_faces.is_empty():
+		# 그려진 모형의 면 그대로인 충돌(토마티나의 주차된 차, `MayoPrototype._parked_truck_faces`).
+		var faces := ConcavePolygonShape3D.new()
+		faces.set_faces(collision_faces)
+		faces.backface_collision = true
+		return faces
 	if collision_corner_cut > 0.0:
 		var half := size * 0.5
 		var cut := minf(collision_corner_cut, minf(half.x, half.z) * 0.4)
