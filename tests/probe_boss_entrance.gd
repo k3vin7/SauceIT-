@@ -27,10 +27,11 @@ func run() -> void:
 	scene._damage_player(scene._player,30.0)
 	check(scene._player.health == health, "player took cutscene damage")
 	var capture := "--capture" in OS.get_cmdline_user_args()
+	var prior_mode: Node.ProcessMode = scene.process_mode
 	if capture:
 		scene.process_mode = Node.PROCESS_MODE_DISABLED
 	var index := 0
-	for time in [0.1,0.35,0.7,1.6,2.4,3.8,5.6]:
+	for time in [0.1,0.35,0.7,1.6,2.4,3.8,4.4,4.7,5.6]:
 		scene._update_camera()
 		var gameplay_view: Transform3D = scene._camera.global_transform
 		intro.present(time)
@@ -44,6 +45,24 @@ func run() -> void:
 				"entrance camera still viewed the boss from the side")
 		if is_equal_approx(time,0.7):
 			check(intro.blackout.modulate.a < 0.5, "blackout did not reveal the frontal wall shot")
+		if is_equal_approx(time,3.8):
+			check(intro.rig.current_animation == &"Rise" and not intro.roar_played, "missing roar windup")
+		if is_equal_approx(time,4.4):
+			check(intro.roar_played, "missing entrance roar")
+			var motion: float = scene.camera_motion_scale
+			scene.camera_motion_scale = 0.0
+			intro.present(time)
+			check(is_zero_approx(scene._camera.global_basis.x.y), "roar ignored reduced motion")
+			scene.camera_motion_scale = motion
+			intro.present(time)
+			check(absf(scene._camera.global_basis.x.y) > 0.001, "missing roar shake")
+		if is_equal_approx(time,3.8) or is_equal_approx(time,4.7):
+			var to_camera: Vector3 = scene._camera.global_position - intro.actor.global_position
+			to_camera.y = 0.0
+			check(to_camera.normalized().dot(intro.actor.global_basis.z.normalized()) > 0.999,
+				"camera left the boss's facing axis during the entrance")
+			var center: Vector3 = intro.actor.global_position + Vector3.UP * 3.0
+			check(absf(scene._camera.to_local(center).x) < 0.01, "boss was off center")
 		if is_equal_approx(time, 5.6):
 			check(intro.blackout.modulate.a > 0.99 and scene._camera.global_transform.is_equal_approx(gameplay_view),
 				"the camera returned through the town instead of cutting under blackout")
@@ -86,6 +105,7 @@ func run() -> void:
 	for entry: Dictionary in replaced_facades:
 		var restored: Transform3D = entry.batch.multimesh.get_instance_transform(entry.index)
 		check(restored.is_equal_approx(entry.pose), "checkpoint did not restore an upper-storey detail")
+	scene.process_mode = prior_mode
 	if is_instance_valid(boss):
 		await _probe_hose(scene, boss)
 	for failure in failures: push_error(failure)

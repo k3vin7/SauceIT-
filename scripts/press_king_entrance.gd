@@ -7,6 +7,8 @@ const WALL_CRASH_SOUND := preload("res://assets/audio/tomatina/wall_crash.wav")
 const DURATION := 6.2
 const BREAK_TIME := 2.1
 const EMERGE_DURATION := 1.95
+const ROAR_WINDUP := BREAK_TIME + EMERGE_DURATION - 0.5
+const ROAR_START := ROAR_WINDUP + 0.4
 const BLACKOUT_IN_END := 0.18
 const BLACKOUT_HOLD_END := 0.48
 const BLACKOUT_OUT_END := 0.82
@@ -26,6 +28,7 @@ var spawn_at := Vector3.ZERO
 var wall_at := Vector3.ZERO
 var actor: Node3D
 var rig: AnimationPlayer
+var roar_played := false
 var chunks: Array[MeshInstance3D] = []
 var chunk_rests: Array[Vector3] = []
 var wall_skins: Array[MeshInstance3D] = []
@@ -209,6 +212,7 @@ func start(at: Vector3) -> void:
 	active = true
 	elapsed = 0.0
 	spawn_at = at
+	roar_played = false
 	start_camera = world._camera.global_transform
 	prior_fov = world._camera.fov
 	# Swap the generic multimesh street boundary for the matching breakable
@@ -288,8 +292,15 @@ func present(t: float) -> void:
 		var emerge := smoothstep(0.0,EMERGE_DURATION,burst)
 		actor.global_position = (wall_at - Vector3(3.2,0,0)).lerp(spawn_at,emerge)
 		actor.rotation.y = world.PressKing.ENTRANCE_YAW
-		if burst >= EMERGE_DURATION and rig.current_animation != "Idle":
-			rig.play(&"Idle",0.15)
+		# Use just the pose from the combat roar, without calling reinforcements.
+		if t >= ROAR_WINDUP + world.PressKing.ROAR_LENGTH:
+			if rig.current_animation != &"Idle":
+				rig.play(&"Idle", 0.15)
+		elif t >= ROAR_WINDUP:
+			var clip: StringName = world.PressKing.CLIPS[world.PressKing.Act.ROAR]
+			if rig.current_animation != clip:
+				rig.play(clip, 0.15)
+				rig.seek(world.PressKing.ROAR_CLIP_START + (t - ROAR_WINDUP), true)
 		for i in chunks.size():
 			var origin := chunk_rests[i]
 			var velocity := Vector3(5.0+(i%5)*0.8, 3.0+(i%4)*0.8, (float(i%6)-2.5)*1.25)
@@ -297,14 +308,27 @@ func present(t: float) -> void:
 			point.y = maxf(0.18,point.y)
 			chunks[i].position = point
 			chunks[i].rotation = Vector3(0.7,1.1,0.9) * minf(burst,1.3) * (1.0+i%4)
+		# Alternate spawn points can be several cells to either side of the breach.
+		# Track the actor laterally so the lens stays on its +X facing axis.
+		var center := actor.global_position + Vector3.UP * 3.0
+		pose.origin.z = center.z
+		pose.origin.x = maxf(shot_at.x, center.x + 8.0)
+		pose.origin.y = shot_at.y + actor.global_position.y
+		center.y += 0.5 * (1.0 - emerge)
+		pose = pose.looking_at(center)
+		if t >= ROAR_START and t < RETURN_CUT:
+			if not roar_played:
+				roar_played = true
+				world._play_combat_warning(center, 220.0, world.PressKing.ROAR_LENGTH,
+					world.PRESS_KING_ROAR_SOUND)
+			var age := t - ROAR_START
+			var strength: float = smoothstep(0.0, 0.09, age) * world.camera_motion_scale \
+				* (1.0 - smoothstep(ROAR_START + 0.35, RETURN_CUT, t))
+			pose.origin += pose.basis.y * (sin(age * 55.0) * 0.09 + sin(age * 83.0) * 0.04) * strength
+			pose.basis = pose.basis.rotated(pose.basis.z, deg_to_rad(0.65) * sin(age * 39.0) * strength)
 		if burst < 0.4:
 			pose.origin += (pose.basis.x*sin(burst*90)+pose.basis.y*cos(burst*74)) \
 				* 0.12 * (1.0-burst/0.4)
-		var look_at := actor.global_position + Vector3.UP * 3.0
-		# Keep a clear frontal shot if the safe endpoint is deeper in the plaza.
-		pose.origin.x = maxf(pose.origin.x, look_at.x + 8.0)
-		pose.basis = pose.basis.slerp(Basis.looking_at((look_at-pose.origin).normalized()),
-			smoothstep(0.0,EMERGE_DURATION,burst)*0.7)
 	if t >= RETURN_CUT:
 		# The world has already placed the player's normal camera this frame.
 		pose = camera.global_transform
