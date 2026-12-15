@@ -147,6 +147,9 @@ func run() -> void:
 	viewport_rid = root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(viewport_rid, true)
 	scene = load(StageRegistry.scene_path("stage_2")).instantiate()
+	var plaza := OS.get_cmdline_user_args().has("--plaza")
+	if plaza:
+		scene.muted = true
 	scene.staged_loading = true
 	root.add_child(scene)
 	while not scene.load_complete:
@@ -160,6 +163,9 @@ func run() -> void:
 	scene.debug_profile_enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	await create_timer(3.0).timeout
+	if plaza:
+		await _sample_plaza()
+		return
 	scene.play_support.diagnostics_enabled = true
 	await sample("start_idle", 8.0)
 	var cold_look := OS.get_cmdline_user_args().has("--cold-look")
@@ -215,3 +221,67 @@ func run() -> void:
 	scene.queue_free()
 	await process_frame
 	quit()
+
+
+# Additional moving grunts on top of the regular waves. Leave the real
+# simulation running, including knockdowns, but avoid respawning off camera.
+var _plaza_group: Array[MayoEnemy] = []
+
+
+func _sample_plaza() -> void:
+	var centre := TomatinaMap.at_cell(TomatinaMap.PLAZA_SWEEP_CELL)
+	if is_instance_valid(scene._tomatina_sectors):
+		scene._tomatina_sectors._activate(TomatinaMap.sector_at(centre))
+	scene._local.player.debug_invincible = true
+	scene._local.player.finish_respawn(centre + Vector3(0, 1.28, 12))
+	scene.debug_aim_at(centre + Vector3.UP)
+	scene._horde_spawned = true
+	scene._tomato_rng.seed = 20261117
+	scene._feel_rng.seed = 20261117
+	frame_budget_ms = 1000.0 / 60.0
+	await create_timer(2.0).timeout
+	await sample("plaza", 3.0)
+	await sample("arrival", 2.0, _add_plaza_group.bind(centre))
+	var active := _plaza_group.filter(func(enemy: MayoEnemy):
+		return enemy.is_alive() and enemy.is_visible_in_tree() and not enemy.get_meta(&"tomatina_suspended", false)).size()
+	await sample("crowd", 1.5)
+	var before := _plaza_survivors()
+	await sample("chain", 3.0, _detonate_plaza_group)
+	var after := _plaza_survivors()
+	await sample("settled", 3.0)
+	var report := {"scope": "plaza, normal waves plus scripted grunts", "resolution": [resolution.x, resolution.y],
+		"adapter": RenderingServer.get_video_adapter_name(), "fps_cap": Engine.max_fps,
+		"frame_budget_ms": frame_budget_ms, "spawned": _plaza_group.size(), "active_after_arrival": active,
+		"before_chain": before, "after_chain": after, "survivors": _plaza_survivors(),
+		"results": results, "wall_hitches": wall_hitches}
+	var file := FileAccess.open("res://.godot/plaza60.json", FileAccess.WRITE)
+	if file == null:
+		push_error("Could not save the plaza report")
+		quit(1)
+		return
+	file.store_string(JSON.stringify(report, "\t"))
+	print("PLAZA active=", active, " before=", before, " after=", after, " remaining=", _plaza_survivors())
+	var valid: bool = active == scene.active_grunt_limit() and before > after
+	scene.queue_free()
+	await process_frame
+	quit(0 if valid else 1)
+
+
+func _plaza_survivors() -> int:
+	return _plaza_group.filter(func(enemy: MayoEnemy): return enemy.is_alive()).size()
+
+
+func _add_plaza_group(centre: Vector3) -> void:
+	for i in scene.active_grunt_limit():
+		var at := centre + Vector3((i % 8 - 3.5) * 1.6, 0, -(i / 8) * 1.6)
+		var index: int = scene.tutorial_spawn_enemy(MayoTutorial.KIND_TOMATO_GRUNT, at)
+		if index >= 0:
+			_plaza_group.append(scene._enemies[index])
+		await process_frame
+
+
+func _detonate_plaza_group() -> void:
+	for enemy in _plaza_group:
+		if enemy.is_alive() and scene._is_overripe(enemy):
+			enemy.take_sauce_hit(Vector3.INF, enemy.max_health + 1.0)
+			scene._finish_tomato_kill(enemy, scene._local)

@@ -280,6 +280,8 @@ var health := 240.0:
 			defeated.emit()
 var attack_permission := Callable()
 var contact_permission := Callable()
+var roster_index := -1
+var last_blast_flash := -1
 ## Clients simulate no enemies at all, exactly as they simulate no bodies.
 var authority := true:
 	set(value):
@@ -1720,7 +1722,7 @@ func _play_death_animation() -> void:
 	# fall it toppled the corpse a second time inside its already-toppled
 	# collider, and a hit recorded at the collider was drawn metres away on the
 	# mesh. The node fall is the whole death motion.
-	if _visual_root != null:
+	if _visual_root != null and _tomatina_rig == null:
 		for node in _visual_root.find_children("*", "Skeleton3D", true, false):
 			(node as Skeleton3D).reset_bone_poses()
 
@@ -1889,6 +1891,10 @@ func vanish() -> void:
 	var body := get_node_or_null("Body") as CollisionShape3D
 	if body != null:
 		body.set_deferred("disabled", true)
+	if kind == EnemyKind.TOMATO_GRUNT:
+		var flank := get_node_or_null("MantleFlank") as CollisionShape3D
+		if flank != null:
+			flank.set_deferred("disabled", true)
 	vanished = true
 
 
@@ -1948,6 +1954,9 @@ func take_sauce_hit(from := Vector3.INF, damage := -1.0) -> bool:
 	_settled_for = 0.0
 	_rested = false
 	_play_death_animation()
+	# Grunts disappear or play a fuse. Neither uses the fallen body's bounds.
+	if kind == EnemyKind.TOMATO_GRUNT:
+		return true
 	# Measured after the rig is back in its rest pose, which is what it falls in.
 	var thickness := _measure_rest_thickness()
 	if thickness > 0.0:
@@ -2371,7 +2380,7 @@ func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
 	_ground_covered += covered
 	if _tomatina_rig != null and kind != EnemyKind.BOWLING_TOMATO and is_alive():
 		_tomatina_contact_left = maxf(0.0, _tomatina_contact_left - delta)
-		if near_visuals:
+		if near_visuals and (plaza_floor == null or _tomatina_contact_left > 0.0 or not crowd_hold):
 			_sample_tomatina_gait(walking and covered > 0.001)
 	if _fry_visual != null:
 		_fry_visual.set_motion(_ground_covered, walking and _attack_lock_left <= 0.0)
@@ -2797,13 +2806,124 @@ func rest_outside_sight(wake_delay := 0.0) -> bool:
 
 func _grounded_at_rest() -> bool:
 	return _escape_left <= 0.0 and _shove.is_zero_approx() and _blast_push.is_zero_approx() \
-		and velocity.is_zero_approx() and is_on_floor()
+		and velocity.is_zero_approx() and has_walk_support()
+
+
+# In the square, a single empty swept envelope plus a floor ray is enough
+# for clear, level steps. At contacts or slopes use the full capsule solver.
+var plaza_floor: StaticBody3D
+var _plaza_supported := false
+var _plaza_clearance: PhysicsShapeQueryParameters3D
+var _plaza_ground_ray: PhysicsRayQueryParameters3D
+const PLAZA_STEP_LIMIT := 0.45
+const PLAZA_CONTACT_LIMIT := 20
+
+
+func has_walk_support() -> bool:
+	return _plaza_supported or is_on_floor()
+
+
+func _clear_plaza_step(delta: float) -> bool:
+	if delta <= 0.0 or velocity.y > 0.0 or velocity.y < -1.0:
+		return false
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
+	if motion.length_squared() > PLAZA_STEP_LIMIT * PLAZA_STEP_LIMIT or _escape_collision_left > 0.0:
+		return false
+	var at := global_position
+	var feet := at.y - stand_height()
+	var end := at + motion
+	var space := get_world_3d().direct_space_state
+	if _plaza_ground_ray == null:
+		_plaza_ground_ray = PhysicsRayQueryParameters3D.create(at, at, collision_mask, [get_rid()])
+		_plaza_clearance = PhysicsShapeQueryParameters3D.new()
+		_plaza_clearance.exclude = [get_rid()]
+		_plaza_clearance.collision_mask = collision_mask
+		# Once per grunt. Cover both capsules, all yaw angles and a full step.
+		var envelope := BoxShape3D.new()
+		var span := 2.0 * (radius * 1.1 + PLAZA_STEP_LIMIT)
+		envelope.size = Vector3(span, height, span)
+		_plaza_clearance.shape = envelope
+	_plaza_clearance.transform = Transform3D(Basis.IDENTITY, at + Vector3.UP * 0.005)
+	var contacts := space.intersect_shape(_plaza_clearance, PLAZA_CONTACT_LIMIT)
+	if contacts.size() >= PLAZA_CONTACT_LIMIT:
+		return false
+	# Keep grounded grunts in the plane instead of climbing each other's
+	# rounded backs. Use native slides at scenery, specials and height changes.
+	for contact in contacts:
+		var peer := contact.collider as MayoEnemy
+		var offset: Vector3
+		var spacing: float
+		if peer != null and peer.kind == EnemyKind.TOMATO_GRUNT and peer.is_alive():
+			offset = at - peer.global_position
+			if absf(offset.y - stand_height() + peer.stand_height()) > 0.03:
+				return false
+			spacing = (radius + peer.radius) * 0.96
+		elif contact.collider is MayoPlayer:
+			var player := contact.collider as MayoPlayer
+			if player.state != MayoPlayer.State.NORMAL or not player.is_on_floor():
+				return false
+			offset = at - player.global_position
+			if absf(offset.y - stand_height() + _target_height(player) * 0.5) > 0.03:
+				return false
+			spacing = radius + _target_radius(player)
+		else:
+			return false
+		offset.y = 0.0
+		if offset.length_squared() > (spacing + PLAZA_STEP_LIMIT) ** 2:
+			continue
+		var distance := offset.length()
+		var normal := offset / distance if distance > 0.001 else Vector3.RIGHT * _crowd_side
+		var gap := distance - spacing + motion.dot(normal)
+		if gap < 0.0:
+			motion += normal * minf(-gap, maxf(0.0, -motion.dot(normal)) + 0.035)
+	if not contacts.is_empty():
+		motion = motion.limit_length(PLAZA_STEP_LIMIT)
+		end = at + motion
+	_plaza_ground_ray.from = Vector3(end.x, feet + 0.04, end.z)
+	_plaza_ground_ray.to = Vector3(end.x, feet - 0.04, end.z)
+	var hit := space.intersect_ray(_plaza_ground_ray)
+	if hit.is_empty() or hit.collider != plaza_floor or hit.normal.y < 0.99999 or absf(hit.position.y - feet) > 0.002:
+		return false
+	velocity = motion / delta
+	global_position = end
+	return true
+
+
+# Only ordinary grounded pursuit may wait. Keep contacts, pushes and airborne
+# motion at physics rate. Resume immediately when any teammate closes in.
+var _plaza_wait_ticks := 0
+
+
+func plaza_walk_ticks(frame: int, party: Array) -> int:
+	var stride := 1
+	if has_walk_support() and not party.is_empty() and not tutorial_trapped and bait == null \
+			and _attack_lock_left <= 0.0 and _attack_target == null and _skid_left <= 0.0 \
+			and _escape_left <= 0.0 and _escape_collision_left <= 0.0 and _flinch_left <= 0.0 \
+			and _shove.is_zero_approx() and _blast_push.is_zero_approx() and velocity.y == 0.0:
+		var nearest := INF
+		var at := global_position
+		for player: MayoPlayer in party:
+			nearest = minf(nearest, at.distance_squared_to(player.global_position))
+		if nearest > 2.4 * 2.4:
+			stride = 4 if nearest > 7.0 * 7.0 else (3 if nearest > 4.0 * 4.0 else 2)
+			# Keep the full walk within the swept envelope, including low tick rates.
+			stride = clampi(floori(PLAZA_STEP_LIMIT * Engine.physics_ticks_per_second / maxf(move_speed, 0.01)), 1, stride)
+	if stride > 1 and (frame + roster_index) % stride != 0 and _plaza_wait_ticks < stride - 1:
+		_plaza_wait_ticks += 1
+		return 0
+	var ticks := _plaza_wait_ticks + 1
+	_plaza_wait_ticks = 0
+	return ticks if stride > 1 else 1
 
 
 ## Walks at `targets`' nearest member and hits it when it gets there. Returns
 ## the player it damaged this frame, or null -- the world owns what damage does,
 ## because on a client the answer is "nothing, wait for the packet".
 func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> MayoPlayer:
+	return advance_walk(delta, targets, target_load, 1)
+
+
+func advance_walk(delta: float, targets: Array, target_load: Dictionary, walk_ticks: int) -> MayoPlayer:
 	if not authority:
 		return null
 	_update_escape_clearance(delta)
@@ -2948,7 +3068,7 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 		velocity.x = _escape_push.x
 		velocity.z = _escape_push.z
 		_escape_left = maxf(0.0, _escape_left - delta)
-	var grounded := is_on_floor()
+	var grounded := has_walk_support()
 	if grounded:
 		velocity.y = 0.0
 	else:
@@ -2962,7 +3082,14 @@ func advance(delta: float, targets: Array, target_load: Dictionary = {}) -> Mayo
 		var movement_started := Time.get_ticks_usec() if measuring else 0
 		if brute_charge_step:
 			_break_props_in_charge(_charge_direction, delta)
-		move_and_slide()
+		_plaza_supported = plaza_floor != null and _clear_plaza_step(delta)
+		if not _plaza_supported:
+			# Sweep the whole elapsed walk using the engine's fixed step.
+			if walk_ticks > 1:
+				velocity *= walk_ticks
+			move_and_slide()
+			if walk_ticks > 1:
+				velocity /= walk_ticks
 		if measuring:
 			nav.enemy_movement_us += Time.get_ticks_usec() - movement_started
 	var charge_hit: MayoPlayer

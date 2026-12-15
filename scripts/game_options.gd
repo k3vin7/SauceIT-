@@ -91,6 +91,7 @@ func apply_world(world: Node) -> void:
 			light.directional_shadow_max_distance = 48.0 if shadow_level == 1 else 75.0
 			light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadow_level == 1 \
 				else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			world.apply_plaza_shadows(light, int(settings.shadows) == 0)
 		elif texas_fair:
 			light.directional_shadow_max_distance = 32.0 if shadow_level == 1 else 48.0
 			light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if shadow_level == 1 \

@@ -1457,6 +1457,10 @@ const TOMATINA_KINDS := {
 var _fire_truck_zone := Rect2()
 var _plaza_rect := Rect2()
 var _horde_spawned := false
+var _plaza_view_active := false
+var _street_far := 0.0
+var _street_shadows := false
+var _plaza_auto_shadows := true
 var _spawner: TomatinaSpawner
 var _truck_rescue: TomatinaTruckRescue
 ## 1구간 끝의 잔해: 브루트를 유인해 세 번 들이받게 해야 열린다.
@@ -1515,7 +1519,8 @@ var _hose_washed_floor_cells: Dictionary[Vector2i, int] = {}
 const CheeseThread := preload("res://scripts/tomatina_cheese_thread.gd")
 const CHEESE_THROW_RANGE := 11.0
 const CHEESE_ANCHOR_REACH := 10.0
-var _idle_exits: Dictionary[PackedScene, Node3D] = {}
+const IDLE_EXITS_PER_MODEL := 4
+var _idle_exits: Dictionary[PackedScene, Array] = {}
 var _ketchup_mesh: SphereMesh
 var _cheese_threads: Dictionary = {}
 var _cheese_snag_sources: Dictionary[int, int] = {}
@@ -1526,6 +1531,12 @@ var _burst_ground_budget := TOMATO_BURST_TICK_CAP
 var _burst_floor_points := PackedVector3Array()
 var _burst_floor_next := 0
 var _burst_floor_frame := -1
+# Physics catch-up shares these limits until the next draw.
+const PLAZA_FUSES_PER_FRAME := 1
+const PLAZA_FLOOR_SPLATS_PER_FRAME := 24
+const PLAZA_RIPPLES_PER_FRAME := 16
+var _plaza_fuses_left := PLAZA_FUSES_PER_FRAME
+var _plaza_ripples_left := PLAZA_RIPPLES_PER_FRAME
 var _burst_floor_frame_left := TOMATO_BURST_PAINT_PER_FRAME
 ## peer id -> seconds until the next juice drop may land on their glasses.
 var _juice_splash_clock: Dictionary = {}
@@ -1815,7 +1826,9 @@ func _physics_process(delta: float) -> void:
 			var render_frame := Engine.get_process_frames()
 			if render_frame != _burst_floor_frame:
 				_burst_floor_frame = render_frame
-				_burst_floor_frame_left = TOMATO_BURST_PAINT_PER_FRAME
+				_plaza_fuses_left = PLAZA_FUSES_PER_FRAME
+				_plaza_ripples_left = PLAZA_RIPPLES_PER_FRAME
+				_burst_floor_frame_left = PLAZA_FLOOR_SPLATS_PER_FRAME if _horde_spawned else TOMATO_BURST_PAINT_PER_FRAME
 			_burst_floor_frame_left -= _flush_burst_floor(_burst_floor_frame_left)
 			_advance_tomatina_rescues(delta)
 			_advance_overripe_bursts(delta)
@@ -2929,10 +2942,39 @@ func _process(_delta: float) -> void:
 	_floor.grid.measure_uploads = debug_profile_enabled
 
 
+# The square is enclosed. Keep the whole arena and its skyline, but avoid
+# rendering the distant street and repeating its shadow passes during waves.
+func _update_plaza_view(light: DirectionalLight3D) -> void:
+	var active := _horde_spawned and not is_cinematic_active() and _local != null and is_instance_valid(_local.player) \
+		and TomatinaMap.in_rect(_plaza_rect.grow(6.0), _local.player.global_position) and not is_instance_valid(_press_king)
+	if active == _plaza_view_active:
+		return
+	_plaza_view_active = active
+	if active:
+		_street_far = _camera.far
+		_camera.far = minf(_street_far, maxf(135.0, _plaza_rect.size.length() + 20.0))
+		if light != null:
+			apply_plaza_shadows(light, _plaza_auto_shadows)
+	else:
+		_camera.far = _street_far
+		if light != null and _plaza_auto_shadows:
+			light.shadow_enabled = _street_shadows
+
+
+# Explicit shadow settings take precedence over automatic crowd quality.
+func apply_plaza_shadows(light: DirectionalLight3D, automatic: bool) -> void:
+	_plaza_auto_shadows = automatic
+	if _plaza_view_active and automatic:
+		_street_shadows = light.shadow_enabled
+		light.shadow_enabled = false
+
+
 func _refresh_enemy_visual_distances(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	var fair := is_instance_valid(_texas_encounters)
 	var light := get_node_or_null("KeyLight") as DirectionalLight3D
+	if map_kind == MapKind.TOMATINA and not practice_range:
+		_update_plaza_view(light)
 	if fair and light != null and not light.shadow_enabled:
 		return
 	var roster_size := _texas_encounters.active_enemies.size() if fair else _enemies.size()
@@ -2952,7 +2994,8 @@ func _refresh_enemy_visual_distances(delta: float) -> void:
 		_enemy_visual_lod_cursor %= roster_size
 		var index := _texas_encounters.active_enemies[_enemy_visual_lod_cursor] if fair else _enemy_visual_lod_cursor
 		var enemy := _enemies[index]
-		enemy.update_visual_distance(enemy.global_position.distance_squared_to(at), shadow_distance)
+		if not enemy.vanished or enemy._fuse_progress >= 0.0:
+			enemy.update_visual_distance(enemy.global_position.distance_squared_to(at), shadow_distance)
 		_enemy_visual_lod_cursor += 1
 
 
@@ -5753,6 +5796,25 @@ func warm_stage_materials() -> void:
 			boss.position = Vector3(-0.88, -0.92, 0.0)
 			warmup.add_child(boss)
 	if map_kind == MapKind.TOMATINA:
+		if not practice_range:
+			# Warm the same unshadowed skin/overlay and fragment passes as the plaza.
+			light.shadow_enabled = false
+			for enemy: MayoEnemy in _enemies:
+				if enemy.kind != MayoEnemy.EnemyKind.TOMATO_GRUNT or enemy.burst_tier >= 2:
+					continue
+				var rig := MayoEnemy.TomatinaEnemyRig.new()
+				rig.build(enemy._tomatina_rig.source_model, 0.28, 0.16)
+				warmup.add_child(rig)
+				MayoEnemy.EnemyInk.apply(rig, true)
+				rig._skin.material_overlay = enemy.contamination._visual_overlay
+				var exit := MayoEnemy.TomatinaEnemyRig.new()
+				exit.build_exit(rig, 0.25, 0.16)
+				exit.position.x = 0.72
+				warmup.add_child(exit)
+				break
+			warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
+			await RenderingServer.frame_post_draw
+			light.shadow_enabled = stage_light != null and stage_light.shadow_enabled
 		var hose_visual := _warm_hose_materials(warmup)
 		if is_instance_valid(_spawner):
 			_spawner.warm_poofs(warmup)
@@ -7438,6 +7500,7 @@ func _register_enemy(enemy: MayoEnemy) -> void:
 	if is_ball:
 		_bowled_tomatoes.append(enemy)
 	var index := _enemies.size()
+	enemy.roster_index = index
 	_enemies.push_back(enemy)
 	if is_instance_valid(_tomatina_sectors):
 		_tomatina_sectors.register_enemy(enemy)
@@ -7455,6 +7518,14 @@ func _register_enemy(enemy: MayoEnemy) -> void:
 		enemy.defeated.connect(_texas_encounters.enemy_defeated.bind(enemy, index), CONNECT_DEFERRED)
 	if _blast_grid_built and _blast_grid_in_tick:
 		_update_blast_cell(index, enemy.global_position)
+
+
+# Roster slots stay stable for network snapshots, including after a kill.
+func _enemy_index(enemy: MayoEnemy) -> int:
+	var index := enemy.roster_index
+	if index >= 0 and index < _enemies.size() and _enemies[index] == enemy:
+		return index
+	return _enemies.find(enemy)
 
 
 func _add_tomatina_enemy(kind: int, at: Vector3) -> int:
@@ -7734,9 +7805,12 @@ func _advance_splash_ripples(delta: float) -> void:
 		var other: MayoEnemy = ripple.enemy
 		if not is_instance_valid(other) or not other.is_alive():
 			continue
-		if map_kind == MapKind.TOMATINA and processed >= 48:
+		var plaza := _blast_grid_in_tick and _horde_spawned
+		if map_kind == MapKind.TOMATINA and (processed >= 48 or (plaza and _plaza_ripples_left <= 0)):
 			_splash_ripples.push_back(ripple)
 			continue
+		if plaza:
+			_plaza_ripples_left -= 1
 		processed += 1
 		_splash_enemy(other, ripple.centre, ripple.damage, _shooters.get(ripple.peer), false, ripple.sauce)
 
@@ -7798,7 +7872,7 @@ func _prime_nearby_overripe(enemy: MayoEnemy, targets: Array) -> bool:
 
 
 func _paint_crawl_trail(enemy: MayoEnemy, previous: Vector3) -> void:
-	if not enemy.is_on_floor() or not enemy.is_alive() or enemy.undying:
+	if not enemy.has_walk_support() or not enemy.is_alive() or enemy.undying:
 		return
 	var travel := enemy.global_position - previous
 	travel.y = 0.0
@@ -7879,8 +7953,11 @@ func _advance_overripe_bursts(delta: float) -> void:
 		enemy.show_tomatina_fuse(clampf(1.0 - float(fuse.left) / OVERRIPE_BURST_DELAY, 0.0, 1.0))
 		if fuse.left > 0.0:
 			continue
-		if processed >= 6:
+		var plaza := _blast_grid_in_tick and _horde_spawned
+		if processed >= 6 or (plaza and _plaza_fuses_left <= 0):
 			continue
+		if plaza:
+			_plaza_fuses_left -= 1
 		processed += 1
 		_overripe_bursts.erase(enemy)
 		enemy.show_tomatina_fuse(-1.0)
@@ -7913,17 +7990,20 @@ func _show_tomato_exit(enemy: MayoEnemy) -> void:
 	var model := source.source_model
 	var soles := enemy.stand_height()
 	var dimensions := Vector2(enemy.radius, soles)
-	var pivot: Node3D = _idle_exits.get(model)
+	var pool: Array = _idle_exits.get_or_add(model, [])
+	var pivot: Node3D = null if pool.is_empty() else pool.pop_back()
 	var rig: MayoEnemy.TomatinaEnemyRig
 	if is_instance_valid(pivot):
-		_idle_exits.erase(model)
 		if pivot.get_meta(&"dimensions") != dimensions:
 			pivot.queue_free()
 			pivot = null
 	if not is_instance_valid(pivot):
 		rig = MayoEnemy.TomatinaEnemyRig.new()
-		rig.build(model, enemy.radius, soles)
-		MayoEnemy.EnemyInk.apply(rig, true)
+		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
+			rig.build_exit(source, enemy.radius, soles)
+		else:
+			rig.build(model, enemy.radius, soles)
+			MayoEnemy.EnemyInk.apply(rig, true)
 		pivot = Node3D.new()
 		pivot.name = "TomatoExit"
 		pivot.set_meta(&"dimensions", dimensions)
@@ -7934,7 +8014,7 @@ func _show_tomato_exit(enemy: MayoEnemy) -> void:
 		rig = pivot.get_child(0) as MayoEnemy.TomatinaEnemyRig
 		pivot.process_mode = Node.PROCESS_MODE_INHERIT
 	pivot.global_transform = Transform3D(Basis(Vector3.UP, enemy.facing_yaw), enemy.global_position)
-	var seed_id := _enemies.find(enemy)
+	var seed_id := _enemy_index(enemy)
 	var heavy := enemy.kind == MayoEnemy.EnemyKind.TOMATO_BRUTE
 	var style := 2 if heavy else posmod(seed_id, 2)
 	var side := 1.0 if (seed_id & 2) == 0 else -1.0
@@ -7949,13 +8029,14 @@ func _show_tomato_exit(enemy: MayoEnemy) -> void:
 
 
 func _retire_tomato_exit(model: PackedScene, pivot: Node3D) -> void:
-	# Keep at most one idle skeleton per model, even after a chain burst.
+	# Reuse simultaneous exits on the next wave, with bounded idle memory.
+	var pool: Array = _idle_exits.get_or_add(model, [])
 	pivot.hide()
-	if _idle_exits.has(model):
+	if pool.size() >= IDLE_EXITS_PER_MODEL:
 		pivot.queue_free()
 		return
 	pivot.process_mode = Node.PROCESS_MODE_DISABLED
-	_idle_exits[model] = pivot
+	pool.append(pivot)
 
 
 func _tomato_down(enemy: MayoEnemy) -> void:
@@ -8460,7 +8541,9 @@ func _advance_horde_spawn(delta: float) -> void:
 	var slots := 1
 	if not _finale_specials_pending.is_empty():
 		var wave: int = _finale_specials_pending.front()
-		if _spawn_plaza_reinforcement(FINALE_SPECIALS[wave], wave):
+		var blockers := PackedVector3Array()
+		_collect_horde_blockers(blockers)
+		if _spawn_plaza_reinforcement(FINALE_SPECIALS[wave], wave, blockers):
 			_finale_specials_pending.pop_front()
 			_horde_pending -= 1
 			slots -= 1
@@ -8471,23 +8554,19 @@ func _advance_horde_spawn(delta: float) -> void:
 func _spawn_plaza_grunts(count: int, side: int, try_other_sides := true, hose := false) -> int:
 	if count <= 0:
 		return 0
-	var available := active_grunt_limit()
-	for enemy in _enemies:
-		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT and enemy.is_alive() \
-				and not enemy.get_meta(&"tomatina_suspended", false) \
-				and (enemy.has_meta(&"plaza_reinforcement") or TomatinaMap.in_rect(_plaza_rect, enemy.global_position)):
-			available -= 1
-			if available <= 0:
-				return 0
+	var blockers := PackedVector3Array()
+	var available := _collect_horde_blockers(blockers, active_grunt_limit())
 	var spawned := 0
 	for index in mini(count, maxi(0, available)):
-		if not _spawn_plaza_reinforcement(MayoTutorial.KIND_TOMATO_GRUNT, side, try_other_sides, hose):
+		if not _spawn_plaza_reinforcement(MayoTutorial.KIND_TOMATO_GRUNT, side, blockers, try_other_sides, hose):
 			break
+		blockers.append(_enemies.back().global_position)
 		spawned += 1
 	return spawned
 
 
-func _spawn_plaza_reinforcement(kind: int, side: int, try_other_sides := true, hose := false) -> bool:
+func _spawn_plaza_reinforcement(kind: int, side: int, blockers: PackedVector3Array,
+		try_other_sides := true, hose := false) -> bool:
 	var side_count := TomatinaMap.HORDE_EDGES.size()
 	var watching := []
 	for shooter: Shooter in _shooters.values():
@@ -8495,7 +8574,6 @@ func _spawn_plaza_reinforcement(kind: int, side: int, try_other_sides := true, h
 			watching.append(shooter.player)
 	if watching.is_empty():
 		return false
-	var blockers := _horde_blockers()
 	var visible_edge := Vector3.INF
 	for offset in (side_count if try_other_sides else 1):
 		var edges: Array = TomatinaMap.HORDE_EDGES[(side + offset) % side_count]
@@ -8555,14 +8633,20 @@ func _can_spawn_plaza_reinforcement() -> bool:
 	return not _blast_grid_in_tick or _plaza_reinforcement_frame != Engine.get_process_frames()
 
 
-# One snapshot per selection. A successful placement ends that selection.
-func _horde_blockers() -> PackedVector3Array:
-	var positions := PackedVector3Array()
+# Count plaza grunts while collecting occupied positions. Specials only need positions.
+func _collect_horde_blockers(positions: PackedVector3Array, available := -1) -> int:
 	for enemy in _enemies:
-		if enemy.kind != MayoEnemy.EnemyKind.TOMATO_BALL and enemy.is_alive() \
-				and not enemy.get_meta(&"tomatina_suspended", false):
-			positions.append(enemy.global_position)
-	return positions
+		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_BALL or not enemy.is_alive() \
+				or enemy.get_meta(&"tomatina_suspended", false):
+			continue
+		var at := enemy.global_position
+		positions.append(at)
+		if available > 0 and enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT \
+				and (enemy.has_meta(&"plaza_reinforcement") or TomatinaMap.in_rect(_plaza_rect, at)):
+			available -= 1
+			if available == 0:
+				break
+	return available
 
 
 func _horde_spawn_clear(at: Vector3, blockers: PackedVector3Array) -> bool:
@@ -8608,7 +8692,7 @@ func _audit_plaza(delta: float, guards: Array[MayoEnemy]) -> void:
 		var checks := int(guard.get_meta(&"plaza_blocked", 0)) + 1
 		guard.set_meta(&"plaza_blocked", checks)
 		if checks >= 4:
-			retire_tomatina_enemy(_enemies.find(guard))
+			retire_tomatina_enemy(_enemy_index(guard))
 
 
 func _advance_press_king_spawn(delta: float) -> void:
@@ -8656,7 +8740,8 @@ func _advance_press_king_spawn(delta: float) -> void:
 		for edge: Array in TomatinaMap.HORDE_EDGES:
 			for cell: Vector2 in edge:
 				candidates.append(TomatinaMap.at_cell(cell))
-	var blockers := _horde_blockers()
+	var blockers := PackedVector3Array()
+	_collect_horde_blockers(blockers)
 	for at: Vector3 in candidates:
 		if not _nav.is_walkable(StreetMap.cell_at(at)) or not _horde_spawn_clear(at, blockers):
 			continue
@@ -9289,6 +9374,11 @@ func _advance_enemies(delta: float) -> void:
 		_nav.begin_enemy_tick(debug_profile_enabled)
 	for index: int in indices:
 		var enemy: MayoEnemy = _enemies[index]
+		# Rebuild the ordered snapshot next tick. Preserve the network slot.
+		if enemy.vanished and enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT and map_kind == MapKind.TOMATINA:
+			_active_tomatina_enemies.erase(index)
+			_active_tomatina_order_dirty = true
+			continue
 		if enemy.hidden_in_breakout or enemy.vanished or enemy.get_meta(&"tomatina_suspended", false):
 			continue
 		# Still hopping down from where it popped: the spawner is moving it.
@@ -9298,6 +9388,7 @@ func _advance_enemies(delta: float) -> void:
 		# body picks the nearest; the tutorial narrows it for the opening fight so
 		# a party of two is not both rushers' problem while the other player
 		# watches. The rule lives there, not here.
+		var walk_ticks := 1
 		var chasing: Array = targets
 		if map_kind == MapKind.TOMATINA:
 			var leg := int(enemy.get_meta("encounter", 3))
@@ -9329,6 +9420,11 @@ func _advance_enemies(delta: float) -> void:
 					continue
 				if enemy.burst_tier >= 2 and _prime_nearby_overripe(enemy, chasing):
 					continue
+				enemy.plaza_floor = _floor if _horde_spawned and leg == 3 and TomatinaMap.in_rect(_plaza_rect, at) else null
+				if enemy.plaza_floor != null and enemy.is_alive() and not chasing.is_empty():
+					walk_ticks = enemy.plaza_walk_ticks(frame, targets)
+					if walk_ticks == 0:
+						continue
 				var reach := enemy.sight_range + 1.0
 				var can_sense := not chasing.is_empty() and (room >= 0 \
 					or encounter_bounds[leg].grow(reach).has_point(Vector2(at.x, at.z)))
@@ -9364,16 +9460,18 @@ func _advance_enemies(delta: float) -> void:
 		# Half the bodies re-steer each tick and the other half hold last tick's
 		# smoothed answer. The steering is smoothed over a fifth of a second
 		# anyway, so a tick of age is nothing it can see.
-		enemy.crowd_hold = (frame + index) % 2 == 1
+		enemy.crowd_hold = (frame + index) % 2 == 1 if walk_ticks == 1 else (frame + index) / walk_ticks % 2 == 1
 		if not enemy.crowd_hold and enemy.is_alive() and enemy.needs_crowd_steering():
 			if not buckets_ready:
-				buckets = _crowd_buckets(indices if is_instance_valid(_texas_encounters) else _enemies.size())
+				var use_active := is_instance_valid(_texas_encounters) or (budgeted and _horde_spawned)
+				buckets = _crowd_buckets(indices if use_active else _enemies.size())
 				buckets_ready = true
 			var cell := _crowd_cell(previous_position)
 			if not neighbours_by_cell.has(cell):
 				neighbours_by_cell[cell] = _crowd_neighbours(buckets, cell)
 			enemy.crowd_peers = neighbours_by_cell[cell]
-		var hit := enemy.advance(delta, chasing, target_load)
+		var hit := enemy.advance_walk(delta * walk_ticks, chasing, target_load, walk_ticks) \
+			if walk_ticks > 1 else enemy.advance(delta, chasing, target_load)
 		if map_kind == MapKind.TOMATINA and enemy.kind == MayoEnemy.EnemyKind.TOMATO_BALL and enemy.is_ball_live():
 			_sweep_bowled_grunts(enemy, previous_position)
 		if _blast_grid_built and _blast_grid_in_tick:
@@ -9422,7 +9520,7 @@ func _crowd_buckets(indices: Variant) -> Dictionary:
 		if not is_instance_valid(other) or not other.is_alive() \
 				or other.kind == MayoEnemy.EnemyKind.TOMATO_BALL:
 			continue
-		if other.hidden_in_breakout:
+		if other.hidden_in_breakout or other.get_meta(&"tomatina_suspended", false):
 			continue
 		var key := _crowd_cell(other.global_position)
 		if not buckets.has(key):
@@ -10532,7 +10630,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		var stain_normal := paint_normal if not paint_normal.is_zero_approx() else hit_normal
 		if enemy.vanished:
 			return
-		var index := _enemies.find(enemy)
+		var index := _enemy_index(enemy)
 		if index < 0:
 			return
 		# The damage and the stain come off the same hit, so what you can see on
@@ -10858,7 +10956,7 @@ func _burst_ketchup(enemy: MayoEnemy, shooter: Shooter) -> void:
 	while not chain.is_empty():
 		var source: MayoEnemy = chain.pop_front()
 		if source != enemy:
-			_show_sauce_build_up(source, _enemies.find(source), source.global_position, true)
+			_show_sauce_build_up(source, _enemy_index(source), source.global_position, true)
 		_release_ketchup(source, shooter, chain, queued)
 
 
@@ -10972,7 +11070,7 @@ func _ketchup_fragments(centre: Vector3, shooter: Shooter) -> void:
 
 ## A body caught in a blast wears it.
 func _stain_body_with_sauce(enemy: MayoEnemy, from: Vector3, sauce: int) -> void:
-	var index := _enemies.find(enemy)
+	var index := _enemy_index(enemy)
 	if index < 0:
 		return
 	var toward := enemy.global_position.direction_to(from)
@@ -12359,7 +12457,7 @@ func _advance_hit_credit(delta: float) -> void:
 ## Offline there is no net, so it is applied directly.
 func _broadcast_enemy_shake(enemy: MayoEnemy, degrees: float, seconds: float,
 		accent := 0, sauce := -1) -> void:
-	var index := _enemies.find(enemy)
+	var index := _enemy_index(enemy)
 	if index < 0:
 		return
 	var book: Dictionary = _hit_credit.get(enemy.get_instance_id(), {})
@@ -12376,7 +12474,7 @@ func _broadcast_enemy_shake(enemy: MayoEnemy, degrees: float, seconds: float,
 ## A blast or a ketchup burst hurt this body, and every peer should see it land.
 ## Rides the shake message as accent 4, with nobody listed: it is not a shake.
 func _broadcast_blast_hit(enemy: MayoEnemy, sauce := -1) -> void:
-	var index := _enemies.find(enemy)
+	var index := _enemy_index(enemy)
 	if index < 0:
 		return
 	var nobody := PackedInt32Array()
@@ -12395,6 +12493,11 @@ func _show_blast_hit(enemy: MayoEnemy, sauce: int) -> void:
 		return
 	var at := enemy.global_position
 	_blast_fragments(at, 0.0, sauce)
+	if _horde_spawned:
+		var draw := Engine.get_process_frames()
+		if enemy.last_blast_flash == draw:
+			return
+		enemy.last_blast_flash = draw
 	_prepare_tomatina_blast_effects()
 	var flash := _blast_hits.pop_back() as MeshInstance3D if not _blast_hits.is_empty() \
 		else _make_blast_hit()
@@ -13653,7 +13756,7 @@ func _wash_hose_surface(hit: Dictionary) -> void:
 	if enemy != null:
 		if enemy.is_alive() or enemy.contamination == null or enemy.contamination.painted_cell_count() == 0:
 			return
-		var enemy_index := _enemies.find(enemy)
+		var enemy_index := _enemy_index(enemy)
 		if enemy_index >= 0:
 			var cell := enemy.contamination.wash_at(hit.position, hit.normal, HOSE_BODY_WASH_RADIUS)
 			if cell.x >= 0:
@@ -14549,7 +14652,7 @@ func _escape_shove(shooter: Shooter) -> void:
 		var side := signf(right.dot(enemy.global_position - origin))
 		var direction := (forward + right * side * 0.8).normalized()
 		enemy.push_for_escape(shooter.player, direction)
-		pushed.append(_enemies.find(enemy))
+		pushed.append(_enemy_index(enemy))
 	if not pushed.is_empty() and is_instance_valid(_net) and _net.is_online():
 		_net.broadcast_shove_clearance(shooter.peer_id, pushed)
 	show_combat_warning(origin, Vector3.ZERO, 0.12, ESCAPE_SHOVE_CUE)
@@ -15915,6 +16018,8 @@ func _pulse_blast_radius(at: Vector3, radius: float, duration: float, color: Col
 	else:
 		marker = _blast_marker_pool.pop_back()
 	var ring := marker.mesh as TorusMesh
+	ring.rings = 40
+	ring.ring_segments = 6
 	ring.inner_radius = radius - 0.12
 	ring.outer_radius = radius
 	var tint := marker.material_override as StandardMaterial3D

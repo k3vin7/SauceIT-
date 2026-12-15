@@ -60,6 +60,21 @@ func build(model: PackedScene, body_radius: float, soles: float) -> void:
 		sample(&"Idle", 0.0)
 
 
+# Grunt exits use the original mesh and pigment at bind pose. The tumble,
+# squash and bounce in finish_motion need no second animated skeleton.
+func build_exit(source: Node3D, radius: float, soles: float) -> void:
+	var skin: MeshInstance3D = source._skin
+	_skin = MeshInstance3D.new()
+	_skin.mesh = skin.mesh
+	_skin.skeleton = NodePath()
+	_skin.scale = Vector3.ONE * radius
+	_skin.position.y = -soles
+	for surface in skin.mesh.get_surface_count():
+		_skin.set_surface_override_material(surface, skin.get_active_material(surface))
+	add_child(_skin)
+	set_process(false)
+
+
 func has_clip(clip: StringName) -> bool:
 	return _player != null and _player.has_animation(clip)
 
