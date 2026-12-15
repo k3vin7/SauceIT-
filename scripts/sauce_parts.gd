@@ -1,4 +1,7 @@
 extends Node3D
+## 소스통 파츠(노즐): 목록과 값, 발사체, 몬스터가 떨어뜨리는 동전. 세계마다 하나씩 만들고
+## (`_build_world`), 모든 스테이지와 사무실이 같이 쓴다. 처음에는 토마티나 피난처 상점용이라
+## `tomatina_sauce_parts.gd`였다(2026-12-14 공통 부품으로 옮김).
 
 enum Part { STANDARD, FAN, FOCUS, BURST, ARC, CANNON, SNIPER }
 

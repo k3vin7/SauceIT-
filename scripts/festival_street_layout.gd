@@ -32,7 +32,7 @@ func blocked_cells() -> Dictionary:
 		if not node.has_meta(&"street_blocking_size") and not node is ContaminableObject:
 			continue
 		var size: Vector3 = node.size if node is ContaminableObject else node.get_meta(&"street_blocking_size")
-		var transform := TomatinaAuthoredMap.relative_transform(node, scene)
+		var transform := AuthoredMap.relative_transform(node, scene)
 		var area: AABB = transform * AABB(-size * 0.5, size)
 		var first := StreetMap.cell_at(area.position + Vector3.ONE * 0.001)
 		var last := StreetMap.cell_at(area.end - Vector3.ONE * 0.001)

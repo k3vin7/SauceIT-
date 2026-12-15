@@ -3,6 +3,7 @@ extends Node3D
 ## and projectiles are presentation only, and never enter the enemy roster.
 
 const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
+const HUMANS := preload("res://scripts/human_models.gd")
 const CROWD := preload("res://assets/audio/tomatina_intro/crowd.wav")
 const HOSE := preload("res://assets/audio/tomatina_intro/hose.wav")
 const ENGINE := preload("res://assets/audio/tomatina_intro/bongo_engine.wav")
@@ -437,7 +438,7 @@ func _add_guest(anchor: Vector3, offset: Vector3, yaw: float, action: String, ph
 	var index := guests.size()
 	var role := HUMAN_CAST.crowd_role(index)
 	var look := 1 if index == 14 else 1 + posmod(index * 7 + index / 3, 3)
-	guest.actor = HUMAN_CAST.firefighter() if action == "Hose" else HUMAN_CAST.make(role, look)
+	guest.actor = HUMAN_CAST.firefighter() if action == "Hose" else HUMANS.make(role, look)
 	party.add_child(guest.actor)
 	guest.start = anchor + offset
 	guest.start.y = TomatinaMap.ground_height(guest.start) + offset.y
@@ -447,7 +448,7 @@ func _add_guest(anchor: Vector3, offset: Vector3, yaw: float, action: String, ph
 	guest.action = "Brace" if action == "Hose" else action
 	guest.at_square = anchor == square
 	var size := [1.0, .92, 1.11, .98, .86][index % 5] as float
-	if HUMAN_CAST.is_child(role):
+	if HUMANS.is_child(role):
 		size *= .71
 		if action == "Sip":
 			guest.action = "Cheer"

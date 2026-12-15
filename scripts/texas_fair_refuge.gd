@@ -1,6 +1,6 @@
 extends Node3D
 
-const CAST := preload("res://scripts/tomatina_human_cast.gd")
+const HUMANS := preload("res://scripts/human_models.gd")
 const SHOP_FRONT := Vector3(-24, 1.28, 101)
 const SHOP_REACH := 2.6
 const FRAME := Color("#3c5357")
@@ -10,7 +10,6 @@ const CRATE := Color("#9c754e")
 const BLUE := Color("#526b74")
 const MAROON := Color("#835049")
 const VILLAGE := preload("res://scripts/tomatina_village_art.gd")
-const SURVIVORS := preload("res://scripts/tomatina_refuge_survivors.gd")
 const RATIONS_KIT := "res://assets/props/Stage3_TexasFair/RationStation/Stage3_RationStation.glb"
 const STEW_SHADER := preload("res://assets/props/Stage3_TexasFair/RationStation/stew_surface.gdshader")
 const STEW_SIMMER := preload("res://assets/props/Stage3_TexasFair/RationStation/stew_simmer.wav")
@@ -127,7 +126,7 @@ func build(fair) -> void:
 	_batch_furniture(furniture)
 	for index in PEOPLE.size():
 		var entry: Array = PEOPLE[index]
-		var guest := CAST.make(entry[1], entry[2])
+		var guest := HUMANS.make(entry[1], entry[2])
 		guest.name = "ShelterSurvivor%d" % index
 		guest.position = entry[3]
 		guest.rotation_degrees.y = entry[4]
@@ -399,7 +398,7 @@ func _seat(guest: Node3D, index: int) -> void:
 		for joint in [["Thigh.", -79.0], ["Shin.", 82.0], ["Upper.", -14.0], ["Fore.", -29.0]]:
 			var bone := skeleton.find_bone(joint[0] + side)
 			if bone >= 0:
-				SURVIVORS._pose(skeleton, bone, joint[1])
+				HUMANS.bend(skeleton, bone, joint[1])
 	var hips := skeleton.find_bone("Thigh.L")
 	if hips >= 0:
 		var height := guest.to_local(skeleton.to_global(skeleton.get_bone_global_pose(hips).origin)).y

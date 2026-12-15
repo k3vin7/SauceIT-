@@ -1163,10 +1163,17 @@ func _add_vehicle(key: String, at: Vector3, facing: Vector3, size: Vector3) -> v
 ## -- the floor's own cell order -- so body N is the same body everywhere. Not
 ## batched with the scenery: each one is a body of its own, which the sauce can
 ## land on and a player can search. See `TomatinaVictims`.
+##
+## A map that is not Tomatina's (the office's practice range) has nobody lying in
+## it. Until 2026-12-14 the scatter below ran on its floor too and left three
+## invisible bodies to search in the office.
 static func victim_placements() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	if TomatinaMap.authored != null and TomatinaMap.authored.has_victims:
-		out.assign(TomatinaMap.authored.victims)
+	var map = TomatinaMap.authored
+	if map != null and not (map is TomatinaAuthoredMap):
+		return out
+	if map != null and map.has_victims:
+		out.assign(map.victims)
 		return out
 	var blocked := TomatinaMap.blocked_cells()
 	for cell: Vector2i in TomatinaMap.floor_cells():

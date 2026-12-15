@@ -9,8 +9,8 @@ extends SceneTree
 #   * 소스 셋, 노즐 일곱, 체력 낮음, 흔들기 게이지, 빈 소스통을 바꿔 가며 그린다. 그리다 멈추면 Godot이
 #     SCRIPT ERROR를 찍는다(이 검사를 돌린 쪽이 출력에서 확인한다)
 
-const Art := preload("res://scripts/tomatina_hud_art.gd")
-const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
+const Art := preload("res://scripts/hud_art.gd")
+const Parts := preload("res://scripts/sauce_parts.gd")
 const SCENES: Array[String] = [
 	"res://stage_1_festival.tscn",
 	"res://tutorial_world.tscn",

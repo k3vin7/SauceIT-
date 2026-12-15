@@ -15,7 +15,6 @@ extends RefCounted
 const SEED := 0x70A7A70
 const STREET_PROFILE := preload("res://scripts/tomatina_street_profile.gd")
 const BOUNDARY_HEIGHT := 6.8
-const BOUNDARY_GUARD_MASK := 1 << 31
 const START_PLAZA := Rect2i(26, 224, 8, 6)
 const FESTIVAL_ENTRANCE := Rect2i(26, 230, 8, 6)
 const ENTRANCE_CELL := Vector2(29.8, 230.75)
@@ -109,6 +108,10 @@ const CLOSED_PASSAGE_STUB := 0.56
 const CLOSED_PASSAGE_BARRIER := 0.43
 const TRUCK_ROW := 44.0
 const SIREN_CELL := Vector2(25.5, 27.5)
+## 사이렌이 없는 맵(토마티나 맵이 아닌 `AuthoredMap`, 곧 사무실 연습장)에서 월드가 그래도 세우는
+## 발전기를 치워 두는 칸: 그 맵의 바닥에서 300 m 넘게 떨어져 있다. 2026-12-14 전에는 연습장 맵이
+## 이 값을 제 사이렌 자리로 적어 두었다.
+const NO_SIREN_CELL := Vector2(29.0, 20.0)
 const PRESS_KING_CELL := Vector2(35.5, 23.5)
 const PRESS_KING_YAW := 2.55
 const JUICE_ZONES: Array[Rect2i] = [
@@ -127,7 +130,9 @@ static var _parked_trucks: Array[Dictionary] = []
 static var _debris: Array[Dictionary] = []
 static var _blocked_cells: Dictionary[int, Dictionary] = {}
 
-## 노드로 편집한 맵(`TomatinaAuthoredMap`), 또는 null이면 이 파일의 원래 코드 설계.
+## 노드로 편집한 맵, 또는 null이면 이 파일의 원래 코드 설계. 토마티나 맵이면
+## `TomatinaAuthoredMap`이고, 다른 맵(사무실 연습장)이면 토마티나만의 것이 없는 `AuthoredMap`이다:
+## 그때 피난처와 쓰러진 사람은 없고, 사이렌과 소방차는 바닥에서 먼 곳에 치워 둔다.
 ## 월드가 빌드 직전에 `use_authored`로 정한다. null일 때의 동작은 전과 같다.
 static var authored = null
 
@@ -145,15 +150,22 @@ static func use_authored(data) -> void:
 
 
 static func safe_rooms() -> Array[Rect2i]:
-	return authored.safe_rooms if authored != null else SAFE_ROOMS
+	if authored is TomatinaAuthoredMap:
+		return authored.safe_rooms
+	var none: Array[Rect2i] = []
+	return SAFE_ROOMS if authored == null else none
 
 
 static func safe_room_names() -> Array:
-	return authored.safe_room_names if authored != null else SAFE_ROOM_NAMES
+	if authored is TomatinaAuthoredMap:
+		return authored.safe_room_names
+	return SAFE_ROOM_NAMES if authored == null else []
 
 
 static func siren_cell() -> Vector2:
-	return authored.siren_cell if authored != null else SIREN_CELL
+	if authored is TomatinaAuthoredMap:
+		return authored.siren_cell
+	return SIREN_CELL if authored == null else NO_SIREN_CELL
 
 
 static func route_points() -> Array:
@@ -232,7 +244,12 @@ static func party_truck_position() -> Vector3:
 
 
 static func uses_festival_entrance() -> bool:
-	return authored == null or authored.production_map
+	return authored == null or is_production_map()
+
+
+## 실제 게임의 토마티나 맵(구운 맵 씬)인가. 시험용 노드 맵이나 토마티나 맵이 아닌 맵은 아니다.
+static func is_production_map() -> bool:
+	return authored is TomatinaAuthoredMap and authored.production_map
 
 
 static func entrance_obstacles() -> Array[Dictionary]:
@@ -878,7 +895,7 @@ static func ground_relief_bounds() -> Array[Rect2]:
 
 
 static func street_profile_enabled() -> bool:
-	return authored == null or authored.street_profile_enabled
+	return authored == null or (authored is TomatinaAuthoredMap and authored.street_profile_enabled)
 
 
 ## A box given in metres, placed by cell. For props that are a fixed real size
@@ -1460,9 +1477,12 @@ static func vehicle_support(at: Vector3, facing: Vector3, half_track: float, hal
 	return Transform3D(basis, at)
 
 
-## The fire truck itself, parked at the back of its bay.
+## The fire truck itself, parked at the back of its bay. A map without one --
+## a Tomatina node map with no fire truck prop, or a map that is not Tomatina's
+## (the office's practice range) -- gets this default, which for the office is
+## out past 300 m from its floor.
 static func fire_truck_box() -> Dictionary:
-	if authored != null and not authored.fire_truck.is_empty():
+	if authored is TomatinaAuthoredMap and not authored.fire_truck.is_empty():
 		return authored.fire_truck.duplicate(true)
 	return metre_box(Vector2(30.0, 24.0), Vector3(5.5, 4.2, 14.0), "FireTruck", Color("c4231d"))
 

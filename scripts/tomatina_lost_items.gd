@@ -492,7 +492,7 @@ func restore_drop(packed: float) -> void:
 
 
 static func pack_drop(index: int, at: Vector3) -> float:
-	var cell := TomatinaAuthoredMap.world_to_cell(at)
+	var cell := AuthoredMap.world_to_cell(at)
 	var x := clampi(roundi((cell.x + PACK_OFFSET) * PACK_STEPS), 0, PACK_FIELD - 1)
 	var z := clampi(roundi((cell.y + PACK_OFFSET) * PACK_STEPS), 0, PACK_FIELD - 1)
 	var y := clampi(roundi((at.y + PACK_OFFSET) * PACK_STEPS), 0, PACK_FIELD - 1)

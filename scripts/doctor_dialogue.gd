@@ -122,7 +122,7 @@ func _on_visibility_changed() -> void:
 
 func _draw() -> void:
 	if festival:
-		const Art := preload("res://scripts/tomatina_hud_art.gd")
+		const Art := preload("res://scripts/hud_art.gd")
 		Art.signboard(self,Rect2(Vector2(1,4),size),Art.INK,7,3)
 		Art.signboard(self,Rect2(Vector2.ZERO,size),Color("b6e7f8"),7,3)
 		for i in 3:

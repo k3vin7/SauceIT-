@@ -1,7 +1,7 @@
 class_name Minimap
 extends Control
 
-const Art := preload("res://scripts/tomatina_hud_art.gd")
+const Art := preload("res://scripts/hud_art.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 
 ## The street map in the top-right corner, scrolling under the player.

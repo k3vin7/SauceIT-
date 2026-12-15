@@ -29,7 +29,7 @@ func _ready() -> void:
 
 
 func cell_rect(xf: Transform3D) -> Rect2i:
-	var centre := TomatinaAuthoredMap.world_to_cell(xf.origin)
+	var centre := AuthoredMap.world_to_cell(xf.origin)
 	var corner := centre - Vector2(size_cells) * 0.5
 	return Rect2i(Vector2i(roundi(corner.x), roundi(corner.y)), size_cells)
 

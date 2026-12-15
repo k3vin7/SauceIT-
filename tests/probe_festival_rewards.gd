@@ -273,7 +273,7 @@ func _party() -> void:
 	_check(await _until(func(): return not guest.session.debug_active()), "the guest was not told debug mode is off")
 	# --- 작업대: 누구나 통장 돈으로 해금하고, 방장이 셈해 저장한다 ---
 	var host_office := host.current_space as OfficeLobby
-	var parts_script := preload("res://scripts/tomatina_sauce_parts.gd")
+	var parts_script := preload("res://scripts/sauce_parts.gd")
 	_check(host.session.team_parts == 1 and not guest.session.request_part_unlock(0) \
 		and not guest.session.request_part_unlock(99), "the basic nozzle or a part that does not exist can be unlocked")
 	guest_office.open_bench()

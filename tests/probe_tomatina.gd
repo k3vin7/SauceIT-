@@ -1283,7 +1283,7 @@ func _set_mouse_button(button: MouseButton, pressed: bool) -> void:
 
 
 func _probe_sauce_parts(scene, player: MayoPlayer) -> void:
-	var parts := preload("res://scripts/tomatina_sauce_parts.gd")
+	var parts := preload("res://scripts/sauce_parts.gd")
 	var shooter = scene._local
 	var system = scene._sauce_parts
 	shooter.coins = 400
@@ -1779,7 +1779,7 @@ func _run_network() -> void:
 		await _frames(1)
 	_check(guest._local.coins == 50 and host._local.coins == 50,
 		"the guest's five $10 coins were not shared with the host")
-	var parts := preload("res://scripts/tomatina_sauce_parts.gd")
+	var parts := preload("res://scripts/sauce_parts.gd")
 	guest._request_sauce_part(parts.Part.FAN)
 	for _frame in 120:
 		if guest._local.sauce_part == parts.Part.FAN:

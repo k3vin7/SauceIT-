@@ -1,9 +1,9 @@
 class_name HealthHud
 extends Control
 
-const Art := preload("res://scripts/tomatina_hud_art.gd")
+const Art := preload("res://scripts/hud_art.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
-const Parts := preload("res://scripts/tomatina_sauce_parts.gd")
+const Parts := preload("res://scripts/sauce_parts.gd")
 const PressKingScript := preload("res://scripts/tomatina_press_king.gd")
 
 ## The two health bars: the player's own, pinned to the bottom of the view, and
@@ -897,7 +897,7 @@ func enemy_bar_rect(enemy: MayoEnemy, camera: Camera3D) -> Rect2:
 			_occlusion_budget -= 1
 			# Fair roadblocks share the actor boundary. The sauce ray mask
 			# intentionally omits it, but HUD visibility must account for it.
-			var mask := 1 | TomatinaMap.BOUNDARY_GUARD_MASK if fair else 1
+			var mask := 1 | StageBoundary.GUARD_MASK if fair else 1
 			var query := PhysicsRayQueryParameters3D.create(camera.global_position,
 				enemy.global_position, mask)
 			query.exclude = [player.get_rid()]

@@ -249,15 +249,17 @@
   `tools/bake_hud_faces.gd.uid`도 그때 정한다.
 - 사람이 봐야 할 것: 새 HUD의 모양과 크기, 차 지붕과 보닛 위에 서기, 케첩 덩어리가 사라지는 모습.
 
-### 3. 사무실의 보이지 않는 시신 수색 지점 (답 기다림)
+### 3. 사무실의 보이지 않는 시신 수색 지점 (2026-12-14 브랜치 `common-components`에서 없앰)
 - 사무실 바닥에 보이지 않는 시신 수색 지점이 세 곳 있다. 그중 하나가 캐릭터 선택과 파츠 작업대 사이다.
   - 생긴 까닭: 연습장은 토마티나 맵 파일을 쓰지 않는다. 토마티나 스테이지 코드 위에서 자기 맵
     (`PracticeRange.map_data()`, 사무실 건물 바닥)을 돌린다. 이 맵은 `has_victims`를 정하지 않는다. 그래서
     "맵에 시신 목록이 없으면 바닥에 시신을 흩는다"는 옛 규칙(`TomatinaVillageArt.victim_placements`)이 사무실에도 돈다.
   - 2026-12-14 사용자가 "복제냐 연결이냐"고 물었고 위처럼 답했다. 지울지는 아직 정하지 않았다.
     아래 4의 2단계(맵 형식 나누기)를 하면 저절로 없어진다. 따로 지운다면 `has_victims = true`에 빈 목록을 준다.
+  - 같은 날 사용자가 3번(공통 코드 분리)을 진행하라고 해서 2단계에서 없어졌다. 연습장 맵이 토마티나 맵이 아니게 되어
+    쓰러진 사람을 하나도 받지 않는다(`probe_common_map`, `probe_practice_range`의 새 확인).
 
-### 4. 토마티나 코드를 공통 부품으로 나누기 (2026-12-14 사용자 제안, 시작 전)
+### 4. 토마티나 코드를 공통 부품으로 나누기 (2026-12-14 사용자 제안, 같은 날 1·2단계 함)
 - 사용자 제안: "공통 컴포넌트로 전부 빼고 토마티나도 거기서 가져와서 쓰게". Claude 의견: 방향은 맞지만 한 번에
   하지 말고 단계마다 하나씩.
 - 지금 토마티나 밖의 파일 24개가 토마티나 이름의 코드를 쓴다. 스테이지 3 텍사스(몬스터 등장 연출, 대피소
@@ -273,3 +275,51 @@
   그때 정한다.
 - 시작 전에 전체 검사(105개 남짓, 하나씩 약 45분)를 한 번 돌려 기준으로 삼는다. 시작은 사용자가 "ㄱㄱ"나 "시작"이라고
   말한 뒤에 한다(CLAUDE.md).
+
+#### 2026-12-14 진행 (브랜치 `common-components`, prototype에는 아직 합치지 않음)
+- 사용자 지시: "푸시하고, 3번 브랜치 파서 진행해". prototype을 푸시(`a59a09a..f3604d9`)한 뒤 브랜치를 만들었다.
+  3단계(본체 파일 쪼개기)는 처음 제안대로 스테이지 3 작업에서 필요한 만큼만 하므로 이번에는 1·2단계만 했다.
+- 1단계 `f2cefd6`: 이름만 토마티나인 공통 부품.
+  - `tomatina_hud_art.gd` → `hud_art.gd`, `tomatina_sauce_parts.gd` → `sauce_parts.gd`(이름만 바꿈).
+  - 사람 모델: `human_models.gd`(모델 만들기, 역할 목록, 아이 여부, 뼈 굽히기 `bend`). 토마티나 배역 목록은
+    `tomatina_human_cast.gd`에 남았다. 사람 노드의 표시는 `tomatina_role`/`tomatina_look` → `human_role`/`human_look`.
+  - 몬스터 등장 연기와 소리: `SpawnPoof`. `TomatinaSpawner`는 이것을 품어 쓰고, 텍사스는 이제 토마티나 스포너를
+    통째로 만들지 않고 이것만 쓴다.
+  - 맵 경계 충돌 층: `TomatinaMap.BOUNDARY_GUARD_MASK` → `StageBoundary.GUARD_MASK`.
+- 2단계 `e082e4a`: 맵 데이터 나누기.
+  - 공통 `AuthoredMap`: 바닥 칸, 땅 높이, 벽, 소품(잔해·주차된 차), 적, 시작 자리, 출발 화살표, 길.
+    `relative_transform`·`world_to_cell`도 여기로 옮겼다(스테이지 1 거리도 이것을 쓴다).
+  - `TomatinaAuthoredMap extends AuthoredMap`: 피난처, 쓰러진 사람, 사이렌, 소방차, 거리 높낮이, 실제 맵 표시.
+  - 연습장(`PracticeRange.map_data`)은 공통 `AuthoredMap`이다. 사무실에서 달라진 것은 시신 수색 지점이 없어진 것
+    하나다. 피난처는 전에도 없었다. 사이렌(발전기)과 소방차는 전처럼 사무실 바닥에서 300 m 넘게 떨어진 곳에 선다
+    (`TomatinaMap.NO_SIREN_CELL`, 소방차는 원래 기본 자리).
+- 검사:
+  - 시작 전 기준(이 브랜치를 만든 `f3604d9`, 검사 116개): 18개가 실패한다(이번 변경 전부터).
+    `probe_tomatina_authored_map`은 `tools/bake_tomatina_map.gd`를 먼저 돌리면 통과한다.
+  - 새 `probe_common_map` 통과: 사무실 맵·실제 토마티나 맵·원래 코드 맵의 피난처, 쓰러진 사람, 사이렌, 소방차,
+    땅 높이, 그리고 사람 모델과 등장 연기를 본다.
+  - 브랜치 전체 검사 117개를 다 돌렸다. PC 메모리가 모자라 Claude Code가 두 번 중간에 멈췄고, 나머지는 묶음으로
+    나눠 돌렸다. 112개는 기준과 결과가 같다: 둘 다 통과 97, 둘 다 같은 오류로 실패 15.
+  - 다르게 나온 5개도 이번 변경 탓이 아니다.
+    - `probe_common_map`: 새 검사, 통과.
+    - `probe_luxury_items_network`: 원래 가끔 실패한다. 이번에는 통과.
+    - `probe_revive`: 같은 오류다(오류 속 숫자만 다름).
+    - `probe_tomatina_authored_map`: 맵을 먼저 구워서 통과.
+    - `probe_tomatina_rescue_network`("the summoned grunt never reached the client"): 원래 가끔 실패한다. 호스트가
+      소환한 몬스터가 클라이언트에 닿기까지 물리 프레임이 1~223 걸리는데, 검사는 240까지만 기다린다. 변경 전
+      코드에서도 6번 중 2번 실패했다. 같은 PC 안에서 왜 이렇게 늦는지는 아직 보지 않았다. 실제 게임에서도 게스트에게
+      소환 몬스터가 몇 초 늦게 보일 수 있다.
+  - `probe_harness` 하나가 메모리를 약 7.4 GB 쓴다(네 명 접속과 패킷 폭주 검사). 처음 실행이 멈춘 것은 이 검사가
+    돌던 때다.
+- 남은 연결(다음에 나눌 것):
+  - 사무실 월드는 아직 발전기, 소방차 도착 연출, 보스 입구를 먼 곳에 세운다. 없애려면 본체 파일에서 약 70곳을
+    고쳐야 해서 3단계로 넘겼다.
+  - 텍사스 대피소와 스테이지 1 바리케이드가 토마티나 마을 그림 묶음(`Stage2_TomatinaVillage.glb`)의 소품과 그
+    재질 함수(`TomatinaVillageArt.KIT_PATH`, `finish_for`)를 빌려 쓴다. 코드 분리라기보다 그림 재사용이다.
+  - 체력 HUD, 미니맵, 네트워크, 길찾기, 봇이 토마티나 상태(피난처, 구조 트럭, 잔해 문)를 직접 읽는다. 본체 파일과
+    같이 나눌 것이다. 맵 편집 노드 이름(`TomatinaMapProp` 등)은 맵 씬을 건드려야 해서 그대로 두었다.
+  - 토마토 몬스터 그림(`tomatina_enemy_rig.gd`)은 토마티나 몬스터 자체의 것이라 옮기지 않았다.
+- 합칠 때 볼 것: 팀원의 새 코드가 옛 이름(`tomatina_hud_art.gd`, `tomatina_sauce_parts.gd`,
+  `TomatinaMap.BOUNDARY_GUARD_MASK`, `HUMAN_CAST.make`/`ROLES`/`is_child`, `SURVIVORS._pose`, `tomatina_role`,
+  `TomatinaSpawner.new()`로 연기만 쓰기)을 쓰면 합친 뒤 오류가 난다. 파일 통째 이름 바꾸기는 git이 따라가지만,
+  코드 줄의 이동과 이름은 따라가지 않는다. `TomatinaAuthoredMap.world_to_cell`·`relative_transform`은 상속으로 그대로 된다.

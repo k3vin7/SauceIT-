@@ -1,6 +1,7 @@
 extends Node3D
 
 const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
+const HUMANS := preload("res://scripts/human_models.gd")
 const REFUGE := preload("res://scripts/tomatina_refuge.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 const DOCTOR := preload("res://scripts/doctor_dialogue.gd")
@@ -365,7 +366,7 @@ static func _bake_bench(kit_x: float) -> ArrayMesh:
 func _build_guest(survivor: Survivor, side: int) -> void:
 	var identity: Array = HUMAN_CAST.REFUGE_CAST[survivor.person.name]
 	var stern: bool = survivor.person.get("stern_face", false)
-	var guest := HUMAN_CAST.make(identity[0], identity[1])
+	var guest := HUMANS.make(identity[0], identity[1])
 	guest.name = "Guest_" + String(survivor.person.name)
 	guest.position = Vector3(0, -0.55, -0.13)
 	for prop_name in ["BeerMug", "FireHelmet"]:
@@ -424,10 +425,10 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 	var injured := "L" if bone_name.ends_with(".L") else "R"
 	for leg in ["L", "R"]:
 		var leg_relax := 3.0 * posmod(side + survivor.room_index, 3)
-		_pose(skeleton, skeleton.find_bone("Thigh." + leg), -82.0 if leg == injured else -74.0 - leg_relax)
-		_pose(skeleton, skeleton.find_bone("Shin." + leg), 83.0 if leg == injured else 78.0 + leg_relax)
-		_pose(skeleton, skeleton.find_bone("Upper." + leg), -23.0 if leg == injured else -10.0 - leg_relax)
-		_pose(skeleton, skeleton.find_bone("Fore." + leg), -51.0 if leg == injured else -26.0 - leg_relax)
+		HUMANS.bend(skeleton, skeleton.find_bone("Thigh." + leg), -82.0 if leg == injured else -74.0 - leg_relax)
+		HUMANS.bend(skeleton, skeleton.find_bone("Shin." + leg), 83.0 if leg == injured else 78.0 + leg_relax)
+		HUMANS.bend(skeleton, skeleton.find_bone("Upper." + leg), -23.0 if leg == injured else -10.0 - leg_relax)
+		HUMANS.bend(skeleton, skeleton.find_bone("Fore." + leg), -51.0 if leg == injured else -26.0 - leg_relax)
 		var eye := skeleton.find_bone("Eye." + leg)
 		var eye_scale := skeleton.get_bone_pose_scale(eye)
 		eye_scale.y = 0.57 if stern else 0.74
@@ -442,8 +443,8 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 			var parent_axes := skeleton.get_bone_global_rest(survivor.head_bone).basis.inverse()
 			skeleton.set_bone_pose_position(brow, skeleton.get_bone_pose_position(brow)
 				+ parent_axes * Vector3(0.0, -.036, .015))
-	_pose(skeleton, survivor.body_bone, 9.0 if side == 0 else 13.0)
-	_pose(skeleton, survivor.head_bone, 6.0 if side == 0 else 11.0)
+	HUMANS.bend(skeleton, survivor.body_bone, 9.0 if side == 0 else 13.0)
+	HUMANS.bend(skeleton, survivor.head_bone, 6.0 if side == 0 else 11.0)
 	survivor.head_rest = skeleton.get_bone_pose_rotation(survivor.head_bone)
 	survivor.mouth_rest = skeleton.get_bone_pose_scale(survivor.mouth_bone)
 	survivor.mouth_rest.y = .19 if stern else .38
@@ -467,13 +468,6 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 	attachment.add_child(wrap)
 	if survivor.sauce_target != null:
 		survivor.sauce_target.wrap = wrap
-
-
-static func _pose(skeleton: Skeleton3D, bone: int, degrees: float) -> void:
-	var rest_axes := skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
-	var local_rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
-	var bend := Quaternion(Vector3.RIGHT, deg_to_rad(degrees))
-	skeleton.set_bone_pose_rotation(bone, local_rest * rest_axes.inverse() * bend * rest_axes)
 
 
 func build_dialogue(layer: CanvasLayer) -> void:

@@ -1,6 +1,6 @@
 extends RefCounted
 
-const ACTOR_MASK := TomatinaMap.BOUNDARY_GUARD_MASK
+const ACTOR_MASK := StageBoundary.GUARD_MASK
 const WALL_HEIGHT := 18.0
 const WALL_DEPTH := 0.34
 const PANEL_LENGTH := 3.0
