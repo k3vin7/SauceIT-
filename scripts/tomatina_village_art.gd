@@ -21,7 +21,10 @@ const CARDINAL := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const CHUNK_SIZE := 42.0
 const OVERVIEW_CHUNK_SIZE := CHUNK_SIZE * 2.0
 const HOUSE_CHUNK_WIDTH := 56.0
-const MERGED_FRONTAGE_MODELS := ["UrbanArcade", "UrbanArcadePier", "UrbanUpperShutters", "UrbanUpperCasements"]
+const WINDOW_STYLES := ["IronBay", "TwinLouvers", "CanvasWindow", "UrbanUpperGallery", "UrbanUpperVents", "UrbanUpperBlind"]
+const MERGED_FRONTAGE_MODELS := ["UrbanArcade", "UrbanArcadePier", "UrbanUpperShutters", "UrbanUpperCasements", "GardenWindow"] + WINDOW_STYLES
+const STREET_DETAILS := ["TrimStone", "MarketFront", "FestivalFront", "FacadeWindow",
+	"FacadeLantern", "FacadePots", "UrbanUpperShutters", "UrbanUpperCasements"]
 const OVERVIEW_STRUCTURES := ["BoundaryWall", "Church", "UrbanArcade", "UrbanArcadePier"]
 const DISTANT_DETAILS := ["FestivalTrashPile", "TomatoBasketSpill", "FacadeWindow", "FacadeLantern", "FacadePots",
 	"CrushedTomatoes", "BrokenBoards", "TornBuntingHeap"]
@@ -235,9 +238,25 @@ func load_kit() -> bool:
 	_meshes["UrbanArcadePier"] = _arcade_pier_mesh()
 	_meshes["UrbanUpperShutters"] = _upper_storey_mesh(Color("536b6c"))
 	_meshes["UrbanUpperCasements"] = _upper_storey_mesh(Color("825747"))
+	# Leave the arcade and quay windows at their authored heights. The flower
+	# boxes on plain street bays otherwise intersect the first balcony floor.
+	_meshes["GardenWindow"] = _frontage_copy("FacadeWindow", Transform3D(Basis.IDENTITY, Vector3.DOWN * 1.83))
+	# These two houses have additional projecting rails behind the curb wall.
+	# Recess their facade without moving any anchor, roof height or spawn.
+	for house in ["HouseHoney", "HouseLime"]:
+		_meshes[house] = _frontage_copy(house, Transform3D(Basis.IDENTITY, Vector3.FORWARD * .24))
+	for style: String in WINDOW_STYLES:
+		_meshes[style] = _street_window(style)
 	for name in STREET_ACCENTS:
 		_meshes[name] = BoxMesh.new()
 	return _meshes.has("HouseCream")
+
+
+func _frontage_copy(key: String, offset: Transform3D) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.append_from(_meshes[key], 0, offset)
+	return surface.commit()
 
 
 func build(parent: Node3D, debris: Array[Dictionary], parked_trucks: Array[Dictionary],
@@ -342,20 +361,39 @@ func dress_festival_route() -> int:
 	return count
 
 
-# Door and lintel use the same baked key. Only the tall panel becomes a shop.
-# Use the baked pose (also in the editor), never the random game seed.
+# Sample just inside the curb. Upper storeys sit exactly on the cell boundary.
+# The shelter already has its own plaster, service signs and working doors.
 static func frontage_model(key: String, placement: Transform3D) -> String:
-	if key not in ["MarketFront", "FestivalFront"] or placement.basis.y.length() < 1.8:
+	if key not in STREET_DETAILS:
 		return key
-	var cell := StreetMap.cell_at(placement.origin)
-	var variant := posmod(cell.x * 17 + cell.y * 31 + roundi(placement.basis.z.x * 10), 7)
-	if variant == 0 or variant == 5:
-		return "ShopShutter"
-	if variant == 1 or variant == 4:
-		return "ShopCafe"
-	if variant == 2:
-		return "ShopBakery"
-	return "ShopProduce" if key == "MarketFront" else "ShopBakery"
+	var facing := placement.basis.z.normalized()
+	var cell := StreetMap.cell_at(placement.origin + facing * 0.4)
+	if TomatinaMap.safe_room_at(cell) >= 0:
+		return ""
+	if key == "FacadeWindow" and placement.basis.get_scale().is_equal_approx(Vector3.ONE):
+		return "GardenWindow"
+	# Use the same street address for a panel, its stone surround and lintel.
+	var address := Vector4i(cell.x, cell.y, roundi(facing.x), roundi(facing.z))
+	if key.begins_with("UrbanUpper"):
+		# Adjacent houses alternate between open and shuttered windows.
+		# Vary the phase from street to street so corners don't line up.
+		var across := cell.x if address.w != 0 else cell.y
+		var street := cell.y if address.w != 0 else cell.x
+		var variation := posmod(hash(address), 3)
+		if posmod(across + hash(street), 2) == 0:
+			return ["UrbanUpperGallery", "UrbanUpperShutters", "UrbanUpperCasements"][variation]
+		return "UrbanUpperVents" if variation == 0 else "UrbanUpperBlind"
+	if key not in STREET_ACCENTS:
+		return key
+	var bay := posmod(hash(Vector4i(address.y, address.x, address.w, address.z)), 12)
+	if bay < 4:
+		if key == "TrimStone" or placement.basis.y.length() < 1.8:
+			return key
+		return ["ShopShutter", "ShopCafe", "ShopBakery", "ShopProduce"][bay]
+	# Residential windows have their own sills; no floor-length door surround.
+	if key == "TrimStone" or placement.basis.y.length() < 1.8:
+		return ""
+	return ["IronBay", "TwinLouvers", "CanvasWindow"][bay % 3]
 
 
 func add_placement(key: String, placement: Transform3D) -> void:
@@ -367,6 +405,8 @@ func add_placement(key: String, placement: Transform3D) -> void:
 		add_prop_placement(_prop_art_parent, key, placement)
 		return
 	key = frontage_model(key, placement)
+	if key.is_empty():
+		return
 	var chunk_width := HOUSE_CHUNK_WIDTH if key in HOUSES else CHUNK_SIZE
 	var chunk := Vector2i(floori(placement.origin.x / chunk_width), floori(placement.origin.z / CHUNK_SIZE))
 	if not _batches.has(key):
@@ -825,6 +865,70 @@ func _arcade_pier_mesh() -> ArrayMesh:
 		_append_box(surface, centre + Vector3.UP * level, Vector3(0.81, 0.18, 0.81), stone.lightened(0.14))
 	surface.index()
 	return surface.commit()
+
+
+## Build in metres. The saved shop markers scale a unit cube about its centre,
+## while upper-floor markers already use metres from the foot of the wall.
+func _street_window(style: String) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var upstairs := style.begins_with("UrbanUpper")
+	var gallery := style == "UrbanUpperGallery"
+	var vents := style == "UrbanUpperVents"
+	var slats := style in ["TwinLouvers", "UrbanUpperBlind"]
+	var twin := style == "TwinLouvers" or vents
+	var stone := Color("e2c8a1")
+	var wood := Color("623f2c")
+	var iron := Color("202631")
+	var green := Color("225855") if not upstairs else Color("8b4226")
+	var width := .78 if twin else (2.48 if gallery else 1.85)
+	var height := .66 if vents else (1.84 if gallery else 1.28)
+	var sill := (5.05 if vents else 4.24) if upstairs else (1.72 if twin else 1.46)
+	var centres := [-.93, .93] if twin else [0.0]
+	for x: float in centres:
+		var centre := Vector3(x, sill + height * .5, 0)
+		_append_box(surface, centre, Vector3(width + .24, height + .22, .17), stone)
+		_append_box(surface, centre + Vector3.BACK * .09, Vector3(width, height, .08), wood)
+		_append_box(surface, centre + Vector3.BACK * .14, Vector3(width - .12, height - .12, .04), Color("182634"))
+		_append_box(surface, Vector3(x, sill - .07, .12), Vector3(width + .42, .14, .4), stone.lightened(.15))
+		if slats or vents:
+			var rows := 4 if vents else 8
+			for i in rows:
+				var y := sill + .08 + (height - .16) * (i + .5) / rows
+				_append_box(surface, Vector3(x, y, .18), Vector3(width - .12, (height - .16) / rows * .78, .08), green)
+			if not twin:
+				_append_box(surface, centre + Vector3.BACK * .22, Vector3(.085, height, .08), wood)
+		else:
+			for mullion in [-1, 0, 1]:
+				_append_box(surface, centre + Vector3(mullion * width * .24, 0, .17), Vector3(.058, height, .06), stone)
+			_append_box(surface, centre + Vector3(0, height * .18, .17), Vector3(width, .065, .06), stone)
+	if gallery or style == "IronBay":
+		var depth := .64 if gallery else .29
+		var rail := sill + (.74 if gallery else .58)
+		_append_box(surface, Vector3(0, sill - .08, depth * .5), Vector3(width + .38, .16, depth + .12), stone)
+		for y in [sill + .06, rail]:
+			_append_box(surface, Vector3(0, y, depth), Vector3(width + .18, .058, .062), iron)
+		for i in range(-5, 6):
+			_append_box(surface, Vector3(i * width / 10, (rail + sill) * .5, depth), Vector3(.036, rail - sill, .04), iron)
+		for side in [-1, 1]:
+			_append_box(surface, Vector3(side * width * .5, rail, depth * .5), Vector3(.06, .06, depth), iron)
+	elif style == "CanvasWindow":
+		for i in range(-4, 5):
+			var tint := Color("c7832b") if i % 2 == 0 else Color("f1dfb4")
+			var at := Vector3(i * .28, sill + height + .18, .36)
+			_append_box(surface, at, Vector3(.28, .10, .8), tint)
+			_append_box(surface, at + Vector3(0, -.12, .37), Vector3(.28, .22, .06), tint)
+		for side in [-1, 1]:
+			_append_box(surface, Vector3(side * 1.11, sill + height + .06, .24), Vector3(.09, .16, .52), wood)
+	surface.index()
+	var model := surface.commit()
+	if upstairs:
+		return model
+	var panel := Transform3D(Basis.IDENTITY.scaled(Vector3(2.25, 2.72, .16)), Vector3(0, 1.52, .25))
+	var fitted := SurfaceTool.new()
+	fitted.begin(Mesh.PRIMITIVE_TRIANGLES)
+	fitted.append_from(model, 0, panel.affine_inverse())
+	return fitted.commit()
 
 
 func _upper_storey_mesh(shutter: Color) -> ArrayMesh:

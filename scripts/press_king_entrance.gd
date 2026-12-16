@@ -15,8 +15,8 @@ const BLACKOUT_OUT_END := 0.82
 const RETURN_START := 5.0
 const RETURN_CUT := 5.55
 const BREACH_FRONTAGE := ["BoundaryWall", "UrbanUpperShutters", "UrbanUpperCasements",
-	"FacadeWindow", "FacadeLantern", "FacadePots", "TrimStone", "FestivalFront",
-	"ShopCafe", "ShopBakery", "ShopProduce", "ShopShutter"]
+	"FacadeWindow", "GardenWindow", "FacadeLantern", "FacadePots", "TrimStone", "FestivalFront",
+	"ShopCafe", "ShopBakery", "ShopProduce", "ShopShutter"] + TomatinaVillageArt.WINDOW_STYLES
 ## The world's corpse layer: the sauce finds it, bodies walk through it.
 const SAUCE_ONLY_LAYER := 2
 

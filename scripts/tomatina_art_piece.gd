@@ -59,6 +59,9 @@ func _refresh() -> void:
 	if not Engine.is_editor_hint() or not is_inside_tree():
 		return
 	var display := TomatinaVillageArt.frontage_model(model, transform)
+	if display.is_empty():
+		mesh = null
+		return
 	mesh = kit().mesh_for(display)
 	material_override = TomatinaVillageArt.finish_for(display, _finishes)
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if model in TomatinaVillageArt.NO_SHADOW \

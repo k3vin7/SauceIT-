@@ -37,17 +37,35 @@ func _snapshot() -> Array:
 	TomatinaMap.use_authored(data)
 	var pieces := []
 	var curbs := {}
+	var styles := {}
+	var shops := 0
 	for node in map.find_children("*", "", true, false):
 		if not node is TomatinaArtPiece:
 			continue
 		var xf := TomatinaAuthoredMap.relative_transform(node, map)
 		var key := TomatinaVillageArt.frontage_model(node.model, xf)
+		if node.model in TomatinaVillageArt.STREET_DETAILS:
+			var inside := StreetMap.cell_at(xf.origin + xf.basis.z.normalized() * .4)
+			if TomatinaMap.safe_room_at(inside) >= 0:
+				if not key.is_empty():
+					failures.append("Street decoration in shelter: %s" % node.name)
+				continue
+			if key.is_empty() and (node.model == "TrimStone" or (
+					node.model in ["MarketFront", "FestivalFront"] and xf.basis.y.length() < 1.8)):
+				continue
+			if key in TomatinaVillageArt.WINDOW_STYLES:
+				styles[key] = styles.get(key, 0) + 1
+			if key.begins_with("Shop"):
+				shops += 1
 		if kit.mesh_for(key) == null or is_zero_approx(xf.basis.determinant()):
 			failures.append("Missing or collapsed mesh %s" % node.name)
 		pieces.append([key, xf])
 		if key == "BoundaryWall":
 			var face := xf.origin + xf.basis.z.normalized() * 0.286
 			curbs[Vector2(face.x, face.z).snapped(Vector2.ONE * 0.1)] = true
+	if styles.size() != TomatinaVillageArt.WINDOW_STYLES.size() or shops == 0:
+		failures.append("Missing street facade variants")
+	print("shops=", shops, " windows=", styles)
 	var cells := TomatinaMap.floor_cells()
 	for cell: Vector2i in cells:
 		for step: Vector2i in TomatinaVillageArt.CARDINAL:
