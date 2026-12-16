@@ -216,11 +216,14 @@ class NozzleRibbonEnd:
 	var floor_contact := false
 	var release_tick := -1
 
+const Jab := preload("res://scripts/player_jab.gd")
+
 ## Everything that belongs to one player rather than to the world: their body,
 ## their aim, and their own strand. Offline there is exactly one, the local
 ## player; in a session there is one per peer, and every peer simulates all of
 ## them. Only the strand's landings are authoritative, and only on the server.
 class Shooter:
+	var jab := Jab.new()
 	var peer_id := 1
 	var debug_player_options := 0
 	var debug_infinite_sauce: bool:
@@ -1209,6 +1212,7 @@ var _tutorial_hud: MayoTutorialHud
 var _tutorial_spawned: Array = []
 var _nav: StreetNav
 var _health_hud: HealthHud
+var _damage_edges: ColorRect
 ## Typed as the base Control, like the key legend: a `class_name` is only known
 ## once the editor has rebuilt its class cache, and the headless probes run
 ## off the checkout without one.
@@ -1354,6 +1358,7 @@ const ESCAPE_SHOVE_ACTION := 6
 const CANCEL_TOMATO_CHARGE_ACTION := 8
 ## 고른 칸의 명품·이네스 물건을 발밑에 내려놓는다(좌클릭).
 const PUT_DOWN_ITEM_ACTION := 9
+const JAB_ACTION := 15
 const ESCAPE_SHOVE_COOLDOWN_MS := 2000
 const TOMATINA_RESCUE_WINDOW := 20.0
 const TOMATINA_RESCUE_TIME := 1.0
@@ -1798,6 +1803,7 @@ func _physics_process(delta: float) -> void:
 		if authoritative_recoil or shooter.is_local:
 			_advance_aim_recoil(shooter, delta)
 		_update_aim(shooter)
+		_advance_jab(shooter, delta, authoritative_recoil)
 	_sauce_aim_feedback.advance(delta)
 	if is_instance_valid(play_support):
 		play_support.advance(delta)
@@ -3407,6 +3413,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_request_tomato_action(PUT_DOWN_ITEM_ACTION)
 		get_viewport().set_input_as_handled()
 		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+			and event.pressed and _empty_handed(_local.peer_id):
+		_tomato_fire_block = true
+		_request_tomato_action(JAB_ACTION)
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("wipe_screen"):
 		_request_wipe()
 		return
@@ -3970,6 +3982,9 @@ func _layout_view() -> void:
 	_rendered_fov = rad_to_deg(atan(tan_up) * 2.0)
 	if _visor_overlay != null:
 		_visor_overlay.set_frame(frame)
+	if _damage_edges != null:
+		_damage_edges.position = frame.position
+		_damage_edges.size = frame.size
 	if _health_hud != null:
 		_health_hud.set_frame(frame)
 	if _rescue_hud != null:
@@ -4122,6 +4137,11 @@ func _build_crosshair() -> void:
 	_visor_overlay.name = "VisorOverlay"
 	layer.add_child(_visor_overlay)
 	_rebind_visor_overlay()
+	_damage_edges = preload("res://scripts/damage_edges.gd").new()
+	_damage_edges.world = self
+	_damage_edges.position = _view_layout.position
+	_damage_edges.size = _view_layout.size
+	layer.add_child(_damage_edges)
 	# Over the sauce with the bars, for the same reason: a map you cannot read
 	# through the mayo on your glasses is not telling you anything.
 	_minimap = MinimapScript.new() as Minimap
@@ -4388,7 +4408,7 @@ func embedded_pose() -> Array:
 ## 팀원의 몸에 붙이는 번호의 시작. 이 월드의 내 몸은 언제나 1번이라, 세션의 번호(방장이 1번)를
 ## 그대로 쓰면 겹친다.
 const EMBEDDED_PEER_BASE := 100000
-const EMBEDDED_STATE_SIZE := 23
+const EMBEDDED_STATE_SIZE := 25
 ## 팀원이 사무실에서 토마토를 당긴 정도(받은 것). 사무실은 화면마다 제 월드의 주인이라
 ## `tomato_charge_fraction`이 팀원의 몸에는 이것을 쓴다.
 var _embedded_charge: Dictionary = {}
@@ -4410,13 +4430,13 @@ func embedded_state() -> PackedFloat32Array:
 		_local.bottle_shake_input, float(_local.character_index),
 		1.0 if _hose_slot_of(_local.peer_id) >= 0 else 0.0, _local.stream_recoil_yaw,
 		float(_held_item_code(_local.peer_id)), tomato_charge_fraction(_local.peer_id),
-		float(_item_throw_time.get(_local.peer_id, 0.0))])
+		float(_item_throw_time.get(_local.peer_id, 0.0)), _local.jab.serial, _local.jab.age])
 
 
-## 지금 손에 든 것: 0은 없음(소스통이나 호스), 1은 토마토, 그 밖에는 명품의 번호.
+## -1은 빈손, 0은 소스통이나 호스, 1은 토마토, 그 밖에는 물건의 번호.
 func _held_item_code(peer: int) -> int:
 	var slot := selected_item_slot(peer)
-	return int(item_slots(peer)[slot]) if slot > 0 else 0
+	return -1 if _empty_handed(peer) else (int(item_slots(peer)[slot]) if slot > 0 else 0)
 
 
 ## 팀원 `peer`(세션 번호)가 보낸 상태. 처음 받으면 그 팀원의 몸을 세운다.
@@ -4460,6 +4480,9 @@ func apply_embedded_peer(peer: int, slot: int, data: PackedFloat32Array) -> void
 	elif not holds_hose and held >= 0:
 		_close_fire_hose(held, shooter)
 	_apply_embedded_held(id, shooter, int(round(data[20])), clampf(data[21], 0.0, 1.0), clampf(data[22], 0.0, 0.3))
+	# Each office owns its own body. Replay each incoming swing once.
+	if int(data[23]) != shooter.jab.serial:
+		shooter.jab.start(int(data[23]), clampf(data[24], 0.0, Jab.DURATION))
 
 
 ## 팀원이 손에 든 것(2026-12-13): 토마토나 명품, 토마토를 당긴 정도, 던지는 팔. 전에는 보내지 않아서
@@ -4471,7 +4494,7 @@ func _apply_embedded_held(id: int, shooter: Shooter, code: int, charge: float, t
 	var holds := code == 1 or LuxuryItems.is_item(code)
 	if slots[1] != (code if holds else 0):
 		slots[1] = code if holds else 0
-	_item_selected[id] = 1 if holds else 0
+	_item_selected[id] = 1 if holds or code == -1 else 0
 	if code == 1 and (not _held_tomatoes.has(id) or not is_instance_valid(_held_tomatoes[id])):
 		_held_tomatoes[id] = _make_healing_tomato(shooter.player.global_position)
 	elif code != 1 and _held_tomatoes.has(id):
@@ -15693,6 +15716,68 @@ func _request_tomato_action(action: int) -> void:
 		_net.request_tomato_action(action)
 
 
+func _empty_handed(peer: int) -> bool:
+	if _hose_slot_of(peer) >= 0:
+		return false
+	var slot := selected_item_slot(peer)
+	return item_slots(peer)[slot] == 0 if slot > 0 else not has_sauce_bottle(peer)
+
+
+func _can_jab(shooter: Shooter) -> bool:
+	var motion = shooter.procedural_motion
+	return shooter.player.state == MayoPlayer.State.NORMAL and shooter.player.wipe_timer <= 0.0 \
+		and _empty_handed(shooter.peer_id) and _item_throw_time.get(shooter.peer_id, 0.0) <= 0.0 \
+		and (not is_instance_valid(motion) or (motion.reach_left <= 0.0 and motion.eat_left <= 0.0))
+
+
+func _advance_jab(shooter: Shooter, delta: float, authoritative: bool) -> void:
+	var jab := shooter.jab
+	if jab.age >= Jab.DURATION:
+		return
+	jab.age = minf(jab.age + delta, Jab.DURATION)
+	if not _stage_input_enabled or is_cinematic_active() or not _can_jab(shooter):
+		jab.cancelled = true
+	if jab.cancelled or jab.resolved or jab.age < Jab.CONTACT or not authoritative:
+		return
+	jab.resolved = true
+	var eye := player_eye_position(shooter)
+	var aim := _aim_basis(shooter)
+	var query := PhysicsRayQueryParameters3D.create(eye, eye, GAMEPLAY_RAY_MASK)
+	query.exclude = sauce_self_exclusions(shooter)
+	query.collide_with_areas = true
+	# Centre first. A small margin around the reticle also catches rounded capsules.
+	for offset in [Vector3.ZERO, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT, Vector3.UP]:
+		query.to = eye + aim * (Vector3.FORWARD * Jab.REACH + offset * 0.18)
+		var hit := cast_sauce_ray(get_world_3d().direct_space_state, query)
+		if hit.is_empty():
+			continue
+		if hit.collider is MayoPlayer:
+			var other := hit.collider as MayoPlayer
+			if not embedded or other == _local.player:
+				other.knock_down_from(shooter.player.global_position)
+		elif hit.collider is MayoEnemy and (not embedded or shooter == _local):
+			_jab_enemy(shooter, hit.collider, hit.position)
+		return
+
+
+func _jab_enemy(shooter: Shooter, enemy: MayoEnemy, at: Vector3) -> void:
+	if not enemy.is_alive() or enemy.kind == MayoEnemy.EnemyKind.TOMATO_BALL:
+		return
+	_credit_hit(enemy, shooter)
+	var before := enemy._flinch_crossed
+	if enemy is PressKing:
+		enemy.take_aimed_sauce_hit(at, Jab.DAMAGE)
+	else:
+		enemy.take_sauce_hit(shooter.player.global_position, Jab.DAMAGE)
+		enemy.take_blast(shooter.player.global_position, Jab.KNOCKBACK_SPEED)
+	_confirm_server_contact(shooter)
+	if not enemy.is_alive():
+		_broadcast_enemy_shake(enemy, kill_shake_degrees, kill_shake_seconds, 2)
+		_finish_tomato_kill(enemy, shooter)
+	elif enemy._flinch_crossed > before:
+		_broadcast_enemy_shake(enemy, flinch_shake_degrees, flinch_shake_seconds, 1)
+
+
 func tomato_action(peer: int, action: int) -> void:
 	if not _is_authority() or not _shooters.has(peer):
 		return
@@ -15709,6 +15794,11 @@ func tomato_action(peer: int, action: int) -> void:
 		return
 	if player.state != MayoPlayer.State.NORMAL:
 		_tomato_charge_started.erase(peer)
+		return
+	if action == JAB_ACTION:
+		if shooter.jab.age >= Jab.DURATION and _can_jab(shooter):
+			shooter.jab.start(shooter.jab.serial + 1)
+			_record_motion_event(peer, Jab.MOTION_LEFT + shooter.jab.arm(), player.global_position)
 		return
 	if action == ESCAPE_SHOVE_ACTION:
 		_escape_shove(shooter)
@@ -16524,7 +16614,7 @@ func tomato_charge_fraction(peer: int) -> float:
 var _motion_events: Dictionary = {}
 var _motion_seen: Dictionary = {}
 func _record_motion_event(peer: int, kind: int, at: Vector3) -> void:
-	# 1 tomato, 2 throw, 3 eat, 4 put down, 10+ stowed floor item.
+	# 1 tomato, 2 throw, 3 eat, 4 put down, 5/6 jabs, 10+ stowed floor item.
 	if kind==1 or kind==4 or LuxuryItems.is_item(kind):
 		var actor: Shooter = _shooters.get(peer)
 		if actor != null and is_instance_valid(actor.procedural_motion):
@@ -16561,6 +16651,8 @@ func apply_player_motion_state(data: PackedFloat64Array) -> void:
 			continue
 		var kind := int(data[offset + 2])
 		match kind:
+			Jab.MOTION_LEFT, Jab.MOTION_RIGHT:
+				shooter.jab.start(1 + kind - Jab.MOTION_LEFT, data[offset + 6])
 			2: _item_throw_time[peer] = maxf(0.0, 0.30 - data[offset + 6])
 			3: motion.eat_left = remaining
 			_:

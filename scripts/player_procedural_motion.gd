@@ -193,6 +193,13 @@ func _process_modification() -> void:
 	if shooter.hose_brace>.001:
 		var spine:=sk.get_bone_parent(head)
 		sk.set_bone_pose_rotation(spine,sk.get_bone_pose_rotation(spine)*Quaternion(Vector3.RIGHT,.17*shooter.hose_brace-shooter.hose_kick_pitch))
+	var jab = shooter.jab
+	var punching: bool = jab.active() and not (bottle or wiping or pitching or is_instance_valid(held)) \
+		and hoses.is_empty() and reach_left <= 0.0 and body.state == MayoPlayer.State.NORMAL
+	if punching:
+		var chest := sk.get_bone_parent(head)
+		var twist: float = (-1.0 if jab.arm() == 0 else 1.0) * jab.extension() * .24
+		sk.set_bone_pose_rotation(chest, sk.get_bone_pose_rotation(chest) * Quaternion(Vector3.UP, twist))
 	for j in 2:
 		var side: String = "Left" if j==0 else "Right"
 		var s:=1.0 if j==0 else -1.0
@@ -244,7 +251,22 @@ func _process_modification() -> void:
 			active=true
 			at=at.lerp(sk.to_global(Vector3(.66,1.27,.98)),point)
 			frame=frame.slerp(Basis(Vector3.RIGHT,-1.4),point)
-		if active:
+		if punching:
+			var shoulder := sk.get_bone_global_pose(bones[side+"Arm"]).origin
+			var guard: float = jab.guard()
+			var reach: float = jab.extension() if j == jab.arm() else 0.0
+			var ready := shoulder + Vector3(-s * .08, .12, .49)
+			var pitch := clampf(shooter.aim_pitch, -.95, .95)
+			var line := Basis(Vector3.RIGHT, -pitch)
+			var contact := shoulder + line * Vector3(-shoulder.x * .82, .22, 1.26)
+			var wrist := neutral.origin.lerp(ready, guard).lerp(contact, reach)
+			var elbow := sk.get_bone_global_pose(bones[side+"ForeArm"]).origin
+			var bend := Vector3(s * .19, -.34, -.08).lerp(Vector3(s * .04, -.045, 0), reach)
+			elbow = elbow.lerp(shoulder.lerp(wrist, .5) + line * bend, guard)
+			frame = neutral.basis.orthonormalized().slerp(line * jab.palm(s, reach), guard)
+			Grasp.fit(sk, side, shoulder, elbow, wrist, frame)
+			blend = lerpf(blend, 1.55, guard)
+		elif active:
 			var shoulder:=sk.get_bone_global_pose(bones[side+"Arm"]).origin
 			var dest:=sk.to_local(at)
 			var depth:=sk.get_bone_global_rest(socket).origin.z
@@ -279,6 +301,8 @@ func _process_modification() -> void:
 				elbow=elbow.lerp(shoulder.lerp(dest,.5)+Vector3(-.07,-.05,0),reach_weight())
 			Grasp.fit(sk,side,shoulder,elbow,dest,frame)
 		Grasp.curl(sk,side,blend,bottle and not wipe and not (j==1 and reach_left>0))
+		if punching:
+			jab.tuck_thumb(sk, side)
 		if body.state==MayoPlayer.State.NORMAL:
 			_ground_foot(side,dt,body.velocity.length())
 

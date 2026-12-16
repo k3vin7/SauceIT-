@@ -745,6 +745,18 @@ func is_crawling() -> bool:
 	return state == State.DEAD and crawl_allowed and _state_timer >= death_duration
 
 
+## Use the replicated fall without applying damage or charge confusion.
+func knock_down_from(source: Vector3) -> void:
+	if state != State.NORMAL or (recovery_protection and slip_grace > 0.0):
+		return
+	var away := global_position - source
+	away.y = 0.0
+	fall_direction = 1.0 if global_basis.z.dot(away) >= 0.0 else -1.0
+	velocity = away.normalized() * 2.2 + Vector3.UP * velocity.y
+	state = State.FALLING
+	_state_timer = 0.0
+
+
 ## No grace period after standing up. Slipping already needs the run key and a
 ## direction held, so a player who keeps sprinting across mayo goes straight
 ## back down, which is the point. Being in the air is the one reprieve: mayo

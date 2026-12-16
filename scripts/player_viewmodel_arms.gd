@@ -157,8 +157,21 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 				Vector3(.38,-.20,-.59),Vector3(.24,-.42,-.38),swing).lerp(elbow,recover)
 			palm=(Basis(Vector3.RIGHT,2.55-1.65*swing)*frame).slerp(palm,recover)
 			close=lerpf(.8,.04,smoothstep(.065,.105,elapsed))
+		var jab = shooter.jab
+		var punching: bool = jab.active() and not (wiping or reaching or pitching or bottle or hose or is_instance_valid(item))
+		if punching:
+			var guard: float = jab.guard()
+			var reach: float = jab.extension() if j == jab.arm() else 0.0
+			var ready := Vector3(across * .23, -.14, -.36)
+			hand = hand.lerp(ready, guard).lerp(Vector3(across * .058, -.052, -.92), reach)
+			shoulder += Vector3(0, .12, -.15) * reach
+			elbow = shoulder.lerp(hand, .49) + Vector3(.08 * across, -.09, .04) * (1.0 - reach)
+			palm = palm.slerp(frame * jab.palm(-across, reach), guard)
+			close = lerpf(close, 1.55, guard)
 		Grasp.fit(_rig,side,shoulder/size,elbow/size,hand/size,palm)
 		Grasp.curl(_rig,side,close,bottle and not reaching)
+		if punching:
+			jab.tuck_thumb(_rig, side)
 
 ## 오른손의 먹기. 안경 닦기는 `refresh_pose`가 닦는 손(`wiper`)에 따로 준다.
 func _action_hand(hand: Vector3) -> Vector3:

@@ -38,8 +38,8 @@ const DEFAULT_PORT := 24565
 ## is still one a tick and a flood is still dropped.
 const INPUT_PACKETS_PER_TICK := 3
 ## Floats in one player's office-range state (`MayoPrototype.EMBEDDED_STATE_SIZE`).
-## 23 since protocol 58: the item in hand, the tomato's charge and the throwing arm.
-const RANGE_STATE_SIZE := 23
+## Includes the held item, charge, throw, jab sequence and elapsed jab time.
+const RANGE_STATE_SIZE := 25
 ## How often one peer may be sent the office's marks, and the largest surface accepted.
 const RANGE_SNAPSHOT_INTERVAL := 3.0
 const RANGE_GRID_MAX_BYTES := 8 * 1024 * 1024
@@ -125,7 +125,8 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## 58 (2026-12-13): the office state carries what is in hand, and the face wipe
 ## travels as its own splat (`MayoPrototype.SPLAT_FACE_WIPE`).
 ## 59 (2026-12-14): outfits carry gloves and shoes (`Cosmetics.SLOT_HANDS`, `SLOT_FEET`).
-const PROTOCOL_VERSION := 59
+## 60: office snapshots include empty hands and jabs, stage actions accept 15.
+const PROTOCOL_VERSION := 60
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -3852,7 +3853,7 @@ func request_tomato_action(action: int) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _request_tomato_action(action: int) -> void:
-	if multiplayer.is_server() and _world_ready() and action >= 0 and action <= 14:
+	if multiplayer.is_server() and _world_ready() and action >= 0 and action <= 15:
 		world.tomato_action(multiplayer.get_remote_sender_id(), action)
 
 
