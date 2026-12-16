@@ -594,9 +594,7 @@ static func build(id: String, solid := true) -> Node3D:
 	return root
 
 
-## 꾸미기 `id`에 소스 면을 그릴 상자들: [제 공간의 자리(크기 없는 회전과 가운데), 크기]. 방을 구울 때
-## 가구의 상자를 뽑는 것처럼(`tools/bake_office_room.gd`) 보이는 부품마다 그것을 담는 상자 하나다.
-## 둥근 것(공, 원기둥)의 자국은 곡면에서 조금 떠 있지만, 줄기가 그 속으로 사라지는 것보다 낫다.
+## 부품별 소스 면 [중심 변환, 크기, 선택 사항인 곡면 삼각형]. 길쭉한 잎 등의 배율도 반영한다.
 ## 아주 작은 부품(`SAUCE_MIN_SIDE`)과, 다른 상자 안에 통째로 들어 줄기가 닿을 수 없는 부품(어항 속의
 ## 물고기)은 뺀다. 글자는 부품이 아니다.
 static func sauce_boxes(id: String) -> Array:
@@ -615,14 +613,18 @@ static func sauce_boxes(id: String) -> Array:
 			# 메시 크기는 32비트라 6 cm가 6 cm보다 조금 작게 읽힌다.
 			if maxf(size.x, maxf(size.y, size.z)) < SAUCE_MIN_SIDE - 0.001:
 				continue
-			boxes.push_back([Transform3D(place.basis.orthonormalized(), place * bounds.get_center()), size])
+			var frame := Transform3D(place.basis.orthonormalized(), place * bounds.get_center())
+			var entry := [frame, size]
+			if not part.mesh is BoxMesh:
+				entry.append((frame.affine_inverse() * place) * part.mesh.get_faces())
+			boxes.push_back(entry)
 		model.free()
 		var kept: Array = []
 		for index in boxes.size():
 			var hidden := false
 			for other in boxes.size():
 				# 똑같은 둘은 앞의 것을 남긴다.
-				if other != index and _box_holds(boxes[other], boxes[index]) \
+				if other != index and boxes[other].size() == 2 and _box_holds(boxes[other], boxes[index]) \
 						and (other < index or not _box_holds(boxes[index], boxes[other])):
 					hidden = true
 					break

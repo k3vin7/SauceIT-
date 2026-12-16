@@ -126,7 +126,8 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## travels as its own splat (`MayoPrototype.SPLAT_FACE_WIPE`).
 ## 59 (2026-12-14): outfits carry gloves and shoes (`Cosmetics.SLOT_HANDS`, `SLOT_FEET`).
 ## 60: office snapshots include empty hands and jabs, stage actions accept 15.
-const PROTOCOL_VERSION := 60
+## 61: curved office decorations expose additional surfaces, changing paint snapshot addresses.
+const PROTOCOL_VERSION := 61
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -3698,18 +3699,19 @@ func broadcast_combat_warning(at: Vector3, direction: Vector3, duration: float, 
 		_show_combat_warning.rpc(at, direction, duration, cue)
 
 
-func broadcast_tomatina_credits(report: Dictionary) -> void:
+func broadcast_tomatina_escape() -> void:
 	if _online and multiplayer.is_server():
-		_tomatina_credits.rpc(_transition_id, report)
+		# Preserve protocol 60's RPC name and arguments. Only ResultUI receives stats.
+		_tomatina_credits.rpc(_transition_id, {})
 
 
 @rpc("authority", "call_remote", "reliable", 1)
-func _tomatina_credits(transition: int, report: Dictionary) -> void:
+func _tomatina_credits(transition: int, _report: Dictionary) -> void:
 	if transition == _transition_id and _world_ready() and is_instance_valid(world._truck_arrival):
 		var film = world._truck_arrival
 		if not film.arrived:
 			film.restore_arrival()
-		film.start_escape(report)
+		film.start_escape()
 
 
 @rpc("authority", "call_remote", "reliable", 1)

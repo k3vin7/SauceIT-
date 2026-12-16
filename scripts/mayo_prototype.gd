@@ -1352,7 +1352,7 @@ var _pump_generator: Node3D
 var _victims: TomatinaVictims
 var _boss_entrance: Node3D
 var _truck_exit_requested := false
-var _truck_escape_finished := false
+var _truck_results_ready := false
 var _finale_remaining := 0
 const ESCAPE_SHOVE_ACTION := 6
 const CANCEL_TOMATO_CHARGE_ACTION := 8
@@ -6253,8 +6253,26 @@ func _build_tomatina() -> void:
 		_build_tomatina_boundary_guard()
 	for box in TomatinaMap.boundary_boxes():
 		# 연습장의 벽은 사무실의 벽과 물건들이다: 그 위에 자국만 얹는다.
-		_create_wall("TomatinaWall%02d" % _walls.size(), box["position"], box["size"],
-			Color("c9ad90"), true, has_art or practice_range, 0.0, bool(box.get("lazy", false)))
+		if box.has("paint_triangles"):
+			var surface := MeshPaintScript.new()
+			surface.name = "OfficeProp%02d" % _walls.size()
+			surface.position = box.position
+			surface.size = box["size"]
+			# Expand the whole convex part by 2 mm per side. Shared vertices stay
+			# joined and the sauce ray reaches it just before the solid body.
+			var extent := surface.size - Vector3.ONE * PracticeRange.WALL_SKIN * 2.0
+			var skin := Vector3.ONE + Vector3.ONE * 0.004 / extent.max(Vector3.ONE * 0.01)
+			surface.triangles = Transform3D(Basis.IDENTITY.scaled(skin), Vector3.ZERO) * box.paint_triangles
+			surface.face_lift = 0.0
+			surface.paint_only = true
+			surface.lazy_paint = true
+			surface.cell_size = grid_cell_size
+			surface.brush_radius = contamination_brush_radius
+			add_child(surface)
+			_walls.push_back(surface)
+		else:
+			_create_wall("TomatinaWall%02d" % _walls.size(), box["position"], box["size"],
+				Color("c9ad90"), true, has_art or practice_range, 0.0, bool(box.get("lazy", false)))
 		if box.has("basis"):
 			_walls[-1].basis = box["basis"]
 		# 움직이는 물건: 품은 쪽이 이 이름의 노드를 따라가게 한다(`embedded_followers`).
@@ -8452,7 +8470,7 @@ func _reset_tomatina_finale() -> void:
 	if is_instance_valid(_truck_arrival):
 		_truck_arrival.reset_intro()
 	_truck_exit_requested = false
-	_truck_escape_finished = false
+	_truck_results_ready = false
 	_overripe_bursts.clear()
 	_burst_floor_points.clear()
 	_burst_floor_next = 0
@@ -8923,7 +8941,7 @@ func _check_stage_clear() -> void:
 		if is_instance_valid(_press_king) and not _press_king.is_alive() \
 				and _press_king.act_time >= 1.9 and is_instance_valid(_truck_arrival) \
 				and _truck_arrival.arrived and _party_at_fire_truck() \
-				and _truck_exit_requested and _truck_escape_finished:
+				and _truck_exit_requested and _truck_results_ready:
 			_stage_clear_emitted = true
 			set_gameplay_input_enabled(false)
 			stage_cleared.emit()
@@ -16724,15 +16742,14 @@ func _try_truck_exit(shooter: Shooter) -> bool:
 		return true
 	if not _truck_exit_requested:
 		_truck_exit_requested = true
-		var report := mission_report()
-		_truck_arrival.start_escape(report)
+		_truck_arrival.start_escape()
 		if is_instance_valid(_net) and _net.is_online():
-			_net.broadcast_tomatina_credits(report)
+			_net.broadcast_tomatina_escape()
 	return true
 
 
-func finish_truck_escape() -> void:
-	_truck_escape_finished = true
+func show_truck_results() -> void:
+	_truck_results_ready = true
 	if _is_authority():
 		_check_stage_clear()
 

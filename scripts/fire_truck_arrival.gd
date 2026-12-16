@@ -4,6 +4,7 @@ const COLLAPSE := preload("res://assets/props/Stage2_ExtractionRubble/Stage2_Ext
 const AUTHORED_SPAN := 31.648
 const ESCAPE_DURATION := 24.5
 const RESCUE_TIME := 5.25
+const RESULTS_AT := RESCUE_TIME + 0.4
 const ESCAPE_SPEED := 22.0
 const Finale := preload("res://scripts/tomatina_rescue_finale.gd")
 var rescue: Finale
@@ -11,9 +12,6 @@ var sky: MeshInstance3D
 var wheels: Array[Node3D] = []
 var dancers: Array[AnimationPlayer] = []
 var rigs: Array[Skeleton3D] = []
-var heading: Label
-var credits: Label
-var pages: Array = []
 const COUNTRY_LOOP_START := 80.0
 const COUNTRY_LOOP_LENGTH := 300.0
 const RIDER_BEATS_PER_SECOND := 2.0
@@ -282,7 +280,7 @@ func start(at: Vector3) -> void:
 ## in-engine film rather than a prerecorded clip: the chosen player characters
 ## ride the same fire engine down a long recycled-looking festival road, so a
 ## one-to-four-player party sees its actual roster escaping together.
-func start_escape(report: Dictionary = {}) -> void:
+func start_escape() -> void:
 	if escape_active or escape_finished or not arrived:
 		return
 	world.finish_tomatina_supply_intro()
@@ -301,7 +299,6 @@ func start_escape(report: Dictionary = {}) -> void:
 	if is_instance_valid(actor):
 		actor.hide()
 	_build_escape_road()
-	_build_credits(world.mission_report() if report.is_empty() else report)
 	_farewell = FarewellRadio.new()
 	layer.add_child(_farewell)
 	var line := "구조대가 왔네! 이제 우리 트럭으로 돌아오게."
@@ -497,19 +494,22 @@ func _process(delta: float) -> void:
 	bottom_bar.position = Vector2(0,size.y-60.*bars)
 	bottom_bar.size = Vector2(size.x,60.*bars)
 	blackout.modulate.a = 1.-smoothstep(.02,.38,absf(t))
+	var caption_width := size.x * 0.65 if t >= 0.0 else size.x
 	title.position = Vector2(0,size.y-142)
-	title.size = Vector2(size.x,60)
+	title.size = Vector2(caption_width,60)
 	subtitle.position = Vector2(0,size.y-47)
-	subtitle.size = Vector2(size.x,34)
+	subtitle.size = Vector2(caption_width,34)
 	_update_escape_title_card()
 	var alpha := smoothstep(.1,.56,t)*(1.-smoothstep(2.85,3.45,t))
 	title.modulate.a = alpha
 	subtitle.modulate.a = maxf(alpha, smoothstep(.1,.5,escape_elapsed)*(1.-smoothstep(-.8,-.36,t)))
 	_farewell.modulate.a = 1.-smoothstep(1.55,2.15,escape_elapsed)
-	_update_credits(t-3.45,size)
 	for shooter in world._shooters.values():
 		if is_instance_valid(shooter.camera_viewmodel): shooter.camera_viewmodel.hide()
 		if is_instance_valid(shooter.first_person_arms): shooter.first_person_arms.hide()
+	# Open the existing vote and statistics panel as the driving shot fades in.
+	if escape_elapsed >= RESULTS_AT and escape_elapsed - delta < RESULTS_AT:
+		world.show_truck_results()
 	if escape_elapsed >= ESCAPE_DURATION:
 		_finish_escape()
 
@@ -528,8 +528,13 @@ func _drive(t: float) -> void:
 	offset = offset.lerp(Vector3(.4,6.1,-16.),smoothstep(15.,19.,t))
 	var at := escape_truck.global_position
 	world._camera.global_position = at+offset+Vector3.UP*.046*sin(t*2.4)
-	world._camera.look_at(at+Vector3(1.72*smoothstep(2.6,4.,t),2.86,1.))
 	world._camera.fov = lerpf(40.,47.,smoothstep(1.,16.,t))
+	# Keep the riders in the centre of the space left of the result panel.
+	var focus := at + Vector3(0, 2.86, 1.0)
+	var view: Vector3 = focus - world._camera.global_position
+	var right := view.cross(Vector3.UP).normalized()
+	var shift := view.length() * tan(deg_to_rad(world._camera.fov * 0.5)) * 0.58
+	world._camera.look_at(focus + right * shift)
 
 
 func _update_escape_title_card() -> void:
@@ -542,47 +547,6 @@ func _update_escape_title_card() -> void:
 		subtitle.text = "부뇰 외곽  ·  " + world.resident_rescue_summary()
 
 
-func _build_credits(report: Dictionary) -> void:
-	var cast := ""
-	var kills := ""
-	var acts := ""
-	for row in report.get("players",[]):
-		var who := "P%d" % (int(row.seat)+1)
-		cast += "\n%s     CHARACTER  %02d" % [who,int(row.character)+1]
-		kills += "\n%s     %d 처치   ·   특수 %d" % [who,row.kills,row.specials]
-		acts += "\n%s     피해 %d   ·   구조 %d" % [who,roundi(row.damage),row.rescues]
-	var seconds := int(report.get("seconds",0))
-	pages = ["STARRING   /   출연\n"+cast,"TOMATO COUNT   /   전투\n"+kills,
-		"TEAM PLAY   /   활약\n"+acts,"SAUCE IT!\n\nLA TOMATINA    %02d:%02d\n%s\n\n함께해 주셔서 감사합니다!" % [seconds/60,seconds%60,world.resident_rescue_summary()]]
-	credits = Label.new()
-	credits.name = "HighwayCredits"
-	credits.add_theme_color_override("font_color",Color("fff1c2"))
-	credits.add_theme_color_override("font_outline_color",Color("321c38"))
-	credits.add_theme_constant_override("outline_size",6)
-	credits.add_theme_constant_override("line_spacing",8)
-	layer.add_child(credits)
-	heading = Label.new()
-	heading.add_theme_color_override("font_color",Color("ffc65c"))
-	heading.add_theme_color_override("font_outline_color",Color("321c38"))
-	heading.add_theme_constant_override("outline_size",7)
-	credits.add_child(heading)
-
-
-func _update_credits(t: float, size: Vector2) -> void:
-	credits.visible = t >= 0 and t < pages.size()*3.8
-	if not credits.visible:
-		return
-	var local := fposmod(t,3.8)
-	var page: String = pages[int(t/3.8)]
-	heading.text = page.get_slice("\n",0)
-	heading.add_theme_font_size_override("font_size",clampi(roundi(size.x*.023),18,44))
-	heading.position.y = -size.y*.087
-	credits.text = page.substr(page.find("\n")+2)
-	credits.add_theme_font_size_override("font_size",clampi(roundi(size.x*.019),15,32))
-	credits.position = Vector2(size.x*.065,size.y*.465-local*size.y*.019)
-	credits.modulate.a = smoothstep(0.,.46,local)*(1.-smoothstep(3.37,3.8,local))
-
-
 func _finish_escape() -> void:
 	if not escape_active or escape_finished:
 		return
@@ -591,10 +555,9 @@ func _finish_escape() -> void:
 	if is_instance_valid(_farewell):
 		_farewell.queue_free()
 		_farewell = null
-	# This only hands the mission summary to the app.  The travelling shot keeps
-	# processing behind the translucent results panel until the result flow frees
-	# the stage or returns the party to the lobby.
-	world.finish_truck_escape()
+	# A skipped film still needs to settle the mission.
+	if escape_elapsed < RESULTS_AT:
+		world.show_truck_results()
 
 func present(t: float) -> void:
 	var camera: Camera3D = world._camera
@@ -683,9 +646,6 @@ func reset_intro() -> void:
 	if is_instance_valid(escape_root):
 		escape_root.queue_free()
 	plume.hide()
-	if is_instance_valid(credits):
-		credits.queue_free()
-	credits = null
 	rescue = null
 	sky = null
 	wheels.clear()

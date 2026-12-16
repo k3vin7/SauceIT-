@@ -100,7 +100,7 @@ static func floor_plane() -> Dictionary:
 	return {"centre": Vector3(centre.x, FLOOR_LIFT, centre.y), "size": BUILDING.size}
 
 
-## 소스가 묻는 것: 사무실 씬의 상자 전부 -- 벽과 천장, 가구와 소품, 트럭. 씬을 구울 때
+## 소스가 묻는 것: 사무실의 벽과 천장, 가구와 소품, 트럭. 곡면은 원본 삼각형을 쓴다. 씬을 구울 때
 ## 뽑아 둔 목록 그대로이고(`tools/bake_office_room.gd`), 그 면 위에 자국만 그린다. 상자마다
 ## 사방으로 `WALL_SKIN`만큼 키운다: 면이 사무실의 것과 똑같은 자리에 있으면 줄기가 어느 쪽에
 ## 닿았는지가 그때그때 달라져, 소스가 묻지 않는 사무실 쪽에 닿은 것으로 끝나기도 한다.
@@ -124,6 +124,8 @@ static func walls() -> Array[Dictionary]:
 		out.append({"position": place.origin, "size": (box[1] as Vector3) + Vector3.ONE * WALL_SKIN * 2.0,
 			"basis": place.basis, "solid": bool(box[2]), "follow": str(box[3]) if box.size() > 3 else "",
 			"offset": box[4] if box.size() > 4 else Transform3D.IDENTITY})
+		if box.size() > 5:
+			out[-1]["paint_triangles"] = box[5]
 	var mirror := _mirror_paint_box(state)
 	if not mirror.is_empty():
 		out.append(mirror)
@@ -133,6 +135,8 @@ static func walls() -> Array[Dictionary]:
 			out.append({"position": DECOR_PARKED + offset.origin,
 				"size": (box[1] as Vector3) + Vector3.ONE * WALL_SKIN * 2.0, "basis": offset.basis, "solid": false,
 				"follow": OfficeDecor.PIECES_NODE + "/" + id, "offset": offset, "lazy": true})
+			if box.size() > 2:
+				out[-1]["paint_triangles"] = box[2]
 	return out
 
 

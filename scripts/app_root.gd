@@ -827,10 +827,8 @@ func _on_result_ready(summary: Dictionary) -> void:
 					retry.text = "저장 실패 · 다시 시도"
 			)
 			column.add_child(retry)
-	var has_statistics: bool = not summary.get("statistics", {}).is_empty()
-	if has_statistics:
-		preload("res://scripts/mission_statistics.gd").build(column, summary.statistics)
-	else:
+	var tabs := preload("res://scripts/mission_statistics.gd").build(column, summary.get("statistics", {}))
+	if tabs == null:
 		_add_damage_lineup(column, summary.get("damage", []))
 	_result_vote_label = Label.new()
 	_result_vote_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -840,8 +838,7 @@ func _on_result_ready(summary: Dictionary) -> void:
 	_result_continue_button.disabled = true
 	column.add_child(_result_continue_button)
 	column.add_child(_button("세션 나가기", _leave_session))
-	if has_statistics:
-		var tabs := column.get_child(column.get_child_count() - 4) as TabContainer
+	if tabs != null:
 		_begin_stat_reveal(tabs)
 	else:
 		call_deferred("_finish_stat_reveal")
@@ -852,10 +849,11 @@ func _begin_stat_reveal(tabs: TabContainer) -> void:
 	if tabs == null or tabs.get_tab_count() == 0:
 		call_deferred("_finish_stat_reveal")
 		return
-	for index in tabs.get_tab_count():
+	for index in range(1, tabs.get_tab_count()):
 		tabs.set_tab_hidden(index, true)
+	_reveal_stat(tabs, 0)
 	_result_reveal_tween = create_tween()
-	for index in tabs.get_tab_count():
+	for index in range(1, tabs.get_tab_count()):
 		_result_reveal_tween.tween_interval(0.62)
 		_result_reveal_tween.tween_callback(_reveal_stat.bind(tabs, index))
 	_result_reveal_tween.tween_interval(0.35)
@@ -959,7 +957,7 @@ func _add_damage_lineup(column: VBoxContainer, rows) -> void:
 		total += amount
 	if clean.is_empty():
 		return
-	column.add_child(UI.eyebrow("딜량", UI.MINT))
+	column.add_child(UI.eyebrow("STATISTICS  ·  딜량", UI.MINT))
 	var lineup := HBoxContainer.new()
 	lineup.alignment = BoxContainer.ALIGNMENT_CENTER
 	lineup.add_theme_constant_override("separation", 14)

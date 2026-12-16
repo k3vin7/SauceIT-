@@ -4,13 +4,19 @@ const CATEGORIES := [["kills", "전체 처치"], ["specials", "특수 적 처치
 	["chain_kills", "폭발 연쇄 처치"], ["rescues", "동료 구조"],
 	["damage", "적에게 준 피해"], ["damage_taken", "받은 피해"], ["downs", "쓰러진 횟수"]]
 
-static func build(parent: VBoxContainer, report: Dictionary) -> void:
+static func build(parent: VBoxContainer, report: Dictionary) -> TabContainer:
 	if report.is_empty():
-		return
+		return null
+	var header := HBoxContainer.new()
+	parent.add_child(header)
+	var heading := UI.eyebrow("STATISTICS", UI.GOLD)
+	heading.add_theme_font_size_override("font_size", 22)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(heading)
 	var clock := Label.new()
 	var seconds := int(report.get("seconds", 0))
 	clock.text = "임무 기록 · %02d:%02d" % [int(seconds / 60), seconds % 60]
-	parent.add_child(clock)
+	header.add_child(clock)
 	var tabs := TabContainer.new()
 	tabs.custom_minimum_size = Vector2(540, 240)
 	parent.add_child(tabs)
@@ -44,3 +50,4 @@ static func build(parent: VBoxContainer, report: Dictionary) -> void:
 			value.custom_minimum_size.x = 64
 			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			line.add_child(value)
+	return tabs

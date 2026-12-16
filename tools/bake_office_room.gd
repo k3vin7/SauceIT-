@@ -12,9 +12,8 @@ const KEEP_PATHS := ["MapScreen/Screen", "Locker/Body",
 ## path of the node the sauce rides on when the thing moves after the bake (a
 ## curtain drawn, a locker door swung, a reel spun), or "" for what stays put.
 const SAUCE_BOXES := "sauce_boxes"
-## Too small to show a splat. Round things (cylinders, balls) get the box that
-## holds them: the paint on a wheel or a pot sits a little off its curve, which
-## reads better than sauce vanishing into it.
+## Too small to show a splat. Curved parts store the actual triangles in
+## slot 5, in the paint body's coordinates. The box still sizes the UV grids.
 const SAUCE_MIN_SIDE := 0.06
 ## Made of light, so sauce flies straight through and leaves nothing: the
 ## doctor's figure and the beam that projects it. The pedestal under them is
@@ -134,14 +133,20 @@ func _sauce_boxes(office: Node3D) -> Array:
 		if _moves(path):
 			# Laid on the node itself, scale and all, every time it moves.
 			boxes.append([place, size, shape.use_collision, path])
-			continue
-		var level := Transform3D(place.basis.orthonormalized(), place.origin)
-		var carrier := _carrier_of(path)
-		if carrier.is_empty():
-			boxes.append([level, scaled, shape.use_collision, ""])
 		else:
-			var root := office.global_transform.affine_inverse() * (office.get_node(carrier) as Node3D).global_transform
-			boxes.append([level, scaled, shape.use_collision, carrier, root.affine_inverse() * level])
+			var level := Transform3D(place.basis.orthonormalized(), place.origin)
+			var carrier := _carrier_of(path)
+			if carrier.is_empty():
+				boxes.append([level, scaled, shape.use_collision, ""])
+			else:
+				var root := office.global_transform.affine_inverse() * (office.get_node(carrier) as Node3D).global_transform
+				boxes.append([level, scaled, shape.use_collision, carrier, root.affine_inverse() * level])
+		if not shape is CSGBox3D:
+			var entry: Array = boxes.back()
+			if entry.size() == 4:
+				entry.append(Transform3D.IDENTITY)
+			var local := (entry[0] as Transform3D).affine_inverse() * place
+			entry.append(local * shape.bake_static_mesh().get_faces())
 	return boxes
 
 

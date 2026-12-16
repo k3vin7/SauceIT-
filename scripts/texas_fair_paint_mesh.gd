@@ -3,6 +3,7 @@ extends ContaminableObject
 ## Use the authored triangles for both contact and the six existing paint grids.
 ## Each stain is clipped to its triangles, including on sloped cloth and rims.
 var triangles: PackedVector3Array
+var face_lift := 0.006
 var _paint_triangles: Array[PackedVector3Array] = []
 
 
@@ -40,7 +41,7 @@ func _build_face_quad(normal: Vector3, u_axis: Vector3, v_axis: Vector3,
 		var outward := (points[i + 2] - points[i]).cross(points[i + 1] - points[i]).normalized()
 		for j in range(i, i + 3):
 			var point := points[j]
-			vertices.append(point + outward * 0.006)
+			vertices.append(point + outward * face_lift)
 			normals.append(outward)
 			uvs.append(Vector2(point.dot(u_axis), point.dot(v_axis)) / face_extent + Vector2(0.5, 0.5))
 	var mesh := ArrayMesh.new()

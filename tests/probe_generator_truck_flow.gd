@@ -227,7 +227,10 @@ func run() -> void:
 	boss.act = scene.PressKing.Act.DEATH
 	boss.act_time = 2.0
 	var cleared := [false]
-	scene.stage_cleared.connect(func(): cleared[0] = true)
+	var results := [0]
+	scene.stage_cleared.connect(func():
+		cleared[0] = true
+		results[0] += 1)
 	scene._check_stage_clear()
 	check(arrival.active and not cleared[0],"boss death did not start arrival cinematic")
 	arrival.set_process(false)
@@ -271,18 +274,20 @@ func run() -> void:
 	check(arrival.escape_truck.name == "PartyBongo" and not arrival.escape_truck.visible,"wrong departure vehicle or timing")
 	arrival._process(3.25)
 	check(arrival.rescue.jet.visible and arrival.rescue.attackers[0].position.y>0,"water did not launch tomatoes")
-	arrival._process(7.0)
+	check(not cleared[0], "results obscured the rescue")
+	arrival._process(arrival.RESULTS_AT - arrival.escape_elapsed + 0.01)
+	check(cleared[0] and not arrival.escape_finished, "results missing alongside the truck")
+	var departure: Vector3 = arrival.escape_truck.position
+	arrival._process(10.25 - arrival.escape_elapsed)
+	check(arrival.escape_truck.position != departure, "truck stopped behind results")
 	check(arrival.rescue == null and arrival.escape_truck.visible and not arrival.rigs.is_empty(),"dance shot missing")
-	check(arrival.credits.visible and arrival.credits.text.contains("P1") and not cleared[0],"cast missing")
-	arrival._process(4.)
-	check(arrival.credits.text.contains("처치") and not cleared[0],"combat credit missing")
-	arrival._process(4.)
-	check(arrival.credits.text.contains("피해") and not cleared[0],"team credit missing")
-	arrival._process(4.)
-	check(arrival.credits.text.contains("감사") and not cleared[0],"closing card missing")
+	for step in 3:
+		check(not arrival.layer.has_node("HighwayCredits"), "credits covered the escape film")
+		check(results[0] == 1, "results opened more than once")
+		arrival._process(4.)
 	arrival._process(3.)
 	check(arrival._farewell == null, "doctor radio covered results")
-	check(cleared[0],"escape film completion did not end stage")
+	check(arrival.escape_finished and results[0] == 1, "film completion repeated the result")
 	arrival.reset_intro()
 	check(not arrival.arrived and arrival.barrier.collision_layer == 1,"checkpoint failed to reset barricade")
 	for failure in failures: push_error(failure)

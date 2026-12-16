@@ -1018,7 +1018,7 @@ func _run() -> void:
 			"the escape truck did not carry the whole party")
 		var rider_y: float = scene._truck_arrival.escape_riders[0].position.y
 		scene._truck_arrival._process(scene._truck_arrival.ESCAPE_DURATION + 0.35)
-		_check(cleared[0], "the credits did not open the mission results")
+		_check(cleared[0], "the escape film did not open the mission results")
 		_check(scene._truck_arrival.escape_active and scene._truck_arrival.escape_finished,
 			"the background escape film stopped when results opened")
 		_check(not is_equal_approx(scene._truck_arrival.escape_riders[0].position.y, rider_y),
