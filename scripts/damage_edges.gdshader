@@ -13,8 +13,8 @@ void fragment() {
 	float edge = dot(p4, p);
 	float rim = smoothstep(0.32, 1.30, edge);
 	float glow = smoothstep(0.12, 1.45, edge);
-	float red = warning * (0.36 + 0.24 * pulse) * mix(rim, glow, 0.35 + 0.55 * pulse);
-	float white = hit * (0.32 * rim + 0.20 * glow);
+	float red = warning * (0.40 + 0.26 * pulse) * mix(rim, glow, 0.35 + 0.55 * pulse);
+	float white = hit * (0.35 * rim + 0.22 * glow);
 	float alpha = white + red * (1.0 - white);
 	vec3 tint = mix(vec3(0.91, 0.018, 0.045), vec3(1.0), white / max(alpha, 0.0001));
 	COLOR = vec4(tint, alpha);
