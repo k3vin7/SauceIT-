@@ -115,12 +115,9 @@ shell("Rounded canopy", [(-3.03,2.59),(.95,2.59),(.93,2.78),(.77,2.96),
     (-2.86,2.96),(-3.03,2.82)], 2.31, canvas)
 box("Canopy front", (0,.907,1.88), (2.22,.14,1.83), seam)
 box("Rear upper sill", (0,-2.98,2.725), (2.29,.19,.21), seam)
-# Printed tent panels, rolled canvas, roof rack and touring luggage.
+# Plain canopy with tie straps, roof rack and touring luggage.
 for side in (-1,1):
     x=side*1.23
-    shell("Enamel disk",[(-1.01+.613*cos(i*pi/9),2.02+.584*sin(i*pi/9)) for i in range(18)],.05,trim,x)
-    shell("Tomato",[(-1.01+.431*cos(i*pi/8),1.99+.37*sin(i*pi/8)) for i in range(16)],.044,red,x+side*.036)
-    shell("Calyx",[(-1.36,2.4),(-1.04,2.26),(-.66,2.44),(-.95,2.41),(-1.1,2.53)],.04,seam,x+side*.073)
     for y in (-2.33,.27):
         box("Tie tab",(x,y,1.51),(.078,.23,.32),wood)
         box("Tie buckle",(x+side*.06,y,1.51),(.052,.17,.13),trim)
