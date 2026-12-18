@@ -44,7 +44,7 @@ const SAUCE_MIN_SIDE := 0.06
 const ITEMS := {
 	"decor_tomato_crate": ["토마토 상자", 0, 1.0, 0.5, 0.75],
 	"decor_tomato_chair": ["토마토 의자", 0, 1.0, 1.0, 1.15],
-	"decor_tomato_lantern": ["토마토 잭오랜턴", 0, 0.5, 0.5, 0.75],
+	"decor_tomato_lantern": ["토마토 잭오랜턴", 0, 1.0, 1.0, 1.5],
 	"decor_ines_card": ["이네스 감사 카드", 0, 0.5, 0.5, 1.35],
 	"decor_ines_poster": ["이네스 수배 전단", 0, 1.0, 0.5, 1.95],
 	"decor_potted_tree": ["큰 화분", 200, 0.5, 0.5, 1.8],
@@ -832,7 +832,12 @@ static func _tomato_chair(root: Node3D) -> void:
 		_add(root, _ball(0.16, 0.34), Vector3(side * 0.4, 0.5, 0.02), red)
 
 
-static func _lantern(root: Node3D) -> void:
+static func _lantern(parent: Node3D) -> void:
+	# 처음 만든 크기의 두 배(2026-12-18): 부품은 처음 치수로 두고 통째로 키운다.
+	var root := Node3D.new()
+	root.name = "Lantern"
+	root.scale = Vector3.ONE * 2.0
+	parent.add_child(root)
 	_add(root, _ball(0.26, 0.46), Vector3(0, 0.24, 0), _mat(Color("e0522a"), 0.45))
 	var light := _glow(Color("ffc24a"), 2.2)
 	for side: float in [-1.0, 1.0]:
