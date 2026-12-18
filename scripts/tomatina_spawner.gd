@@ -13,28 +13,44 @@ extends Node3D
 ##
 ## **How fast and how many is the section's**, and the section is wherever the
 ## player furthest along is standing: each leg of the street summons a little
-## faster and allows a few more at once than the one before, and the plaza is
-## the quickest of all until the generator starts the finale, which has its own
-## waves. Leaving a section switches its crates off by distance alone -- only
+## faster and allows a few more at once than the one before. The plaza, until
+## the generator starts the finale (which has its own waves), is the calm before
+## it. Leaving a section switches its crates off by distance alone -- only
 ## places near somebody are used -- and a grunt everyone has left far behind is
 ## taken away, which gives its place under the cap back.
+##
+## **완급(2026-12-18).** 거리 구간에서는 몰아침과 소강이 번갈아 온다. 소강에는 새로 소환하지 않고,
+## 그 쉬는 시간만큼 몰아침이 예전(늘 같은 빠르기로 소환하던 때)보다 빨라서 구간 전체의 소환 수는 예전과
+## 비슷하다. 완급은 양을 깎는 것이 아니라 옮기는 것이다. 구간 안에서도 첫머리는 느리고 적게 시작해 다음
+## 대피소 앞으로 갈수록 세진다. 잔해 뚫기, 셔터·트럭에서 튀어나온 브루트, 포위된 승합차 같은 구간
+## 이벤트가 누군가 가까이에서 벌어지는 동안은 몰아침/소강 시계를 멈추고 절반 빠르기로 소환한다(이벤트의
+## 적이 그만큼 압박을 맡는다). 발전기를 켜기 전의 광장은 폭풍 전 고요라서 거리보다 느리고 적게 소환한다.
+##
+## **완급은 미션을 따른다.** 미션은 잔해 뚫기(1구간 끝)와 주민 구조(포위된 승합차)다. 아직 안 한 미션
+## 가까이에서는 몰아침이 끝나도 소강을 미뤄 압박이 미션까지 이어지고, 미션 중에는 위처럼 절반
+## 빠르기이며, 미션을 끝내면 보상으로 소강이 온다. 이네스의 물건을 찾는 동안 2구간(`TomatinaLostItems.LEG`)
+## 에서는 소강 없이 예전 빠르기로 소환한다: 가방과 목걸이는 토마토가 떨어뜨리므로 토마토가 있어야 한다.
 ##
 ## Authority only for the deciding. The bodies travel the road the finale's
 ## horde already uses (`tutorial_spawn_enemy`), the stir is a combat cue, and
 ## the puff is drawn by whoever is told a body arrived.
 
 enum Source { CRATE, TRUCK, ROOF }
+enum Pace { SURGE, LULL }
 
 ## Seconds between summons and how many may be alive at once, per section, for
 ## one player. Legs 0 to 3 in order, then the plaza.
 ## The street caps count the ones still walking in from up the street, which
 ## is most of them, so they are half as large again as the fight they make.
+## 거리 구간의 값은 완급이 없던 때 늘 이 빠르기로 소환하던 값이다. 그 위에 구간 안의 세기(`RAMP_*`)와
+## 몰아침의 빠르기(`SURGE_PACE`)가 곱해진다. 광장의 값은 발전기를 켜기 전의 고요다(2026-12-18, 전에는
+## 0.8초·30마리로 가장 빨랐다).
 const SECTIONS := [
 	{"interval": 3.4, "cap": 14},
 	{"interval": 2.8, "cap": 18},
 	{"interval": 2.2, "cap": 22},
 	{"interval": 1.7, "cap": 27},
-	{"interval": 0.8, "cap": 30},
+	{"interval": 3.0, "cap": 10},
 ]
 const PLAZA_SECTION := 4
 ## Each player past the first: this many more alive at once, and summons this
@@ -72,6 +88,32 @@ const SOURCE_WEIGHT := [1.0, 1.4, 0.25]
 const FRONT_WEIGHT := 12.0
 const FRONT_HALF_ANGLE := 50.0
 const STREET_SPAWN := &"street_spawn"
+## 몰아침: 소환할 수 있는 동안 이만큼(초) 소환하고 소강으로 넘어간다.
+const SURGE_SECONDS := 45.0
+## 몰아침의 빠르기: 거리 구간의 소환 간격에 곱한다. 소강으로 쉬는 시간(미션 뒤의 소강까지)을 이만큼
+## 빨리 소환해 메워서, 구간 전체의 소환 수는 완급이 없던 때와 비슷하다.
+const SURGE_PACE := 0.65
+## 소강: 남은 소환 적이 `LULL_QUIET_ALIVE`마리 이하로 줄어 실제로 조용한 시간을 이만큼(초) 세면
+## 끝난다. 멀리서 걸어오던 것들이 다 오기 전에는 조용하지 않으므로, 소강이 시작된 때가 아니라 조용해진
+## 때부터 센다. 그래도 `LULL_MAX_SECONDS`가 지나면 끝난다(남은 적을 내버려 둔 파티).
+const LULL_SECONDS := 12.0
+const LULL_QUIET_ALIVE := 3
+const LULL_MAX_SECONDS := 25.0
+## 구간 안의 세기: 앞선 사람이 구간 첫머리(0)에서 끝(1, 다음 대피소 앞)으로 나아갈수록 소환 간격은
+## `RAMP_START_INTERVAL`배에서 `RAMP_END_INTERVAL`배로, 상한은 `RAMP_START_CAP`배에서 `RAMP_END_CAP`배로
+## 바뀐다. 구간 전체로 고르면 `SECTIONS`의 값과 비슷하다.
+const RAMP_START_INTERVAL := 1.2
+const RAMP_END_INTERVAL := 0.85
+const RAMP_START_CAP := 0.8
+const RAMP_END_CAP := 1.2
+## 구간 이벤트가 누군가 이 거리(m) 안에서 벌어지는 동안은 몰아침/소강 시계를 멈추고, 소환 시계가 이
+## 빠르기로 간다(몰아침의 절반).
+const EVENT_REACH := 30.0
+const EVENT_PACE := 0.5
+## 미션(잔해 뚫기, 주민 구조): 누군가 아직 안 한 미션에서 이 거리(m) 안에 있으면 몰아침이 끝나도
+## 소강을 미룬다(최대 `MISSION_HOLD_SECONDS`초 더). 미션을 이 거리 안에서 끝내면 새 소강이 온다.
+const MISSION_LEAD := 60.0
+const MISSION_HOLD_SECONDS := 30.0
 
 var world
 ## Every place a grunt can come from: "origin" where it appears, "land" the
@@ -81,6 +123,8 @@ var world
 var points: Array[Dictionary] = []
 var _points_by_sector: Dictionary[int, PackedInt32Array] = {}
 var _leg_start: Array[float] = []
+## 구간마다 길의 길이(칸).
+var _leg_length: Array[float] = []
 ## 1구간 끝 잔해(`TomatinaRubbleGate`)가 길에서 몇 m 지점인가. 잔해가 서 있는 동안
 ## 그 너머의 곳은 쓰지 않는다. 잔해가 없는 맵이면 INF.
 var _gate_along := INF
@@ -99,6 +143,18 @@ var _stirs: Array[Node3D] = []
 ## The puff a summons pops in: the common `SpawnPoof`, made the first time it is wanted.
 var _poofs: SpawnPoof
 var _tomato_material: StandardMaterial3D
+## 완급: 몰아침이면 남은 소환 시간, 소강이면 남은 조용한 시간(초).
+var _pace := Pace.SURGE
+var _pace_left := SURGE_SECONDS
+## 소강이 시작된 뒤 지난 시간.
+var _lull_age := 0.0
+## 완급을 마지막으로 맞춘 구간. 더 앞의 구간에 들어서면 새 몰아침으로 시작한다.
+var _pace_section := -1
+## 지난 판단에서 구간 이벤트가 벌어지는 중이었는가.
+var _event_on := false
+## 끝난 것으로 이미 센 미션: 잔해, 그리고 승합차마다 한 비트.
+var _gate_done := false
+var _vans_done := 0
 
 
 func build() -> void:
@@ -108,10 +164,12 @@ func build() -> void:
 	var floor := TomatinaMap.floor_cells()
 	var nav: StreetNav = world._nav
 	_leg_start.clear()
+	_leg_length.clear()
 	var walked := 0.0
 	for curve: PackedVector2Array in TomatinaMap._routes:
 		_leg_start.push_back(walked)
-		walked += TomatinaMap._curve_length(curve)
+		_leg_length.push_back(TomatinaMap._curve_length(curve))
+		walked += _leg_length.back()
 	for box: Dictionary in TomatinaMap.debris_boxes() + TomatinaMap.parked_trucks():
 		var name: String = box["name"]
 		var source := -1
@@ -175,6 +233,14 @@ func along_street(at: Vector3) -> float:
 	var leg := TomatinaMap.encounter_at(StreetMap.cell_at(at))
 	if leg < 0 or leg >= _leg_start.size():
 		return -1.0
+	return _leg_start[leg] * StreetMap.CELL + along_leg(at, leg)
+
+
+## 구간 `leg`의 길에서 `at`에 가장 가까운 곳이 그 구간 첫머리에서 몇 m인가. 길 밖(대피소 안)이어도
+## 그 길에 대어 잰다. 없는 구간이면 -1.
+func along_leg(at: Vector3, leg: int) -> float:
+	if leg < 0 or leg >= _leg_start.size():
+		return -1.0
 	var here := AuthoredMap.world_to_cell(at)
 	var curve: PackedVector2Array = TomatinaMap._routes[leg]
 	var closest := INF
@@ -187,7 +253,24 @@ func along_street(at: Vector3) -> float:
 			closest = gap
 			along = walked + curve[index - 1].distance_to(nearest)
 		walked += curve[index - 1].distance_to(curve[index])
-	return (_leg_start[leg] + along) * StreetMap.CELL
+	return along * StreetMap.CELL
+
+
+## 앞선 사람이 구간 `leg`를 얼마나 왔는가: 0이 첫머리, 1이 끝(다음 대피소 앞). 그 구간의 길 위에
+## 선 사람과, 그 구간 쪽 문이 열린 대피소 안의 사람만 센다. 셀 사람이 없거나 구간이 아니면(광장) 1.
+func leg_progress(players: Array, leg: int) -> float:
+	if leg < 0 or leg >= _leg_length.size() or _leg_length[leg] <= 0.0:
+		return 1.0
+	var best := -1.0
+	for player: MayoPlayer in players:
+		var at := player.global_position
+		var on := TomatinaMap.encounter_at(StreetMap.cell_at(at))
+		if on != leg and (on >= 0 or (open_refuge_legs(at) & (1 << leg)) == 0):
+			continue
+		best = maxf(best, along_leg(at, leg))
+	if best < 0.0:
+		return 1.0
+	return clampf(best / (_leg_length[leg] * StreetMap.CELL), 0.0, 1.0)
 
 
 ## The street cells beside a prop: its own if a body can stand there, else the
@@ -220,6 +303,13 @@ func reset() -> void:
 	_spawned.clear()
 	_rest.clear()
 	_held = false
+	_pace = Pace.SURGE
+	_pace_left = SURGE_SECONDS
+	_lull_age = 0.0
+	_pace_section = -1
+	_event_on = false
+	_gate_done = false
+	_vans_done = 0
 
 
 func is_jumping(index: int) -> bool:
@@ -254,13 +344,23 @@ func front_section(players: Array) -> int:
 	return front
 
 
-func cap_for(section: int) -> int:
-	return int(SECTIONS[section]["cap"]) + CAP_PER_PLAYER * (clampi(world.party_size(), 1, 4) - 1)
+## 동시 상한. 거리 구간은 `progress`(`leg_progress`)가 0인 첫머리에서 `RAMP_START_CAP`배, 1인 끝에서
+## `RAMP_END_CAP`배다. 광장은 `progress`와 상관없다.
+func cap_for(section: int, progress := 1.0) -> int:
+	var cap := float(int(SECTIONS[section]["cap"]) + CAP_PER_PLAYER * (clampi(world.party_size(), 1, 4) - 1))
+	if section < PLAZA_SECTION:
+		cap *= lerpf(RAMP_START_CAP, RAMP_END_CAP, clampf(progress, 0.0, 1.0))
+	return maxi(1, roundi(cap))
 
 
-func interval_for(section: int) -> float:
-	return float(SECTIONS[section]["interval"]) \
+## 몰아침의 소환 간격(초). 거리 구간은 첫머리에서 `RAMP_START_INTERVAL`배, 끝에서 `RAMP_END_INTERVAL`배이고,
+## 거기에 `SURGE_PACE`배다. 광장은 `SECTIONS`의 값 그대로다.
+func interval_for(section: int, progress := 1.0) -> float:
+	var interval := float(SECTIONS[section]["interval"]) \
 		/ (1.0 + PACE_PER_PLAYER * float(clampi(world.party_size(), 1, 4) - 1))
+	if section < PLAZA_SECTION:
+		interval *= lerpf(RAMP_START_INTERVAL, RAMP_END_INTERVAL, clampf(progress, 0.0, 1.0)) * SURGE_PACE
+	return interval
 
 
 ## One physics step, on the authority.
@@ -308,15 +408,17 @@ func advance(delta: float) -> void:
 	if not had_pending:
 		players = _street_players()
 	var section := front_section(players)
-	if section < 0:
+	var rate := _pace_rate(delta, section, players)
+	if rate <= 0.0:
 		return
-	_wait -= delta
+	_wait -= delta * rate
 	if _wait > 0.0:
 		return
 	var pending := 0
 	for summon in _pending:
 		pending += int(_summon_is_active(summon))
-	var available := cap_for(section) - pending
+	var progress := leg_progress(players, section)
+	var available := cap_for(section, progress) - pending
 	if available <= 0 or alive_count(available) >= available:
 		_wait = 0.25
 		return
@@ -332,11 +434,146 @@ func advance(delta: float) -> void:
 	_rest[pick] = _clock + POINT_REST
 	_pending.push_back({"origin": point["origin"], "landing": landing, "left": STIR_SECONDS,
 		"sector": point["sector"]})
-	_wait = interval_for(section)
+	_wait = interval_for(section, progress)
 	var origin: Vector3 = point["origin"]
 	world.show_combat_warning(origin, Vector3.ZERO, STIR_SECONDS, STIR_CUE)
 	if is_instance_valid(world._net) and world._net.is_online():
 		world._net.broadcast_combat_warning(origin, Vector3.ZERO, STIR_SECONDS, STIR_CUE)
+
+
+## 완급을 한 걸음 진행하고, 소환 시계가 지금 얼마나 빨리 가는지 답한다: 0이면 새로 소환하지 않고,
+## 1이면 `interval_for`대로, `EVENT_PACE`면 그만큼 느리게. `section`은 `front_section`이다.
+func _pace_rate(delta: float, section: int, players: Array) -> float:
+	if _mission_finished(players):
+		# 미션을 끝냈다: 보상으로 소강이 온다.
+		_begin_lull()
+	if section < 0:
+		# 모두 문 닫힌 대피소에 있거나 쓰러졌다. 쉬는 시간은 조용한 시간으로 친다.
+		_event_on = false
+		if _pace == Pace.LULL:
+			_lull_age += delta
+			_pace_left -= delta
+			if _pace_left <= 0.0:
+				_begin_surge()
+		return 0.0
+	if section > _pace_section:
+		# 더 앞의 구간(대피소 너머)에 처음 들어섰다: 새 몰아침으로 시작한다. 첫머리가 약한 것은 구간
+		# 안의 세기(`leg_progress`)가 맡는다. 뒤로 돌아갔다 오는 것으로는 다시 시작하지 않는다.
+		_begin_surge()
+		_pace_section = section
+	if section == PLAZA_SECTION:
+		# 발전기를 켜기 전의 광장: 몰아침도 소강도 없이 `SECTIONS`의 광장 값으로만 소환한다.
+		_event_on = false
+		return 1.0
+	_event_on = _event_active(players)
+	if _event_on:
+		# 구간 이벤트가 벌어지는 동안은 몰아침/소강 시계를 멈추고 절반 빠르기로 소환한다. 끝나면 하던
+		# 대로(몰아침이었으면 몰아침, 소강이었으면 남은 소강) 이어진다.
+		return EVENT_PACE
+	if section == TomatinaLostItems.LEG and _hunting():
+		# 이네스의 물건을 찾는 중: 가방과 목걸이는 이 구간의 토마토가 떨어뜨리므로 소강 없이, 몰아침의
+		# 빠르기를 걷어낸 예전 빠르기로 소환한다. 몰아침/소강 시계는 그동안 멈춘다.
+		return SURGE_PACE
+	if _pace == Pace.LULL:
+		_lull_age += delta
+		if alive_count(LULL_QUIET_ALIVE + 1) <= LULL_QUIET_ALIVE:
+			_pace_left -= delta
+		if _pace_left > 0.0 and _lull_age < LULL_MAX_SECONDS:
+			return 0.0
+		_begin_surge()
+	_pace_left -= delta
+	if _pace_left <= 0.0:
+		if _pace_left > -MISSION_HOLD_SECONDS and _mission_ahead(players):
+			# 아직 안 한 미션 앞: 몰아침이 미션까지 이어지게 소강을 미룬다.
+			return 1.0
+		_begin_lull()
+		return 0.0
+	return 1.0
+
+
+func _begin_surge() -> void:
+	_pace = Pace.SURGE
+	_pace_left = SURGE_SECONDS
+	_lull_age = 0.0
+
+
+func _begin_lull() -> void:
+	_pace = Pace.LULL
+	_pace_left = LULL_SECONDS
+	_lull_age = 0.0
+
+
+## 지금 구간의 이벤트가 누군가의 `EVENT_REACH` 안에서 벌어지는 중인가: 잔해 뚫기(브루트를 유인하는
+## 동안), 셔터나 트럭에서 튀어나온(튀어나오려 덜컹대는) 브루트가 아직 살아 있음, 둘레 토마토가 아직
+## 선 승합차. 잔해는 서 있는 동안 누구도 그 너머로 못 가므로 거리를 따지지 않는다.
+func _event_active(players: Array) -> bool:
+	var gate = world._rubble_gate
+	if is_instance_valid(gate) and gate.is_active():
+		return true
+	for breakout in world._street_breakouts:
+		var brute = breakout.enemy
+		if (breakout.opened or breakout.windup > 0.0) and is_instance_valid(brute) and brute.is_alive() \
+				and not brute.get_meta(&"tomatina_suspended", false) \
+				and _near_any(brute.global_position, players, EVENT_REACH):
+			return true
+	var rescue = world._truck_rescue
+	if is_instance_valid(rescue):
+		for van: Dictionary in rescue.vans:
+			if int(van["state"]) == TomatinaTruckRescue.State.SIEGED \
+					and _near_any(van["at"], players, EVENT_REACH):
+				return true
+	return false
+
+
+## 누군가 `MISSION_LEAD` 안에 아직 안 한 미션이 있는가: 서 있는(아직 브루트를 유인하기 전의) 잔해나,
+## 둘레에 토마토가 선 승합차.
+func _mission_ahead(players: Array) -> bool:
+	var gate = world._rubble_gate
+	if is_instance_valid(gate) and gate.prop != null and gate.state == TomatinaRubbleGate.State.WAITING \
+			and _near_any(gate.prop.global_position, players, MISSION_LEAD):
+		return true
+	var rescue = world._truck_rescue
+	if is_instance_valid(rescue):
+		for van: Dictionary in rescue.vans:
+			if int(van["state"]) == TomatinaTruckRescue.State.SIEGED \
+					and _near_any(van["at"], players, MISSION_LEAD):
+				return true
+	return false
+
+
+## 방금 미션 하나가 끝났고 누군가 그 `MISSION_LEAD` 안에 있는가: 잔해가 무너졌거나 주민이 승합차에서
+## 나왔다. 미션마다 한 번만 센다. 아무도 가까이 없을 때 끝난 것(앞서간 사람이 끝냈거나, 시험이 잔해를
+## 미리 무너뜨린 것)은 보상을 주지 않는다.
+func _mission_finished(players: Array) -> bool:
+	var finished := false
+	var gate = world._rubble_gate
+	if not _gate_done and is_instance_valid(gate) and gate.prop != null \
+			and gate.state == TomatinaRubbleGate.State.DONE:
+		_gate_done = true
+		finished = _near_any(gate.prop.global_position, players, MISSION_LEAD)
+	var rescue = world._truck_rescue
+	if is_instance_valid(rescue):
+		for number in rescue.vans.size():
+			var van: Dictionary = rescue.vans[number]
+			if (_vans_done & (1 << number)) == 0 and int(van["state"]) == TomatinaTruckRescue.State.RESCUED:
+				_vans_done |= 1 << number
+				finished = _near_any(van["at"], players, MISSION_LEAD) or finished
+	return finished
+
+
+## 이네스의 물건을 찾는 중인가: 그가 부탁했고, 누구 손에도 없고 돌려주지도 않은 물건이 남았다.
+func _hunting() -> bool:
+	var items = world._lost_items
+	return is_instance_valid(items) and items.is_enabled() and items.state_asked \
+		and (items.in_hand() | items.returned) != TomatinaLostItems.ALL
+
+
+func _near_any(at: Vector3, players: Array, reach: float) -> bool:
+	for player: MayoPlayer in players:
+		if Vector2(at.x - player.global_position.x, at.z - player.global_position.z).length_squared() \
+				< reach * reach:
+			return true
+	return false
 
 
 ## The players a summons is placed around and a summoned grunt comes for:

@@ -4,6 +4,8 @@ extends SceneTree
 ## beforehand, places exist to summon from, the count stays under the section's
 ## cap, a grunt lands on the street, later sections are quicker and fuller, and
 ## a grunt left far behind is taken away.
+## 2026-12-18부터: 구간 안에서는 첫머리가 느리고 끝으로 갈수록 세지고, 광장(발전기 전)은 거리보다
+## 고요하며, 몰아침이 끝나면 소강 동안 소환하지 않는다(완급의 나머지는 `probe_tomatina_pacing.gd`).
 
 var failures: Array[String] = []
 
@@ -71,10 +73,23 @@ func run() -> void:
 		for cell: Vector2i in point["land"]:
 			for room: Rect2i in TomatinaMap.safe_rooms():
 				_check(not room.grow(1).has_point(cell), "a summons can land on a refuge's doorstep")
-	for section in range(1, TomatinaSpawner.SECTIONS.size()):
+	for section in range(1, TomatinaSpawner.PLAZA_SECTION):
 		_check(spawner.interval_for(section) < spawner.interval_for(section - 1)
 			and spawner.cap_for(section) > spawner.cap_for(section - 1),
 			"section %d is not quicker and fuller than the one before" % section)
+	# 발전기를 켜기 전의 광장은 폭풍 전 고요다: 마지막 구간보다 느리고 적다.
+	var plaza := TomatinaSpawner.PLAZA_SECTION
+	_check(spawner.interval_for(plaza) > spawner.interval_for(plaza - 1)
+		and spawner.cap_for(plaza) < spawner.cap_for(plaza - 1), "the plaza before the generator is not a calm")
+	# 구간 안에서도 첫머리는 느리고 적게, 끝(다음 대피소 앞)으로 갈수록 빠르고 많게.
+	for section in TomatinaSpawner.PLAZA_SECTION:
+		_check(spawner.interval_for(section, 0.0) > spawner.interval_for(section, 0.5)
+			and spawner.interval_for(section, 0.5) > spawner.interval_for(section, 1.0)
+			and spawner.cap_for(section, 0.0) < spawner.cap_for(section, 1.0)
+			and is_equal_approx(spawner.interval_for(section, 1.0), spawner.interval_for(section))
+			and spawner.cap_for(section, 1.0) == spawner.cap_for(section),
+			"section %d does not build up along its length" % section)
+	_check(spawner.cap_for(plaza, 0.0) == spawner.cap_for(plaza), "the plaza's cap depends on a leg's length")
 	_check(spawner.cap_for(0) < world.minion_spawn_count(100), "cap sanity")
 
 	var player: MayoPlayer = world._local.player
@@ -92,12 +107,17 @@ func run() -> void:
 	for hit in TomatinaMap.RUBBLE_GATE_HITS:
 		rubble._hit_block_until = 0
 		rubble.smash(Vector3.RIGHT)
-	# Leg 1, well along it.
+	# Leg 1, well along it. 몰아침 동안은 그 자리의 간격으로 소환하고 그 자리의 상한을 넘지 않는다.
+	# 몰아침이 끝나면 소강인데, 아무도 처치하지 않아 조용해지지 않으므로 남은 1분 동안 더 소환하지 않는다.
 	_place(world, player, 1, 0.45)
 	player.damage_grace = 9999.0
-	var cap: int = spawner.cap_for(1)
+	var progress: float = spawner.leg_progress([player], 1)
+	var cap: int = spawner.cap_for(1, progress)
+	var interval: float = spawner.interval_for(1, progress)
 	var peak: int = 0
 	var first_enemy: int = world._enemies.size()
+	var added_in_surge := 0
+	var surge_end := int(TomatinaSpawner.SURGE_SECONDS) + 2
 	var heading := TomatinaMap._route_pose(1, 0.45)[1]
 	var facing := atan2(-heading.x, -heading.y)
 	world._local.aim_yaw = facing
@@ -109,11 +129,19 @@ func run() -> void:
 		player.rotation.y = facing
 		player.damage_grace = 9999.0
 		peak = maxi(peak, spawner.alive_count())
-		_check(spawner.alive_count() <= cap, "more alive (%d) than the section allows (%d)" % [
+		_check(spawner.alive_count() <= cap, "more alive (%d) than the section allows here (%d)" % [
 			spawner.alive_count(), cap])
-	print("leg 1 after 60 s: alive %d, peak %d, cap %d, bodies added %d" % [
-		spawner.alive_count(), peak, cap, world._enemies.size() - first_enemy])
-	_check(peak >= cap - 2, "the section never filled toward its cap in 60 s (peak %d of %d)" % [peak, cap])
+		if second + 1 == surge_end:
+			added_in_surge = world._enemies.size() - first_enemy
+	var added: int = world._enemies.size() - first_enemy
+	print("leg 1 after 60 s: alive %d, peak %d, cap %d here (progress %.2f, every %.1f s), bodies added %d (%d in the surge)" % [
+		spawner.alive_count(), peak, cap, progress, interval, added, added_in_surge])
+	_check(progress > 0.3 and progress < 0.6, "the leg's progress at 45%% of it reads %.2f" % progress)
+	var expected := mini(cap, int(TomatinaSpawner.SURGE_SECONDS / interval))
+	_check(added_in_surge >= expected - 2, "the surge did not summon at its pace (%d of about %d)" % [
+		added_in_surge, expected])
+	_check(added == added_in_surge, "%d more were summoned in the lull after the surge" % (added - added_in_surge))
+	_check(spawner._pace == TomatinaSpawner.Pace.LULL, "no lull followed the surge")
 
 	# Most come from up the street, ahead of the player; the close ones are
 	# mostly where the player is facing.
