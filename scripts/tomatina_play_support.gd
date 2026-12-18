@@ -351,9 +351,7 @@ func context_candidates(shooter, for_prompt := false) -> Array:
 	var player: MayoPlayer = shooter.player
 	if player.state != MayoPlayer.State.NORMAL:
 		return out
-	# Each prompt is pinned beside the thing it acts on -- the `anchor`, drawn
-	# by the HUD -- while `at`, what the choice between prompts is scored on,
-	# stays what it always was.
+	# The HUD uses the anchor to check visibility. Candidate scoring uses at.
 	for teammate in world._shooters.values():
 		if world._can_rescue_teammate(player, teammate.player):
 			var down: Vector3 = teammate.player.global_position

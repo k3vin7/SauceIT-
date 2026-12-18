@@ -93,10 +93,19 @@ func run() -> void:
 		brute._charge_cooldown = 0.0
 		brute._attack_lock_left = 0.0
 		brute._windup = 0.0
+		# 고정 프레임에서는 90틱이 실제 900ms보다 짧을 수 있다.
+		# 새 돌진 사이에서만 이전 돌진의 중복 충돌 방지를 해제한다.
+		if charge > 0:
+			prop._hit_block_until = 0
 		brute.begin_breach_charge(Vector3.RIGHT, 60.0)
 		for step in 90:
 			await physics_frame
+			var previous_hits: int = prop.hits_left
 			brute.advance(1.0 / 60.0, [player])
+			if not prop.broken and prop.hits_left < previous_hits:
+				prop.smash(Vector3.RIGHT)
+				_check(not prop.broken and prop.hits_left == previous_hits - 1,
+					"a second contact in charge %d counted twice" % [charge + 1])
 		gate.advance(1.0 / 60.0)
 		var expected := 2 - charge
 		if charge == 1:

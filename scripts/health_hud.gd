@@ -2,6 +2,7 @@ class_name HealthHud
 extends Control
 
 const Art := preload("res://scripts/hud_art.gd")
+const ActionPrompt := preload("res://scripts/hud_action_prompt.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 const Parts := preload("res://scripts/sauce_parts.gd")
 const PressKingScript := preload("res://scripts/tomatina_press_king.gd")
@@ -18,7 +19,8 @@ const PressKingScript := preload("res://scripts/tomatina_press_king.gd")
 const HUD_WIDTH := 344.0
 const PLAYER_HUD_TOP_OFFSET := 194.0
 ## 소스통 상태 글자("노즐 막힘" 등)의 윗변: 화면 아래에서 이만큼. 아이템 칸 바로 위다.
-const NOTICE_LIFT := 135.0
+const NOTICE_LIFT := ActionPrompt.NOTICE_LIFT
+const ACTION_LIFT := ActionPrompt.LIFT
 ## 내 체력과 소스 묶음(모든 스테이지 공통): 왼쪽 아래 구석에 캐릭터 얼굴 스티커, 그 오른쪽에
 ## 체력바, 바로 아래에 붙은 소스 잔량바, 잔량바 끝에 지금 든 소스의 통 그림.
 const STATUS_BAR := Vector2(352.0, 34.0)
@@ -300,16 +302,11 @@ func _draw() -> void:
 	_draw_player()
 	_draw_team()
 	_draw_context_extras()
-	_draw_slots()
-	_draw_prompt()
-	_draw_pickup_hint()
-	var action: String = world._tomatina_action_hint() if world.map_kind == world.MapKind.TOMATINA else world.local_sauce_part_hint()
-	if world.map_kind == world.MapKind.TEXAS_FAIR:
-		var search_hint: String = world.texas_fair_loot_hint()
-		if not search_hint.is_empty():
-			action = search_hint
-	if not action.is_empty():
-		_draw_action_chip(action)
+	var counter: Dictionary = world.local_fair_counter()
+	var at_bar: bool = counter.get("choice", false)
+	_draw_slots(at_bar)
+	_draw_prompt(counter)
+	_draw_interaction()
 	var controls := "1–5 장비 선택 · F4 조작표"
 	var regular_keys: bool = _festival() and not world.local_holds_item() and not world.local_holds_tomato()
 	if world.map_kind == world.MapKind.TOMATINA:
@@ -329,6 +326,8 @@ func _draw() -> void:
 			var charge: float = world.tomato_charge_fraction(world._local.peer_id)
 			var meter := Rect2(frame.get_center() + Vector2(-60.0, 36.0), Vector2(120.0, 7.0))
 			_draw_bar(meter, charge, UI.GOLD, UI.ACCENT, 1.0)
+	if at_bar:
+		controls = "1–3 소스 선택 · 마우스 휠 장비 선택 · F4 조작표"
 	if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
 		_draw_coin_effects()
 	if regular_keys:
@@ -422,7 +421,7 @@ func _draw_team() -> void:
 		draw_string(font, Vector2(panel.position.x + 12, panel.end.y - 10), "F6 내 자동조작 %s" % ("ON" if world.get_meta("bot_autoplay", false) else "OFF"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.MUTED)
 
 
-func _draw_slots() -> void:
+func _draw_slots(at_bar := false) -> void:
 	var slots: Array = world.item_slots(world._local.peer_id)
 	var selected: int = world.selected_item_slot(world._local.peer_id)
 	var festival := _festival()
@@ -449,8 +448,9 @@ func _draw_slots() -> void:
 			if selected == slot:
 				draw_style_box(_slot_outline, rect.grow(1.0))
 				draw_line(rect.position + Vector2(10, 44), rect.position + Vector2(width - 10, 44), UI.MINT, 3.0, true)
-			draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 14.0), str(slot + 1),
-				HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UI.ACCENT if selected == slot else UI.MUTED)
+			if not at_bar or slot >= 3:
+				draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 14.0), str(slot + 1),
+					HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UI.ACCENT if selected == slot else UI.MUTED)
 		if slot == 0:
 			Art.bottle(self, rect.get_center() + Vector2(4,2), 0.81, _sauce_index())
 		elif slots[slot] == 1:
@@ -691,29 +691,19 @@ func _action_target() -> Dictionary:
 # Once held, the hose is a tool in hand. Keep its release key and tether
 # together above the inventory, away from the water and the crosshair.
 func _draw_held_hose(slot: int) -> void:
-	var font := ThemeDB.fallback_font
 	var key_label := preload("res://scripts/game_options.gd").key_label("interact", "E")
 	var position3: Vector3 = world._local.player.global_position
 	var limit: float = world._hose_tether()
 	var left := clampf(limit - position3.distance_to(world.hose_reel(slot)), 0.0, limit)
 	var tint := UI.GOLD if left < 1.0 else Color("8ee9ff")
-	var panel := Rect2(frame.get_center().x - 171.0, frame.end.y - 140.0, 342.0, 33.0)
-	Art.signboard(self, panel, Art.INK, 7)
-	var key_width := clampf(font.get_string_size(key_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x + 14.0, 24.0, 82.0)
-	var key := Rect2(panel.position + Vector2(7, 5), Vector2(key_width, 23))
-	Art.signboard(self, key, Art.BLUE, 3)
-	draw_string(font, key.position + Vector2(0, 17), key_label, HORIZONTAL_ALIGNMENT_CENTER, key_width, 14, Art.INK)
-	draw_string(font, Vector2(key.end.x + 8, panel.position.y + 22), "호스 놓기", HORIZONTAL_ALIGNMENT_LEFT, 76, 15, UI.CREAM)
-	var rail := Rect2(panel.position + Vector2(174, 14), Vector2(74, 5))
+	var meter := ActionPrompt.draw(self, frame, ACTION_LIFT, "호스 놓기", key_label, 170.0)
+	var rail := Rect2(meter.position + Vector2(12, 15), Vector2(74, 5))
 	draw_rect(rail, Color("3c4e58"))
 	draw_rect(Rect2(rail.position, Vector2(rail.size.x * left / limit, 5)), tint)
-	draw_string(font, panel.position + Vector2(251, 22), "여유 %.1fm" % left, HORIZONTAL_ALIGNMENT_RIGHT, 81, 14, tint)
+	draw_string(ThemeDB.fallback_font, meter.position + Vector2(89, 22), "여유 %.1fm" % left, HORIZONTAL_ALIGNMENT_RIGHT, 81, 14, tint)
 
 
-## Draw the prompt beside the thing it acts on.
-## Off screen it is not drawn -- the thing is not in view, so neither is what
-## to do with it -- except the hose being held, whose stand the holder walks
-## away from: that one falls back to the bottom of the screen.
+## 토마티나는 투영 좌표로 대상이 화면에 보이는지만 판단한다. 안내 위치는 장비 칸 위로 고정한다.
 func _draw_action_chip(text: String) -> void:
 	var target := _action_target()
 	if target.get("kind", "") == "hose" and not world.practice_range:
@@ -722,7 +712,6 @@ func _draw_action_chip(text: String) -> void:
 			_draw_held_hose(slot)
 			return
 	var anchor: Vector3 = target.get("anchor", Vector3.INF)
-	var zoom := 1.35 if _festival() else 2.0
 	var at := Vector2.INF
 	var camera := world.get("_camera") as Camera3D
 	if anchor.is_finite():
@@ -732,9 +721,13 @@ func _draw_action_chip(text: String) -> void:
 			if target.get("kind", "") != "hose":
 				return
 			at = Vector2.INF
-	var font := ThemeDB.fallback_font
 	var key_label := preload("res://scripts/game_options.gd").key_label("interact", "E")
 	var message := text.trim_prefix("[%s] " % key_label)
+	if _festival():
+		ActionPrompt.draw(self, frame, ACTION_LIFT, message, key_label if message != text else "")
+		return
+	var font := ThemeDB.fallback_font
+	var zoom := 2.0
 	var width := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(17 * zoom)).x
 	var chip_size := Vector2(width + 62.0 * zoom, 38.0 * zoom)
 	var card := Rect2(frame.get_center().x - chip_size.x * 0.5, frame.end.y - 240.0, chip_size.x, chip_size.y)
@@ -747,15 +740,9 @@ func _draw_action_chip(text: String) -> void:
 			# The tent is the thing itself, and big: the prompt sits on it.
 			card.position = at - chip_size * 0.5
 		card.position = card.position.clamp(frame.position, frame.end - chip_size)
-	if _festival():
-		Art.signboard(self, card, Art.PLATE, 6)
-	else:
-		draw_style_box(_plate, card)
+	draw_style_box(_plate, card)
 	var key := Rect2(card.position + Vector2(8.0, 7.0) * zoom, Vector2(25.0, 24.0) * zoom)
-	if _festival():
-		Art.signboard(self, key, Art.RED)
-	else:
-		draw_style_box(_slot_active, key)
+	draw_style_box(_slot_active, key)
 	draw_string(font, key.position + Vector2(0.0, 17.0 * zoom), key_label, HORIZONTAL_ALIGNMENT_CENTER,
 		key.size.x, roundi(15 * zoom), UI.CREAM)
 	draw_string(font, card.position + Vector2(43.0, 25.0) * zoom, message,
@@ -825,9 +812,25 @@ func _draw_enemies() -> void:
 ## doubles as the feedback that says you are close enough -- without it a stall
 ## is a blue box that silently does nothing until you happen to be in the right
 ## spot with the right key down.
-func _draw_prompt() -> void:
+func _draw_prompt(counter: Dictionary) -> void:
 	if is_instance_valid(world.play_support):
 		return # Tomatina uses the same selected target for prompt and action.
+	if world.map_kind == world.MapKind.TEXAS_FAIR:
+		if counter.is_empty():
+			return
+		var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
+		var picking_up: bool = world._fair_floor_item_target(true) >= 0
+		var choice: bool = counter.get("choice", false)
+		if not choice and picking_up:
+			return
+		var message := "현재 소스 보충    ·    " if not picking_up else ""
+		if choice:
+			message += "[1] 마요네즈    [2] 머스타드    [3] 케찹"
+		else:
+			message = "%s 충전" % world.SAUCE_NAMES[counter.sauce]
+		ActionPrompt.draw(self, frame, ACTION_LIFT + 43.0 if picking_up else ACTION_LIFT,
+			message, "" if picking_up else key)
+		return
 	if not world.local_at_station():
 		return
 	var font := ThemeDB.fallback_font
@@ -931,30 +934,61 @@ func _draw_tomato_icon(at: Vector2) -> void:
 	draw_line(at + Vector2(0,-10), at + Vector2(2,-19), Color("75cf4a"), 3, true)
 
 
-func _draw_pickup_hint() -> void:
+func _draw_interaction() -> void:
 	if world.map_kind == world.MapKind.TOMATINA:
-		if not world._tomatina_action_hint().is_empty() or world.rescue_hud_state().get("in_reach", false):
+		var status: Dictionary = world.rescue_hud_state()
+		# RescueHud owns this same space during rescue and search holds.
+		if _festival() and (status.get("in_reach", false) or status.get("rescue_progress", -1.0) >= 0.0 \
+				or status.get("loot_progress", -1.0) >= 0.0):
 			return
+		var hint: String = world._tomatina_action_hint()
+		if not hint.is_empty():
+			_draw_action_chip(hint)
+		elif not status.get("in_reach", false):
+			_draw_pickup_hint()
+		return
+	_draw_pickup_hint()
+	var action: String = world.local_sauce_part_hint()
+	if world.map_kind == world.MapKind.TEXAS_FAIR:
+		var search_hint: String = world.texas_fair_loot_hint()
+		if not search_hint.is_empty():
+			action = search_hint
+	if not action.is_empty():
+		_draw_action_chip(action)
+
+
+func _draw_pickup_hint() -> void:
 	var player := world.get("_player") as MayoPlayer
 	var camera := world.get("_camera") as Camera3D
 	if not is_instance_valid(player) or not is_instance_valid(camera):
 		return
-	if player.state != MayoPlayer.State.NORMAL or not is_instance_valid(_pickup_target) or not _pickup_target.visible:
+	if player.state != MayoPlayer.State.NORMAL:
+		return
+	if not is_instance_valid(_pickup_target) or not _pickup_target.visible:
+		if _festival() and _searched and _search_position.is_finite() and not camera.is_position_behind(_search_position) \
+				and frame.has_point(camera.unproject_position(_search_position)):
+			ActionPrompt.draw(self, frame, ACTION_LIFT, "수색 완료")
 		return
 	var chosen := _pickup_target.global_position
 	if player.global_position.distance_squared_to(chosen) > 6.25 or camera.is_position_behind(chosen):
 		return
 	if chosen == Vector3.INF:
 		return
-	var bind := preload("res://scripts/game_options.gd").key_label("interact", "E")
-	var text := "[%s] 토마토 줍기 · 회복 +%d" % [bind, int(world.healing_tomato_amount)]
-	if world.item_slots(world._local.peer_id).find(0,1) < 0:
-		text = "인벤토리가 가득 찼어요"
-	var font := ThemeDB.fallback_font
-	var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x
 	var point := camera.unproject_position(chosen)
 	if not frame.has_point(point):
 		return
+	var bind := preload("res://scripts/game_options.gd").key_label("interact", "E")
+	var text := "토마토 줍기 · 회복 +%d" % int(world.healing_tomato_amount)
+	if world.item_slots(world._local.peer_id).find(0, 1) < 0:
+		text = "인벤토리가 가득 찼어요"
+		bind = ""
+	if _festival():
+		ActionPrompt.draw(self, frame, ACTION_LIFT, text, bind)
+		return
+	if not bind.is_empty():
+		text = "[%s] %s" % [bind, text]
+	var font := ThemeDB.fallback_font
+	var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x
 	draw_arc(point, 11.0, 0.0, TAU, 24, UI.MINT, 2.0, true)
 	var screen := point + Vector2(-width*0.5,-30)
 	screen.x = clampf(screen.x,frame.position.x+8,frame.end.x-width-8)
@@ -1005,6 +1039,9 @@ func _refresh_pickups() -> void:
 		nearest = distance
 		_pickup_target = node
 
+	# The festival pickups have a highlight on the skin itself.
+	if _festival():
+		return
 	# At most three visible nearby markers; projection follows the camera each frame.
 	var candidates: Array = []
 	for id in world._healing_tomatoes:
@@ -1029,7 +1066,7 @@ func _draw_context_extras() -> void:
 	if world._local == null or world._local.player.is_incapacitated():
 		return
 	var camera := world.get("_camera") as Camera3D
-	if is_instance_valid(camera):
+	if not _festival() and is_instance_valid(camera):
 		if _search_position.is_finite() and not camera.is_position_behind(_search_position):
 			var dot := camera.unproject_position(_search_position)
 			if frame.grow(-24).has_point(dot):
@@ -1050,6 +1087,8 @@ func _draw_context_extras() -> void:
 				draw_circle(screen, 5.0, Color(0.04, 0.08, 0.1, 0.85))
 				draw_circle(screen, 2.5, UI.MINT)
 	var y := frame.get_center().y + 80.0
+	if _festival():
+		y = minf(y, frame.end.y - ACTION_LIFT - ActionPrompt.HEIGHT - 35.0 * feedback_rows.size() - 4.0)
 	for row in feedback_rows:
 		var alpha := minf(row.left * 2.5, 1.0)
 		var text: String = row.text

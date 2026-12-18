@@ -1,0 +1,50 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/texas_fair_street.gd" id="1_street"]
+[ext_resource type="PackedScene" path="res://assets/props/Stage2_PumpGenerator/Stage2_PumpGenerator.glb" id="2_pump"]
+
+[node name="ServiceRoads" type="Node3D"]
+
+[node name="FoodStreet" type="Node3D" parent="."]
+script = ExtResource("1_street")
+sector = 0
+outbound = PackedVector2Array(0, 256, 0, 240, 0, 226, -14, 212, -15, 193, -10, 175, 0, 125)
+road_width = 6.5
+signs = PackedVector3Array(5.8, 237, 0)
+
+[node name="Esplanade" type="Node3D" parent="."]
+script = ExtResource("1_street")
+sector = 1
+reservoirs = PackedVector2Array(-268, -54, -254, -54)
+outbound = PackedVector2Array(-83, 128, -117, 130, -151, 143, -204, 132, -226, 121, -249, 86, -266, 50, -272, 9, -286, -23, -278, -35, -261, -41)
+shortcut = PackedVector2Array(-261, -41, -249, -25, -193, 31, -125, 99, -115, 104, -92, 104, -81, 107)
+seating = PackedVector3Array(-166, 114, 0, -185, 114, 0, -175, 152, 180, -203, 145, 180, -283, 50, 90, -251, 15, -85, -250, 24, -85, -274, -15, -84, -296, -42, 90)
+trailheads = PackedVector3Array(-244, -28, -126, -114, 112, 90)
+road_width = 7.2
+fences = PackedVector2Array(-221.8, -6.2, -157.8, 57.8, -230.2, 2.2, -166.2, 66.2, -188.8, 26.8, -171, 9, -197.2, 35.2, -229, 67, -229, 67, -226, 96, -226, 96, -214, 118)
+signs = PackedVector3Array(-132, 144, 90, -232, 124, 47, -279, 8, 18)
+
+[node name="Stockyard" type="Node3D" parent="."]
+script = ExtResource("1_street")
+sector = 2
+outbound = PackedVector2Array(-63, 25, -100, -47, -121, -71, -131, -88, -132, -110, -151, -129, -166, -146, -166, -169, -157, -173, -129, -173)
+shortcut = PackedVector2Array(-129, -173, -119, -170, -119, -128, -119, -78, -65, -6, -35, 23)
+seating = PackedVector3Array(-147, -183, 0, -144, -137, -48, -194, -105, 0)
+trailheads = PackedVector3Array(-123, -178, -46, -71, -27, 16)
+road_width = 7.0
+fences = PackedVector2Array(-125.1, -163, -125.1, -102, -112.9, -163, -112.9, -102)
+signs = PackedVector3Array(-99, -32, 30, -141, -110, 42, -173, -152, 16)
+
+[node name="PumpGenerator" parent="Stockyard" instance=ExtResource("2_pump")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -129, 0.165, -176)
+
+[node name="Midway" type="Node3D" parent="."]
+script = ExtResource("1_street")
+sector = 3
+outbound = PackedVector2Array(83, 131, 116, 143, 125, 155, 125, 177, 137, 188, 145, 194, 147, 213, 150, 225, 210, 225, 220, 221, 230.9687, 194.9246, 250.051, 176.5706, 265.2773, 155.9513, 267.5092, 131.8469, 279, 122, 290, 118)
+shortcut = PackedVector2Array(120, 144, 124, 91, 132, 65, 184, 65, 257, 65, 280, 94, 290, 118)
+seating = PackedVector3Array(142, 128, -35, 158, 123, -35, 175, 114, -75, 158, 254, 180, 247, 89, -30, 251, 96, -30, 306, 112, -48, 312, 134, 155, 315, 165, 0)
+trailheads = PackedVector3Array(295, 111, -26, 130, 125, 0)
+road_width = 6.6
+fences = PackedVector2Array(152, 59.05, 224, 59.05, 152, 70.95, 224, 70.95, 184, 49.6, 184, 59.05, 184, 70.95, 184, 194)
+signs = PackedVector3Array(119, 156, -146, 151, 214, -90, 220, 227, -45, 259, 144, 135)

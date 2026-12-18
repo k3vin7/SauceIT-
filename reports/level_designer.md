@@ -5,12 +5,20 @@
 | 스테이지 | 전체 배치 씬 | 개별 편집 |
 |---|---|---|
 | 1 · 페스티벌 거리 | `res://maps/festival_street/festival_street_map.tscn` | `Buildings`, `FoodStalls`, `VendingMachines`, `Landmarks` 인스턴스의 원본 씬을 연다. `Ground`와 `EnemySpawns`는 전체 씬에 있다. |
-| 2 · 토마티나 | `res://maps/tomatina/tomatina_map.tscn` | `streets_leg0.tscn`부터 `streets_leg3.tscn`까지 각각 직접 연다. 전체 씬에서 `Floor`, `Walls`, `Routes`, `SafeRooms`, `Props`, `Enemies`, `Spawns`, `Art/Signs`와 장식을 편집한다. |
-| 3 · 텍사스 주 박람회 | `res://maps/texas_fair/texas_fair_map.tscn` | `shared.tscn`, `sector_0.tscn`부터 `sector_4.tscn`, `stage_3_midway_festival.tscn`의 원본을 연다. 전체 씬은 구역을 한 번에 확인하는 조립 씬이다. |
+| 2 · 토마티나 | `res://maps/tomatina/tomatina_map.tscn` | `streets_leg0.tscn`부터 `streets_leg3.tscn`까지 각각 직접 연다. 전체 씬에서 `Floor`, `Walls`, `Routes`, `SafeRooms`, `Props`, `Enemies`, `Spawns`와 장식을 편집한다. `Art/Signs`의 원본 `route_signs.tscn`에서 표지 위치와 문구를, `waymark.tscn`에서 공통 벽면 표지판을 편집한다. |
+| 3 · 텍사스 주 박람회 | `res://maps/texas_fair/texas_fair_map.tscn` | `shared.tscn`, `sector_0.tscn`부터 `sector_4.tscn`, `stage_3_midway_festival.tscn`, `service_roads.tscn`, `shortcuts.tscn`의 원본을 연다. 전체 씬은 구역을 한 번에 확인하는 조립 씬이다. |
 
 인스턴스 옆 씬 아이콘을 클릭하면 원본을 연다. 편집 씬에서 프랍 노드를 선택해 이동·회전·크기 조절하고, Ctrl+D로 복제하거나 Delete로 삭제한다. Ctrl+S로 현재 탭을 저장한다. 플레이 확인에는 프로젝트에서 정상 출격하거나 각 `stage_*.tscn`을 실행한다.
 
 텍사스에서 `Walk_*`·`Solid_*` 노드는 지형과 프랍의 충돌 원본이며, `PaintGroundSurface`·`PaintWalk_*`는 오염 레이어에 쓰인다. 시각 모델과 별도 충돌 원본을 함께 옮겨야 하는 배치는 둘 다 선택한다. 미션과 상점 표식, `FairGuest_*` 이름은 런타임에서 사용한다. 구역 출입문 및 원거리 LOD는 기존 스트리밍 코드에 있다. 전체 씬의 구역 인스턴스 변환은 에디터 조립에만 적용되므로 게임에서 바꿀 배치는 구역 파일 자체를 편집한다.
+
+### 텍사스 도로와 지름길
+
+- `shared.tscn`에 시작점과 미션 목표, 각 목표물 주변의 순환 경로가 있다. 중앙 대피소의 네 출입문은 `texas_fair_sectors.gd`에서 관리한다.
+- `service_roads.tscn`의 FoodStreet, Esplanade, Stockyard, Midway에서 도로 폭, 울타리 시작·끝 좌표, 그늘막 벤치와 표지판의 위치·회전을 편집한다. `trailheads`는 목표 쪽과 대피소 쪽 순서다. 같은 씬의 `outbound`와 `shortcut`에 저장한 길 중심선을 도로 포장과 주변 식재가 함께 사용한다. 서쪽 급수장과 동쪽 무전 부스는 서로 독립적으로 옮긴 배치다. 다시 옮길 때는 목표 주변의 순환 경로, `texas_fair_layout.gd`의 원본 오염 표면과 식재 이동량, `texas_fair_bake.gdshaderinc`의 바닥·그림자 좌표도 맞춘다.
+- `Esplanade.reservoirs`가 펌프 뒤의 물탱크 위치를 정한다. `Stockyard/PumpGenerator`는 재사용한 발전기 모델이다. 축사 남쪽 울타리에서 서쪽 개구부는 일반 진입로이며 동쪽 개구부는 발전기 작동 후 열리는 지름길이다. `texas_fair_stock_fence.gd`가 울타리의 보이는 부분과 충돌을 같은 위치에서 자른다.
+- `shortcuts.tscn`의 WaterGate, PowerGate, RadioGate는 로컬 +Z가 목표 쪽이다. 해당 임무의 완료 보고가 대기 상태가 되면 셔터가 열리고 양쪽 표지판이 바뀐다. 대피소 보고 후에도 개방 상태를 유지한다.
+- `tests/probe_texas_fair_routes.gd`는 도로와 순환 경로에서 플레이어 충돌체를 양방향으로 이동시키고, 구역 입구와 목표 사이를 1m 격자로 탐색해 개방 전후 거리를 비교한다. `tests/probe_texas_fair_shortcuts.gd`는 셔터 충돌과 상태 복원을 검사한다.
 
 ## 레벨 편집 Dock
 
@@ -64,7 +72,7 @@ Godot 4.7.2 일반판에서 다음 스크립트를 실행한다. 기본 출력�
 
 | 범위 | 변경 파일 및 주요 노드 |
 |---|---|
-| 정적 맵 | 페스티벌 거리 5개, 토마티나 5개, 텍사스 8개 .tscn. `maps/tomatina/`의 바닥 타일 라이브러리와 깃발 줄 메시도 함께 추가했다. |
+| 정적 맵 | 페스티벌 거리 5개, 토마티나 7개(안내판 2개 포함), 텍사스 8개 .tscn. `maps/tomatina/`의 바닥 타일 라이브러리와 깃발 줄 메시도 함께 추가했다. |
 | 출격·초기화 | `stage_1_festival.tscn`, `stage_2_tomatina.tscn`, `scripts/mayo_prototype.gd`, `scripts/festival_street_layout.gd`. 페스티벌 거리의 `Ground`, `EnemySpawns`, `FoodStalls/*/Refill`, 토마티나의 `Art/Streets/Leg0–3`과 `Art/Signs`를 읽는다. |
 | 토마티나 배치 데이터 | `scripts/tomatina_authored_map.gd`, `tomatina_map.gd`, `tomatina_map_editor.gd`, `tomatina_map_enemy.gd`, `tomatina_village_art.gd`. |
 | 텍사스 스트리밍 | `scripts/texas_fair.gd`, `scripts/texas_fair_sectors.gd`. 상세 구역과 미드웨이 배치 경로를 연결했다. |

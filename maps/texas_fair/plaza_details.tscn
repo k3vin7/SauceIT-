@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/texas_fair_promenade.gd" id="1_root"]
+
+[node name="PlazaDetails" type="Node3D"]
+script = ExtResource("1_root")
+sector = 0
+swags = PackedVector3Array(-1, 148, -11)
+grocers = PackedVector3Array(-29, 151, 42, 19, 157, -38, -27, 196, 92, 27, 203, -101, -38, 268, 86, 37, 274, -85)
+umbrellas = PackedVector3Array(-41, 179, 60, 27, 182, -26, 34, 169, 12, 23, 217, -68, -29, 216, 25, 43, 234, -44, -32, 285, 20, 33, 290, -12, -28, 302, -10, 36, 303, 25)
+beds = PackedVector3Array(-17, 135, 0, 18, 135, 0, -17, 163, 18, 14, 161, -28, -26, 184, 77, 20, 189, -64, 14, 210, -130, -16, 221, 46, 14, 226, -21, -38, 201, 90, 40, 192, -90, -37, 239, 90, 38, 252, -90, -22, 264, 90, 22, 267, -90, -22, 292, 90, 22, 295, -90)

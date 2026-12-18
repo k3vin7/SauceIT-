@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode unshaded, specular_disabled;
 
+#include "res://assets/props/Stage3_TexasFair/texas_fair_bake.gdshaderinc"
+
 uniform sampler2D fair_sun_depth : filter_linear, repeat_disable;
 varying float tone;
 
@@ -10,8 +12,7 @@ void vertex() {
 	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	float facing = max(dot(normal, vec3(-0.288, 0.787, 0.543)), 0.0);
-	vec2 shadow_plan = world.xz + world.y * vec2(0.367, -0.690);
-	vec2 uv = (shadow_plan + vec2(960.0, 672.0)) / vec2(1920.0, 1344.0);
+	vec2 uv = fair_baked_uv(world.xz) + world.y * FAIR_SUN_UV;
 	float height = textureLod(fair_sun_depth, uv, 0.0).r * 102.0;
 	float shadow = 1.0 - 0.23 * smoothstep(1.05, 2.40, height - world.y);
 	tone = (0.84 + .19 * step(.12, facing) + .16 * step(.60, facing)) * shadow;

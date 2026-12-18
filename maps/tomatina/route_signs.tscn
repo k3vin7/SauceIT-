@@ -1,0 +1,167 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://maps/tomatina/waymark.tscn" id="1_waymark"]
+[ext_resource type="Script" path="res://scripts/world_sign.gd" id="2_sign"]
+
+[sub_resource type="StandardMaterial3D" id="Market"]
+albedo_color = Color(0.65, 0.30, 0.165, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="Wood"]
+albedo_color = Color(0.35, 0.22, 0.125, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="Red"]
+albedo_color = Color(0.73, 0.24, 0.155, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="Cream"]
+albedo_color = Color(1, 0.87, 0.64, 1)
+roughness = 0.9
+
+[sub_resource type="BoxMesh" id="Fascia"]
+material = SubResource("Market")
+size = Vector3(4, 0.64, 0.07)
+
+[sub_resource type="BoxMesh" id="StripeRed"]
+material = SubResource("Red")
+size = Vector3(0.5, 0.07, 2.04)
+
+[sub_resource type="BoxMesh" id="StripeCream"]
+material = SubResource("Cream")
+size = Vector3(0.5, 0.07, 2.04)
+
+[sub_resource type="BoxMesh" id="Beam"]
+material = SubResource("Wood")
+size = Vector3(0.1, 0.1, 2.04)
+
+[sub_resource type="BoxMesh" id="Brace"]
+material = SubResource("Wood")
+size = Vector3(0.09, 0.09, 1.62)
+
+[sub_resource type="BoxMesh" id="Back"]
+material = SubResource("Wood")
+size = Vector3(0.13, 1.04, 0.13)
+
+[node name="Signs" type="Node3D"]
+
+[node name="PlazaWaymarks" type="Node3D" parent="." unique_id=288489677]
+
+[node name="Plaque0" parent="PlazaWaymarks" unique_id=890410437 instance=ExtResource("1_waymark")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 13.786001, 4.522472, 527.616)
+
+[node name="Lettering" parent="PlazaWaymarks/Plaque0" index="2"]
+text = "←  급수 마당"
+
+[node name="Plaque2" parent="PlazaWaymarks" unique_id=2108004736 instance=ExtResource("1_waymark")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -94.464, 2.24, 331.814)
+
+[node name="Lettering" parent="PlazaWaymarks/Plaque2" index="2"]
+text = "시장  →"
+
+[node name="Plaque3" parent="PlazaWaymarks" unique_id=1687097563 instance=ExtResource("1_waymark")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 23.078001, 2.24, 168.192)
+
+[node name="Lettering" parent="PlazaWaymarks/Plaque3" index="2"]
+text = "시장 피난처  →"
+
+[node name="Plaque5" parent="PlazaWaymarks" unique_id=625489285 instance=ExtResource("1_waymark")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -71.424, 5.709947, 0.038)
+
+[node name="Lettering" parent="PlazaWaymarks/Plaque5" index="2"]
+text = "축제 본부  →"
+
+[node name="Plaque6" parent="PlazaWaymarks" unique_id=284180381 instance=ExtResource("1_waymark")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.304, 2.205836, -124.378)
+
+[node name="Lettering" parent="PlazaWaymarks/Plaque6" index="2"]
+text = "축제 본부  →"
+
+[node name="Plaque7" parent="PlazaWaymarks" unique_id=1364453893 instance=ExtResource("1_waymark")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.128, 3.28, -170.458)
+
+[node name="Lettering" parent="PlazaWaymarks/Plaque7" index="2"]
+text = "←  교회 광장"
+
+[node name="Plaque8" parent="PlazaWaymarks" unique_id=236270272 instance=ExtResource("1_waymark")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 13.786001, 5.903583, -232.704)
+
+[node name="Lettering" parent="PlazaWaymarks/Plaque8" index="2"]
+text = "←  교회 광장"
+
+[node name="TomatinaRouteLandmarks" type="Node3D" parent="." unique_id=989500462]
+
+[node name="MarketAwning" type="MeshInstance3D" parent="TomatinaRouteLandmarks" unique_id=631539104]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -79.65, 3.76, 343.68)
+mesh = SubResource("Fascia")
+
+[node name="Lettering" type="Label3D" parent="TomatinaRouteLandmarks/MarketAwning" unique_id=1962574879]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.038)
+modulate = Color(1, 0.96, 0.83, 1)
+text = "토마토 시장"
+script = ExtResource("2_sign")
+face_size = Vector2(3.4, 0.50)
+
+[node name="Canvas0" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, -1.75, 0.411, -0.97)
+mesh = SubResource("StripeRed")
+
+[node name="Canvas1" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, -1.25, 0.411, -0.97)
+mesh = SubResource("StripeCream")
+
+[node name="Canvas2" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, -0.75, 0.411, -0.97)
+mesh = SubResource("StripeRed")
+
+[node name="Canvas3" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, -0.25, 0.411, -0.97)
+mesh = SubResource("StripeCream")
+
+[node name="Canvas4" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, 0.25, 0.411, -0.97)
+mesh = SubResource("StripeRed")
+
+[node name="Canvas5" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, 0.75, 0.411, -0.97)
+mesh = SubResource("StripeCream")
+
+[node name="Canvas6" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, 1.25, 0.411, -0.97)
+mesh = SubResource("StripeRed")
+
+[node name="Canvas7" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, 1.75, 0.411, -0.97)
+mesh = SubResource("StripeCream")
+
+[node name="LeftBeam" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, -1.84, 0.328, -0.99)
+mesh = SubResource("Beam")
+
+[node name="LeftBrace" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.889293, 0.457338, 0, -0.457338, 0.889293, -1.84, -0.135, -1.26)
+mesh = SubResource("Brace")
+
+[node name="LeftBack" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.84, 0, -1.92)
+mesh = SubResource("Back")
+
+[node name="RightBeam" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.9950042, -0.0998334, 0, 0.0998334, 0.9950042, 1.84, 0.328, -0.99)
+mesh = SubResource("Beam")
+
+[node name="RightBrace" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 0.889293, 0.457338, 0, -0.457338, 0.889293, 1.84, -0.135, -1.26)
+mesh = SubResource("Brace")
+
+[node name="RightBack" type="MeshInstance3D" parent="TomatinaRouteLandmarks/MarketAwning"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.84, 0, -1.92)
+mesh = SubResource("Back")
+
+[editable path="PlazaWaymarks/Plaque0"]
+[editable path="PlazaWaymarks/Plaque2"]
+[editable path="PlazaWaymarks/Plaque3"]
+[editable path="PlazaWaymarks/Plaque5"]
+[editable path="PlazaWaymarks/Plaque6"]
+[editable path="PlazaWaymarks/Plaque7"]
+[editable path="PlazaWaymarks/Plaque8"]

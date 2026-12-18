@@ -60,7 +60,6 @@ var state := State.WAITING
 var _arrivals: Array[float] = []
 var _brutes: Array[int] = []
 var _reinforce_left := -1.0
-var _target_sign: Label3D
 var _notice_played := false
 var _done_played := false
 var _radio: Panel
@@ -80,16 +79,6 @@ func build() -> void:
 	if prop == null:
 		return
 	_centre = prop.box["position"]
-	_target_sign = Label3D.new()
-	_target_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_target_sign.font_size = 42
-	_target_sign.outline_size = 12
-	_target_sign.pixel_size = 0.008
-	_target_sign.modulate = Color("ffd188")
-	_target_sign.visibility_range_end = 27.0
-	prop.add_child(_target_sign)
-	_target_sign.position = Vector3(-1.65, 1.95, 0)
-	_target_sign.hide()
 	var pose := TomatinaMap._route_pose(0, _fraction_at(_centre))
 	var tangent: Vector2 = pose[1]
 	_approach = Vector3(-tangent.x, 0.0, -tangent.y).normalized()
@@ -103,8 +92,6 @@ func reset() -> void:
 	_brutes.clear()
 	_reinforce_left = -1.0
 	_radio_left = 0.0
-	if is_instance_valid(_target_sign):
-		_target_sign.hide()
 	if is_instance_valid(_radio):
 		_radio.hide()
 
@@ -351,12 +338,6 @@ func _place_radio() -> void:
 
 
 func _process(delta: float) -> void:
-	if is_instance_valid(_target_sign):
-		_target_sign.visible = is_active() and not world.is_cinematic_active()
-		if _target_sign.visible:
-			var line := "돌진 유도   %d / %d" % [hits_taken(), hits_needed()]
-			if _target_sign.text != line:
-				_target_sign.text = line
 	if is_instance_valid(_radio) and _radio.visible:
 		_radio_left -= delta
 		if _radio_left <= 0.0 or world.is_cinematic_active():

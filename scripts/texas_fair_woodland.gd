@@ -1,5 +1,7 @@
 extends Node3D
 
+const Layout := preload("res://scripts/texas_fair_layout.gd")
+const Sectors := preload("res://scripts/texas_fair_sectors.gd")
 const SITES := preload("res://assets/props/Stage3_TexasFair/Sectors/FairWoodland.tres")
 const KIT := "res://assets/props/Stage3_TexasFair/Woodland/Stage3_FairWoodland.glb"
 const TREE_SHADER := preload("res://assets/props/Stage3_TexasFair/Woodland/fair_woodland.gdshader")
@@ -29,6 +31,49 @@ var _time_left := 0.0
 var _planter_trunks: StaticBody3D
 
 
+## Trees, meadows and their edging share a single planting plan. A stationary
+## site is obsolete if a relocated district now occupies that part of the park.
+static func planting_at(source: Vector3, lane_tiles: Dictionary) -> Vector3:
+	if Layout.removed(source):
+		return Vector3.INF
+	var shift := Layout.shift(source)
+	var at := source + shift
+	if Rect2(-341, -84, 135, 86).has_point(Vector2(at.x, at.z)):
+		return Vector3.INF
+	# Keep the northern edge and the short original entrance bay, just as the
+	# ground texture lookup in texas_fair_bake.gdshaderinc does.
+	var incoming := Vector3.ZERO
+	match Sectors.at_position(at):
+		1:
+			incoming = Layout.WEST
+		3:
+			if not (at.x <= 110.0 and at.z > 65.0 and at.z < 205.0):
+				incoming = Layout.EAST
+	if shift != incoming and (shift != Vector3.ZERO or Layout.shift(at - incoming) == incoming):
+		return Vector3.INF
+	# Only test individual blades and curb blocks near a lane. Include half
+	# the 12 m tile diagonal so a route grazing a corner is still checked.
+	var tile := Vector2i(floori(at.x / 12.0), floori(at.z / 12.0))
+	if not lane_tiles.has(tile):
+		lane_tiles[tile] = Layout.in_lane(Vector3(tile.x * 12 + 6, 0, tile.y * 12 + 6), 18.0)
+	return Vector3.INF if lane_tiles[tile] and Layout.in_lane(at) else at
+
+
+## Stage3_TexasFair_build.py exports the two tapered, seven-sided trunk
+## beams as one paint mesh. Decide clearance at the foot, before any lean.
+static func trunk_shift(vertices: PackedVector3Array, lane_tiles: Dictionary) -> Vector3:
+	var ring: Array[Vector3] = []
+	var base := Vector3.ZERO
+	# Five triangles form the bottom cap.
+	for i in 15:
+		var p := vertices[i]
+		if p not in ring:
+			base += p
+			ring.append(p)
+	base /= ring.size()
+	return planting_at(base, lane_tiles) - base
+
+
 func build(finish: Material, shadows: Texture2D) -> void:
 	var tree_finish := ShaderMaterial.new()
 	tree_finish.shader = TREE_SHADER
@@ -44,6 +89,7 @@ func build(finish: Material, shadows: Texture2D) -> void:
 	setup.free()
 
 	var sites: PackedFloat32Array = SITES.get_meta("sites")
+	var lane_tiles := {}
 	var placements := {}
 	var planters: Array[Transform3D] = []
 	_planter_trunks = StaticBody3D.new()
@@ -55,7 +101,9 @@ func build(finish: Material, shadows: Texture2D) -> void:
 	trunk.height = 2.8
 	for entry in range(0, sites.size(), 6):
 		var planted := sites[entry + 5] > .5
-		var at := Vector3(sites[entry], .17 if planted else 0.0, sites[entry + 1])
+		var at := planting_at(Vector3(sites[entry], .17 if planted else 0.0, sites[entry + 1]), lane_tiles)
+		if not at.is_finite():
+			continue
 		var scale_factor := sites[entry + 2]
 		var yaw := sites[entry + 3]
 		var basis := Basis(Vector3.UP, yaw)

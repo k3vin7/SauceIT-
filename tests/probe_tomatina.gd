@@ -1601,6 +1601,9 @@ func _run_refuge() -> void:
 	var scene = load(StageRegistry.scene_path("stage_2")).instantiate()
 	root.add_child(scene)
 	await _frames(2)
+	# This door-only fixture empties the roster. Discard the van rings
+	# first, since their indices refer to that roster.
+	scene._truck_rescue.vans.clear()
 	scene.debug_clear_enemies()
 	var player: MayoPlayer = scene._local.player
 	var interact := InputEventKey.new()

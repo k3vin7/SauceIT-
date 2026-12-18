@@ -96,6 +96,19 @@ static func scale_for_floor(view: Node3D) -> void:
 			(part as Node3D).scale = Vector3.ONE * FLOOR_SCALE
 
 
+## 토마티나에서는 물건 자체의 윤곽과 재질로 줍는 물건을 구분한다.
+## 각 모형의 재질은 build()에서 따로 만들므로 손에 든 물건과 공유되지 않는다.
+static func highlight_floor_item(view: Node3D) -> void:
+	for part: MeshInstance3D in view.get_children():
+		var material := part.get_active_material(0) as StandardMaterial3D
+		material.rim_enabled = true
+		material.rim = 0.85
+		material.rim_tint = 0.35
+		material.emission_enabled = true
+		material.emission = material.albedo_color.lightened(0.12)
+		material.emission_energy_multiplier = 0.42
+
+
 ## 물건 위에 반짝이는 별을 단다. 돌려주는 것은 흔들어 줄 별(`pulse_glint`).
 static func add_glint(view: Node3D) -> MeshInstance3D:
 	var glint := MeshInstance3D.new()

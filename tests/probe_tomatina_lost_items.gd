@@ -40,6 +40,8 @@ func run() -> void:
 	_check(leg_bodies.size() >= 2, "the second leg has %d bodies" % leg_bodies.size())
 	for view in lost._views:
 		_check(not view.visible, "%s is drawn before anybody lost it" % view.name)
+		_check(not view.has_node("Glint") and view.get_child(0).get_active_material(0).emission_enabled,
+			"%s should highlight the mesh without a floating marker" % view.name)
 	_check(TomatinaLostItems.with_and("지갑") == "지갑이랑" and TomatinaLostItems.with_and("열쇠목걸이") == "열쇠목걸이랑",
 		"joining particle: %s, %s" % [TomatinaLostItems.with_and("지갑"), TomatinaLostItems.with_and("열쇠목걸이")])
 

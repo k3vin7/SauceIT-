@@ -68,6 +68,20 @@ var sparse := false
 var _sparse_rows: Dictionary[int, Dictionary] = {}
 var _sparse_dirty: Dictionary[int, bool] = {}
 var _sparse_color: Color
+
+# Keep upload-ready bytes only for live tiles. The sparse rows remain the
+# source of truth for hits, washing and network snapshots.
+class SparseMasks:
+	var thickness := PackedByteArray()
+	var contour := PackedByteArray()
+
+	func _init(size: int) -> void:
+		thickness.resize(size)
+		contour.resize(size)
+
+const RECENT_MASK_LIMIT := 32
+var _sparse_masks: Dictionary[int, SparseMasks] = {}
+var _recent_masks: Array[int] = []
 var contour_texture: ImageTexture
 var _contour_textures: Array[ImageTexture] = []
 ## How many of the low bits name the sauce, and the mask that reads them.
@@ -192,6 +206,8 @@ func configure(new_extent: Vector2, new_cell_size: float, clean_color: Color,
 	_tile_samples.clear()
 	_tile_margin = mini(CONTOUR_TILE_MARGIN, tile_cells - 1)
 	_sparse_rows.clear()
+	_sparse_masks.clear()
+	_recent_masks.clear()
 	_sparse_dirty.clear()
 	_sparse_color = clean_color
 	_tile_textures.resize(_tile_dirty.size())
@@ -539,6 +555,55 @@ func _sparse_write(index: int, value: int) -> void:
 		row.erase(x)
 		if row.is_empty():
 			_sparse_rows.erase(y)
+	# Adjacent samples overlap at seams. Update both copies even when
+	# the upload budget defers the neighbour to a later frame.
+	var left := maxi(0, x - _tile_margin) / tile_cells
+	var right := mini(width - 1, x + _tile_margin) / tile_cells
+	var top := maxi(0, y - _tile_margin) / tile_cells
+	var bottom := mini(height - 1, y + _tile_margin) / tile_cells
+	for ty in range(top, bottom + 1):
+		for tx in range(left, right + 1):
+			var tile := ty * _tiles_across + tx
+			var sample := _tile_samples[tile]
+			var masks := _sparse_masks.get(tile) as SparseMasks
+			if masks == null:
+				if value == 0 and _tile_materials[tile] == null:
+					continue
+				masks = _load_sparse_masks(tile, sample)
+				_sparse_masks[tile] = masks
+			var offset := (y - sample.position.y) * sample.size.x + x - sample.position.x
+			masks.thickness[offset] = value & 255
+			masks.contour[offset] = value >> 8
+
+
+# Cold tiles keep just their GPU textures and sparse gameplay rows.
+# Rebuild both channels together on the first edit after eviction.
+func _load_sparse_masks(tile: int, sample: Rect2i) -> SparseMasks:
+	var masks := SparseMasks.new(sample.get_area())
+	if _tile_materials[tile] == null:
+		return masks
+	for y in range(sample.position.y, sample.end.y):
+		if not _sparse_rows.has(y):
+			continue
+		var row := _sparse_rows[y]
+		var line := (y - sample.position.y) * sample.size.x - sample.position.x
+		for x: int in row:
+			if x >= sample.position.x and x < sample.end.x:
+				var value := int(row[x])
+				masks.thickness[line + x] = value & 255
+				masks.contour[line + x] = value >> 8
+	return masks
+
+
+func _retain_recent_masks(index: int) -> void:
+	_recent_masks.erase(index)
+	if not _sparse_masks.has(index):
+		return
+	_recent_masks.append(index)
+	if _recent_masks.size() > RECENT_MASK_LIMIT:
+		var oldest: int = _recent_masks.pop_front()
+		if not _sparse_dirty.has(oldest):
+			_sparse_masks.erase(oldest)
 
 
 ## Sets every cell from `first` to `last` inclusive to `thickness` of `kind`,
@@ -664,6 +729,8 @@ func clear() -> void:
 	cells.fill(0)
 	contour_cells.fill(0)
 	_sparse_rows.clear()
+	_sparse_masks.clear()
+	_recent_masks.clear()
 	_coats.clear()
 	painted_count = 0
 	deep_count = 0
@@ -808,8 +875,14 @@ func upload_if_dirty(tile_budget := 0, focus := Vector2.INF, raised_focus := Vec
 		var size := sample.size
 		var painted := _tile_paint_channels[index] if track_tile_paint else 0
 		var was_painted := painted != 0
+		var masks: SparseMasks
+		if sparse:
+			masks = _sparse_masks.get(index)
+			if masks == null:
+				# A wide brush span may include an untouched cold tile.
+				masks = _load_sparse_masks(index, sample)
 		if channels & UPLOAD_CONTOUR:
-			var field := _sparse_tile_bytes(sample, 8) if sparse else _tile_bytes(contour_cells, sample)
+			var field := masks.contour if sparse else _tile_bytes(contour_cells, sample)
 			_contour_textures[index].update(Image.create_from_data(size.x, size.y, false, Image.FORMAT_R8, field))
 			if track_tile_paint:
 				painted &= ~UPLOAD_CONTOUR
@@ -817,7 +890,7 @@ func upload_if_dirty(tile_budget := 0, focus := Vector2.INF, raised_focus := Vec
 					painted |= UPLOAD_CONTOUR
 			bytes_uploaded += field.size()
 		if channels & UPLOAD_THICKNESS:
-			var data := _sparse_tile_bytes(sample, 0) if sparse else _tile_bytes(cells, sample)
+			var data := masks.thickness if sparse else _tile_bytes(cells, sample)
 			var tile_image := Image.create_from_data(size.x, size.y, false, Image.FORMAT_R8, data)
 			_tile_textures[index].update(tile_image)
 			if tile_total == 1:
@@ -832,9 +905,12 @@ func upload_if_dirty(tile_budget := 0, focus := Vector2.INF, raised_focus := Vec
 			if was_painted != (painted != 0):
 				tile_paint_changed.emit(index, painted != 0)
 			if sparse and painted == 0:
+				_sparse_masks.erase(index)
 				_tile_textures[index] = null
 				_contour_textures[index] = null
 				_tile_materials[index] = null
+		if sparse:
+			_retain_recent_masks(index)
 		texture_uploads += 1
 		uploaded += 1
 		if offset >= 0:
@@ -858,20 +934,6 @@ func _tile_bytes(source: PackedByteArray, sample: Rect2i) -> PackedByteArray:
 	for row in size.y:
 		var start := (origin.y + row) * width + origin.x
 		data.append_array(source.slice(start, start + size.x))
-	return data
-
-
-func _sparse_tile_bytes(sample: Rect2i, bit_shift: int) -> PackedByteArray:
-	var data := PackedByteArray()
-	data.resize(sample.size.x * sample.size.y)
-	for y in range(sample.position.y, sample.end.y):
-		if not _sparse_rows.has(y):
-			continue
-		var row: Dictionary = _sparse_rows[y]
-		var line := (y - sample.position.y) * sample.size.x
-		for x: int in row:
-			if x >= sample.position.x and x < sample.end.x:
-				data[line + x - sample.position.x] = (int(row[x]) >> bit_shift) & 255
 	return data
 
 

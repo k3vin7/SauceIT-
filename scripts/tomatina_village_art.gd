@@ -31,20 +31,6 @@ const DISTANT_DETAILS := ["FestivalTrashPile", "TomatoBasketSpill", "FacadeWindo
 const WALL_DEPTH := 0.54
 const STREET_ACCENTS := {"MarketFront": Color("b87e41"), "FestivalFront": Color("934950"), "TrimStone": Color("dcc5a0")}
 
-# The cell is inside the street. The step points through its exterior wall.
-# Arrows read from the approach to each bend, with the market marking the main street.
-const PLAZA_WAYMARKS := [
-	[Vector2i(31, 207), Vector2i.RIGHT, "◆  ↑"],
-	[Vector2i(38, 192), Vector2i.RIGHT, "←  ◆"],
-	[Vector2i(8, 165), Vector2i.UP, "광장  ↗"],
-	[Vector2i(34, 129), Vector2i.LEFT, "◆  ↑"],
-	[Vector2i(14, 122), Vector2i.LEFT, "광장  ↑"],
-	[Vector2i(13, 93), Vector2i.UP, "◆  ↑"],
-	[Vector2i(28, 66), Vector2i.UP, "◆  →"],
-	[Vector2i(32, 56), Vector2i.UP, "◆  ↑"],
-	[Vector2i(31, 42), Vector2i.RIGHT, "광장  ↑"],
-]
-
 var _meshes: Dictionary = {}
 var fallen_models: Array[String] = []
 var _batches: Dictionary = {}
@@ -87,127 +73,9 @@ static func pavement_bounds(bounds: Rect2i) -> Rect2:
 	return Rect2(Vector2(corner.x, corner.z), Vector2(bounds.size) * StreetMap.CELL)
 
 
-## Returns the root so the world can register the plaques' sauce boxes.
-static func build_plaza_waymarks(parent: Node3D) -> Node3D:
-	var root := Node3D.new()
-	root.name = "PlazaWaymarks"
-	parent.add_child(root)
-	var rim := BoxMesh.new()
-	rim.size = Vector3(1.48, 0.51, 0.11)
-	var frame := StandardMaterial3D.new()
-	frame.albedo_color = Color("c3a77b")
-	frame.roughness = 0.92
-	rim.material = frame
-	var tile := BoxMesh.new()
-	tile.size = Vector3(1.38, 0.42, 0.036)
-	var glaze := StandardMaterial3D.new()
-	glaze.albedo_color = Color("3f6168")
-	glaze.roughness = 0.78
-	tile.material = glaze
-
-	for entry in PLAZA_WAYMARKS:
-		var step: Vector2i = entry[1]
-		var facing := Vector3(-step.x, 0.0, -step.y)
-		var curb := Vector2(entry[0]) + Vector2.ONE * 0.5 + Vector2(step) * 0.5
-		var plaque := MeshInstance3D.new()
-		plaque.mesh = rim
-		plaque.position = TomatinaMap.at_cell(curb) + Vector3.UP * 2.24 + facing * 0.058
-		plaque.rotation.y = atan2(facing.x, facing.z)
-		root.add_child(plaque)
-
-		var face := MeshInstance3D.new()
-		face.mesh = tile
-		face.position.z = 0.063
-		plaque.add_child(face)
-		# The plaque stands proud of the wall; without its own box the sauce
-		# lands on the wall behind it and is hidden.
-		var stain := ContaminableObject.new()
-		stain.name = "WaymarkSauce"
-		stain.size = Vector3(1.48, 0.51, 0.136)
-		stain.position.z = 0.013
-		stain.paint_only = true
-		stain.lazy_paint = true
-		stain.collision_layer = 2
-		stain.collision_mask = 0
-		plaque.add_child(stain)
-
-		var lettering := Label3D.new()
-		lettering.text = entry[2]
-		lettering.position.z = 0.085
-		lettering.pixel_size = 0.007
-		lettering.font_size = 42
-		lettering.outline_size = 0
-		lettering.modulate = Color("e7d7b1")
-		plaque.add_child(lettering)
-	return root
-
-
-static func build_route_landmarks(parent: Node3D) -> void:
-	var root := Node3D.new()
-	root.name = "TomatinaRouteLandmarks"
-	parent.add_child(root)
-	var cable_material := StandardMaterial3D.new()
-	cable_material.albedo_color = Color("4d3c2c")
-	var floor := TomatinaMap.floor_cells()
-	var signs := [
-		[Vector2(12.0, 165.7), Vector2(0.93, -0.37), "토마토 시장", Color("a6542c"), 6.0, 5.4],
-		[Vector2(24.0, 122.5), Vector2.LEFT, "시장 피난처", Color("276c77"), 5.1, 4.9],
-		[Vector2(34.7, 66.1), Vector2.RIGHT, "축제 본부", Color("753855"), 6.0, 5.4],
-		[Vector2(30.0, 38.5), Vector2.UP, "교회 광장", Color("765839"), 5.6, 5.4],
-		[Vector2(30.0, 22.5), Vector2.UP, "소방차 진입구", Color("903932"), 5.5, 5.0],
-	]
-	for entry in signs:
-		var cell: Vector2 = entry[0]
-		var forward: Vector2 = entry[1]
-		var width: float = entry[4]
-		var panel := MeshInstance3D.new()
-		var cloth := BoxMesh.new()
-		cloth.size = Vector3(width, 1.1, 0.045)
-		var material := StandardMaterial3D.new()
-		material.albedo_color = entry[3]
-		material.roughness = 0.95
-		cloth.material = material
-		panel.mesh = cloth
-		panel.position = TomatinaMap.at_cell(cell) + Vector3.UP * float(entry[5])
-		panel.rotation.y = atan2(-forward.x, -forward.y)
-		root.add_child(panel)
-		var title := Label3D.new()
-		title.text = entry[2]
-		title.font_size = 92
-		title.pixel_size = 0.008
-		title.outline_size = 0
-		title.modulate = Color("fff5d3")
-		title.position.z = 0.03
-		panel.add_child(title)
-		for side: float in [-1.0, 1.0]:
-			var start := Vector3(side * width * 0.5, 0.5, 0.0)
-			var across := panel.basis.x * side
-			var reach := ceili(width * 0.5) + 1
-			while reach < 32 and floor.has(StreetMap.cell_at(panel.position + across * reach)):
-				reach += 1
-			var anchor := panel.position + across * reach
-			var end := Vector3(side * reach, TomatinaMap.ground_height(anchor) + 5.6 - panel.position.y, 0.0)
-			var support := MeshInstance3D.new()
-			var cable := BoxMesh.new()
-			cable.size = Vector3(0.045, 0.045, start.distance_to(end))
-			cable.material = cable_material
-			support.mesh = cable
-			support.transform = Transform3D(Basis.looking_at(end - start), (start + end) * 0.5)
-			panel.add_child(support)
-		if cell == Vector2(12.0, 165.7):
-			var stripes := [Color("aa4933"), Color("e5cb91")]
-			for index in 8:
-				var awning := MeshInstance3D.new()
-				var strip := BoxMesh.new()
-				strip.size = Vector3(width / 8.0, 0.08, 3.9)
-				var canvas := StandardMaterial3D.new()
-				canvas.albedo_color = stripes[index % stripes.size()]
-				canvas.roughness = 0.95
-				strip.material = canvas
-				awning.mesh = strip
-				awning.position = Vector3(width * ((float(index) + 0.5) / 8.0 - 0.5), 0.54, -1.91)
-				awning.rotation.x = -0.07
-				panel.add_child(awning)
+## Keep legacy generation, the map editor and play on the same sign placements.
+static func route_signs() -> Node3D:
+	return (load("res://maps/tomatina/route_signs.tscn") as PackedScene).instantiate() as Node3D
 
 
 ## The kit's mesh for a model name, or null.
@@ -350,9 +218,21 @@ func dress_festival_route() -> int:
 				if not ok:
 					continue
 				for piece in [key, "CrushedTomatoes"]:
-					var size := kit_mesh(piece).get_aabb().size
+					var bounds := kit_mesh(piece).get_aabb()
 					var width := 1.26 if piece == key else 0.73
-					add_placement(piece, placement_transform(piece, at, along, size * (width / maxf(0.01, size.x))))
+					# Sample all four corners so the smaller verge props follow the
+					# same slope as the parked vehicles and authored ground litter.
+					var scale := width / maxf(0.01, bounds.size.x)
+					var placement := TomatinaMap.vehicle_support(at, along, width * 0.5, bounds.size.z * scale * 0.5)
+					# At a crest the triangulated road cuts below the smooth height profile.
+					var span := along * (TomatinaMap.ground_mesh_spacing() * 0.5)
+					var road := (TomatinaMap.ground_height(at - span) + TomatinaMap.ground_height(at + span)) * 0.5
+					placement.origin.y = minf(placement.origin.y, road) - 0.002
+					placement.basis = placement.basis.scaled_local(Vector3.ONE * scale)
+					var base := bounds.get_center()
+					base.y = bounds.position.y
+					placement.origin -= placement.basis * base
+					add_placement(piece, placement)
 					at += along * 0.88 - side * 0.38
 					at.y = TomatinaMap.ground_height(at)
 					along = -along
@@ -857,7 +737,8 @@ func _arcade_pier_mesh() -> ArrayMesh:
 	var centre := Vector3(TomatinaMap.ARCADE_PIER_X, 0.0, TomatinaMap.ARCADE_PIER_Z)
 	var rise := TomatinaMap.ARCADE_CLEARANCE
 	var stone := Color("b39980")
-	_append_box(surface, centre + Vector3.UP * (rise * 0.5 - 0.20), Vector3(0.62, rise + 0.4, 0.62), stone)
+	_append_box(surface, centre + Vector3.UP * TomatinaMap.ARCADE_PIER_CENTRE_Y,
+		Vector3(0.62, TomatinaMap.ARCADE_PIER_HEIGHT, 0.62), stone)
 	for side in [-1, 1]:
 		_append_box(surface, centre + Vector3(side * 0.36, rise - 0.37, 0), Vector3(0.31, 0.23, 0.67), stone)
 		_append_box(surface, centre + Vector3(side * 0.48, rise - 0.15, 0), Vector3(0.54, 0.24, 0.68), stone)

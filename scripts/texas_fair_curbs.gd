@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Layout := preload("res://scripts/texas_fair_layout.gd")
+const Woodland := preload("res://scripts/texas_fair_woodland.gd")
 const FENCE := preload("res://scripts/texas_fair_garden_fence.gd")
 const CURB_PATHS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_curbs.tres")
 const BLOCK_LENGTH := 1.18
@@ -15,11 +17,14 @@ class SectorCurbs:
 # These resources contain only curb geometry. The scene still owns every
 # visual instance and body, so leaving a sector removes both from the world.
 var _sectors: Dictionary[int, SectorCurbs] = {}
+var _paths: Array[PackedVector3Array] = []
 
 
 func build(parent: Node3D, sector: int) -> void:
+	if _paths.is_empty():
+		_paths = _planting_paths()
 	if not _sectors.has(sector):
-		_sectors[sector] = _generate(sector)
+		_sectors[sector] = _generate(sector, _paths)
 	var geometry := _sectors[sector]
 	if geometry.mesh == null:
 		return
@@ -36,14 +41,47 @@ func build(parent: Node3D, sector: int) -> void:
 	body.add_child(collider)
 
 
-static func _generate(sector: int) -> SectorCurbs:
+## A single baked edge can run for hundreds of metres. Split only where the
+## district translation changes or a new road crosses it. Long straight runs
+## retain one collision span, and a cut end gets the same cap as a map edge.
+static func _planting_paths() -> Array[PackedVector3Array]:
+	var paths: Array[PackedVector3Array] = []
+	var lane_tiles := {}
+	for line: PackedVector3Array in CURB_PATHS.get_meta("paths"):
+		var path := PackedVector3Array()
+		var shift := Vector3.INF
+		for i in range(line.size() - 1):
+			var a := line[i]
+			var b := line[i + 1]
+			var steps := maxi(1, ceili(a.distance_to(b) / BLOCK_LENGTH))
+			for j in steps:
+				var mid := a.lerp(b, (j + .5) / steps)
+				var at := Woodland.planting_at(mid, lane_tiles)
+				var offset := Layout.shift(mid) if at.is_finite() else Vector3.INF
+				if offset == shift and j > 0:
+					continue
+				var point := a.lerp(b, float(j) / steps)
+				if offset != shift and not path.is_empty():
+					path.append(point + shift)
+					paths.append(path)
+					path = PackedVector3Array()
+				shift = offset
+				if shift.is_finite():
+					path.append(point + shift)
+		if not path.is_empty():
+			path.append(line[-1] + shift)
+			paths.append(path)
+	return paths
+
+
+static func _generate(sector: int, paths: Array[PackedVector3Array]) -> SectorCurbs:
 	var geometry := SectorCurbs.new()
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_smooth_group(-1)
 	var playable := FENCE.playable_outline(sector)
 	var collision := PackedVector3Array()
-	for line: PackedVector3Array in CURB_PATHS.get_meta("paths"):
+	for line in paths:
 		var closed := line[0] == line[-1]
 		var miters := PackedVector3Array()
 		for i in line.size():

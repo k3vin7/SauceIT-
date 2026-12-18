@@ -1,6 +1,7 @@
 extends Node3D
 ## The route enters and leaves each refuge through two separate doorways.
 ## Entries give the wall side and the distance from the room's top/left in cells.
+const WorldSign := preload("res://scripts/world_sign.gd")
 const DOORWAYS := [
 	{Vector2i.DOWN: 2.15, Vector2i.LEFT: 2.25},
 	{Vector2i.RIGHT: 2.5, Vector2i.UP: 0.75},
@@ -22,6 +23,7 @@ var _plaster := finish(Color("c3ae92"))
 var _masonry := finish(Color("776b5b"))
 var _timber := finish(Color("523c32"))
 var _steel := finish(Color("26373a"))
+var _enamel := finish(Color("e9d8ac"))
 static var _vertex_color_finishes: Array[StandardMaterial3D] = [null, null]
 
 
@@ -56,7 +58,7 @@ func build(room: Rect2i, index: int) -> void:
 			door.is_entrance = door.encounter == index
 			var exterior := "%02d %s" % [index + 1, room_names[index]]
 			var interior := "이전 구역 방향" if door.is_entrance else following
-			_build_door(door, 1.0 if offset < 0.0 else -1.0, exterior, interior)
+			_build_door(door, 1.0 if offset < 0.0 else -1.0, exterior, interior, accent)
 			doors.append(door)
 		else:
 			_wall_section(wall, -end, end, accent)
@@ -141,6 +143,9 @@ func _add_lamp(at: Vector3) -> void:
 	var diffuser := finish(Color("ffe8be"))
 	diffuser.emission_enabled = true
 	diffuser.emission = Color("ffe0a6")
+	var rise := CEILING - (at.y + 0.11)
+	for x: float in [-0.88, 0.88]:
+		box(self, "LampStem", at + Vector3(x, 0.11 + rise * 0.5, 0), Vector3(0.075, rise, 0.075), _steel)
 	box(self, "LampHousing", at, Vector3(2.5, 0.22, 0.66), _steel)
 	box(self, "Diffuser", at + Vector3.DOWN * 0.13, Vector3(2.18, 0.08, 0.45), diffuser)
 	var light := OmniLight3D.new()
@@ -156,27 +161,39 @@ func _build_counter(at: Vector3, accent: StandardMaterial3D) -> void:
 	box(self, "Countertop", at + Vector3.UP * 1.14, Vector3(3.75, 0.12, 1.26), _timber)
 	for x: float in [-1.18, 1.18]:
 		box(self, "SupplyCase", at + Vector3(x, 1.38, -0.14), Vector3(0.72, 0.36, 0.52), _steel)
-	box(self, "SupplyPlaque", at + Vector3.UP * 2.23, Vector3(2.64, 0.52, 0.16), _steel)
-	label(self, "보급 · 장비 개조", at + Vector3(0, 2.23, 0.093), 0.0, 0.009)
+	# Mount the sign on the back lip of the counter, clear of both cases.
+	var plaque := at + Vector3(0, 2.23, -0.50)
+	for x: float in [-1.12, 1.12]:
+		box(self, "SupplyPost", at + Vector3(x, 1.585, -0.50), Vector3(0.11, 0.77, 0.11), _timber)
+	box(self, "SupplyPlaque", plaque, Vector3(2.64, 0.52, 0.16), _steel)
+	WorldSign.mount(self, "보급 · 장비 개조", plaque + Vector3.BACK * 0.084, Vector2(2.38, 0.42))
 
 
-func _build_door(door: Door, slide_side: float, exterior: String, interior: String) -> void:
+func _build_door(door: Door, slide_side: float, exterior: String, interior: String,
+		accent: StandardMaterial3D) -> void:
 	var lintel := CEILING - DOOR_HEIGHT
 	box(door, "Header", Vector3(0, DOOR_HEIGHT + lintel * 0.5, 0),
 		Vector3(DOOR_WIDTH, lintel, WALL_DEPTH), _steel, true)
 	for face: float in [1.0, -1.0]:
 		var sign := Node3D.new()
 		sign.name = "StreetSign" if face > 0.0 else "RefugeSign"
-		sign.position = Vector3(0, 4.43, face * 0.34)
+		sign.position = Vector3(0, 4.43, face * (WALL_DEPTH * 0.5 + 0.075))
 		sign.rotation.y = 0.0 if face > 0.0 else PI
-		sign.rotation.z = -0.045 * slide_side
 		door.add_child(sign)
-		box(sign, "PaintedShelterSign", Vector3.ZERO, Vector3(3.74, 0.90, 0.15), _timber)
+		box(sign, "PaintedShelterSign", Vector3.ZERO, Vector3(3.60, 0.88, 0.15), accent)
+		box(sign, "DirectionPlate", Vector3(0.48, 0, 0.087), Vector3(2.48, 0.71, 0.024), _steel)
+		box(sign, "DoorBadge", Vector3(-1.26, 0, 0.087), Vector3(0.84, 0.62, 0.024), _enamel)
+		WorldSign.mount(sign, door.route_label(), Vector3(-1.26, 0, 0.103), Vector2(0.68, 0.45), Color("253738"))
 		var direction := exterior if face > 0.0 else interior
-		if face > 0.0 and door.room_index in [0, 1, 2]:
+		if face > 0.0 and not door.is_entrance:
 			var services := ["급수 · 세척", "주민 · 물자", "광장 진입 전 보급"]
-			direction = "%02d · %s" % [door.room_index + 1, services[door.room_index]] if not door.is_entrance else exterior
-		label(sign, "%s\n%s" % [door.route_label(), direction], Vector3(0, 0, 0.091), 0.0, 0.0075)
+			direction = "%02d · %s" % [door.room_index + 1, services[door.room_index]]
+		WorldSign.mount(sign, direction, Vector3(0.48, 0, 0.103), Vector2(2.36, 0.52))
+	# Stand the rail off the header so the sliding hangers clear the wall.
+	var gap := TRACK_Z - 0.10 - WALL_DEPTH * 0.5
+	for x: float in [-1.64, 1.64, 5.52]:
+		box(door, "RailBracket", Vector3(slide_side * x, DOOR_HEIGHT + 0.13, (WALL_DEPTH + gap) * 0.5),
+			Vector3(0.18, 0.14, gap), _steel)
 	box(door, "SlideRail", Vector3(slide_side * 1.94, DOOR_HEIGHT + 0.13, TRACK_Z),
 		Vector3(8.05, 0.16, 0.20), _steel)
 	var leaf := Node3D.new()
@@ -195,8 +212,9 @@ func _build_door(door: Door, slide_side: float, exterior: String, interior: Stri
 		for y: float in [0.56, 2.74]:
 			append_colored_box(panel, Vector3(0, y, side * 0.106), Vector3(3.72, 0.21, 0.085), Color("493c30"))
 		append_colored_box(panel, Vector3(0, 1.65, side * 0.113), Vector3(3.67, 0.18, 0.082), Color("66513d"), 0.57)
-		append_colored_box(panel, Vector3(-slide_side * 1.22, 1.53, side * 0.18),
-			Vector3(0.18, 0.52, 0.20), Color("383b35"))
+		# Keep the inner grip within the rail's clearance when the leaf slides over plaster.
+		append_colored_box(panel, Vector3(-slide_side * 1.22, 1.53, side * 0.15),
+			Vector3(0.18, 0.52, 0.16), Color("383b35"))
 		append_colored_box(panel, Vector3(side * 1.30, DOOR_HEIGHT - 0.05, 0),
 			Vector3(0.23, 0.27, 0.21), Color("383b35"))
 	_board_mesh(leaf, "PlankDoor", panel)
@@ -270,18 +288,6 @@ static func box_shape(size: Vector3) -> CollisionShape3D:
 	var shape := CollisionShape3D.new()
 	shape.shape = bounds
 	return shape
-
-
-static func label(parent: Node3D, title: String, at: Vector3, yaw: float, scale: float) -> void:
-	var sign := Label3D.new()
-	sign.text = title
-	sign.pixel_size = scale
-	sign.font_size = 44
-	sign.outline_size = 4
-	sign.modulate = Color("fff1d6")
-	sign.position = at
-	sign.rotation.y = yaw
-	parent.add_child(sign)
 
 
 class Door extends Node3D:

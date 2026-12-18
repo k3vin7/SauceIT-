@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://assets/props/Stage3_SauceRack/Stage3_SauceRack.res" id="1_rack"]
+[ext_resource type="ArrayMesh" path="res://assets/props/Stage3_SaucePumps/Stage3_SaucePumps.res" id="2_pumps"]
+
+[node name="MissionRouteRefills" type="Node3D"]
+
+[node name="TruckCourtRack" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -12, 0, 314)
+mesh = ExtResource("1_rack")
+
+[node name="FoodRowPumps" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 12, 0, 232)
+mesh = ExtResource("2_pumps")
+
+[node name="EsplanadePumps" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -261, 0, 92)
+mesh = ExtResource("2_pumps")

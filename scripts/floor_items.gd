@@ -102,21 +102,25 @@ func clear() -> void:
 func ground_under(at: Vector3, exclude: Array[RID] = []) -> Vector3:
 	if world == null or not world.is_inside_tree():
 		return at
-	var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * RAY_LIFT, at - Vector3.UP * 30.0, 1)
-	query.exclude = exclude
-	var hit := world.get_world_3d().direct_space_state.intersect_ray(query)
-	return hit.position if not hit.is_empty() else at
+	return world.pickup_ground(at, RAY_LIFT, exclude)
 
 
 func _add(id: int, kind: int, at: Vector3) -> void:
 	var view := LuxuryItemViews.build(kind)
 	view.name = "FloorItem%d" % id
 	LuxuryItemViews.scale_for_floor(view)
-	var glint := LuxuryItemViews.add_glint(view)
+	var glint: MeshInstance3D
+	var grounded: bool = world != null and world.grounded_tomatina_pickups()
+	if grounded:
+		LuxuryItemViews.highlight_floor_item(view)
+	else:
+		glint = LuxuryItemViews.add_glint(view)
 	add_child(view)
 	view.global_position = at
 	# 놓일 때마다 조금씩 다른 방향으로 눕는다. 모든 화면에서 같게 id로 정한다.
 	view.rotation.y = fposmod(float(id) * 2.39996, TAU)
+	if grounded:
+		view.basis = world.tomatina_pickup_tilt(at) * view.basis
 	items[id] = {"kind": kind, "at": at, "view": view, "glint": glint}
 
 

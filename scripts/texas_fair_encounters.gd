@@ -32,13 +32,13 @@ const RETIRE_DISTANCE := 170.0
 # Coordinates are the authored service points rounded to the nearest metre.
 # The last four are on the Cotton Bowl approach and concourse.
 const STALL_ANCHORS := [
-	Vector2(9, 382), Vector2(-9, 356), Vector2(10, 293), Vector2(-11, 258), Vector2(22, 240),
-	Vector2(-109, 148), Vector2(-300, 152), Vector2(-468, 93), Vector2(-534, 89),
-	Vector2(-649, -16), Vector2(-488, -10),
-	Vector2(-108, -35), Vector2(-142, -93), Vector2(-220, -183), Vector2(-176, -212), Vector2(-158, -376),
-	Vector2(184, 148), Vector2(380, 173), Vector2(461, 112),
-	Vector2(561, 216), Vector2(608, 147), Vector2(677, 128), Vector2(710, 178),
-	Vector2(211, -79), Vector2(313, -108), Vector2(396, -151), Vector2(421, -236),
+	Vector2(-11, 284), Vector2(22, 240),
+	Vector2(-96, 143), Vector2(-109, 148), Vector2(-286, 161),
+	Vector2(-294, 118), Vector2(-314, 15),
+	Vector2(-108, -35), Vector2(-142, -93), Vector2(-220, -183), Vector2(-176, -212),
+	Vector2(134, 173), Vector2(215, 112),
+	Vector2(315, 216), Vector2(134, 257), Vector2(260, 215), Vector2(321, 102),
+	Vector2(211, -79), Vector2(313, -108), Vector2(411, -155), Vector2(421, -236),
 ]
 const STADIUM_STALLS := 4
 const VENDOR_ID_LIMIT := 512
@@ -72,16 +72,16 @@ const OBJECTIVE_ROSTERS := [
 # Route bends and side exits from the level layout. Packs trigger in either
 # direction, including after a district's objective has been reported.
 const ROUTES := [
-	[[Vector2(0, 352), Vector2(0, 318), Vector2(0, 230), Vector2(0, 170)],
+	[[Vector2(0, 323), Vector2(-7, 218), Vector2(-5, 157)],
 		[R.CHURRO, R.PICKLE_CHIP, R.CORNDOG, R.COOKIE, R.CHURRO, R.PICKLE_CHIP]],
-	[[Vector2(-105, 143), Vector2(-181, 146), Vector2(-262, 116), Vector2(-333, 107),
-		Vector2(-427, 50), Vector2(-489, -61), Vector2(-535, -93), Vector2(-624, -100)],
+	[[Vector2(-105, 143), Vector2(-164, 135), Vector2(-227, 117), Vector2(-265, 65),
+		Vector2(-286, 9)],
 		[R.COOKIE, R.CHURRO, R.PICKLE_CHIP, R.PICKLE, R.CORNDOG, R.CHURRO]],
-	[[Vector2(-54, 16), Vector2(-100, -47), Vector2(-163, -79), Vector2(-222, -146),
-		Vector2(-232, -235), Vector2(-249, -307), Vector2(-223, -361), Vector2(-127, -344)],
+	[[Vector2(-54, 16), Vector2(-100, -47), Vector2(-132, -103), Vector2(-184, -146),
+		Vector2(-229, -216), Vector2(-138, -244)],
 		[R.CORNDOG, R.COOKIE, R.PICKLE_CHIP, R.TURKEY, R.COOKIE, R.CHURRO]],
-	[[Vector2(99, 139), Vector2(174, 156), Vector2(252, 128), Vector2(333, 136), Vector2(428, 147),
-		Vector2(523, 153), Vector2(623, 153), Vector2(694, 134), Vector2(731, 192)],
+	[[Vector2(99, 139), Vector2(139, 189), Vector2(186, 225), Vector2(236, 194),
+		Vector2(311, 174), Vector2(244, 69)],
 		[R.PICKLE_CHIP, R.CHURRO, R.LEMONADE, R.POPCORN, R.CHURRO, R.COOKIE]],
 	[[Vector2(91, 27), Vector2(156, -24), Vector2(221, -62), Vector2(276, -95),
 		Vector2(315, -137), Vector2(337, -183), Vector2(502, -286)],

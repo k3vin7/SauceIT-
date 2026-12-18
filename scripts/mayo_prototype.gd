@@ -128,13 +128,7 @@ const SPLAT_STRIDE := 4
 ## for the sauce would be a quarter more traffic on the busiest message the game
 ## sends, to carry two bits. The surface codes above are single digits and the
 ## sauces are four, so both fit in one int with room to spare.
-## The sauces a machine will serve, in the order the number keys pick them.
-##
-## **Every station serves all three, and the player chooses.** Giving each
-## machine one sauce and cycling them round the street read as a supply problem
-## rather than as a choice: which sauce you were carrying came down to which
-## machine you happened to be nearest, so the interesting decision -- what to
-## bring to what is coming -- was made by the map instead of by the player.
+## Sauce bar keys 1–3 and network indices use this order.
 const STATION_SAUCES: Array[int] = [
 	ContaminationGrid.KIND_MAYO,
 	ContaminationGrid.KIND_MUSTARD,
@@ -1342,6 +1336,7 @@ const RUBBLE_GATE_TAG := -991
 const LOST_ITEMS_TAG := -990
 ## 길에 떨어져 있는 이네스의 물건 하나(`TomatinaLostItems.pack_drop`).
 const LOST_DROP_TAG := -989
+const WorldSign := preload("res://scripts/world_sign.gd")
 const TomatinaRefuge := preload("res://scripts/tomatina_refuge.gd")
 const RefugeSurvivors := preload("res://scripts/tomatina_refuge_survivors.gd")
 var _refuge_doors: Array[TomatinaRefuge.Door] = []
@@ -3289,6 +3284,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not _input_enabled:
 		return
+	# A bar uses the number keys only while facing its service side.
+	# Shift and the wheel retain their normal inventory behaviour.
+	if event is InputEventKey and event.pressed and not event.echo and not event.shift_pressed:
+		var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+		if key >= KEY_1 and key <= KEY_3 and local_fair_counter().get("choice", false):
+			_request_refill(key - KEY_1)
+			get_viewport().set_input_as_handled()
+			return
 	if interact and is_instance_valid(_texas_fair):
 		var floor_item := _fair_floor_item_target(true)
 		if floor_item >= 0:
@@ -5772,7 +5775,14 @@ func warm_stage_materials() -> void:
 		lamp.position = Vector3(0.0, 0.9, 1.2)
 		lamp.omni_range = 6.0
 		warmup.add_child(lamp)
-	var materials: Array[Material] = [_floor.grid.tile_material(0)]
+	# A sparse fair floor usually has no material at the world corner.
+	# Use a real painted tile to prepare the first impact shader.
+	var materials: Array[Material] = []
+	for tile in _floor.grid.tile_count():
+		var finish := _floor.grid.tile_material(tile)
+		if finish != null:
+			materials.append(finish)
+			break
 	if _blast_material != null:
 		materials.append(_blast_material)
 	# A wall's face is the same shader set up differently (`wall_face`, and
@@ -6138,9 +6148,7 @@ func _attach_tomatina_map_art(art: TomatinaVillageArt, charge_props: Dictionary,
 	art.emit_batches(self)
 	map.name = "TomatinaMapNodes"
 	if TomatinaMap.is_production_map():
-		for stain in map.find_children("WaymarkSauce", "StaticBody3D", true, false):
-			stain.paint_only = true
-			stain.lazy_paint = true
+		_prepare_tomatina_signs(map.get_node_or_null("Art/Signs"))
 	add_child(map)
 	# 장식 줄은 원래처럼 월드 바로 아래에서 찾을 수 있게 옮긴다.
 	var bunting := map.get_node_or_null("Art/FestivalBunting")
@@ -6222,9 +6230,9 @@ func _build_tomatina_arcade_solids(has_art: bool) -> void:
 		var deck := front * Vector3(0.0, (clearance + top) * 0.5, depth * 0.5)
 		var deck_size := (front.basis * Vector3(StreetMap.CELL + 0.035, top - clearance, depth + 0.08)).abs()
 		_create_wall("ArcadeDeck%02d" % index, deck, deck_size, stone, true, has_art)
-		var pier := front * Vector3(TomatinaMap.ARCADE_PIER_X, clearance * 0.5 - 0.20,
+		var pier := front * Vector3(TomatinaMap.ARCADE_PIER_X, TomatinaMap.ARCADE_PIER_CENTRE_Y,
 			TomatinaMap.ARCADE_PIER_Z)
-		_create_wall("ArcadePier%02d" % index, pier, Vector3(0.68, clearance + 0.4, 0.68), stone, true, has_art)
+		_create_wall("ArcadePier%02d" % index, pier, Vector3(0.68, TomatinaMap.ARCADE_PIER_HEIGHT, 0.68), stone, true, has_art)
 	var corner := TomatinaMap.market_corner_box()
 	_create_wall(corner.name, corner.position, corner.size, corner.color)
 
@@ -6371,7 +6379,8 @@ func _build_tomatina() -> void:
 			var apron := Vector2(pump_at.x, pump_at.z).move_toward(Vector2(siren.x, siren.z), 1.2)
 			_siren_zone = _siren_zone.expand(apron)
 			break
-	_build_zone_marker("Siren", _siren_zone, Color(1.0, 0.74, 0.18, 0.55))
+	if practice_range:
+		_build_zone_marker("Siren", _siren_zone, Color(1.0, 0.74, 0.18, 0.55))
 	_truck_arrival = load("res://scripts/fire_truck_arrival.gd").new()
 	add_child(_truck_arrival)
 	_truck_arrival.configure(self)
@@ -6380,14 +6389,22 @@ func _build_tomatina() -> void:
 	_pump_generator.position = pump_at
 	add_child(_pump_generator)
 	TomatinaVillageArt.shade_kit(_pump_generator)
+	if practice_range:
+		_siren_label = Label3D.new()
+		_siren_label.position = pump_at + Vector3.UP * 2.4
+		_siren_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_siren_label.pixel_size = 0.013
+		add_child(_siren_label)
+	else:
+		# The tank front is at z = 0.66, just above the gauges. The skid
+		# starts 35 mm off the ground, leaving room for its rubber feet.
+		_siren_label = WorldSign.equipment(_pump_generator, Vector3(0, 1.59, 0.676), 1.29, "발전기 · 가동 중")
+		var pads := BoxMesh.new()
+		pads.size = Vector3(0.22, 0.05, 1.94)
+		for x in [-1.32, 1.32]:
+			_hose_part(_pump_generator, pads, _hose_material(Color("292626")), Vector3(x, 0.022, 0))
+	_siren_label.text = "발전기"
 	_add_mesh_paint(_pump_generator)
-	var label := Label3D.new()
-	label.text = "발전기"
-	_siren_label = label
-	label.position = pump_at + Vector3.UP * 2.4
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.pixel_size = 0.013
-	add_child(label)
 	for slot in hose_count():
 		_build_hose_stand(slot, hose_reel(slot))
 	TomatinaMap.seed_floor(_floor)
@@ -6457,13 +6474,7 @@ var _refuge_shower_sprays: Array[GPUParticles3D] = []
 
 func _build_refuge_shower(room: int) -> void:
 	var at := TomatinaMap.refuge_shower_at(room)
-	var sign := Label3D.new()
-	sign.text = "샤워기"
-	sign.position = at + Vector3.UP * 3.2
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign.pixel_size = 0.009
-	add_child(sign)
-
+	# The model carries a white cross. The wash action appears within reach.
 	var spray := WaterSpray.make(100, 0.85, 0.14, Vector2(1.5, 2.1), Vector2(0.72, 1.22))
 	spray.name = "RefugeShowerSpray%d" % room
 	spray.position = at + Vector3.UP * 2.69
@@ -6501,24 +6512,33 @@ func _apply_refuge_shower(peer: int, room: int) -> void:
 	_refuge_shower_sprays[room].emitting = true
 
 
+func _prepare_tomatina_signs(signs: Node) -> void:
+	if signs != null:
+		for stain in signs.find_children("WaymarkSauce", "StaticBody3D", true, false):
+			stain.paint_only = true
+			stain.lazy_paint = true
+
+
 func _build_tomatina_route_signs() -> void:
-	# 노드 맵은 안내판·표지를 Art/Signs 노드로 가지고 있다.
-	if _tomatina_map_nodes != null:
-		var waymarks := _tomatina_map_nodes.get_node_or_null("Art/Signs/PlazaWaymarks")
-		if waymarks != null and TomatinaMap.is_production_map():
-			waymarks.reparent(self)
-			_register_paint_surfaces(waymarks)
-			var landmarks := _tomatina_map_nodes.get_node_or_null("Art/Signs/TomatinaRouteLandmarks")
-			if landmarks != null:
-				landmarks.reparent(self)
-				for panel in landmarks.get_children():
-					if panel is MeshInstance3D:
-						_add_mesh_paint(panel)
+	var signs: Node
+	if _tomatina_map_nodes == null:
+		signs = TomatinaVillageArt.route_signs()
+		_prepare_tomatina_signs(signs)
+		add_child(signs)
+	elif TomatinaMap.is_production_map():
+		signs = _tomatina_map_nodes.get_node_or_null("Art/Signs")
+	if signs == null:
 		return
-	_register_paint_surfaces(TomatinaVillageArt.build_plaza_waymarks(self))
-	TomatinaVillageArt.build_route_landmarks(self)
-	for panel in get_node("TomatinaRouteLandmarks").get_children():
-		_add_mesh_paint(panel)
+	var waymarks := signs.get_node_or_null("PlazaWaymarks")
+	if waymarks != null:
+		waymarks.reparent(self)
+		_register_paint_surfaces(waymarks)
+	var landmarks := signs.get_node_or_null("TomatinaRouteLandmarks")
+	if landmarks != null:
+		landmarks.reparent(self)
+		for panel in landmarks.get_children():
+			if panel is MeshInstance3D:
+				_add_mesh_paint(panel)
 
 
 func _add_tomatina_supply(box: Dictionary) -> void:
@@ -11208,6 +11228,10 @@ func station_in_reach(player: MayoPlayer) -> int:
 		if station.has("service_half_width"):
 			var facing: Vector3 = station["facing"]
 			var front := to_player.dot(facing)
+			# Both edges of the open cart share one supply. Some damaged
+			# carts have a truck blocking the front edge of the 1.78 m top.
+			if front < 0.0 and station.get("vendor_type") == &"cart":
+				front = -front - 1.78
 			if front <= 0.15 or elevation > 1.70 or player.state != MayoPlayer.State.NORMAL:
 				continue
 			var across := absf(to_player.dot(facing.cross(Vector3.UP)))
@@ -11245,7 +11269,17 @@ func station_sauce_for(player: MayoPlayer) -> int:
 	var station := station_in_reach(player)
 	if station < 0:
 		return -1
+	if _refill_stations[station].get("choice", false):
+		var shooter: Shooter = _shooters.get(player.peer_id)
+		return STATION_SAUCES.find(shooter.sauce_kind) if shooter != null else -1
 	return int(_refill_stations[station].get("sauce", 0))
+
+
+func local_fair_counter() -> Dictionary:
+	if _local == null or not is_instance_valid(_texas_fair):
+		return {}
+	var index := station_in_reach(_local.player)
+	return _refill_stations[index] if index >= 0 else {}
 
 
 ## The same for the local player, for the prompt.
@@ -11298,9 +11332,10 @@ func refill_for(peer_id: int, sauce: int) -> bool:
 		return false
 	var source := _refill_stations[station]
 	var loose_tomato := source.has("drop")
+	var choice: bool = source.get("choice", false)
 	if sauce == STATION_SAUCE_HERE:
-		sauce = int(source.get("sauce", 0))
-	if source.has("service_half_width") and sauce != int(source["sauce"]):
+		sauce = STATION_SAUCES.find(shooter.sauce_kind) if choice else int(source.get("sauce", 0))
+	if source.has("service_half_width") and not choice and sauce != int(source["sauce"]):
 		return false
 	if not can_select_refill_sauce(sauce):
 		return false
@@ -12748,11 +12783,37 @@ var _healing_rng := RandomNumberGenerator.new()
 var _tomatina_tomato_materials: Array[ShaderMaterial] = []
 
 
+const TOMATINA_TOMATO_HEIGHT := 0.67
+
+
+func grounded_tomatina_pickups() -> bool:
+	return map_kind == MapKind.TOMATINA and not practice_range
+
+
+## Keep a passing player or enemy from becoming the permanent landing surface.
+func pickup_ground(at: Vector3, lift: float, exclude: Array[RID] = []) -> Vector3:
+	var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * lift, at - Vector3.UP * 30.0, 1, exclude)
+	var space := get_world_3d().direct_space_state
+	if grounded_tomatina_pickups():
+		var ground := _static_body_on_ray(space, query)
+		return ground.position if not ground.is_empty() else Vector3(at.x, TomatinaMap.ground_height(at), at.z)
+	var hit := space.intersect_ray(query)
+	return hit.position if not hit.is_empty() else at
+
+
+## Resolve the local slope once on each peer from the shared landing position.
+func tomatina_pickup_tilt(at: Vector3) -> Basis:
+	var hit := _tomatina_static_hit(at + Vector3.UP * 0.16, at - Vector3.UP * 0.16)
+	if hit.is_empty() or hit.normal.y < 0.5:
+		return Basis.IDENTITY
+	return Basis(Quaternion(Vector3.UP, hit.normal))
+
+
 func _make_healing_tomato(at: Vector3) -> MeshInstance3D:
 	var item := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.35
-	sphere.height = 0.67 if map_kind == MapKind.TOMATINA else 0.55
+	sphere.height = TOMATINA_TOMATO_HEIGHT if map_kind == MapKind.TOMATINA else 0.55
 	item.mesh = sphere
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color("ed4932")
@@ -12781,7 +12842,7 @@ func _make_healing_tomato(at: Vector3) -> MeshInstance3D:
 	return item
 
 
-## Animate only the rendered mesh so the world position still identifies the pickup.
+## The festival uses the surface highlight alone. Only range targets hover.
 func set_tomatina_tomato_pickup_visual(tomato: MeshInstance3D, enabled: bool) -> void:
 	if map_kind != MapKind.TOMATINA:
 		return
@@ -12789,7 +12850,7 @@ func set_tomatina_tomato_pickup_visual(tomato: MeshInstance3D, enabled: bool) ->
 	var stem := tomato.get_node("Stem") as MeshInstance3D
 	tomato.material_override = _tomatina_tomato_materials[index]
 	stem.material_override = _tomatina_tomato_materials[index + 1]
-	tomato.extra_cull_margin = 0.65 if enabled else 0.0
+	tomato.extra_cull_margin = 0.65 if enabled and practice_range else 0.0
 	stem.extra_cull_margin = tomato.extra_cull_margin
 
 
@@ -12803,8 +12864,10 @@ func _ensure_tomatina_tomato_materials() -> void:
 			var material := ShaderMaterial.new()
 			material.shader = shader
 			material.set_shader_parameter("pigment", color)
-			if shader == pickup and _tomatina_tomato_materials.size() == 3:
-				material.set_shader_parameter("stem_offset", 0.37)
+			if shader == pickup:
+				material.set_shader_parameter("range_hover", practice_range)
+				if _tomatina_tomato_materials.size() == 3:
+					material.set_shader_parameter("stem_offset", 0.37)
 			_tomatina_tomato_materials.append(material)
 
 
@@ -12840,13 +12903,8 @@ func _advance_healing_tomatoes(delta: float) -> void:
 		_healing_deaths[index] = true
 		if _healing_rng.randf() >= healing_tomato_chance:
 			continue
-		var at: Vector3 = enemy.global_position
-		var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 2, at - Vector3.UP * 30, 1)
-		query.exclude = [enemy.get_rid()]
-		var ground := get_world_3d().direct_space_state.intersect_ray(query)
-		if not ground.is_empty():
-			at = ground.position
-		at.y += 0.4
+		var at := pickup_ground(enemy.global_position, 2.0, [enemy.get_rid()])
+		at.y += TOMATINA_TOMATO_HEIGHT * 0.5 if grounded_tomatina_pickups() else 0.4
 		var tomato := _make_healing_tomato(at)
 		set_tomatina_tomato_pickup_visual(tomato, true)
 		_healing_tomatoes[index] = {"node": tomato, "age": 0.0}
@@ -14099,6 +14157,22 @@ func _build_hose_stand(slot: int, at: Vector3) -> void:
 	cap.bottom_radius = 0.2
 	cap.height = 0.1
 	_hose_part(stand, cap, brass, Vector3(0.0, 1.12, 0.0))
+	var hose_label: Label3D
+	if practice_range:
+		hose_label = Label3D.new()
+		hose_label.position = Vector3.UP * 1.6
+		hose_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		hose_label.pixel_size = 0.009
+		stand.add_child(hose_label)
+	else:
+		# Face the plaza, not the camera. The mounting stem seats in the cap.
+		var inward := _plaza_rect.get_center() - Vector2(at.x, at.z)
+		stand.rotation.y = atan2(inward.x, inward.y)
+		var stem := BoxMesh.new()
+		stem.size = Vector3(0.085, 0.13, 0.045)
+		_hose_part(stand, stem, steel, Vector3(0, 1.21, 0))
+		hose_label = WorldSign.equipment(stand, Vector3(0, 1.36, 0), 0.98, "급수 준비 · 99초")
+	hose_label.text = "급수 대기"
 	# Before the nozzle goes on: it is lifted off the stand and carried away.
 	_add_mesh_paint(stand)
 	var anchor := Marker3D.new()
@@ -14110,12 +14184,6 @@ func _build_hose_stand(slot: int, at: Vector3) -> void:
 	resting.rotation_degrees = Vector3(-55.0, 0.0, 0.0)
 	stand.add_child(resting)
 	var nozzle_paint := _add_mesh_paint(resting)
-	var hose_label := Label3D.new()
-	hose_label.text = "급수 대기"
-	hose_label.position = Vector3.UP * 1.6
-	hose_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	hose_label.pixel_size = 0.009
-	stand.add_child(hose_label)
 	_hose_stands[slot] = {"anchor": anchor, "nozzle": resting, "paint": nozzle_paint, "label": hose_label}
 
 
@@ -15329,10 +15397,35 @@ func receive_refuge_gift(survivor_id: int, count: int) -> void:
 	_refuge_survivors.show_gift(survivor_id, count)
 
 
+## Send the entire fair, in authored order, before guests can interact.
+## The active district only contains a filtered view of these dictionaries.
+func fair_refill_offers() -> PackedByteArray:
+	var offers := PackedByteArray()
+	if is_instance_valid(_texas_fair):
+		for station in _texas_fair.refill_stations:
+			if not station.get("choice", false):
+				offers.append(station.sauce)
+	return offers
+
+
+func apply_fair_refill_offers(offers: PackedByteArray) -> void:
+	if not is_instance_valid(_texas_fair) or offers.size() != fair_refill_offers().size():
+		return
+	for sauce in offers:
+		if not can_select_refill_sauce(sauce):
+			return
+	var index := 0
+	for station in _texas_fair.refill_stations:
+		if not station.get("choice", false):
+			station.sauce = offers[index]
+			index += 1
+
+
 func _refresh_fair_stations() -> void:
 	_refill_stations.clear()
 	for station in _texas_fair.refill_stations:
-		if not stream_texas_fair_sectors or FairSectors.at_position(station.position) == _texas_fair.active_sector:
+		var sector: int = station.get("sector", FairSectors.at_position(station.position))
+		if not stream_texas_fair_sectors or sector == _texas_fair.active_sector:
 			_refill_stations.append(station)
 
 
@@ -16282,12 +16375,8 @@ var _next_dropped_tomato := DROPPED_TOMATO_ID_START
 
 ## 적이 떨군 토마토처럼 줍고, 오래 두면 사라진다.
 func _drop_floor_tomato(at: Vector3, player: MayoPlayer) -> void:
-	var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.6, at - Vector3.UP * 30.0, 1)
-	query.exclude = [player.get_rid()]
-	var ground := get_world_3d().direct_space_state.intersect_ray(query)
-	if not ground.is_empty():
-		at = ground.position
-	at.y += 0.4
+	at = pickup_ground(at, 0.6, [player.get_rid()])
+	at.y += TOMATINA_TOMATO_HEIGHT * 0.5 if grounded_tomatina_pickups() else 0.4
 	var tomato := _make_healing_tomato(at)
 	set_tomatina_tomato_pickup_visual(tomato, true)
 	while _healing_tomatoes.has(_next_dropped_tomato):

@@ -52,7 +52,7 @@ func run() -> void:
 	var roster_indices: Array[int] = []
 	for role in Encounters.Enemy.ROSTER.size():
 		var index: int = world.tutorial_spawn_enemy(Encounters.FIRST_KIND + role,
-			Vector3(30.0 + role * 4.0, .04, 400.0))
+			Vector3(-20.0 + role * 4.0, .04, 300.0))
 		roster_indices.append(index)
 		ok = check(index >= 0, "Could not load fair enemy %d" % role) and ok
 		if index < 0:
@@ -96,7 +96,7 @@ func check_spawn_budget(world, encounters) -> bool:
 	var count: int = world.enemy_count()
 	var budget := Encounters.SPAWNS_PER_FRAME
 	for i in budget + 1:
-		encounters._queue_spawn(Encounters.R.PICKLE_CHIP, Vector3(i * 4.0, .04, 398.0), 0.0)
+		encounters._queue_spawn(Encounters.R.PICKLE_CHIP, Vector3(i * 4.0, .04, 300.0), 0.0)
 	encounters.advance(0.0, [])
 	encounters.advance(0.0, [])
 	var ok := check(world.enemy_count() == count + budget and encounters._queued.size() == 1,
@@ -143,7 +143,7 @@ func check_defeats(world, encounters, indices: Array[int]) -> bool:
 	platform_shape.shape = slab
 	platform.add_child(platform_shape)
 	world.add_child(platform)
-	platform.global_position = Vector3(0.0, 4.75, 348.0)
+	platform.global_position = Vector3(0.0, 4.75, 319.0)
 	boss.global_position = platform.global_position + Vector3.UP * (.25 + boss.stand_height())
 	await physics_frame
 	boss.take_sauce_hit(Vector3.INF, boss.health)
@@ -160,7 +160,7 @@ func check_defeats(world, encounters, indices: Array[int]) -> bool:
 
 func check_attacks(world, encounters, player: MayoPlayer, indices: Array[int]) -> bool:
 	var ok := true
-	var at: Vector3 = encounters._surface_at(Vector3(0.0, .04, 376.0))
+	var at: Vector3 = encounters._surface_at(Vector3(0.0, .04, 263.0))
 	if not check(at.is_finite() and not indices.has(-1), "Attack fixture is unavailable"):
 		return false
 	var distances := [2.7, 6.0, 5.8, 7.0, 3.52, 2.7, 1.6, 3.5, 2.1, 3.5, 8.0]
@@ -265,6 +265,11 @@ func check_encounter_density(fair, encounters, player: MayoPlayer) -> bool:
 	var ok := true
 	encounters._clock = 3.0
 	encounters._queued.clear()
+	for slot in 4:
+		player.global_position = fair.spawn_position(slot)
+		encounters._advance_stalls([player], Encounters.ALIVE_LIMIT)
+		encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
+		ok = check(encounters._queued.is_empty(), "Entrance spawn pulled a pack before moving") and ok
 	for route in Encounters.ROUTES.size():
 		var stadium := route == Encounters.ROUTES.size() - 1
 		var anchors: Array = Encounters.ROUTES[route][0]
@@ -292,7 +297,7 @@ func check_encounter_density(fair, encounters, player: MayoPlayer) -> bool:
 					vendor_types[encounters._vendor_spawns[index].vendor_type] = true
 				ok = check(not fair.contains_refuge_player(order.at + Vector3.UP),
 					"Route spawn entered the refuge") and ok
-			if route == 0 and i == 1:
+			if route == 0 and i == 0:
 				ok = check(vendor_types.has(&"truck") and vendor_types.has(&"cart") and vendor_types.has(&"stall"),
 					"The food court wave did not use its stalls, trucks and carts") and ok
 			encounters._queued.clear()
@@ -301,12 +306,17 @@ func check_encounter_density(fair, encounters, player: MayoPlayer) -> bool:
 		print("Texas Fair route ", route, " full packs ", full_packs, "/", anchors.size())
 		ok = check(full_packs >= anchors.size() - 1, "Too many clipped packs in route %d" % route) and ok
 	fair.missions = 0
+	var seeker := Encounters.Enemy.new()
 	for mission in fair.MISSION_COUNT:
 		var objective: Vector3 = fair.points[mission]
 		player.global_position = objective + Vector3(0, 0, 8)
 		encounters._advance_objectives([player], Encounters.ALIVE_LIMIT)
 		ok = check(encounters._queued.size() == Encounters.OBJECTIVE_ROSTERS[mission].size(),
 			"Incomplete objective wave at mission %d" % mission) and ok
+		for order: Dictionary in encounters._queued:
+			seeker.home = order.at
+			ok = check(not encounters.targets_for(seeker, [player]).is_empty(),
+				"Objective enemy cannot target the player at mission %d" % mission) and ok
 		encounters._queued.clear()
 		fair.pending_mission = mission
 		var hub: Vector3 = fair.points[fair.HUB_SUPPLY]
@@ -314,11 +324,16 @@ func check_encounter_density(fair, encounters, player: MayoPlayer) -> bool:
 		encounters._advance_return_pack([player], Encounters.ALIVE_LIMIT)
 		ok = check(encounters._queued.size() == Encounters.RETURN_ROSTERS[mission].size(),
 			"Missing return reinforcements at mission %d" % mission) and ok
+		for order: Dictionary in encounters._queued:
+			seeker.home = order.at
+			ok = check(not encounters.targets_for(seeker, [player]).is_empty(),
+				"Return enemy cannot target the player at mission %d" % mission) and ok
 		encounters._queued.clear()
 		encounters._advance_return_pack([player], Encounters.ALIVE_LIMIT)
 		ok = check(encounters._queued.is_empty(), "Return wave triggered twice") and ok
 		fair.pending_mission = -1
 		fair.missions |= 1 << mission
+	seeker.free()
 	fair.missions = fair.ALL_MISSIONS
 	player.global_position = fair.points[fair.EXTRACTION]
 	encounters._advance_objectives([player], Encounters.ALIVE_LIMIT)
@@ -342,12 +357,19 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 		if enemy.has_meta(&"fair_standing") and enemy.is_alive() and enemy.visible:
 			standing += 1
 			ok = check(not fair.contains_refuge_player(enemy.global_position), "Standing enemy in refuge") and ok
+			ok = check(fair.GARDEN_FENCE.contains(enemy.get_meta(&"fair_sector"), fair.to_local(enemy.global_position)),
+				"Standing enemy outside district at %s" % enemy.global_position) and ok
 	ok = check(standing == expected and world.tutorial_spawned().is_empty(),
 		"Route enemies were not present before ambush activation") and ok
 	var route_refills := 0
 	var stalls: Node3D = fair.get_node("MissionRouteRefills")
 	for child: Node3D in stalls.get_children():
 		var at := child.to_global(Vector3(0, 1.30, 2.94))
+		var sector: int = fair.SECTORS.at_position(fair.to_local(child.global_position))
+		ok = check(fair.GARDEN_FENCE.contains(sector, fair.to_local(at)),
+			"Service counter outside district at %s" % child.name) and ok
+		ok = check(not player.test_move(Transform3D(Basis.IDENTITY, at), Vector3.ZERO, null, .001, true),
+			"Service counter obstructed at %s" % child.name) and ok
 		player.global_position = at
 		var station: int = world.station_in_reach(player)
 		ok = check(station >= 0 and world._refill_stations[station].position.distance_to(
@@ -355,8 +377,23 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 		world._local.sauce = .13
 		var refilled: bool = world.refill_for(player.peer_id, world.STATION_SAUCE_HERE)
 		ok = check(refilled and world._local.sauce == 1.0, "Stall did not refill at %s" % child.name) and ok
+		if child is MeshInstance3D:
+			ok = check(world.local_fair_counter().get("choice", false), "Bar has no choice") and ok
+			for flavour in 3:
+				var event := InputEventKey.new()
+				event.pressed = true
+				event.keycode = KEY_1 + flavour
+				world._local.sauce = .2
+				world._unhandled_input(event)
+				ok = check(world.local_sauce_kind() == flavour and world._local.sauce == 1.0,
+					"Number key failed at %s" % child.name) and ok
+				world._local.sauce = .1
+				ok = check(world.refill_for(player.peer_id, world.STATION_SAUCE_HERE)
+					and world.local_sauce_kind() == flavour, "Top-up changed flavour") and ok
 		route_refills += 1
-	var expected_refills := 0
+	var extra := Encounters.MissionRoutes.BARS.instantiate()
+	var expected_refills := extra.get_child_count()
+	extra.free()
 	for route: Array in Encounters.MissionRoutes.REFILLS:
 		expected_refills += route.size()
 	print("Texas Fair standing enemies ", standing, ", mission stalls ", route_refills)
@@ -392,6 +429,8 @@ func check_stall_ambushes(world, fair, encounters, player: MayoPlayer) -> bool:
 		members += queue.size()
 		tested[variant] += 1
 		if stall.heavy and tested[variant] == 1:
+			player.global_position = at + facing * 1.8
+			var before: int = world.local_station_sauce()
 			var panel: ContaminableObject = stall.panel
 			ok = check(panel.visible and panel.collision_layer == 1, "Shutter needs a solid closed state") and ok
 			world._stage_input_enabled = true
@@ -403,7 +442,8 @@ func check_stall_ambushes(world, fair, encounters, player: MayoPlayer) -> bool:
 			player.global_position = at + facing * 1.8
 			world._local.sauce = .13
 			var refilled: bool = world.refill_for(player.peer_id, world.STATION_SAUCE_HERE)
-			ok = check(refilled and world._local.sauce == 1.0, "Broken stall lost its refill station") and ok
+			ok = check(refilled and world._local.sauce == 1.0 and before >= 0
+				and world.local_sauce_kind() == before, "Broken stall changed its sauce") and ok
 			player.global_position = at + facing * 7.2 + Vector3.UP * .08
 		encounters._queued.clear()
 		encounters._stall_ready_at = 0.0

@@ -11,7 +11,7 @@
 [ext_resource type="PackedScene" path="res://maps/tomatina/streets_leg1.tscn" id="10_w4ap3"]
 [ext_resource type="PackedScene" path="res://maps/tomatina/streets_leg2.tscn" id="11_pd14s"]
 [ext_resource type="PackedScene" path="res://maps/tomatina/streets_leg3.tscn" id="12_gd81o"]
-[ext_resource type="Script" uid="uid://b36046pcghli0" path="res://scripts/contaminable_object.gd" id="14_if03p"]
+[ext_resource type="PackedScene" path="res://maps/tomatina/route_signs.tscn" id="14_signs"]
 [ext_resource type="Script" uid="uid://cxaxb2mrqby8v" path="res://scripts/tomatina_map_victim.gd" id="15_gid2w"]
 [ext_resource type="Script" uid="uid://ce2ea2elqcd1v" path="res://scripts/tomatina_map_enemy.gd" id="16_5cci4"]
 [ext_resource type="MeshLibrary" uid="uid://vbsiu2n63fwg" path="res://maps/tomatina/tomatina_floor_tiles.tres" id="17_floor"]
@@ -101,169 +101,6 @@ shader = ExtResource("7_4mrnl")
 shader_parameter/phase = 6.880001
 
 [sub_resource type="BoxMesh" id="BoxMesh_sutp4"]
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_xpp1t"]
-albedo_color = Color(0.7647059, 0.654902, 0.48235294, 1)
-roughness = 0.92
-
-[sub_resource type="BoxMesh" id="BoxMesh_5lri0"]
-material = SubResource("StandardMaterial3D_xpp1t")
-size = Vector3(1.48, 0.51, 0.11)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_7j3ip"]
-albedo_color = Color(0.24705882, 0.38039216, 0.40784314, 1)
-roughness = 0.78
-
-[sub_resource type="BoxMesh" id="BoxMesh_ks1pv"]
-material = SubResource("StandardMaterial3D_7j3ip")
-size = Vector3(1.38, 0.42, 0.036)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_tknil"]
-albedo_color = Color(0.6509804, 0.32941177, 0.17254902, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_rhkog"]
-material = SubResource("StandardMaterial3D_tknil")
-size = Vector3(6, 1.1, 0.045)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_p3sr4"]
-albedo_color = Color(0.3019608, 0.23529412, 0.17254902, 1)
-
-[sub_resource type="BoxMesh" id="BoxMesh_a8ayf"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 22.023544)
-
-[sub_resource type="BoxMesh" id="BoxMesh_n66a7"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 9.000428)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_p2u6s"]
-albedo_color = Color(0.6666667, 0.28627452, 0.2, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_ja5sc"]
-material = SubResource("StandardMaterial3D_p2u6s")
-size = Vector3(0.75, 0.08, 3.9)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_apbxp"]
-albedo_color = Color(0.8980392, 0.79607844, 0.5686275, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_4dpmy"]
-material = SubResource("StandardMaterial3D_apbxp")
-size = Vector3(0.75, 0.08, 3.9)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hux11"]
-albedo_color = Color(0.6666667, 0.28627452, 0.2, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_8uilf"]
-material = SubResource("StandardMaterial3D_hux11")
-size = Vector3(0.75, 0.08, 3.9)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_fpngw"]
-albedo_color = Color(0.8980392, 0.79607844, 0.5686275, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_amtx2"]
-material = SubResource("StandardMaterial3D_fpngw")
-size = Vector3(0.75, 0.08, 3.9)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_taaw4"]
-albedo_color = Color(0.6666667, 0.28627452, 0.2, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_281mb"]
-material = SubResource("StandardMaterial3D_taaw4")
-size = Vector3(0.75, 0.08, 3.9)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_g6ugr"]
-albedo_color = Color(0.8980392, 0.79607844, 0.5686275, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_24tyl"]
-material = SubResource("StandardMaterial3D_g6ugr")
-size = Vector3(0.75, 0.08, 3.9)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_iuk4n"]
-albedo_color = Color(0.6666667, 0.28627452, 0.2, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_d84iu"]
-material = SubResource("StandardMaterial3D_iuk4n")
-size = Vector3(0.75, 0.08, 3.9)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_2eyat"]
-albedo_color = Color(0.8980392, 0.79607844, 0.5686275, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_gbeqs"]
-material = SubResource("StandardMaterial3D_2eyat")
-size = Vector3(0.75, 0.08, 3.9)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_uvoon"]
-albedo_color = Color(0.15294118, 0.42352942, 0.46666667, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_7i35t"]
-material = SubResource("StandardMaterial3D_uvoon")
-size = Vector3(5.1, 1.1, 0.045)
-
-[sub_resource type="BoxMesh" id="BoxMesh_020km"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 14.451384)
-
-[sub_resource type="BoxMesh" id="BoxMesh_fye7u"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 14.451384)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_qwx8v"]
-albedo_color = Color(0.45882353, 0.21960784, 0.33333334, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_segjb"]
-material = SubResource("StandardMaterial3D_qwx8v")
-size = Vector3(6, 1.1, 0.045)
-
-[sub_resource type="BoxMesh" id="BoxMesh_lt1ng"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 7.00166)
-
-[sub_resource type="BoxMesh" id="BoxMesh_kslg0"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 6.0950966)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_onku8"]
-albedo_color = Color(0.4627451, 0.34509805, 0.22352941, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_s4xc5"]
-material = SubResource("StandardMaterial3D_onku8")
-size = Vector3(5.6, 1.1, 0.045)
-
-[sub_resource type="BoxMesh" id="BoxMesh_wjick"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 16.201414)
-
-[sub_resource type="BoxMesh" id="BoxMesh_3afra"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 16.205257)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_d7dbf"]
-albedo_color = Color(0.5647059, 0.22352941, 0.19607843, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="BoxMesh_aiwi3"]
-material = SubResource("StandardMaterial3D_d7dbf")
-size = Vector3(5.5, 1.1, 0.045)
-
-[sub_resource type="BoxMesh" id="BoxMesh_erp27"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 29.250172)
-
-[sub_resource type="BoxMesh" id="BoxMesh_gnm1t"]
-material = SubResource("StandardMaterial3D_p3sr4")
-size = Vector3(0.045, 0.045, 29.250172)
 
 [node name="TomatinaMap" type="Node3D" unique_id=473153109]
 script = ExtResource("1_7knm6")
@@ -1768,7 +1605,7 @@ closed_passage = true
 metadata/_edit_group_ = true
 
 [node name="Art_BrokenFestivalBarrier_000" parent="Props/ClosedPassages/005_ClosedAlley00_BrokenBarrier" unique_id=1721707868 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(2.197856, 0, 0, 0, 2.385742, 0, 0, 0, 1.7582475, 0.16001415, 0.06627011, -0.13305664)
+transform = Transform3D(2.1949923, 0.1214201, 0.00658675656, -0.111857817, 2.35693693, 0.257279217, 0.00823361985, -0.349098653, 1.73930967, 0.129034996, 0.0485496521, -0.035949707)
 model = "BrokenFestivalBarrier"
 
 [node name="006_ClosedAlley01_Rubble00" type="MeshInstance3D" parent="Props/ClosedPassages" unique_id=549020369]
@@ -1846,7 +1683,7 @@ closed_passage = true
 metadata/_edit_group_ = true
 
 [node name="Art_BrokenFestivalBarrier_001" parent="Props/ClosedPassages/011_ClosedAlley01_BrokenBarrier" unique_id=867632701 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(2.197856, 0, 0, 0, 2.385742, 0, 0, 0, 1.7582475, 0.16001129, 0.06627008, -0.13305664)
+transform = Transform3D(2.17049527, -0.375146657, 0.0071789124, 0.345602483, 2.35284734, -0.0906789824, 0.00897383038, 0.123041071, 1.75589299, 0.252120972, 0.238183439, -0.1746521)
 model = "BrokenFestivalBarrier"
 
 [node name="012_ClosedAlley02_Rubble00" type="MeshInstance3D" parent="Props/ClosedPassages" unique_id=1866510664]
@@ -2002,7 +1839,7 @@ closed_passage = true
 metadata/_edit_group_ = true
 
 [node name="Art_BrokenFestivalBarrier_003" parent="Props/ClosedPassages/023_ClosedAlley03_BrokenBarrier" unique_id=1012938738 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(2.197856, 0, 0, 0, 2.385742, 0, 0, 0, 1.7582475, 0.1600151, 0.06627011, -0.13306713)
+transform = Transform3D(2.19739556, -0.0487700365, 0.00187117094, 0.0449292175, 2.3723464, -0.182554632, 0.00233901315, 0.247705892, 1.74874377, 0.172180176, 0.0422580242, -0.207872391)
 model = "BrokenFestivalBarrier"
 
 [node name="024_ClosedAlley04_Rubble00" type="MeshInstance3D" parent="Props/ClosedPassages" unique_id=623369486]
@@ -2158,7 +1995,7 @@ closed_passage = true
 metadata/_edit_group_ = true
 
 [node name="Art_BrokenFestivalBarrier_005" parent="Props/ClosedPassages/035_ClosedShortcutSouth_BrokenBarrier" unique_id=1068439513 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(2.197856, 0, 0, 0, 2.385742, 0, 0, 0, 1.7582475, 0.16001129, 0.06627011, -0.13305664)
+transform = Transform3D(2.14965868, -0.496740222, 0.0088463109, 0.457620084, 2.3306706, -0.0839933008, 0.0110581238, 0.113969356, 1.75621784, 0.281135559, 0.122415543, -0.173095703)
 model = "BrokenFestivalBarrier"
 
 [node name="036_ClosedShortcutNorth_Rubble00" type="MeshInstance3D" parent="Props/ClosedPassages" unique_id=1174449183]
@@ -2259,7 +2096,7 @@ size = Vector3(2.7, 1.55, 1.45)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateStack_000" parent="Props/Crates/043_TomatoCrateStack43" unique_id=801502439 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1.0231148, 0, 0, 0, 1.0231148, 0, 0, 0, 1.0231148, 0.0015347004, 0.0030696392, 0)
+transform = Transform3D(1.02251649, -0.0349429324, 0.00172111229, 0.0349429324, 1.01756561, -0.10051363, 0.00172111229, 0.10051363, 1.01816404, 0.027431488, 0.00537490845, -0.0744628906)
 model = "TomatoCrateStack"
 
 [node name="044_TomatoCrateStack44" type="MeshInstance3D" parent="Props/Crates" unique_id=151025404]
@@ -2270,7 +2107,7 @@ size = Vector3(2.7, 1.55, 1.45)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateStack_001" parent="Props/Crates/044_TomatoCrateStack44" unique_id=2027947514 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1.0231148, 0, 0, 0, 1.0231148, 0, 0, 0, 1.0231148, 0.001534462, 0.0030691624, 0)
+transform = Transform3D(1.0217824, 0.0520553775, 0.0038319095, -0.0520553775, 1.01076138, 0.149718046, 0.0038319095, -0.149718046, 1.01209378, -0.0373067856, 0.0155336857, 0.111694336)
 model = "TomatoCrateStack"
 
 [node name="045_TomatoCrates45" type="MeshInstance3D" parent="Props/Crates" unique_id=2053395872]
@@ -2302,7 +2139,7 @@ size = Vector3(2.1, 1.25, 1.4)
 metadata/_edit_group_ = true
 
 [node name="Art_MarketBarrels_000" parent="Props/Crates/047_MarketBarrels" unique_id=2024095697 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1.085287, 0, 0, 0, 1.0183299, 0, 0, 0, 1.4285713, 0.034152985, 0, 0)
+transform = Transform3D(1.08465183, -0.0347913653, 0.00240392564, 0.0370789617, 1.01280665, -0.14034231, 0.00182626443, 0.100040339, 1.42165899, 0.056854248, 0.00235956907, -0.065246582)
 model = "MarketBarrels"
 
 [node name="048_MarketBarrels" type="MeshInstance3D" parent="Props/Crates" unique_id=2143761136]
@@ -2355,7 +2192,7 @@ prop_name = "TomatoCrates52"
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrate_003" parent="Props/Crates/052_TomatoCrates52" unique_id=1711273758 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.97864765, 0, 0, 0, 0.9786476, 0, 0, 0, 0.97864765, 0.0014648438, 0.002935648, 0.0029296875)
+transform = Transform3D(0.957613587, -0.201706767, 0.00647457549, 0.201706782, 0.955620527, -0.0620879754, 0.00647457549, 0.0620879717, 0.976654708, 0.119857788, 0.0243933201, -0.0335083008)
 model = "TomatoCrate"
 
 [node name="053_TomatoCrateStack53" type="MeshInstance3D" parent="Props/Crates" unique_id=1961475935]
@@ -2452,7 +2289,7 @@ size = Vector3(2.7, 1.55, 1.45)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateStack_009" parent="Props/Crates/061_TomatoCrateStack61" unique_id=724940398 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1.0231148, 0, 0, 0, 1.0231148, 0, 0, 0, 1.0231148, 0.0015335083, 0.0030693412, 0)
+transform = Transform3D(1.02256835, -0.0333882384, 0.00173790136, 0.0333882384, 1.01704085, -0.10619276, 0.00173790136, 0.10619276, 1.0175873, 0.0262756348, 0.00612080097, -0.0786895752)
 model = "TomatoCrateStack"
 
 [node name="062_TomatoCrates62" type="MeshInstance3D" parent="Props/Crates" unique_id=1100644838]
@@ -2462,7 +2299,7 @@ prop_name = "TomatoCrates62"
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrate_006" parent="Props/Crates/062_TomatoCrates62" unique_id=783613373 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.97864765, 0, 0, 0, 0.9786476, 0, 0, 0, 0.97864765, 0.0014686584, 0.0029358864, 0.0029358864)
+transform = Transform3D(0.978475034, 0.0183699504, 0.000621647865, -0.0183699504, 0.976236284, 0.0661542118, 0.000621647865, -0.0661542043, 0.976408958, -0.00931549072, -0.0285372734, 0.0417776108)
 model = "TomatoCrate"
 
 [node name="063_TomatoCrateStack63" type="MeshInstance3D" parent="Props/Crates" unique_id=1521995538]
@@ -2484,7 +2321,7 @@ size = Vector3(2.7, 1.55, 1.45)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateStack_011" parent="Props/Crates/064_TomatoCrateStack64" unique_id=1715594381 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1.0231148, 0, 0, 0, 1.0231148, 0, 0, 0, 1.0231148, 0.0015347004, 0.0030693412, 0)
+transform = Transform3D(1.02261806, 0.0318506993, 0.00133198441, -0.0318506993, 1.01904655, 0.0854024142, 0.00133198441, -0.0854024142, 1.01954329, -0.0221893787, 0.00843411684, 0.0636138916)
 model = "TomatoCrateStack"
 
 [node name="065_TomatoCrates65" type="MeshInstance3D" parent="Props/Crates" unique_id=1799944158]
@@ -2505,7 +2342,7 @@ size = Vector3(2.7, 1.55, 1.45)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateStack_012" parent="Props/Crates/066_TomatoCrateStack66" unique_id=814008432 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1.0231148, 0, 0, 0, 1.0231148, 0, 0, 0, 1.0231148, 0.001534462, 0.0030693412, 0)
+transform = Transform3D(1.0229677, 0.0173344892, -0.000742445234, -0.0173344892, 1.01922107, -0.0874743015, -0.000742445234, 0.0874743015, 1.01936817, -0.0113172531, 0.00280386209, -0.0648574829)
 model = "TomatoCrateStack"
 
 [node name="067_MarketBarrels" type="MeshInstance3D" parent="Props/Crates" unique_id=1100132894]
@@ -2527,7 +2364,7 @@ size = Vector3(2.1, 1.25, 1.4)
 metadata/_edit_group_ = true
 
 [node name="Art_MarketBarrels_005" parent="Props/Crates/068_MarketBarrels" unique_id=1678372934 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1.085287, 0, 0, 0, 1.0183299, 0, 0, 0, 1.4285713, 0.034152985, 0, 0)
+transform = Transform3D(1.08514142, -0.016665075, -0.000966802472, 0.0177608356, 1.01471639, 0.117944524, -0.000734480738, -0.0840745047, 1.4236939, 0.0450534821, -0.00074672699, 0.0549926758)
 model = "MarketBarrels"
 
 [node name="069_TomatoCrates69" type="MeshInstance3D" parent="Props/Crates" unique_id=1507351680]
@@ -2591,7 +2428,7 @@ size = Vector3(2.7, 1.55, 1.45)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateStack_016" parent="Props/Crates/074_TomatoCrateStack74" unique_id=1629292929 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1.0231148, 0, 0, 0, 1.0231148, 0, 0, 0, 1.0231148, 0.001534462, 0.0030696392, 0)
+transform = Transform3D(1.0231148, 0.00188872253, 3.97981785e-05, -0.00188872253, 1.022205, 0.0430979095, 3.97981785e-05, -0.0430979095, 1.02220666, 0.000129699707, -0.0108838081, 0.0320587158)
 model = "TomatoCrateStack"
 
 [node name="075_MarketBarrels" type="MeshInstance3D" parent="Props/Crates" unique_id=1322558559]
@@ -2659,7 +2496,7 @@ size = Vector3(2.2, 1.2, 1.15)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateRefuge_000" parent="Props/SupplyCrates/077_TomatoCratesSupply77" unique_id=1827867787 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.9795571, 0, 0, 0, 0.9795571, 0, 0, 0, 0.97955704, 0.0014691353, 0.002938509, 0.0029296875)
+transform = Transform3D(0.978983223, -0.033485394, 0.00164892711, 0.033485394, 0.974245489, -0.0962114483, 0.00164892722, 0.0962114558, 0.974819303, 0.02110672, 0.0029296875, -0.0534667969)
 model = "TomatoCrateRefuge"
 
 [node name="078_TomatoCratesSupply78" type="MeshInstance3D" parent="Props/SupplyCrates" unique_id=1383189250]
@@ -2670,7 +2507,7 @@ size = Vector3(2.2, 1.2, 1.15)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateRefuge_001" parent="Props/SupplyCrates/078_TomatoCratesSupply78" unique_id=1154886679 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.9795571, 0, 0, 0, 0.9795571, 0, 0, 0, 0.97955704, 0.0014696121, 0.0029386282, 0.0029296875)
+transform = Transform3D(0.978280067, 0.0498670973, 0.00367086497, -0.0498670973, 0.967728019, 0.14334543, 0.0036708652, -0.14334543, 0.969004989, -0.0277786255, 0.0112501383, 0.0869750977)
 model = "TomatoCrateRefuge"
 
 [node name="079_TomatoCratesSupply79" type="MeshInstance3D" parent="Props/SupplyCrates" unique_id=1356425069]
@@ -2725,7 +2562,7 @@ size = Vector3(2.2, 1.2, 1.15)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateRefuge_006" parent="Props/SupplyCrates/083_TomatoCratesSupply83" unique_id=413473769 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.9795571, 0, 0, 0, 0.9795571, 0, 0, 0, 0.97955704, 0.0014724731, 0.0029387474, 0.0029387474)
+transform = Transform3D(0.979034901, -0.0319371074, 0.00166314258, 0.0319371074, 0.973737895, -0.101718917, 0.0016631427, 0.101718925, 0.974259973, 0.0202026367, 0.0034942627, -0.0567150116)
 model = "TomatoCrateRefuge"
 
 [node name="084_TomatoCratesSupply84" type="MeshInstance3D" parent="Props/SupplyCrates" unique_id=227620160]
@@ -2802,7 +2639,7 @@ size = Vector3(2.2, 1.2, 1.15)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateRefuge_013" parent="Props/SupplyCrates/093_TomatoCratesSupply93" unique_id=275739557 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.9795571, 0, 0, 0, 0.9795571, 0, 0, 0, 0.97955704, 0.0014696121, 0.0029386282, 0.002937317)
+transform = Transform3D(0.978588879, 0.0435105748, -0.00164250995, -0.0435105748, 0.975802481, -0.0738141835, -0.00164251006, 0.0738141909, 0.97677058, -0.0240497589, 0.0127834082, -0.0403518677)
 model = "TomatoCrateRefuge"
 
 [node name="094_TomatoCratesSupply94" type="MeshInstance3D" parent="Props/SupplyCrates" unique_id=1422960700]
@@ -2913,7 +2750,7 @@ color = Color(0.42745098, 0.3529412, 0.30588236, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateRefuge_023" parent="Props/SupplyCrates/171_TomatoCratesSupplyRoute1_19" unique_id=2030462356 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.9795571, 0, 0, 0, 0.9795571, 0, 0, 0, 0.97955704, 0.0014696121, 0.002938658, 0.0029296875)
+transform = Transform3D(0.979483187, -0.0120336106, 0.000190647886, 0.0120336106, 0.978991568, -0.0310291834, 0.000190647901, 0.0310291853, 0.979065418, 0.00852680206, 0.00145574659, -0.0152587891)
 model = "TomatoCrateRefuge"
 
 [node name="172_TomatoCratesSupplyRoute1_45" type="MeshInstance3D" parent="Props/SupplyCrates" unique_id=1291553513]
@@ -2925,7 +2762,7 @@ color = Color(0.42745098, 0.3529412, 0.30588236, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateRefuge_024" parent="Props/SupplyCrates/172_TomatoCratesSupplyRoute1_45" unique_id=281661328 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.9795571, 0, 0, 0, 0.9795571, 0, 0, 0, 0.97955704, 0.0014691353, 0.002938509, 0.0029296875)
+transform = Transform3D(0.97843051, 0.046847865, 0.00331982505, -0.046847865, 0.968647242, 0.13805747, 0.00331982528, -0.13805747, 0.96977371, -0.0260076523, 0.000245571136, 0.0839233398)
 model = "TomatoCrateRefuge"
 
 [node name="173_TomatoCratesSupplyRoute1_78" type="MeshInstance3D" parent="Props/SupplyCrates" unique_id=932631246]
@@ -2997,7 +2834,7 @@ color = Color(0.42745098, 0.3529412, 0.30588236, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_TomatoCrateRefuge_030" parent="Props/SupplyCrates/183_TomatoCratesSupplyRoute4_78" unique_id=680869330 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.9795571, 0, 0, 0, 0.9795571, 0, 0, 0, 0.97955704, 0.0014686584, 0.0029386953, 0.0029449463)
+transform = Transform3D(0.978085995, -0.0536615513, 0.000545575633, 0.0536615513, 0.977883697, -0.0199012514, 0.000545575691, 0.0199012514, 0.979354739, 0.0329380035, -0.00181101263, -0.00872802734)
 model = "TomatoCrateRefuge"
 
 [node name="190_TomatoCratesSupplyPlaza190" type="MeshInstance3D" parent="Props/SupplyCrates" unique_id=878959995]
@@ -3155,7 +2992,7 @@ aftermath = true
 metadata/_edit_group_ = true
 
 [node name="Art_BrokenFestivalBarrier_007" parent="Props/Aftermath/144_BrokenFestivalBarrier" unique_id=1624614043 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(-5.0704312e-08, 0, -1.2787254, 0, 1.0316721, 0, 1.1599795, 0, -5.5894862e-08, 0.09677601, 0.028657317, 0.084472656)
+transform = Transform3D(0.0043440247, 0.0524880402, -1.27706039, 0.16973801, 1.01921666, 0.0650572851, 1.14748526, -0.150962994, -0.00478882995, 0.0785503387, 0.0367321968, 0.121704102)
 model = "BrokenFestivalBarrier"
 
 [node name="145_OverturnedHandcart" type="MeshInstance3D" parent="Props/Aftermath" unique_id=1026042602]
@@ -3365,7 +3202,7 @@ aftermath = true
 metadata/_edit_group_ = true
 
 [node name="Art_CollapsedStall_010" parent="Props/Aftermath/159_CollapsedStall" unique_id=5499960 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(-4.861775e-08, 0, -1.1757635, 0, 1.0714914, 0, 1.1122445, 0, -5.1394256e-08, 0.122722626, 0.0025918037, 0.031021118)
+transform = Transform3D(0.00133871031, -0.0306701772, -1.17528081, -0.0933573097, 1.06726968, -0.0336548388, 1.10831881, 0.0899366587, -0.00141526503, 0.149059296, 0.0145359635, -0.0462036133)
 model = "CollapsedStall"
 
 [node name="160_OverturnedHandcart" type="MeshInstance3D" parent="Props/Aftermath" unique_id=115119452]
@@ -3407,7 +3244,7 @@ aftermath = true
 metadata/_edit_group_ = true
 
 [node name="Art_BrokenFestivalBarrier_012" parent="Props/Aftermath/162_BrokenFestivalBarrier" unique_id=1920174324 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(-1.1599795, 0, 1.11789724e-07, 0, 1.0316721, 0, -1.01408624e-07, 0, -1.2787254, -0.084451675, 0.028657326, 0.096775055)
+transform = Transform3D(-1.15987539, 0.0138175664, -6.37932535e-05, 0.0155360335, 1.03155088, -0.00954222679, -5.80720443e-05, -0.00769864116, -1.27868974, -0.0879173279, 0.00856904034, 0.0991134644)
 model = "BrokenFestivalBarrier"
 
 [node name="163_CollapsedStall" type="MeshInstance3D" parent="Props/Aftermath" unique_id=1486117850]
@@ -3421,7 +3258,7 @@ aftermath = true
 metadata/_edit_group_ = true
 
 [node name="Art_CollapsedStall_011" parent="Props/Aftermath/163_CollapsedStall" unique_id=1238553343 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(-4.861775e-08, 0, -1.1757635, 0, 1.0714914, 0, 1.1122445, 0, -5.1394256e-08, 0.12272453, 0.0025918484, 0.031021118)
+transform = Transform3D(-0.000752405263, -0.017527245, -1.17560589, 0.0918243006, 1.06768978, -0.019232912, 1.10844743, -0.0884598121, 0.000795271655, 0.137744904, 0.011511445, 0.106826782)
 model = "CollapsedStall"
 
 [node name="164_CollapsedStoneWall" type="MeshInstance3D" parent="Props/Aftermath" unique_id=1057434154]
@@ -3586,7 +3423,7 @@ jumpable = true
 metadata/_edit_group_ = true
 
 [node name="Art_CrushedTomatoes_003" parent="Props/Rubble/112_CrushedTomatoes" unique_id=1390026627 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.84481764, 0, 0, 0, 0.8448176, 0, 0, 0, 0.8448176, 0.0061740875, 0, -0.008972168)
+transform = Transform3D(0.844810009, -0.00357879442, 0.000160227864, 0.00357879465, 0.841429949, -0.0754957721, 0.000160227879, 0.0754957721, 0.841437519, 0.00724744797, -0.0141742229, -0.0316162109)
 model = "CrushedTomatoes"
 
 [node name="113_CrushedTomatoes" type="MeshInstance3D" parent="Props/Rubble" unique_id=381199887]
@@ -3599,7 +3436,7 @@ jumpable = true
 metadata/_edit_group_ = true
 
 [node name="Art_CrushedTomatoes_004" parent="Props/Rubble/113_CrushedTomatoes" unique_id=1079314677 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.84481764, 0, 0, 0, 0.8448176, 0, 0, 0, 0.8448176, 0.0061740875, 0, -0.008972168)
+transform = Transform3D(0.84481764, -0.0012108977, 1.49812486e-05, 0.0012108977, 0.84455812, -0.020900989, 1.49812495e-05, 0.020900989, 0.844559014, 0.00653839111, -0.0177502632, -0.0152587891)
 model = "CrushedTomatoes"
 
 [node name="114_CrushedTomatoes" type="MeshInstance3D" parent="Props/Rubble" unique_id=1796092203]
@@ -3625,7 +3462,7 @@ jumpable = true
 metadata/_edit_group_ = true
 
 [node name="Art_CrushedTomatoes_006" parent="Props/Rubble/115_CrushedTomatoes" unique_id=1025076754 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.84481764, 0, 0, 0, 0.8448176, 0, 0, 0, 0.8448176, 0.0061740875, 0, -0.008972168)
+transform = Transform3D(0.844802856, -0.00499216095, 0.000270998455, 0.00499216141, 0.839838386, -0.0914512128, 0.000270998455, 0.0914512128, 0.839853168, 0.0076700449, -0.0120432377, -0.0363769531)
 model = "CrushedTomatoes"
 
 [node name="131_EntryRubbleHeap" type="MeshInstance3D" parent="Props/Rubble" unique_id=1853356753]
@@ -3674,7 +3511,7 @@ color = Color(0.5803922, 0.39215687, 0.29411766, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_FestivalTimberBarricade_000" parent="Props/Rubble/174_FestivalTimberBarricade" unique_id=1148530604 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1, 0, 0, 0, 0.9999999, 0, 0, 0, 1, 0, 0, 0)
+transform = Transform3D(0.999415159, -0.0341534875, 0.00168150768, 0.0341534913, 0.994580269, -0.0982008651, 0.00168150768, 0.0982008502, 0.995165169, 0.0218582153, 0.000956535339, -0.0628662109)
 model = "FestivalTimberBarricade"
 
 [node name="178_FestivalTimberBarricade" type="MeshInstance3D" parent="Props/Rubble" unique_id=1815398648]
@@ -3722,7 +3559,7 @@ color = Color(0.54509807, 0.6039216, 0.5137255, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_FestivalWaterTank_001" parent="Props/Rubble/182_FestivalWaterTank" unique_id=62239587 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1, 0, 0, 0, 0.9965156, 0, 0, 0, 1, 0, 0.0049825907, 0)
+transform = Transform3D(0.999865472, -0.016330732, -0.00067787827, 0.0163878351, 0.99297744, 0.0825825855, -0.00067787827, -0.0822948292, 0.996583998, 0.0116356611, 0.00403797626, 0.058631897)
 model = "FestivalWaterTank"
 
 [node name="184_FestivalTimberBarricade" type="MeshInstance3D" parent="Props/Rubble" unique_id=1154700517]
@@ -3758,7 +3595,7 @@ color = Color(0.5803922, 0.39215687, 0.29411766, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_FestivalTimberBarricade_004" parent="Props/Rubble/186_FestivalTimberBarricade" unique_id=1314902636 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1, 0, 0, 0, 0.9999999, 0, 0, 0, 1, 0, 0, 0)
+transform = Transform3D(0.978509128, -0.206097394, 0.00661108037, 0.206097424, 0.976475298, -0.0634002984, 0.00661108037, 0.0634002909, 0.99796629, 0.131904602, 0.0244588852, -0.0405883789)
 model = "FestivalTimberBarricade"
 
 [node name="187_FestivalTimberBarricade" type="MeshInstance3D" parent="Props/Rubble" unique_id=1313583188]
@@ -3770,7 +3607,7 @@ color = Color(0.5803922, 0.39215687, 0.29411766, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_FestivalTimberBarricade_005" parent="Props/Rubble/187_FestivalTimberBarricade" unique_id=1059857529 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1, 0, 0, 0, 0.9999999, 0, 0, 0, 1, 0, 0, 0)
+transform = Transform3D(0.998849154, -0.0479601994, 0.00037230723, 0.0479602069, 0.998728633, -0.0155158034, 0.00037230723, 0.0155158015, 0.999879539, 0.0306930542, -0.0574450493, -0.00991821289)
 model = "FestivalTimberBarricade"
 
 [node name="188_FestivalTimberBarricade" type="MeshInstance3D" parent="Props/Rubble" unique_id=308533513]
@@ -3782,7 +3619,7 @@ color = Color(0.5803922, 0.39215687, 0.29411766, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_FestivalTimberBarricade_006" parent="Props/Rubble/188_FestivalTimberBarricade" unique_id=1889070961 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(1, 0, 0, 0, 0.9999999, 0, 0, 0, 1, 0, 0, 0)
+transform = Transform3D(0.972226381, 0.233886153, 0.00854740385, -0.233886182, 0.96959579, 0.0719791651, 0.00854740385, -0.0719791576, 0.997369528, -0.149688721, 0.033485651, 0.046081543)
 model = "FestivalTimberBarricade"
 
 [node name="196_FestivalTimberBarricade" type="MeshInstance3D" parent="Props/Rubble" unique_id=263171347]
@@ -3964,7 +3801,7 @@ color = Color(0.42745098, 0.3529412, 0.30588236, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_CollapsedStall_000" parent="Props/Plaza/101_PlazaStallAlley" unique_id=102523920 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(-1.063886, 0, -1.0110346e-07, 0, 0.98461366, 0, 9.300787e-08, 0, -1.1564888, -0.029671669, 0.0023816526, 0.12072754)
+transform = Transform3D(-1.06336498, 0.0307827368, -0.00156859076, 0.033261098, 0.980433404, -0.100126117, -0.00144280447, -0.085245572, -1.15214527, -0.055937767, 0.0226925015, 0.193481445)
 model = "CollapsedStall"
 
 [node name="102_PlazaStallAlley" type="MeshInstance3D" parent="Props/Plaza" unique_id=1315239584]
@@ -3988,7 +3825,7 @@ color = Color(0.42745098, 0.3529412, 0.30588236, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_CollapsedStall_002" parent="Props/Plaza/103_PlazaStallAlley" unique_id=1626482761 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(-1.063886, 0, -1.0110346e-07, 0, 0.98461366, 0, 9.300787e-08, 0, -1.1564888, -0.029672146, 0.0023815632, 0.12071228)
+transform = Transform3D(-1.06375074, -0.0156868901, 0.000733459136, -0.0169498529, 0.981372297, -0.0919346735, 0.000674915093, -0.0782715231, -1.15282857, -0.0162687302, 0.0151708126, 0.187591553)
 model = "CollapsedStall"
 
 [node name="104_PlazaTreeAlley" type="MeshInstance3D" parent="Props/Plaza" unique_id=1675035010]
@@ -4012,7 +3849,7 @@ color = Color(0.42745098, 0.3529412, 0.30588236, 1)
 metadata/_edit_group_ = true
 
 [node name="Art_PlanterTree_001" parent="Props/Plaza/105_PlazaTreeAlley" unique_id=1403032760 instance=ExtResource("4_h1pdi")]
-transform = Transform3D(0.9615337, 0, 0, 0, 1.2105262, 0, 0, 0, 1.0638298, -0.07046509, 0, 0)
+transform = Transform3D(0.9615337, 0, 0, 0, 1.2105262, 0, 0, 0, 1.0638298, -0.07046509, -0.175925255, 0)
 model = "PlanterTree"
 
 [node name="106_PlazaTreeAlley" type="MeshInstance3D" parent="Props/Plaza" unique_id=1358089016]
@@ -4688,350 +4525,7 @@ model = "Church"
 cast_shadow = 0
 mesh = ExtResource("18_bunting")
 
-[node name="Signs" type="Node3D" parent="Art" unique_id=817749230]
-
-[node name="PlazaWaymarks" type="Node3D" parent="Art/Signs" unique_id=288489677]
-
-[node name="Plaque0" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks" unique_id=890410437]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 13.766001, 3.4824717, 527.616)
-mesh = SubResource("BoxMesh_5lri0")
-
-[node name="Face" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks/Plaque0" unique_id=889469724]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
-mesh = SubResource("BoxMesh_ks1pv")
-
-[node name="WaymarkSauce" type="StaticBody3D" parent="Art/Signs/PlazaWaymarks/Plaque0" unique_id=1059659285]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
-collision_layer = 2
-collision_mask = 0
-script = ExtResource("14_if03p")
-size = Vector3(1.48, 0.51, 0.136)
-
-[node name="Lettering" type="Label3D" parent="Art/Signs/PlazaWaymarks/Plaque0" unique_id=2093996164]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
-pixel_size = 0.007
-modulate = Color(0.90588236, 0.84313726, 0.69411767, 1)
-text = "◆  ↑"
-font_size = 42
-outline_size = 0
-
-[node name="Plaque1" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks" unique_id=1052924165]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.022003, 2.24, 458.496)
-mesh = SubResource("BoxMesh_5lri0")
-
-[node name="Face" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks/Plaque1" unique_id=1066117640]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
-mesh = SubResource("BoxMesh_ks1pv")
-
-[node name="WaymarkSauce" type="StaticBody3D" parent="Art/Signs/PlazaWaymarks/Plaque1" unique_id=1295215817]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
-collision_layer = 2
-collision_mask = 0
-script = ExtResource("14_if03p")
-size = Vector3(1.48, 0.51, 0.136)
-
-[node name="Lettering" type="Label3D" parent="Art/Signs/PlazaWaymarks/Plaque1" unique_id=2015810970]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
-pixel_size = 0.007
-modulate = Color(0.90588236, 0.84313726, 0.69411767, 1)
-text = "←  ◆"
-font_size = 42
-outline_size = 0
-
-[node name="Plaque2" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks" unique_id=2108004736]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -94.464, 2.24, 331.834)
-mesh = SubResource("BoxMesh_5lri0")
-
-[node name="Face" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks/Plaque2" unique_id=490544894]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
-mesh = SubResource("BoxMesh_ks1pv")
-
-[node name="WaymarkSauce" type="StaticBody3D" parent="Art/Signs/PlazaWaymarks/Plaque2" unique_id=517914145]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
-collision_layer = 2
-collision_mask = 0
-script = ExtResource("14_if03p")
-size = Vector3(1.48, 0.51, 0.136)
-
-[node name="Lettering" type="Label3D" parent="Art/Signs/PlazaWaymarks/Plaque2" unique_id=991269635]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
-pixel_size = 0.007
-modulate = Color(0.90588236, 0.84313726, 0.69411767, 1)
-text = "광장  ↗"
-font_size = 42
-outline_size = 0
-
-[node name="Plaque3" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks" unique_id=1687097563]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 23.098001, 2.24, 168.192)
-mesh = SubResource("BoxMesh_5lri0")
-
-[node name="Face" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks/Plaque3" unique_id=1597903342]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
-mesh = SubResource("BoxMesh_ks1pv")
-
-[node name="WaymarkSauce" type="StaticBody3D" parent="Art/Signs/PlazaWaymarks/Plaque3" unique_id=1594121630]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
-collision_layer = 2
-collision_mask = 0
-script = ExtResource("14_if03p")
-size = Vector3(1.48, 0.51, 0.136)
-
-[node name="Lettering" type="Label3D" parent="Art/Signs/PlazaWaymarks/Plaque3" unique_id=425580362]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
-pixel_size = 0.007
-modulate = Color(0.90588236, 0.84313726, 0.69411767, 1)
-text = "◆  ↑"
-font_size = 42
-outline_size = 0
-
-[node name="Plaque4" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks" unique_id=1997803674]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -69.062004, 2.24, 135.936)
-mesh = SubResource("BoxMesh_5lri0")
-
-[node name="Face" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks/Plaque4" unique_id=937538668]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
-mesh = SubResource("BoxMesh_ks1pv")
-
-[node name="WaymarkSauce" type="StaticBody3D" parent="Art/Signs/PlazaWaymarks/Plaque4" unique_id=672799090]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
-collision_layer = 2
-collision_mask = 0
-script = ExtResource("14_if03p")
-size = Vector3(1.48, 0.51, 0.136)
-
-[node name="Lettering" type="Label3D" parent="Art/Signs/PlazaWaymarks/Plaque4" unique_id=1977412326]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
-pixel_size = 0.007
-modulate = Color(0.90588236, 0.84313726, 0.69411767, 1)
-text = "광장  ↑"
-font_size = 42
-outline_size = 0
-
-[node name="Plaque5" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks" unique_id=625489285]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -71.424, 5.7099466, 0.058)
-mesh = SubResource("BoxMesh_5lri0")
-
-[node name="Face" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks/Plaque5" unique_id=430324806]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
-mesh = SubResource("BoxMesh_ks1pv")
-
-[node name="WaymarkSauce" type="StaticBody3D" parent="Art/Signs/PlazaWaymarks/Plaque5" unique_id=1917341061]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
-collision_layer = 2
-collision_mask = 0
-script = ExtResource("14_if03p")
-size = Vector3(1.48, 0.51, 0.136)
-
-[node name="Lettering" type="Label3D" parent="Art/Signs/PlazaWaymarks/Plaque5" unique_id=110269551]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
-pixel_size = 0.007
-modulate = Color(0.90588236, 0.84313726, 0.69411767, 1)
-text = "◆  ↑"
-font_size = 42
-outline_size = 0
-
-[node name="Plaque6" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks" unique_id=284180381]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.304, 2.2058356, -124.358)
-mesh = SubResource("BoxMesh_5lri0")
-
-[node name="Face" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks/Plaque6" unique_id=2117327034]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
-mesh = SubResource("BoxMesh_ks1pv")
-
-[node name="WaymarkSauce" type="StaticBody3D" parent="Art/Signs/PlazaWaymarks/Plaque6" unique_id=1158302062]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
-collision_layer = 2
-collision_mask = 0
-script = ExtResource("14_if03p")
-size = Vector3(1.48, 0.51, 0.136)
-
-[node name="Lettering" type="Label3D" parent="Art/Signs/PlazaWaymarks/Plaque6" unique_id=557947432]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
-pixel_size = 0.007
-modulate = Color(0.90588236, 0.84313726, 0.69411767, 1)
-text = "◆  →"
-font_size = 42
-outline_size = 0
-
-[node name="Plaque7" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks" unique_id=1364453893]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.128, 2.24, -170.438)
-mesh = SubResource("BoxMesh_5lri0")
-
-[node name="Face" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks/Plaque7" unique_id=1220701886]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
-mesh = SubResource("BoxMesh_ks1pv")
-
-[node name="WaymarkSauce" type="StaticBody3D" parent="Art/Signs/PlazaWaymarks/Plaque7" unique_id=430486406]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
-collision_layer = 2
-collision_mask = 0
-script = ExtResource("14_if03p")
-size = Vector3(1.48, 0.51, 0.136)
-
-[node name="Lettering" type="Label3D" parent="Art/Signs/PlazaWaymarks/Plaque7" unique_id=1888004161]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
-pixel_size = 0.007
-modulate = Color(0.90588236, 0.84313726, 0.69411767, 1)
-text = "◆  ↑"
-font_size = 42
-outline_size = 0
-
-[node name="Plaque8" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks" unique_id=236270272]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 13.766001, 4.9575834, -232.704)
-mesh = SubResource("BoxMesh_5lri0")
-
-[node name="Face" type="MeshInstance3D" parent="Art/Signs/PlazaWaymarks/Plaque8" unique_id=1172101754]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
-mesh = SubResource("BoxMesh_ks1pv")
-
-[node name="WaymarkSauce" type="StaticBody3D" parent="Art/Signs/PlazaWaymarks/Plaque8" unique_id=801445230]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
-collision_layer = 2
-collision_mask = 0
-script = ExtResource("14_if03p")
-size = Vector3(1.48, 0.51, 0.136)
-
-[node name="Lettering" type="Label3D" parent="Art/Signs/PlazaWaymarks/Plaque8" unique_id=962041432]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
-pixel_size = 0.007
-modulate = Color(0.90588236, 0.84313726, 0.69411767, 1)
-text = "광장  ↑"
-font_size = 42
-outline_size = 0
-
-[node name="TomatinaRouteLandmarks" type="Node3D" parent="Art/Signs" unique_id=989500462]
-
-[node name="MeshInstance3D0" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks" unique_id=631539104]
-transform = Transform3D(0.36966744, 0, -0.9291641, 0, 1, 0, 0.9291641, 0, 0.36966744, -78.336, 6.7350717, 335.0016)
-mesh = SubResource("BoxMesh_rhkog")
-
-[node name="Label3D0" type="Label3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=1962574879]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.03)
-pixel_size = 0.008
-modulate = Color(1, 0.9607843, 0.827451, 1)
-text = "토마토 시장"
-font_size = 92
-outline_size = 0
-
-[node name="MeshInstance3D1" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=15090248]
-transform = Transform3D(0, -0.04622738, 0.99893093, 0, 0.99893093, 0.04622738, -1, 0, 0, -14, -0.009045392, 0)
-mesh = SubResource("BoxMesh_a8ayf")
-
-[node name="MeshInstance3D2" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=128265797]
-transform = Transform3D(0, 0.009757577, -0.99995244, 0, 0.99995244, 0.009757577, 1, 0, 0, 7.5, 0.4560888, 0)
-mesh = SubResource("BoxMesh_n66a7")
-
-[node name="MeshInstance3D3" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=975588957]
-transform = Transform3D(1, 0, 0, 0, 0.997551, 0.06994285, 0, -0.06994285, 0.997551, -2.625, 0.54, -1.91)
-mesh = SubResource("BoxMesh_ja5sc")
-
-[node name="MeshInstance3D4" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=1750820497]
-transform = Transform3D(1, 0, 0, 0, 0.997551, 0.06994285, 0, -0.06994285, 0.997551, -1.875, 0.54, -1.91)
-mesh = SubResource("BoxMesh_4dpmy")
-
-[node name="MeshInstance3D5" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=836506557]
-transform = Transform3D(1, 0, 0, 0, 0.997551, 0.06994285, 0, -0.06994285, 0.997551, -1.125, 0.54, -1.91)
-mesh = SubResource("BoxMesh_8uilf")
-
-[node name="MeshInstance3D6" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=672952220]
-transform = Transform3D(1, 0, 0, 0, 0.997551, 0.06994285, 0, -0.06994285, 0.997551, -0.375, 0.54, -1.91)
-mesh = SubResource("BoxMesh_amtx2")
-
-[node name="MeshInstance3D7" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=1105664895]
-transform = Transform3D(1, 0, 0, 0, 0.997551, 0.06994285, 0, -0.06994285, 0.997551, 0.375, 0.54, -1.91)
-mesh = SubResource("BoxMesh_281mb")
-
-[node name="MeshInstance3D8" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=219424106]
-transform = Transform3D(1, 0, 0, 0, 0.997551, 0.06994285, 0, -0.06994285, 0.997551, 1.125, 0.54, -1.91)
-mesh = SubResource("BoxMesh_24tyl")
-
-[node name="MeshInstance3D9" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=210552487]
-transform = Transform3D(1, 0, 0, 0, 0.997551, 0.06994285, 0, -0.06994285, 0.997551, 1.875, 0.54, -1.91)
-mesh = SubResource("BoxMesh_d84iu")
-
-[node name="MeshInstance3D10" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D0" unique_id=1870737151]
-transform = Transform3D(1, 0, 0, 0, 0.997551, 0.06994285, 0, -0.06994285, 0.997551, 2.625, 0.54, -1.91)
-mesh = SubResource("BoxMesh_gbeqs")
-
-[node name="MeshInstance3D1" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks" unique_id=1999347590]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -23.04, 4.9, 135.936)
-mesh = SubResource("BoxMesh_7i35t")
-
-[node name="Label3D0" type="Label3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D1" unique_id=567103738]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.03)
-pixel_size = 0.008
-modulate = Color(1, 0.9607843, 0.827451, 1)
-text = "시장 피난처"
-font_size = 92
-outline_size = 0
-
-[node name="MeshInstance3D1" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D1" unique_id=225936589]
-transform = Transform3D(0, 0.0138395, 0.9999043, 0, 0.9999043, -0.0138395, -1, 0, 0, -9.775, 0.59999996, 0)
-mesh = SubResource("BoxMesh_020km")
-
-[node name="MeshInstance3D2" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D1" unique_id=389958972]
-transform = Transform3D(0, -0.0138395, -0.9999043, 0, 0.9999043, -0.0138395, 1, 0, 0, 9.775, 0.59999996, 0)
-mesh = SubResource("BoxMesh_fye7u")
-
-[node name="MeshInstance3D2" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks" unique_id=1199543021]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 26.265604, 4.9475393, -123.95521)
-mesh = SubResource("BoxMesh_segjb")
-
-[node name="Label3D0" type="Label3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D2" unique_id=240959825]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.03)
-pixel_size = 0.008
-modulate = Color(1, 0.9607843, 0.827451, 1)
-text = "축제 본부"
-font_size = 92
-outline_size = 0
-
-[node name="MeshInstance3D1" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D2" unique_id=1724706422]
-transform = Transform3D(0, 0.021774936, 0.99976295, 0, 0.99976295, -0.021774936, -1, 0, 0, -6.5, 0.57623035, 0)
-mesh = SubResource("BoxMesh_lt1ng")
-
-[node name="MeshInstance3D2" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D2" unique_id=1398603719]
-transform = Transform3D(0, 0.17595685, -0.9843978, 0, 0.9843978, 0.17595685, 1, 0, 0, 6, -0.03623697, 0)
-mesh = SubResource("BoxMesh_kslg0")
-
-[node name="MeshInstance3D3" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks" unique_id=252903097]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.608, 6.1940355, -251.136)
-mesh = SubResource("BoxMesh_s4xc5")
-
-[node name="Label3D0" type="Label3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D3" unique_id=1889678676]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.03)
-pixel_size = 0.008
-modulate = Color(1, 0.9607843, 0.827451, 1)
-text = "교회 광장"
-font_size = 92
-outline_size = 0
-
-[node name="MeshInstance3D1" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D3" unique_id=1178771114]
-transform = Transform3D(0, -0.013203763, 0.99991274, 0, 0.99991274, 0.013203763, -1, 0, 0, -10.9, 0.39304018, 0)
-mesh = SubResource("BoxMesh_wjick")
-
-[node name="MeshInstance3D2" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D3" unique_id=521630331]
-transform = Transform3D(0, 0.025466394, -0.99967563, 0, 0.99967563, 0.025466394, 1, 0, 0, 10.9, 0.29365528, 0)
-mesh = SubResource("BoxMesh_3afra")
-
-[node name="MeshInstance3D4" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks" unique_id=393221967]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.608, 5, -324.864)
-mesh = SubResource("BoxMesh_aiwi3")
-
-[node name="Label3D0" type="Label3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D4" unique_id=884957938]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.03)
-pixel_size = 0.008
-modulate = Color(1, 0.9607843, 0.827451, 1)
-text = "소방차 진입구"
-font_size = 92
-outline_size = 0
-
-[node name="MeshInstance3D1" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D4" unique_id=1394683154]
-transform = Transform3D(0, 0.0034187841, 0.99999416, 0, 0.99999416, -0.0034187841, -1, 0, 0, -17.375, 0.55, 0)
-mesh = SubResource("BoxMesh_erp27")
-
-[node name="MeshInstance3D2" type="MeshInstance3D" parent="Art/Signs/TomatinaRouteLandmarks/MeshInstance3D4" unique_id=47068504]
-transform = Transform3D(0, -0.0034187841, -0.99999416, 0, 0.99999416, -0.0034187841, 1, 0, 0, 17.375, 0.55, 0)
-mesh = SubResource("BoxMesh_gnm1t")
+[node name="Signs" parent="Art" unique_id=817749230 instance=ExtResource("14_signs")]
 
 [node name="Victims" type="Node3D" parent="." unique_id=1748126293]
 

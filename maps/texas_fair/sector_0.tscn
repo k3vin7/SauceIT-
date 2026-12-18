@@ -402,12 +402,14 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./Solid_BigTex")
 
 [node name="AmbushCrateBody_EntryLoading" type="MeshInstance3D" parent="." unique_id=1849858303]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 0, -70)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./AmbushCrateBody_EntryLoading")
 
 [node name="AmbushCrateLid_EntryLoading" type="MeshInstance3D" parent="." unique_id=893163245]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 0, -70)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -693,7 +695,7 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_132_Grandfather")
 
 [node name="FairGuest_140_Grandmother" type="MeshInstance3D" parent="." unique_id=448390093]
-transform = Transform3D(-1.0576377, 0, 0.09253139, 0, 1.0616777, 0, -0.09253139, 0, -1.0576377, -31.372248, 0.0020001193, 382.4903)
+transform = Transform3D(-1.0576377, 0, 0.09253139, 0, 1.0616777, 0, -0.09253139, 0, -1.0576377, -32, 0.0020001193, 292)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -714,7 +716,7 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_142_Girl")
 
 [node name="FairGuest_143_Vendor" type="MeshInstance3D" parent="." unique_id=973012919]
-transform = Transform3D(0.9725551, 0, -0.08508755, 0, 0.9762701, 0, 0.08508755, 0, 0.9725551, 32.445053, 0.001999881, 369.1633)
+transform = Transform3D(0.9725551, 0, -0.08508755, 0, 0.9762701, 0, 0.08508755, 0, 0.9725551, 33, 0.001999881, 268)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -749,42 +751,42 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_168_Boy")
 
 [node name="FairGuest_177_Woman" type="MeshInstance3D" parent="." unique_id=1036492269]
-transform = Transform3D(1.1588845, 0, 0.10138926, 0, 1.1633112, 0, -0.10138926, 0, 1.1588845, -12, 0.039999988, 412)
+transform = Transform3D(1.1588845, 0, 0.10138926, 0, 1.1633112, 0, -0.10138926, 0, 1.1588845, -33, 0.039999988, 190)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_177_Woman")
 
 [node name="FairGuest_178_Grandfather" type="MeshInstance3D" parent="." unique_id=228629087]
-transform = Transform3D(-0.63267446, 0, -0.9035528, 0, 1.1030343, 0, 0.9035528, 0, -0.63267446, 13, 0.039999988, 414)
+transform = Transform3D(-0.63267446, 0, -0.9035528, 0, 1.1030343, 0, 0.9035528, 0, -0.63267446, 17, 0.039999988, 221)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_178_Grandfather")
 
 [node name="FairGuest_179_Woman" type="MeshInstance3D" parent="." unique_id=1733586487]
-transform = Transform3D(0.86334896, 0, 0.6745222, 0, 1.0956056, 0, -0.6745222, 0, 0.86334896, -4.7816787, 0.036999967, 382.51794)
+transform = Transform3D(0.86334896, 0, 0.6745222, 0, 1.0956056, 0, -0.6745222, 0, 0.86334896, -35, 0.036999967, 274)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_179_Woman")
 
 [node name="FairGuest_180_Girl" type="MeshInstance3D" parent="." unique_id=1712921293]
-transform = Transform3D(0.64265877, 0, -0.23390867, 0, 0.68390316, 0, 0.23390867, 0, 0.64265877, 6.8217998, 0.036999967, 374.5494)
+transform = Transform3D(0.64265877, 0, -0.23390867, 0, 0.68390316, 0, 0.23390867, 0, 0.64265877, 19, 0.036999967, 151)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_180_Girl")
 
 [node name="FairGuest_181_Man" type="MeshInstance3D" parent="." unique_id=717625660]
-transform = Transform3D(-1.0051425, 0, 8.7872344e-08, 0, 1.0051425, 0, -8.7872344e-08, 0, -1.0051425, -6.7, 0.036999967, 357)
+transform = Transform3D(-1.0051425, 0, 8.7872344e-08, 0, 1.0051425, 0, -8.7872344e-08, 0, -1.0051425, 43, 0.036999967, 283)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_181_Man")
 
 [node name="FairGuest_182_Woman" type="MeshInstance3D" parent="." unique_id=658749621]
-transform = Transform3D(0.9306058, 0, 0.6277015, 0, 1.1225134, 0, -0.6277015, 0, 0.9306058, 6, 0.037000086, 347)
+transform = Transform3D(0.9306058, 0, 0.6277015, 0, 1.1225134, 0, -0.6277015, 0, 0.9306058, 11, 0.037000086, 322)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -903,7 +905,7 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_198_Man")
 
 [node name="FairGuest_279_Vendor" type="MeshInstance3D" parent="." unique_id=548264073]
-transform = Transform3D(0.2524975, 0, -1.0127119, 0, 1.0437146, 0, 1.0127119, 0, 0.2524975, -22, 0.002, 370)
+transform = Transform3D(0.2524975, 0, -1.0127119, 0, 1.0437146, 0, 1.0127119, 0, 0.2524975, -34, 0.002, 312)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")

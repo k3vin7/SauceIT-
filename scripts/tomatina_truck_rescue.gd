@@ -184,7 +184,7 @@ func build() -> void:
 			"state": State.SIEGED, "noticed": false, "ring": ring, "lamps": [] as Array[MeshInstance3D],
 			"person": null, "path": PackedVector3Array(), "walked": 0.0,
 			"horn_left": 0.6 + 0.7 * number, "scream_left": 2.0 + 0.9 * number, "relief_until": 0.0}
-		_build_lamps(van, size, reach)
+		_build_lamps(van, size)
 		# What sauce lands on once the person is out: a stain box like any
 		# other, built now with the roster so its wall index is the same on
 		# every peer, and kept under the floor until there is somebody to wear it.
@@ -212,10 +212,12 @@ func build() -> void:
 		vans.push_back(van)
 
 
-func _build_lamps(van: Dictionary, size: Vector3, reach: float) -> void:
+func _build_lamps(van: Dictionary, size: Vector3) -> void:
 	var nose: Vector3 = van["nose"]
-	var across := nose.cross(Vector3.UP)
-	var half_width := (size.x if absf(nose.z) > 0.5 else size.z) * 0.5
+	# All three van models share a cab roof 2.78 m high at the street's
+	# 3 m vehicle width. Follow the same wheel contacts as the parked art.
+	var scale := (size.x if absf(nose.z) > 0.5 else size.z) / 3.0
+	var cab := TomatinaMap.vehicle_support(van["at"], nose, 1.26 * scale, 1.80 * scale)
 	var lamp := BoxMesh.new()
 	lamp.size = Vector3(0.26, 0.2, 0.26)
 	for side: float in [-1.0, 1.0]:
@@ -230,8 +232,9 @@ func _build_lamps(van: Dictionary, size: Vector3, reach: float) -> void:
 		light.material_override = glow
 		light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(light)
-		light.global_position = (van["at"] as Vector3) + nose * (reach + 0.04) \
-			+ across * side * (half_width - 0.3) + Vector3.UP * (size.y * 0.5 + 0.18)
+		var mount := Vector3(side * 0.82, 2.78, 1.62) * scale
+		mount.y += lamp.size.y * 0.5 - 0.01
+		light.global_transform = Transform3D(cab.basis, cab * mount)
 		# A fixed lens remains on the van even when its bulb is off.
 		world._add_mesh_paint(light)
 		(van["lamps"] as Array[MeshInstance3D]).push_back(light)

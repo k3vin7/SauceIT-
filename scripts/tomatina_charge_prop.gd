@@ -199,15 +199,15 @@ func animate_break(direction: Vector3, animated: bool) -> void:
 			var start := Vector3(rng.randf_range(-size.x * 0.3, size.x * 0.3),
 				rng.randf_range(-size.y * 0.3, size.y * 0.3), rng.randf_range(-size.z * 0.45, size.z * 0.45))
 			pieces.append([start, _box(Vector3(edge, edge * rng.randf_range(0.5, 0.85), edge * rng.randf_range(0.7, 1.15)),
-				STONE.lightened(rng.randf_range(-0.18, 0.1))), edge * 0.3])
+				STONE.lightened(rng.randf_range(-0.18, 0.1)))])
 	elif truck:
 		var length := local_size.z
 		var axles := [0.0] if cab else [-0.30, 0.32]
 		for side in [-1.0, 1.0]:
 			pieces.append([Vector3(side * local_size.x * 0.44, 0.05, -length * 0.16),
-				_box(Vector3(0.14, local_size.y * 0.54, length * 0.53), color), 0.2])
+				_box(Vector3(0.14, local_size.y * 0.54, length * 0.53), color)])
 			pieces.append([Vector3(side * local_size.x * 0.43, 0.22, length * 0.30),
-				_box(Vector3(0.13, local_size.y * 0.39, length * 0.26), color.lightened(0.12)), 0.15])
+				_box(Vector3(0.13, local_size.y * 0.39, length * 0.26), color.lightened(0.12))])
 			for axle in axles:
 				var wheel := CylinderMesh.new()
 				wheel.top_radius = 0.48
@@ -216,44 +216,44 @@ func animate_break(direction: Vector3, animated: bool) -> void:
 				wheel.radial_segments = 12
 				wheel.material = _material(TIRE)
 				pieces.append([Vector3(side * local_size.x * 0.44, -size.y * 0.31, length * axle),
-					wheel, 0.21])
+					wheel])
 		pieces.append([Vector3(0.0, size.y * 0.42, -length * 0.12),
-			_box(Vector3(local_size.x * 0.89, 0.13, length * 0.60), color), 0.10])
+			_box(Vector3(local_size.x * 0.89, 0.13, length * 0.60), color)])
 		pieces.append([Vector3(0.0, -size.y * 0.38, 0.0),
-			_box(Vector3(local_size.x * 0.76, 0.25, length * 0.68), color.darkened(0.53)), 0.09])
+			_box(Vector3(local_size.x * 0.76, 0.25, length * 0.68), color.darkened(0.53))])
 		pieces.append([Vector3(0.0, size.y * 0.28, length * 0.28),
-			_box(Vector3(local_size.x * 0.80, 0.6, 0.12), Color("476474")), 0.09])
+			_box(Vector3(local_size.x * 0.80, 0.6, 0.12), Color("476474"))])
 	else:
 		for row in 3:
 			for side in [-1.0, 1.0]:
 				pieces.append([Vector3(0.0, (float(row) - 1.0) * size.y * 0.26, side * size.z * 0.43),
 					_box(Vector3(size.x * rng.randf_range(0.50, 0.95), size.y * 0.18, 0.09),
-						color.lightened(rng.randf_range(-0.17, 0.12))), 0.07])
+						color.lightened(rng.randf_range(-0.17, 0.12)))])
 		for side in [-1.0, 1.0]:
 			pieces.append([Vector3(side * size.x * 0.44, 0.0, 0.0),
-				_box(Vector3(0.09, size.y * 0.58, size.z * 0.83), color.darkened(0.15)), 0.08])
+				_box(Vector3(0.09, size.y * 0.58, size.z * 0.83), color.darkened(0.15))])
 
 	for entry in pieces:
 		var part := MeshInstance3D.new()
 		var stone := TomatinaMap.is_rubble_gate(box)
+		var seat := 0.0
 		if stone:
-			entry[2] = _dress_stone(part, (entry[1] as BoxMesh).size, (entry[1] as BoxMesh).material.albedo_color)
+			seat = _dress_stone(part, (entry[1] as BoxMesh).size, (entry[1] as BoxMesh).material.albedo_color)
 		else:
 			part.mesh = entry[1]
 		_debris.add_child(part)
 		var start: Vector3 = entry[0].rotated(Vector3.UP, yaw)
 		var scatter := Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-1.0, 1.0))
 		var landing := start + direction * rng.randf_range(0.20, 2.5 if truck else 1.55) + scatter
-		landing.y = TomatinaMap.ground_height(global_position + landing) - global_position.y + entry[2]
 		var turns := Vector3(rng.randf_range(2.3, 5.4), yaw + rng.randf_range(-2.2, 2.2), rng.randf_range(1.2, 4.8))
-		var rest := Vector3(PI * (0.5 if part.mesh is CylinderMesh else 1.0), turns.y, 0.0)
+		var rest := Vector3(0.0, turns.y, 0.0)
 		var start_rotation := Vector3(0.0, yaw, PI * 0.5 if part.mesh is CylinderMesh else 0.0)
 		if stone:
-			rest = Vector3(0.0, turns.y, 0.0)
-		elif part.mesh is BoxMesh and part.mesh.size.z < part.mesh.size.y:
-			rest.x = PI * 0.5
-		elif part.mesh is BoxMesh and part.mesh.size.x < part.mesh.size.y:
-			rest.z = PI * 0.5
+			landing.y = TomatinaMap.ground_height(global_position + landing) - global_position.y + seat
+		else:
+			var support := _debris_support(part.mesh, global_position + landing, turns.y)
+			landing = support.origin - global_position
+			rest = support.basis.get_euler()
 		var lift := rng.randf_range(0.6, 1.7)
 		var duration := rng.randf_range(0.62, 0.96)
 		if animated:
@@ -284,6 +284,23 @@ func animate_break(direction: Vector3, animated: bool) -> void:
 		_flight.chain().tween_callback(_enable_drops)
 	else:
 		_flight.kill()
+
+
+## Lay panels on their broad face and wheels flat. Fit the resting footprint
+## to the same sloping road as the vehicles, also for late-join snapshots.
+func _debris_support(mesh: Mesh, at: Vector3, yaw: float) -> Transform3D:
+	var size := mesh.get_aabb().size
+	var flat := Basis.IDENTITY
+	if mesh is BoxMesh:
+		if size.x < minf(size.y, size.z):
+			flat = Basis(Vector3.BACK, PI * 0.5)
+		elif size.z < size.y:
+			flat = Basis(Vector3.RIGHT, PI * 0.5)
+	var half := (flat * size).abs() * 0.5
+	var support := TomatinaMap.vehicle_support(at, Vector3.BACK.rotated(Vector3.UP, yaw), half.x, half.z)
+	support.origin += support.basis.y * half.y
+	support.basis *= flat
+	return support
 
 
 func _enable_drops() -> void:

@@ -34,6 +34,15 @@ func run() -> void:
 	world._stage_input_enabled = true
 	var slots: Array = world.item_slots(peer)
 	var street := TomatinaMap.at_cell(Vector2(24.0, 190.5))
+	var parts = world._sauce_parts
+	var street_floor := floor_items.ground_under(street)
+	parts._place_coin(123, street_floor + Vector3.UP * parts._coin_mesh.height * 0.5)
+	var coin: MeshInstance3D = parts._coins[123]
+	var placement := coin.global_transform
+	parts.advance_coins(0.25, false)
+	_check(coin.global_basis.y.y > 0.9 and coin.global_transform.is_equal_approx(placement),
+		"Tomatina coin did not stay flat on the street")
+	parts._remove_coin(123)
 
 	# 시체에서 명품백: 첫 빈칸(2번 칸)에 들어가고, 손은 소스통을 그대로 쥔다.
 	var body_at: Vector3 = victims.positions[0]
@@ -55,6 +64,10 @@ func run() -> void:
 	_check(floor_items.kind_of(necklace) == LuxuryItems.Kind.NECKLACE and beside.length() > 0.5 and beside.length() < 1.6
 		and beside.x > 0.0, "the necklace lies %s from the body, not beside it toward the finder" % [beside])
 	_check(absf(lying.y - TomatinaMap.ground_height(lying)) < 0.6, "the necklace is not on the ground: %s" % [lying])
+	if floor_items.items.has(necklace):
+		var view: Node3D = floor_items.items[necklace].view
+		_check(not view.has_node("Glint") and view.get_child(0).get_active_material(0).emission_enabled,
+			"floor loot should highlight the mesh without a floating marker")
 	_check(_noticed(world, "칸이 꽉 차 옆에 두었어요"), "no full-slots notice: %s" % [world._health_hud.feedback_rows])
 	_check(world.floor_item_state().size() == 5, "the floor state is %d numbers" % world.floor_item_state().size())
 
@@ -113,6 +126,11 @@ func run() -> void:
 	for id in world._healing_tomatoes:
 		if int(id) >= world.DROPPED_TOMATO_ID_START and int(id) < world.TOMATO_PROJECTILE_ID_START:
 			dropped_tomatoes += 1
+			var tomato: MeshInstance3D = world._healing_tomatoes[id].node
+			var floor_at := floor_items.ground_under(tomato.global_position)
+			_check(absf(tomato.global_position.y - tomato.mesh.height * 0.5 - floor_at.y) < 0.003
+				and tomato.material_override.get_shader_parameter("range_hover") == false,
+				"Tomatina dropped tomato did not rest on the floor")
 	_check(world._healing_tomatoes.size() == tomatoes_before + 1 and dropped_tomatoes == 1,
 		"going down dropped %d tomatoes" % dropped_tomatoes)
 	var kinds: Array = []

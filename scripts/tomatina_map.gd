@@ -328,6 +328,11 @@ const ARCADES := [
 	[Vector2i(33, 39), Vector2i.RIGHT], [Vector2i(33, 40), Vector2i.RIGHT],
 ]
 const ARCADE_CLEARANCE := 3.45
+# The market road drops up to 0.72 m between the curb and the outer foot.
+# Extend the shaft below the road without moving the deck or widening the pier.
+const ARCADE_FOOTING := 0.80
+const ARCADE_PIER_HEIGHT := ARCADE_CLEARANCE + ARCADE_FOOTING
+const ARCADE_PIER_CENTRE_Y := (ARCADE_CLEARANCE - ARCADE_FOOTING) * 0.5
 const ARCADE_DECK_TOP := 3.91
 const ARCADE_DEPTH := 3.45
 const ARCADE_PIER_X := -1.62

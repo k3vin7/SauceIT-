@@ -1,0 +1,170 @@
+@tool
+extends Node3D
+## Static fair furniture. Author district poses in the scene, then batch the
+## pieces by tile. Only the substantial parts need a solid paint receiver.
+const LETTERING := preload("res://scripts/world_sign.gd")
+const TILE_SIZE := 56.0
+@export_range(0, 4) var sector := 0
+
+var _tiles := {}
+var _blocks: Array[Array] = []
+var _counters: Array[Dictionary] = []
+
+
+func _ready() -> void:
+	_build()
+	var finish := StandardMaterial3D.new()
+	finish.vertex_color_use_as_albedo = true
+	finish.roughness = .9
+	var meshes := {}
+	for key: Vector3i in _tiles:
+		var pieces: Array = _tiles[key]
+		if not meshes.has(key.z):
+			meshes[key.z] = _shape(key.z)
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.use_colors = true
+		batch.use_custom_data = key.z >= 0 and not Engine.is_editor_hint()
+		batch.mesh = meshes[key.z]
+		batch.instance_count = pieces.size()
+		var origin := Vector3(key.x * TILE_SIZE, 0, key.y * TILE_SIZE)
+		for i in pieces.size():
+			var placement: Transform3D = pieces[i][0]
+			placement.origin -= origin
+			batch.set_instance_transform(i, placement)
+			batch.set_instance_color(i, pieces[i][1])
+			if batch.use_custom_data:
+				batch.set_instance_custom_data(i, pieces[i][2])
+		var view := MultiMeshInstance3D.new()
+		view.position = origin
+		view.multimesh = batch
+		view.material_override = finish
+		view.visibility_range_end = 220
+		view.visibility_range_end_margin = 10
+		add_child(view)
+	_tiles.clear()
+
+
+func _build() -> void:
+	pass
+
+
+func register_surfaces(fair: Node3D) -> void:
+	for piece in get_children():
+		if piece is MultiMeshInstance3D:
+			if piece.multimesh.use_custom_data:
+				if not fair._paint.has("fair_cylinders"):
+					var finish: ShaderMaterial = fair._paint["fair_palette"].duplicate()
+					finish.set_shader_parameter("taper_cylinders", true)
+					fair._paint["fair_cylinders"] = finish
+				piece.material_override = fair._paint["fair_cylinders"]
+			else:
+				piece.material_override = fair._paint["fair_palette"]
+	for counter in _counters:
+		fair.refill_stations.append(counter)
+	for data in _blocks:
+		var target := ContaminableObject.new()
+		target.transform = data[0]
+		target.size = data[1]
+		fair._register_paint_target(self, target, true)
+		target.set_meta(&"fair_sector", sector)
+
+
+# Extra food stalls have no encounter windows. Register their actual shelf
+# edge, independently of any neighbouring scripted vendor.
+func food_counter(frame: Transform3D, edge: Vector3, half_width: float) -> void:
+	var pose_world := global_transform * frame
+	_counters.append({
+		"position": pose_world * edge,
+		"facing": pose_world.basis.z,
+		"service_half_width": half_width,
+		"sector": sector,
+		"kiosk": false,
+	})
+
+
+func pose(item: Vector3) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(item.z)), Vector3(item.x, 0, item.y))
+
+
+func box(frame: Transform3D, at: Vector3, size: Vector3, tint: Color, solid := false,
+		rotation := Vector3.ZERO) -> void:
+	var placement := frame * Transform3D(Basis.from_euler(rotation), at)
+	if solid:
+		_blocks.append([placement, size])
+	placement.basis = placement.basis.scaled_local(size)
+	_piece(placement, tint, -1)
+
+
+func block(frame: Transform3D, at: Vector3, size: Vector3, rotation := Vector3.ZERO) -> void:
+	_blocks.append([frame * Transform3D(Basis.from_euler(rotation), at), size])
+
+
+func cylinder(frame: Transform3D, at: Vector3, radius: float, height: float, tint: Color,
+		rotation := Vector3.ZERO, top_radius := -1.0) -> void:
+	var ratio := 1.0 if top_radius < 0 else top_radius / radius
+	var basis := Basis.from_euler(rotation).scaled_local(Vector3(radius, height, radius))
+	_piece(frame * Transform3D(basis, at), tint, roundi(ratio * 100.0))
+
+
+func beam(frame: Transform3D, a: Vector3, b: Vector3, thickness: float, tint: Color) -> void:
+	var axis := b - a
+	if axis.length_squared() < .00001:
+		return
+	var up := Vector3.FORWARD if absf(axis.normalized().y) > .99 else Vector3.UP
+	var basis := Basis.looking_at(axis, up).scaled_local(Vector3(thickness, thickness, axis.length()))
+	_piece(frame * Transform3D(basis, (a + b) * .5), tint, -1)
+
+
+func pennant(frame: Transform3D, a: Vector3, b: Vector3, drop: float, tint: Color) -> void:
+	var dx := b - a
+	var normal := dx.cross(Vector3.UP).normalized()
+	var basis := Basis(dx, Vector3.UP * drop, normal)
+	_piece(frame * Transform3D(basis, (a + b) * .5), tint, -2)
+
+
+func label(frame: Transform3D, at: Vector3, caption: String, area: Vector2,
+		ink := Color("fff1d6")) -> Label3D:
+	var sign := LETTERING.mount(self, caption, frame * at, area, ink)
+	sign.basis = frame.basis
+	sign.visibility_range_end = 65
+	return sign
+
+
+func _piece(placement: Transform3D, tint: Color, shape: int) -> void:
+	var radii := Color.WHITE
+	if shape >= 0 and not Engine.is_editor_hint():
+		# All tapers share one cylinder per tile. Fit the larger rim inside
+		# the unit cylinder so its bounds cover the shader-deformed shape.
+		var top := float(shape) * .01
+		var outer := maxf(1.0, top)
+		radii = Color(1.0 / outer, top / outer, 0.0)
+		placement.basis = placement.basis.scaled_local(Vector3(outer, 1.0, outer))
+		shape = 100
+	var point := placement.origin
+	var key := Vector3i(floori(point.x / TILE_SIZE), floori(point.z / TILE_SIZE), shape)
+	if not _tiles.has(key):
+		_tiles[key] = []
+	_tiles[key].append([placement, tint, radii])
+
+
+func _shape(kind: int) -> Mesh:
+	if kind == -2:
+		# Two faces share the same palette and culling tiles as their supports.
+		var cloth := SurfaceTool.new()
+		cloth.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for direction: float in [-.5, .5]:
+			cloth.add_vertex(Vector3(direction, 0, 0))
+			cloth.add_vertex(Vector3(-direction, 0, 0))
+			cloth.add_vertex(Vector3.DOWN)
+		cloth.generate_normals()
+		return cloth.commit()
+	if kind < 0:
+		return BoxMesh.new()
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = 1.0
+	mesh.top_radius = float(kind) * .01
+	mesh.height = 1.0
+	mesh.radial_segments = 12
+	mesh.rings = 0
+	return mesh

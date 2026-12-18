@@ -1,5 +1,6 @@
 extends Node3D
 
+const WorldSign := preload("res://scripts/world_sign.gd")
 const GATE := preload("res://assets/props/Stage2_FestivalEntrance/Stage2_FestivalEntrance.glb")
 const BONGO := preload("res://assets/props/Stage2_PartyBongo/Stage2_PartyBongo.glb")
 const OPEN_ANGLE := 1.76
@@ -14,15 +15,9 @@ func build(world: Node3D) -> void:
 	var gate := GATE.instantiate() as Node3D
 	add_child(gate)
 	gate.position = TomatinaMap.entrance_position()
-	var sign := Label3D.new()
+	var sign := WorldSign.mount(gate, "LA TOMATINA", Vector3(0, 6.13, 1.207),
+		Vector2(6.48, 1.04), Color("fff0ce"))
 	sign.name = "FestivalGateLettering"
-	sign.text = "LA TOMATINA"
-	sign.font_size = 116
-	sign.pixel_size = 0.0088
-	sign.outline_size = 0
-	sign.modulate = Color("fff0ce")
-	sign.position = Vector3(0.0, 6.13, 1.235)
-	gate.add_child(sign)
 	truck = BONGO.instantiate() as Node3D
 	truck.name = "PartyBongo"
 	add_child(truck)

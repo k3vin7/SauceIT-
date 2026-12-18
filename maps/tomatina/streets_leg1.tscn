@@ -6063,7 +6063,7 @@ metadata/generated_model = "UrbanUpperCasements"
 metadata/generated_visible = true
 
 [node name="CrushedTomatoes_0055" type="MeshInstance3D" parent="Litter" unique_id=1884727724 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.5585775, 0, -0.04951146, 0, 0.56076753, 0, 0.04951146, 0, -0.5585775, -71.980515, 3.000463, 330.03122)
+transform = Transform3D(-0.546244979, -0.115576699, -0.052140303, -0.118264385, 0.547574878, 0.0252097491, 0.0457178019, 0.035553135, -0.557768822, -71.9455566, 3.00142837, 330.020477)
 script = ExtResource("2_qm41i")
 model = "CrushedTomatoes"
 metadata/generated_path = NodePath("Litter/CrushedTomatoes_0055")
@@ -6072,7 +6072,7 @@ metadata/generated_model = "CrushedTomatoes"
 metadata/generated_visible = true
 
 [node name="FestivalTrashPile_0029" type="MeshInstance3D" parent="Litter" unique_id=764757157 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.45862326, 0, 0.04065163, 0, 0.46042138, 0, -0.04065163, 0, 0.45862326, -72.33983, 2.930145, 329.84558)
+transform = Transform3D(0.448497981, -0.0948930904, 0.0428099222, 0.0970997438, 0.449589908, -0.0206977352, -0.0375370048, 0.0291900579, 0.457959354, -72.3323593, 2.93868399, 329.843292)
 script = ExtResource("2_qm41i")
 model = "FestivalTrashPile"
 metadata/generated_path = NodePath("Litter/FestivalTrashPile_0029")
@@ -6081,7 +6081,7 @@ metadata/generated_model = "FestivalTrashPile"
 metadata/generated_visible = true
 
 [node name="CrushedTomatoes_0056" type="MeshInstance3D" parent="Litter" unique_id=1013824978 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.5116658, 0, 0.22947401, 0, 0.56076753, 0, -0.22947401, 0, -0.5116658, -71.98314, 2.40194, 339.2447)
+transform = Transform3D(-0.502187252, -0.115576871, 0.221156538, -0.0908963531, 0.54757297, 0.0797615498, -0.232392088, 0.0355814248, -0.509105206, -71.9480972, 2.40251279, 339.233917)
 script = ExtResource("2_qm41i")
 model = "CrushedTomatoes"
 metadata/generated_path = NodePath("Litter/CrushedTomatoes_0056")
@@ -6090,7 +6090,7 @@ metadata/generated_model = "CrushedTomatoes"
 metadata/generated_visible = true
 
 [node name="TornBuntingHeap_0016" type="MeshInstance3D" parent="Litter" unique_id=1710442261 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.45101222, 0, -0.20227185, 0, 0.49429336, 0, 0.20227185, 0, 0.45101222, -72.22813, 2.3590734, 338.8825)
+transform = Transform3D(0.442657351, -0.101875767, -0.194940299, 0.0801205412, 0.482662946, -0.070307225, 0.204844072, 0.031364549, 0.448755085, -72.2224503, 2.36175394, 338.880768)
 script = ExtResource("2_qm41i")
 model = "TornBuntingHeap"
 metadata/generated_path = NodePath("Litter/TornBuntingHeap_0016")
@@ -6099,7 +6099,7 @@ metadata/generated_model = "TornBuntingHeap"
 metadata/generated_visible = true
 
 [node name="CrushedTomatoes_0057" type="MeshInstance3D" parent="Litter" unique_id=50845616 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.9862545, 0, 0.44231948, 0, 1.0808998, 0, -0.44231948, 0, -0.9862545, -71.87591, 2.5419583, 337.45923)
+transform = Transform3D(-0.967982054, -0.222781017, 0.426290661, -0.175224066, 1.05546892, 0.15370892, -0.447941571, 0.0685457513, -0.981322706, -71.8083649, 2.54849076, 337.438446)
 script = ExtResource("2_qm41i")
 model = "CrushedTomatoes"
 metadata/generated_path = NodePath("Litter/CrushedTomatoes_0057")
@@ -6108,7 +6108,7 @@ metadata/generated_model = "CrushedTomatoes"
 metadata/generated_visible = true
 
 [node name="TornBuntingHeap_0017" type="MeshInstance3D" parent="Litter" unique_id=1908957245 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.8693424, 0, -0.38988632, 0, 0.9527684, 0, 0.38988632, 0, 0.8693424, -72.34812, 2.4593358, 336.7611)
+transform = Transform3D(0.8532359, -0.196369573, -0.375759333, 0.154456362, 0.930353582, -0.135473445, 0.394840837, 0.0604054369, 0.864996731, -72.3371735, 2.46452308, 336.757751)
 script = ExtResource("2_qm41i")
 model = "TornBuntingHeap"
 metadata/generated_path = NodePath("Litter/TornBuntingHeap_0017")
@@ -6144,7 +6144,7 @@ metadata/generated_model = "UrbanUpperShutters"
 metadata/generated_visible = true
 
 [node name="CrushedTomatoes_0058" type="MeshInstance3D" parent="Litter" unique_id=76957804 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.4299305, 0, -0.58671147, 0, 0.7273724, 0, 0.58671147, 0, -0.4299305, -76.46891, 1.137613, 344.10886)
+transform = Transform3D(-0.416810423, -0.14992094, -0.576943159, -0.125811994, 0.710258901, -0.0936711431, 0.582675695, 0.0461156592, -0.432935268, -76.4238663, 1.14204383, 344.095001)
 script = ExtResource("2_qm41i")
 model = "CrushedTomatoes"
 metadata/generated_path = NodePath("Litter/CrushedTomatoes_0058")
@@ -6153,7 +6153,7 @@ metadata/generated_model = "CrushedTomatoes"
 metadata/generated_visible = true
 
 [node name="TornBuntingHeap_0018" type="MeshInstance3D" parent="Litter" unique_id=1246027209 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.37896594, 0, 0.51716185, 0, 0.6411486, 0, -0.51716185, 0, 0.37896594, -76.994804, 0.9969582, 344.3213)
+transform = Transform3D(0.367511749, -0.13140972, 0.508663118, 0.110468984, 0.626218736, 0.0819650143, -0.513617873, 0.0406588875, 0.381595492, -76.9873657, 0.999103904, 344.319)
 script = ExtResource("2_qm41i")
 model = "TornBuntingHeap"
 metadata/generated_path = NodePath("Litter/TornBuntingHeap_0018")
@@ -6198,7 +6198,7 @@ metadata/generated_model = "UrbanUpperCasements"
 metadata/generated_visible = true
 
 [node name="CrushedTomatoes_0059" type="MeshInstance3D" parent="Litter" unique_id=1113085518 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.21195762, 0, -0.5191668, 0, 0.56076753, 0, 0.5191668, 0, 0.21195762, -48.9299, 5.1869507, 320.8105)
+transform = Transform3D(0.211586237, 0.0602673776, -0.515809417, -0.00688932091, 0.557255328, 0.062283922, 0.519272566, -0.0171636976, 0.211001456, -48.948101, 5.16008854, 320.815674)
 script = ExtResource("2_qm41i")
 model = "CrushedTomatoes"
 metadata/generated_path = NodePath("Litter/CrushedTomatoes_0059")
@@ -6207,7 +6207,7 @@ metadata/generated_model = "CrushedTomatoes"
 metadata/generated_visible = true
 
 [node name="FestivalTrashPile_0030" type="MeshInstance3D" parent="Litter" unique_id=1606140113 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.17402901, 0, 0.42626488, 0, 0.46042138, 0, -0.42626488, 0, -0.17402901, -49.001373, 5.2072906, 321.20856)
+transform = Transform3D(-0.173719883, 0.0491028614, 0.423554182, 0.00577932969, 0.457587361, -0.0506779626, -0.426351786, -0.0138045503, -0.173266947, -49.0057106, 5.18865299, 321.209778)
 script = ExtResource("2_qm41i")
 model = "FestivalTrashPile"
 metadata/generated_path = NodePath("Litter/FestivalTrashPile_0030")
@@ -6252,7 +6252,7 @@ metadata/generated_model = "TomatoBasketSpill"
 metadata/generated_visible = true
 
 [node name="CrushedTomatoes_0061" type="MeshInstance3D" parent="Litter" unique_id=2044648042 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.11733424, 0, 0.54835474, 0, 0.56076753, 0, -0.54835474, 0, 0.11733424, -67.373924, 3.6738036, 334.6277)
+transform = Transform3D(0.1111871, -0.115575477, 0.53734535, 0.0589497089, 0.547575057, 0.105577931, -0.546463728, 0.0355538465, 0.120721012, -67.3390045, 3.67520571, 334.616943)
 script = ExtResource("2_qm41i")
 model = "CrushedTomatoes"
 metadata/generated_path = NodePath("Litter/CrushedTomatoes_0061")
@@ -6261,7 +6261,7 @@ metadata/generated_model = "CrushedTomatoes"
 metadata/generated_visible = true
 
 [node name="TornBuntingHeap_0019" type="MeshInstance3D" parent="Litter" unique_id=1859380539 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.10342526, 0, -0.483352, 0, 0.49429336, 0, 0.483352, 0, -0.10342526, -67.071014, 3.7471, 334.31235)
+transform = Transform3D(-0.0980068222, -0.101874083, -0.473647833, -0.0519620776, 0.482664913, -0.0930615738, 0.481685132, 0.0313398056, -0.106410578, -67.0650558, 3.74712038, 334.310516)
 script = ExtResource("2_qm41i")
 model = "TornBuntingHeap"
 metadata/generated_path = NodePath("Litter/TornBuntingHeap_0019")
@@ -6279,7 +6279,7 @@ metadata/generated_model = "UrbanUpperShutters"
 metadata/generated_visible = true
 
 [node name="CrushedTomatoes_0062" type="MeshInstance3D" parent="Litter" unique_id=478167414 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.49126098, 0, -0.27041247, 0, 0.56076753, 0, 0.27041247, 0, 0.49126098, -39.7145, 2.2228854, 306.9817)
+transform = Transform3D(0.479926258, 0.131159827, -0.258704752, -0.0954488069, 0.543718517, 0.098589763, 0.27389884, -0.0403424799, 0.487659901, -39.7543182, 2.22564054, 306.993927)
 script = ExtResource("2_qm41i")
 model = "CrushedTomatoes"
 metadata/generated_path = NodePath("Litter/CrushedTomatoes_0062")
@@ -6288,7 +6288,7 @@ metadata/generated_model = "CrushedTomatoes"
 metadata/generated_visible = true
 
 [node name="TornBuntingHeap_0020" type="MeshInstance3D" parent="Litter" unique_id=594120163 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.43302622, 0, 0.23835734, 0, 0.49429336, 0, -0.23835734, 0, -0.43302622, -39.499847, 2.1842258, 307.36264)
+transform = Transform3D(-0.423035294, 0.115611844, 0.228037238, 0.0841329321, 0.479265213, -0.0869048163, -0.241430581, -0.0355626121, -0.429851711, -39.5062675, 2.18744564, 307.364624)
 script = ExtResource("2_qm41i")
 model = "TornBuntingHeap"
 metadata/generated_path = NodePath("Litter/TornBuntingHeap_0020")
@@ -6297,7 +6297,7 @@ metadata/generated_model = "TornBuntingHeap"
 metadata/generated_visible = true
 
 [node name="CrushedTomatoes_0063" type="MeshInstance3D" parent="Litter" unique_id=40919224 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.46546707, 0, 0.31273094, 0, 0.56076753, 0, -0.31273094, 0, -0.46546707, -30.511686, 0.18918465, 306.98758)
+transform = Transform3D(-0.463101834, 0.0644703284, 0.309581131, 0.0409926139, 0.556596518, -0.0545905605, -0.313554645, -0.0224521738, -0.464370102, -30.5309887, 0.190737247, 306.994293)
 script = ExtResource("2_qm41i")
 model = "CrushedTomatoes"
 metadata/generated_path = NodePath("Litter/CrushedTomatoes_0063")
@@ -6306,7 +6306,7 @@ metadata/generated_model = "CrushedTomatoes"
 metadata/generated_visible = true
 
 [node name="TomatoBasketSpill_0030" type="MeshInstance3D" parent="Litter" unique_id=1870606398 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.39695436, 0, -0.26669964, 0, 0.47822744, 0, 0.26669964, 0, 0.39695433, -30.073666, 0.14846264, 307.0202)
+transform = Transform3D(0.395874649, 0.0417979397, -0.265023887, -0.0246508643, 0.476056784, 0.0382589623, 0.267164856, -0.0180096049, 0.396232277, -30.0858784, 0.166791499, 307.025452)
 script = ExtResource("2_qm41i")
 model = "TomatoBasketSpill"
 metadata/generated_path = NodePath("Litter/TomatoBasketSpill_0030")
@@ -6342,7 +6342,7 @@ metadata/generated_model = "UrbanUpperShutters"
 metadata/generated_visible = true
 
 [node name="BrokenBoards_0018" type="MeshInstance3D" parent="Litter" unique_id=1381830344 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.84243673, 0, 0.06888963, 0, 0.84524876, 0, -0.06888964, 0, -0.8424367, -25.835386, 0.30581182, 324.98682)
+transform = Transform3D(-0.833292186, 0.125893116, 0.0649655983, 0.122031219, 0.83475256, -0.0523649752, -0.071958214, -0.0422449596, -0.841119885, -25.8413315, 0.324882954, 324.9888)
 script = ExtResource("2_qm41i")
 model = "BrokenBoards"
 metadata/generated_path = NodePath("Litter/BrokenBoards_0018")
@@ -6351,7 +6351,7 @@ metadata/generated_model = "BrokenBoards"
 metadata/generated_visible = true
 
 [node name="FestivalTrashPile_0031" type="MeshInstance3D" parent="Litter" unique_id=1191776746 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.69165975, 0, -0.056559924, 0, 0.6939684, 0, 0.056559924, 0, 0.69165975, -26.277328, 0.37526792, 324.62906)
+transform = Transform3D(0.683265269, 0.108850196, -0.0537816659, -0.106335655, 0.684869587, 0.0351930559, 0.0585966073, -0.0264093857, 0.69098568, -26.2875576, 0.38179335, 324.631531)
 script = ExtResource("2_qm41i")
 model = "FestivalTrashPile"
 metadata/generated_path = NodePath("Litter/FestivalTrashPile_0031")
@@ -6378,7 +6378,7 @@ metadata/generated_model = "UrbanUpperCasements"
 metadata/generated_visible = true
 
 [node name="CrushedTomatoes_0064" type="MeshInstance3D" parent="Litter" unique_id=799132311 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.42960778, 0, -0.8619261, 0, 0.9630573, 0, 0.86192614, 0, -0.42960775, -39.601982, 4.1654105, 333.53488)
+transform = Transform3D(-0.410635173, 0.222890854, -0.842126966, 0.161507547, 0.934338212, 0.168543205, 0.856021941, -0.0693625212, -0.435769141, -39.6692162, 4.17508268, 333.555817)
 script = ExtResource("2_qm41i")
 model = "CrushedTomatoes"
 metadata/generated_path = NodePath("Litter/CrushedTomatoes_0064")
@@ -6387,7 +6387,7 @@ metadata/generated_model = "CrushedTomatoes"
 metadata/generated_visible = true
 
 [node name="TornBuntingHeap_0021" type="MeshInstance3D" parent="Litter" unique_id=31311657 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.37868145, 0, 0.7597521, 0, 0.84889513, 0, -0.7597521, 0, 0.37868145, -40.24065, 4.331533, 333.92987)
+transform = Transform3D(0.362462074, 0.193769485, 0.74276346, -0.140054703, 0.824310303, -0.14669764, -0.754737556, -0.0599074923, 0.383933812, -40.2521172, 4.32507944, 333.933411)
 script = ExtResource("2_qm41i")
 model = "TornBuntingHeap"
 metadata/generated_path = NodePath("Litter/TornBuntingHeap_0021")
@@ -6423,7 +6423,7 @@ metadata/generated_model = "UrbanUpperShutters"
 metadata/generated_visible = true
 
 [node name="BrokenBoards_0019" type="MeshInstance3D" parent="Litter" unique_id=1219077849 instance=ExtResource("1_loe46")]
-transform = Transform3D(-0.81863797, 0, 0.21042186, 0, 0.84524876, 0, -0.21042188, 0, -0.8186379, -38.778446, 1.5828158, 301.69012)
+transform = Transform3D(-0.800776899, 0.186600402, 0.195913479, 0.159387425, 0.819926143, -0.129469275, -0.218626276, -0.0857142434, -0.811973572, -38.7869682, 1.57399499, 301.694031)
 script = ExtResource("2_qm41i")
 model = "BrokenBoards"
 metadata/generated_path = NodePath("Litter/BrokenBoards_0019")
@@ -6432,7 +6432,7 @@ metadata/generated_model = "BrokenBoards"
 metadata/generated_visible = true
 
 [node name="TomatoBasketSpill_0031" type="MeshInstance3D" parent="Litter" unique_id=1262791572 instance=ExtResource("1_loe46")]
-transform = Transform3D(0.69811356, 0, -0.17944248, 0, 0.7208066, 0, 0.17944248, 0, 0.69811356, -38.097404, 1.4144142, 301.53333)
+transform = Transform3D(0.682567537, 0.160248742, -0.167284384, -0.137764096, 0.699267507, 0.107741296, 0.186238483, -0.0700533763, 0.692798615, -38.142971, 1.42567015, 301.553253)
 script = ExtResource("2_qm41i")
 model = "TomatoBasketSpill"
 metadata/generated_path = NodePath("Litter/TomatoBasketSpill_0031")
@@ -10882,7 +10882,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0013" type="MeshInstance3D" parent="Facades" unique_id=869824159 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 21.981, 0.04, 465.42297)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 21.981, -0.00600000005, 465.422974)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0013")
@@ -10891,7 +10891,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0014" type="MeshInstance3D" parent="Facades" unique_id=1244907677 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.275001, 0.04, 442.35303)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.275001, -0.00600000005, 442.353027)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0014")
@@ -10945,7 +10945,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0015" type="MeshInstance3D" parent="Facades" unique_id=722827111 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -10.275001, 0.04, 460.81497)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -10.275001, -0.00600000005, 460.81497)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0015")
@@ -10963,7 +10963,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0016" type="MeshInstance3D" parent="Facades" unique_id=1147518415 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 3.549, 0.04, 460.81497)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 3.549, -0.00600000005, 460.81497)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0016")
@@ -10981,7 +10981,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0017" type="MeshInstance3D" parent="Facades" unique_id=1471342000 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26.589, 0.04, 442.35303)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26.589, -0.00600000005, 442.353027)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0017")
@@ -11053,7 +11053,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0018" type="MeshInstance3D" parent="Facades" unique_id=1585447504 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -65.571, 0.04, 456.20697)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -65.571, -0.00600000005, 456.20697)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0018")
@@ -11080,7 +11080,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0019" type="MeshInstance3D" parent="Facades" unique_id=1350319945 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -47.139, 0.04, 460.81497)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -47.139, -0.00600000005, 460.81497)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0019")
@@ -11089,7 +11089,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0020" type="MeshInstance3D" parent="Facades" unique_id=1310616918 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -50.703, 0.04, 459.741)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -50.703, -0.00600000005, 459.740997)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0020")
@@ -11134,7 +11134,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0021" type="MeshInstance3D" parent="Facades" unique_id=175129824 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -84.003, 0.04, 451.599)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -84.003, -0.00600000005, 451.599)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0021")
@@ -11143,7 +11143,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0022" type="MeshInstance3D" parent="Facades" unique_id=1275916283 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -87.567, 0.04, 450.525)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -87.567, -0.00600000005, 450.524994)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0022")
@@ -11161,7 +11161,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0023" type="MeshInstance3D" parent="Facades" unique_id=1669714450 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -102.435, 0.04, 437.775)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -102.434998, -0.00600000005, 437.774994)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0023")
@@ -11170,7 +11170,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0024" type="MeshInstance3D" parent="Facades" unique_id=107691455 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -105.999, 0.04, 436.701)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -105.999, -0.00600000005, 436.700989)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0024")
@@ -11242,7 +11242,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0025" type="MeshInstance3D" parent="Facades" unique_id=981726045 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -129.039, 0.04, 399.837)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -129.039, -0.00600000005, 399.837006)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0025")
@@ -11305,7 +11305,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0026" type="MeshInstance3D" parent="Facades" unique_id=778768184 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -118.749, 0.04, 340.97702)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -118.749, -0.00600000005, 340.97702)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0026")
@@ -11359,7 +11359,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0027" type="MeshInstance3D" parent="Facades" unique_id=56281298 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -92.145004, 0.04, 360.483)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -92.145004, -0.00600000005, 360.483)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0027")
@@ -11404,7 +11404,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0028" type="MeshInstance3D" parent="Facades" unique_id=56460946 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -54.237, 5.3314376, 313.329)
+transform = Transform3D(1, 0.00187541847, 5.89695856e-06, -0.00187541847, 0.999978483, 0.00628861832, 5.89695856e-06, -0.00628861832, 0.999980211, -54.2377968, 5.28976583, 313.331696)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0028")
@@ -11431,7 +11431,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0029" type="MeshInstance3D" parent="Facades" unique_id=252371427 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -68.061005, 4.614578, 322.545)
+transform = Transform3D(0.978773236, -0.204840824, 0.0065709264, 0.204840824, 0.976739168, -0.0634102449, 0.0065709264, 0.0634102449, 0.997965932, -67.9756622, 4.32502127, 322.518585)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0029")
@@ -11440,7 +11440,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0030" type="MeshInstance3D" parent="Facades" unique_id=1865587263 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -56.355, 5.296248, 336.399)
+transform = Transform3D(-0.999984503, -0.00557161821, -2.03293439e-05, -0.00557161868, 0.999958098, 0.00726593053, -2.01545026e-05, 0.007265931, -0.999973595, -56.3526268, 5.28327274, 336.395905)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0030")
@@ -11503,7 +11503,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0031" type="MeshInstance3D" parent="Facades" unique_id=1920298506 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -46.095, 3.755775, 307.677)
+transform = Transform3D(-0.00854397379, 0.233890757, 0.972225368, -0.0719485432, 0.969597101, -0.233890757, -0.997371733, -0.0719485506, 0.00854388718, -46.1876411, 3.83023167, 307.705505)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0031")
@@ -11530,7 +11530,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0032" type="MeshInstance3D" parent="Facades" unique_id=1893105706 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -13.809, 0.04, 314.403)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -13.809, -0.00600000005, 314.403015)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0032")
@@ -11557,7 +11557,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0033" type="MeshInstance3D" parent="Facades" unique_id=2107724509 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -32.271, 0.04, 289.245)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -32.271, -0.00600000005, 289.244995)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0033")
@@ -11566,7 +11566,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0034" type="MeshInstance3D" parent="Facades" unique_id=975412268 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 0.015000001, 0.04, 295.971)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 0.015000001, -0.00600000005, 295.971008)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0034")
@@ -11593,7 +11593,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0035" type="MeshInstance3D" parent="Facades" unique_id=1909723865 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -18.447, 0.04, 261.597)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -18.447, -0.00600000005, 261.596985)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0035")
@@ -11620,7 +11620,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0036" type="MeshInstance3D" parent="Facades" unique_id=2009266124 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 9.231, 0.04, 272.931)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 9.231, -0.00600000005, 272.931)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0036")
@@ -11647,7 +11647,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0037" type="MeshInstance3D" parent="Facades" unique_id=1437930773 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26.589, 0.04, 276.46503)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26.589, -0.00600095373, 276.465027)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0037")
@@ -11674,7 +11674,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0038" type="MeshInstance3D" parent="Facades" unique_id=2053539226 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4.6229997, 0.04, 243.165)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4.6229997, -0.00600000005, 243.164993)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0038")
@@ -11683,7 +11683,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0039" type="MeshInstance3D" parent="Facades" unique_id=2085044469 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0589999, 0.04, 239.601)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0589999, -0.00600000005, 239.600998)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0039")
@@ -11710,7 +11710,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0040" type="MeshInstance3D" parent="Facades" unique_id=1829035054 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.765, 0.04, 248.817)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.765, -0.00600000005, 248.817)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0040")
@@ -11791,7 +11791,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0041" type="MeshInstance3D" parent="Facades" unique_id=66927914 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 31.197, 0.04, 248.847)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 31.197, -0.00600000005, 248.847)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0041")
@@ -11809,7 +11809,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0042" type="MeshInstance3D" parent="Facades" unique_id=796918333 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 23.055002, 0.04, 254.49901)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 23.055002, -0.00600000005, 254.49901)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0042")
@@ -11845,7 +11845,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0043" type="MeshInstance3D" parent="Facades" unique_id=1866434357 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.491, 0.04, 225.77701)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.491, -0.00600000005, 225.77701)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0043")
@@ -11854,7 +11854,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0044" type="MeshInstance3D" parent="Facades" unique_id=1411701069 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 36.878998, 0.04, 226.851)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 36.878998, -0.00600000005, 226.850998)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0044")
@@ -11863,7 +11863,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0045" type="MeshInstance3D" parent="Facades" unique_id=598405322 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 36.878998, 0.04, 236.067)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 36.878998, -0.00600000005, 236.067)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0045")
@@ -11890,7 +11890,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0046" type="MeshInstance3D" parent="Facades" unique_id=2145863990 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 23.025, 0.04, 215.517)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 23.025, -0.00600000005, 215.517)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0046")
@@ -11917,7 +11917,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0047" type="MeshInstance3D" parent="Facades" unique_id=2054853231 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.095, 0.04, 194.595)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.095, -0.00600000005, 194.595)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0047")
@@ -11926,7 +11926,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0048" type="MeshInstance3D" parent="Facades" unique_id=957324096 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.095, 0.04, 176.16301)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.095, -0.00600000005, 176.16301)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0048")
@@ -11944,7 +11944,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0049" type="MeshInstance3D" parent="Facades" unique_id=1965062067 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.095, 0.04, 185.379)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 46.095, -0.00600000005, 185.378998)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0049")
@@ -11953,7 +11953,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0050" type="MeshInstance3D" parent="Facades" unique_id=1441653309 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 41.487, 0.04, 162.339)
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 41.487, -0.00599904638, 162.339005)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0050")
@@ -12007,7 +12007,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0051" type="MeshInstance3D" parent="Facades" unique_id=493886155 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 17.373001, 0.04, 161.295)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 17.373001, -0.00600000005, 161.295)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0051")
@@ -12016,7 +12016,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0052" type="MeshInstance3D" parent="Facades" unique_id=1590080650 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 13.809, 0.04, 160.221)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 13.809, -0.00600000005, 160.220993)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0052")
@@ -12025,7 +12025,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0053" type="MeshInstance3D" parent="Facades" unique_id=1157799384 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5489998, 0.04, 119.793)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5489998, -0.00600000005, 119.793)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0053")
@@ -12070,7 +12070,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0054" type="MeshInstance3D" parent="Facades" unique_id=1967903151 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 12.765, 0.04, 156.687)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 12.765, -0.00600000005, 156.686996)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0054")
@@ -12115,7 +12115,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0055" type="MeshInstance3D" parent="Facades" unique_id=239138912 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -35.805, 0.04, 124.401)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -35.805, -0.00600000005, 124.401)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0055")
@@ -12142,7 +12142,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0056" type="MeshInstance3D" parent="Facades" unique_id=1462097107 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -37.923, 0.04, 147.471)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -37.923, -0.00600000005, 147.470993)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0056")
@@ -12169,7 +12169,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0102" type="MeshInstance3D" parent="Facades" unique_id=1455246911 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -92.175, 0.040527932, 321.501)
+transform = Transform3D(-2.65153049e-05, -0.022977313, 0.999736011, 0.00230384362, 0.999733329, 0.022977313, -0.999997318, 0.00230384455, 2.64278933e-05, -92.1651764, -0.0028411774, 321.500031)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0102")
@@ -12178,7 +12178,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0103" type="MeshInstance3D" parent="Facades" unique_id=553178955 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -92.175, 0.04, 330.71698)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -92.1750031, -0.00600000005, 330.71698)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0103")
@@ -12205,7 +12205,7 @@ metadata/generated_model = "FacadeLantern"
 metadata/generated_visible = true
 
 [node name="FacadePots_0104" type="MeshInstance3D" parent="Facades" unique_id=1321825746 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 49.628998, 0.04, 156.687)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 49.628998, -0.00600000005, 156.686996)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0104")
@@ -12232,7 +12232,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0107" type="MeshInstance3D" parent="Facades" unique_id=1121776389 instance=ExtResource("1_loe46")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -86.493004, 0.78920835, 308.721)
+transform = Transform3D(0.991709828, -0.128372356, -0.00566606456, 0.128372356, 0.987837255, 0.0877386332, -0.00566606456, -0.0877386332, 0.996127427, -86.4370956, 0.574009299, 308.759216)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0107")
@@ -12268,7 +12268,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0108" type="MeshInstance3D" parent="Facades" unique_id=1428667649 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -19.491, 0.04, 161.295)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -19.491, -0.00600000005, 161.295)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0108")
@@ -12277,7 +12277,7 @@ metadata/generated_model = "FacadePots"
 metadata/generated_visible = true
 
 [node name="FacadePots_0109" type="MeshInstance3D" parent="Facades" unique_id=518986816 instance=ExtResource("1_loe46")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -23.055002, 0.04, 160.221)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -23.055002, -0.00600000005, 160.220993)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0109")
@@ -12340,7 +12340,7 @@ metadata/generated_model = "FacadeWindow"
 metadata/generated_visible = true
 
 [node name="FacadePots_0110" type="MeshInstance3D" parent="Facades" unique_id=2056128800 instance=ExtResource("1_loe46")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 45.021, 0.04, 221.199)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 45.021, -0.00600000005, 221.199005)
 script = ExtResource("2_qm41i")
 model = "FacadePots"
 metadata/generated_path = NodePath("Facades/FacadePots_0110")

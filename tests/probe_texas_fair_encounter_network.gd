@@ -69,7 +69,8 @@ func _run() -> void:
 		var encounters = server_world._texas_encounters
 		var player: MayoPlayer = server_world._local.player
 		player.set_physics_process(false)
-		player.global_position = Vector3(0, 1.33, 345)
+		var court: Vector2 = Encounters.ROUTES[0][0][0]
+		player.global_position = Vector3(court.x, 1.33, court.y)
 		encounters._queued.clear()
 		encounters._clock = 3.0
 		encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
@@ -111,7 +112,7 @@ func _run() -> void:
 
 func _check_replicated_attack() -> void:
 	var encounters = server_world._texas_encounters
-	var ground: Vector3 = encounters._surface_at(Vector3(0.0, .04, 376.0))
+	var ground: Vector3 = encounters._surface_at(Vector3(0.0, .04, 263.0))
 	if not ground.is_finite():
 		_check(false, "Missing network attack fixture floor")
 		return

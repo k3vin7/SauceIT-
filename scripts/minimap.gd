@@ -2,6 +2,7 @@ class_name Minimap
 extends Control
 
 const Art := preload("res://scripts/hud_art.gd")
+const MapIcons := preload("res://scripts/hud_map_icons.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 
 ## The street map in the top-right corner, scrolling under the player.
@@ -48,6 +49,7 @@ var _plate := UI.box(Color(0.07, 0.11, 0.14, 0.93), UI.EDGE, 10)
 var _player_marker: PlayerMarker
 var _map_refresh_left := 0.0
 var _labels: Array[Rect2] = []
+var _occupied: Array[Rect2] = []
 var _label_names: Array[String] = []
 var _label_colors: Array[Color] = []
 
@@ -183,7 +185,18 @@ func _draw_guide(box: Rect2, centre: Vector2, unit: float) -> void:
 	if not _guide_blocked and _guide_goal.is_finite() and not world._horde_spawned and not _guide.is_empty() \
 			and not (is_instance_valid(world._rubble_gate) and world._rubble_gate.is_active()) \
 			and TomatinaMap.sector_at(world._local.player.global_position) < TomatinaMap.safe_rooms().size():
-		_draw_landmark(box, centre, unit, _guide_goal, "대피소", UI.MINT)
+		_draw_location(box, centre, unit, _guide_goal, MapIcons.Kind.SHELTER, UI.MINT)
+
+
+func _draw_location(box: Rect2, centre: Vector2, unit: float, at: Vector3, kind: MapIcons.Kind, tint: Color) -> void:
+	var point := box.get_center() + (_cell_of(at) - centre) * unit
+	if not box.grow(-MapIcons.RADIUS).has_point(point):
+		return
+	MapIcons.draw(self, point, kind, tint)
+	_occupied.append(Rect2(point, Vector2.ZERO).grow(MapIcons.RADIUS))
+
+
+func _draw_alerts(box: Rect2, centre: Vector2, unit: float) -> void:
 	if world._approach_left > 0.0:
 		_draw_approach(box, centre, unit, world._approach_at, world._approach_left, "진입", UI.GOLD)
 	if world._flank_left > 0.0 and world._hose_wave_pending > 0:
@@ -229,6 +242,7 @@ func _draw() -> void:
 	var tomatina: bool = world.map_kind == world.MapKind.TOMATINA and not world.practice_range
 	if tomatina:
 		_labels.clear()
+		_occupied.clear()
 		_label_names.clear()
 		_label_colors.clear()
 		box.position.y -= 12
@@ -267,7 +281,7 @@ func _draw() -> void:
 	if tomatina:
 		_draw_guide(box, centre, per_cell)
 		if is_instance_valid(world._truck_arrival) and world._truck_arrival.arrived:
-			_draw_landmark(box, centre, per_cell, world._truck_arrival.final_at, "탈출", UI.MINT)
+			_draw_location(box, centre, per_cell, world._truck_arrival.final_at, MapIcons.Kind.EXIT, UI.MINT)
 		elif world._hose_ready():
 			for slot in world.hose_count():
 				if not world._hose_users.has(slot):
@@ -276,13 +290,14 @@ func _draw() -> void:
 			if not world._horde_spawned:
 				for slot in world.hose_count():
 					_draw_mark(box, centre, per_cell, _cell_of(world.hose_reel(slot)), mark * 1.45, Color("78dcff"))
-			_draw_landmark(box, centre, per_cell, world._pump_generator.global_position, "발전기", UI.GOLD)
+			_draw_location(box, centre, per_cell, world._pump_generator.global_position, MapIcons.Kind.POWER, UI.GOLD)
 		if is_instance_valid(world._rubble_gate) and world._rubble_gate.is_active():
-			_draw_landmark(box, centre, per_cell, world._rubble_gate.prop.global_position, "잔해", UI.GOLD)
+			_draw_location(box, centre, per_cell, world._rubble_gate.prop.global_position, MapIcons.Kind.BARRICADE, UI.GOLD)
 		if is_instance_valid(world._truck_rescue):
 			for van in world._truck_rescue.vans:
 				if van.noticed and van.state != TomatinaTruckRescue.State.RESCUED:
-					_draw_landmark(box, centre, per_cell, van.door, "구조", UI.GOLD)
+					_draw_location(box, centre, per_cell, van.door, MapIcons.Kind.RESCUE, UI.GOLD)
+		_draw_alerts(box, centre, per_cell)
 	var count: int = world.enemy_count()
 	for index in count:
 		var enemy := world.enemy_at(index) as MayoEnemy
@@ -325,7 +340,7 @@ func _draw_landmark(box: Rect2, centre: Vector2, unit: float, at: Vector3, text:
 		return
 	draw_circle(pos, 5.5, BACKING)
 	draw_circle(pos, 3.5, color)
-	var size := Vector2(30 if text.begins_with("P") else (49 if text.length() > 2 else 36), 17)
+	var size := Vector2(30 if text.begins_with("P") else 36, 17)
 	var direction := 1 if pos.y >= box.get_center().y or text.begins_with("P") else -1
 	var label := Rect2(Vector2.ZERO, size)
 	var centre_marker := Rect2(box.get_center() - Vector2(12,12), Vector2(24,24))
@@ -337,7 +352,7 @@ func _draw_landmark(box: Rect2, centre: Vector2, unit: float, at: Vector3, text:
 			if label.intersects(centre_marker) or label.grow(5).has_point(pos):
 				continue
 			var free := true
-			for occupied in _labels:
+			for occupied in _occupied:
 				if label.grow(2).intersects(occupied):
 					free = false
 					break
@@ -345,6 +360,7 @@ func _draw_landmark(box: Rect2, centre: Vector2, unit: float, at: Vector3, text:
 				if distance > 18:
 					draw_line(pos, label.get_center(), color, 1.5, true)
 				_labels.append(label)
+				_occupied.append(label)
 				_label_names.append(text)
 				_label_colors.append(color)
 				return

@@ -7,6 +7,9 @@
 [ext_resource type="PackedScene" path="res://maps/texas_fair/sector_3.tscn" id="5_l1eif"]
 [ext_resource type="PackedScene" path="res://maps/texas_fair/sector_4.tscn" id="6_mbfvp"]
 [ext_resource type="PackedScene" path="res://maps/texas_fair/stage_3_midway_festival.tscn" id="7_rvfq4"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/service_roads.tscn" id="8_roads"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/shortcuts.tscn" id="9_gates"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/fairgrounds.tscn" id="10_details"]
 
 [node name="TexasFairMap" type="Node3D" unique_id=1029425555]
 
@@ -23,3 +26,9 @@
 [node name="Sector4" type="Node3D" parent="." unique_id=1425650551 instance=ExtResource("6_mbfvp")]
 
 [node name="Stage3_MidwayFestival" type="Node3D" parent="." unique_id=2066536340 instance=ExtResource("7_rvfq4")]
+
+[node name="ServiceRoads" parent="." instance=ExtResource("8_roads")]
+
+[node name="MissionShortcuts" parent="." instance=ExtResource("9_gates")]
+
+[node name="Fairgrounds" parent="." instance=ExtResource("10_details")]

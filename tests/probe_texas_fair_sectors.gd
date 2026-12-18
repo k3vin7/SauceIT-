@@ -164,7 +164,7 @@ func _check_midway_festival(fair: Fair, active: bool) -> void:
 		_check(model.is_visible_in_tree() == active, "Midway dressing was visible in the wrong district")
 	var space := fair.get_world_3d().direct_space_state
 	for ride: Vector2 in [Vector2(544, 182), Vector2(620, 302)]:
-		var top := Vector3(ride.x, 4, ride.y)
+		var top := Vector3(ride.x, 4, ride.y) + Fair.Layout.EAST
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(top, top - Vector3.UP * 3.5, 1))
 		var collider := hit.get("collider") as StaticBody3D
 		var hits_ride := is_instance_valid(collider) and details.is_ancestor_of(collider)
@@ -173,11 +173,13 @@ func _check_midway_festival(fair: Fair, active: bool) -> void:
 
 func _check_woodland(fair: Fair) -> void:
 	var forest = fair.get_node("FairWoodland")
-	forest.update_lod_at(Vector3(520, 2, 180))
+	forest.update_lod_at(Vector3(520, 2, 180) + Fair.Layout.EAST)
 	var instances := 0
 	var levels := {}
 	var quadrants := [0, 0, 0, 0]
 	var midway_backdrop := 0
+	var backdrop := Rect2(320 + Fair.Layout.EAST.x, 350 + Fair.Layout.EAST.z, 580, 218)
+	var planted := {}
 	for tile in forest._tiles:
 		levels[tile.lod] = true
 		instances += tile.view.multimesh.instance_count
@@ -185,7 +187,10 @@ func _check_woodland(fair: Fair) -> void:
 			var at := pose.origin
 			var quadrant := int(at.x >= 0.0) + 2 * int(at.z >= 0.0)
 			quadrants[quadrant] += 1
-			if Rect2(320, 350, 580, 218).has_point(Vector2(at.x, at.z)):
+			if at.y > 0.0:
+				planted[Vector2(at.x, at.z)] = true
+			_check(not Fair.Layout.in_lane(at), "A tree is planted in a mission route at %s" % at)
+			if backdrop.has_point(Vector2(at.x, at.z)):
 				midway_backdrop += 1
 	_check(levels.size() == 3 and instances > 3000 and forest._tiles.size() < instances / 5.0,
 		"Fair woodland must batch dense planting with all three LODs")
@@ -195,11 +200,17 @@ func _check_woodland(fair: Fair) -> void:
 		_check(variant[0].surface_get_array_index_len(0) > variant[1].surface_get_array_index_len(0)
 			and variant[1].surface_get_array_index_len(0) > variant[2].surface_get_array_index_len(0),
 			"Each tree LOD must reduce geometry at a distance")
-	_check(forest.get_node("MidwayTreePlanters").multimesh.instance_count >= 12,
-		"Midway plaza planting was not baked")
+	var planters: MultiMesh = forest.get_node("MidwayTreePlanters").multimesh
+	var trunks := forest.get_node("MidwayTreeTrunks") as StaticBody3D
+	_check(planters.instance_count >= 12 and trunks.get_child_count() == planters.instance_count
+		and planted.size() == planters.instance_count,
+		"Midway planters and trunk collision disagree")
+	# The headless renderer does not retain MultiMesh transform readbacks.
+	for trunk: CollisionShape3D in trunks.get_children():
+		_check(planted.erase(Vector2(trunk.position.x, trunk.position.z)), "Midway trunk moved away from its tree")
 	_check(forest._far.size() > 2 and forest._far.size() < forest._tiles.size(),
 		"Far foliage needs spatial bounds while retaining batched draws")
-	for camera_at in [Vector3(650, 3, 278), Vector3(-430, 3, -266), Vector3(0, 3, 170)]:
+	for camera_at in [Vector3(650, 3, 278) + Fair.Layout.EAST, Vector3(-430, 3, -266), Vector3(0, 3, 170)]:
 		forest.update_lod_at(camera_at)
 		var drawn := 0
 		for tile in forest._tiles:
@@ -274,12 +285,14 @@ func _check_entrance_curb(fair: Fair) -> void:
 	_check(collision_triangles > 0 and collision_triangles < render_triangles,
 		"Curb collision retained the visual subdivisions")
 	print("Texas Fair entrance curb triangles: %d collision / %d visual" % [collision_triangles, render_triangles])
-	for z in [428.0, 430.0, 432.0, 434.0, 436.0, 438.0, 440.0]:
-		var query := PhysicsRayQueryParameters3D.create(Vector3(18, 1, z),
-			Vector3(18, -.3, z), GardenFence.ACTOR_MASK)
+	# The old gate is scenery now. Sample the long planting strip inside the new entrance.
+	for z in [303.0, 307.0, 311.0, 315.0, 319.0, 323.0, 327.0]:
+		var query := PhysicsRayQueryParameters3D.create(Vector3(32, 1, z),
+			Vector3(32, -.3, z), GardenFence.ACTOR_MASK)
 		var hit := fair.get_world_3d().direct_space_state.intersect_ray(query)
 		_check(hit.get("collider") == curbs.get_child(0) and hit.position.y >= .12,
 			"Curb collision did not cover the visible top at Z = %s" % z)
+	_check(curbs.get_aabb().end.z < 348.0, "Entrance curbs continued past the new fence")
 
 
 func _check_garden_fence(world) -> void:
@@ -517,6 +530,32 @@ func _check_debug_player(world) -> void:
 	shooter.sauce = sauce
 
 
+func _check_guest_counters(id: int, host: MayoPlayer, guest: MayoPlayer) -> void:
+	var stations: Array = server_world._refill_stations
+	var truck: Dictionary = stations[stations.find_custom(func(s): return s.get("vendor_type") == &"truck")]
+	var bar: Dictionary = stations[stations.find_custom(func(s): return s.get("choice", false))]
+	var other: int = (truck.sauce + 1) % 3
+	host.global_position = truck.position + truck.facing * 1.2
+	guest.global_position = host.global_position + truck.facing.cross(Vector3.UP)
+	var shooter = server_world._shooters[id]
+	for attempt in 2:
+		server_world._local.sauce = .1
+		_check(server_world.refill_for(1, -1) and server_world.local_sauce_kind() == truck.sauce,
+			"A truck rerolled on repeat use")
+	shooter.sauce = .12
+	_check(not server_world.refill_for(id, other) and shooter.sauce < .2,
+		"Guest bypassed a single-flavour counter")
+	client_world._net.request_refill(-1)
+	_check(await _until(func(): return shooter.sauce == 1.0 and shooter.sauce_kind == truck.sauce \
+		and client_world.local_sauce_kind() == truck.sauce, 180), "Guest did not get the host's sauce")
+	guest.global_position = bar.position + bar.facing * 1.4
+	client_world._net.request_refill(other)
+	_check(await _until(func(): return shooter.sauce_kind == other and client_world.local_sauce_kind() == other,
+		180), "Explicit bar choice did not reach the host")
+	_check(server_world.local_sauce_kind() == truck.sauce, "Guest changed host bottle")
+	_check(not server_world.refill_for(id, 3), "Bar accepted an invalid choice")
+
+
 func _check_station_healing(guest_id: int, guest: MayoPlayer) -> void:
 	var previous := guest.global_position
 	var shooter = server_world._shooters[guest_id]
@@ -542,6 +581,11 @@ func _exercise_network() -> void:
 	await physics_frame
 	set_multiplayer(SceneMultiplayer.new(), ^"/root/ServerView/World")
 	set_multiplayer(SceneMultiplayer.new(), ^"/root/ClientView/World")
+	var offers: PackedByteArray = server_world.fair_refill_offers()
+	var different := offers.duplicate()
+	for i in different.size():
+		different[i] = (different[i] + 1) % 3
+	client_world.apply_fair_refill_offers(different)
 	_check(server_world._net.host(SECTOR_PORT, true), "Could not start fair host")
 	_check(client_world._net.join("127.0.0.1", SECTOR_PORT), "Could not start fair guest")
 	if not await _until(func(): return server_world._shooters.size() == 2 and client_world._shooters.size() == 2 \
@@ -553,6 +597,9 @@ func _exercise_network() -> void:
 	var guest: MayoPlayer = server_world._shooters[guest_id].player
 	host.set_physics_process(false)
 	guest.set_physics_process(false)
+	_check(not offers.is_empty() and client_world.fair_refill_offers() == offers,
+		"Joining guest did not receive the host's fair offers")
+	await _check_guest_counters(guest_id, host, guest)
 	guest.global_position = Refuge.SHOP_FRONT
 	var fan_price := int(Parts.CATALOG[Parts.Part.FAN][3])
 	for shooter in server_world._shooters.values():
@@ -600,6 +647,12 @@ func _exercise_network() -> void:
 	if not arrived:
 		return
 	await _check_station_healing(guest_id, guest)
+	var client_gate := client_world._texas_fair.get_node("MissionShortcuts/PowerGate/Shutter") as Node3D
+	_check(client_gate.is_visible_in_tree(), "Guest entered the stockyard with an open shortcut")
+	await _interact(server_world, 1)
+	_check(await _until(func(): return client_world._texas_fair.pending_mission == 1 \
+		and not client_gate.visible and client_gate.process_mode == Node.PROCESS_MODE_DISABLED, 180),
+		"Guest did not receive the open stockyard shortcut before returning to report")
 	for id in server_world._shooters:
 		var player: MayoPlayer = server_world._shooters[id].player
 		player.global_position = Sectors.arrival(2, 0, int(id != 1))
@@ -612,6 +665,8 @@ func _exercise_network() -> void:
 	_check(await _until(func(): return server_world._texas_fair.active_sector == 0 \
 		and client_world._texas_fair.active_sector == 0 and server_world._fair_pending_sector < 0 \
 		and client_world._fair_pending_sector < 0, 480), "Client-requested return did not synchronize")
+	_check(server_world.fair_refill_offers() == offers and client_world.fair_refill_offers() == offers,
+		"Returning to the shelter changed the offers")
 	server_world._net.set_debug_mode(true)
 	if not await _until(func(): return client_world._net.debug_active(), 240):
 		_check(false, "The guest did not receive debug access")

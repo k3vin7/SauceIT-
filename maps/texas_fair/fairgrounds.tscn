@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://maps/texas_fair/plaza_details.tscn" id="1_details"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/esplanade_details.tscn" id="2_details"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/stockyard_details.tscn" id="3_details"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/midway_details.tscn" id="4_details"]
+[ext_resource type="PackedScene" path="res://maps/texas_fair/cotton_bowl_details.tscn" id="5_details"]
+
+[node name="Fairgrounds" type="Node3D"]
+
+[node name="PlazaDetails" parent="." instance=ExtResource("1_details")]
+
+[node name="EsplanadeDetails" parent="." instance=ExtResource("2_details")]
+
+[node name="StockyardDetails" parent="." instance=ExtResource("3_details")]
+
+[node name="MidwayDetails" parent="." instance=ExtResource("4_details")]
+
+[node name="CottonBowlDetails" parent="." instance=ExtResource("5_details")]

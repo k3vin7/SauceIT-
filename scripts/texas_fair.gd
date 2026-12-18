@@ -12,6 +12,7 @@ const GROUND_COLORS := preload("res://assets/props/Stage3_TexasFair/Stage3_Texas
 const GROUND_WEIGHTS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_weights.png")
 const FAIR_SUN_DEPTH := preload("res://assets/props/Stage3_TexasFair/Sectors/FairSunDepth.png")
 const FAIR_SUN_COVERAGE := preload("res://assets/props/Stage3_TexasFair/Sectors/FairSunCoverage.png")
+const FAIRGROUND_SHADE := preload("res://assets/props/Stage3_TexasFair/FairgroundShade.res")
 const GRASS_WIND := preload("res://assets/props/Stage3_TexasFair/texas_fair_grass.gdshader")
 const FAIR_BUTTERFLIES := preload("res://scripts/texas_fair_butterflies.gd")
 const FAIR_MEADOW := preload("res://scripts/texas_fair_meadow.gd")
@@ -20,16 +21,21 @@ const FAIR_REFUGE := preload("res://scripts/texas_fair_refuge.gd")
 const MEADOW_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_meadow.tres"
 const FAIR_LIVESTOCK := preload("res://scripts/texas_fair_livestock.gd")
 const MISSION_ROUTES := preload("res://scripts/texas_fair_routes.gd")
+const Layout := preload("res://scripts/texas_fair_layout.gd")
 const SECTORS := preload("res://scripts/texas_fair_sectors.gd")
 const SHARED_MAP := SECTORS.MAP_SCENES + "shared.tscn"
 const MIDWAY_MAP := SECTORS.MAP_SCENES + "stage_3_midway_festival.tscn"
 const OVERVIEW_PATH := SECTORS.SCENES + "FairOverview.glb"
 const GARDEN_FENCE := preload("res://scripts/texas_fair_garden_fence.gd")
 const CURBS := preload("res://scripts/texas_fair_curbs.gd")
+const FAIRGROUNDS := preload("res://maps/texas_fair/fairgrounds.tscn")
+const STREETS := preload("res://maps/texas_fair/service_roads.tscn")
+const SHORTCUTS := preload("res://maps/texas_fair/shortcuts.tscn")
 const WOODLAND_TINT := Color("#667950")
 const WORLD_SIZE := Vector2(1880.0, 1340.0)
 const WORLD_CENTER := Vector3(20.0, 0.12, 0.0)
-const PAINT_BUCKET_SIZE := 64.0
+# Two normal 10 m floor tiles per side, aligned to the world origin.
+const PAINT_BUCKET_SIZE := 20.0
 const LOAD_BATCH_SIZE := 128
 const REACH := 4.5
 const ALL_MISSIONS := 0b111
@@ -88,6 +94,9 @@ var _portal_labels: Array[Label3D] = []
 var _vendor_labels: Array[Label3D] = []
 var _stadium_vendor_signs: Array[Label3D] = []
 var _stands: Node3D
+var _details: Node3D
+var _streets: Node3D
+var _shortcuts: Node3D
 
 
 func prepare_art() -> void:
@@ -95,9 +104,12 @@ func prepare_art() -> void:
 	# throughout headless tests. Let it create them on the main thread.
 	if DisplayServer.get_name() == "headless":
 		return
-	var paths := [ART_PATH, DRESSING_PATH, SIDE_SPACES_PATH, AFTERMATH_PATH]
+	var paths := [SHARED_MAP, SECTORS.asset(0)]
 	if stream_sectors:
-		paths = [SHARED_MAP, SECTORS.asset(0), OVERVIEW_PATH]
+		paths.append(OVERVIEW_PATH)
+	else:
+		for sector in range(1, SECTORS.NAMES.size()):
+			paths.append(SECTORS.asset(sector))
 	for path: String in paths:
 		if ResourceLoader.has_cached(path):
 			_art_resources[path] = load(path) as PackedScene
@@ -123,28 +135,26 @@ func _ready() -> void:
 
 
 func build() -> void:
-	var packed := _art_scene(SHARED_MAP if stream_sectors else ART_PATH)
+	var packed := _art_scene(SHARED_MAP)
 	assert(packed != null, "Texas Fair Blender export could not be loaded.")
 	art = packed.instantiate()
 	add_child(art)
-	var aftermath: Node3D
+	guest_slots = roundi(_marker("FairGuestSlots").position.y)
 	if stream_sectors:
-		guest_slots = roundi(_marker("FairGuestSlots").position.y)
 		_attach_sector(_art_scene(SECTORS.asset(0)))
 	else:
-		for path in [DRESSING_PATH, SIDE_SPACES_PATH, AFTERMATH_PATH]:
-			var section := _art_scene(path)
-			assert(section != null, "Texas Fair festival asset could not be loaded: %s" % path)
-			var section_root := section.instantiate() as Node3D
-			art.add_child(section_root)
-			if path == AFTERMATH_PATH:
-				aftermath = section_root
+		# The editor and full-map diagnostics use the same authored placements.
+		for sector in SECTORS.NAMES.size():
+			art.add_child(_art_scene(SECTORS.asset(sector)).instantiate())
 	var pieces := art.find_children("*", "MeshInstance3D", true, false)
 	for index in pieces.size():
 		if staged_loading and index > 0 and index % LOAD_BATCH_SIZE == 0:
 			await get_tree().process_frame
-		_setup_mesh(pieces[index] as MeshInstance3D, aftermath)
+		_setup_mesh(pieces[index] as MeshInstance3D)
 	_build_midway_festival()
+	_streets = STREETS.instantiate()
+	add_child(_streets)
+	Layout.read_streets(_streets)
 	_woodland = FAIR_WOODLAND.new()
 	_woodland.name = "FairWoodland"
 	add_child(_woodland)
@@ -152,6 +162,8 @@ func build() -> void:
 	if stream_sectors:
 		_attach_overview(_art_scene(OVERVIEW_PATH))
 	_art_resources.clear()
+	for street in _streets.get_children():
+		street.register_surfaces(self)
 	_ground_buckets = _index_paint_faces(_ground_faces)
 	_raised_buckets = _index_paint_faces(_raised_faces)
 	await _build_authored_surfaces()
@@ -172,9 +184,7 @@ func build() -> void:
 	_add_sign("COTTON BOWL", _marker("StadiumSign").global_position, 2.05, -27.6)
 	_stadium_vendor_signs.append(_add_sign("HOT DOGS", _marker("HotDogSign").global_position, 0.64))
 	_stadium_vendor_signs.append(_add_sign("COLD BEER", _marker("BeerSign").global_position, 0.48))
-	_add_sign("ESPLANADE", Vector3(-311, 3.35, 112), 0.76, 90.0)
 	_add_sign("LIVESTOCK", _marker("LivestockSign").global_position, 0.78)
-	_add_sign("MIDWAY", Vector3(331, 3.55, 145), 0.82, -90.0)
 	_build_gate()
 	_refuge_interior = FAIR_REFUGE.new()
 	_refuge_interior.name = "CentralRefugeInterior"
@@ -183,8 +193,25 @@ func build() -> void:
 	if stream_sectors:
 		_build_refuge_doors()
 		_build_barricade_paint()
+	_shortcuts = SHORTCUTS.instantiate()
+	add_child(_shortcuts)
+	for gate in _shortcuts.get_children():
+		gate.register_surfaces(self)
+	_details = FAIRGROUNDS.instantiate()
+	add_child(_details)
+	for district in _details.get_children():
+		district.register_surfaces(self)
+	# One roll per counter for the whole visit. Sector filtering keeps
+	# references to these dictionaries, including after a shutter breaks.
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	for station in refill_stations:
+		if not station.get("choice", false):
+			station["sauce"] = rng.randi_range(0, MISSION_ROUTES.FLAVOURS.size() - 1)
+	if stream_sectors:
 		_activate_sector()
 	else:
+		_update_shortcuts()
 		_build_boundary()
 	_prompt = _add_sign("", Vector3.ZERO, 0.34)
 	_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -192,15 +219,28 @@ func build() -> void:
 	_prompt.hide()
 
 
-func _setup_mesh(piece: MeshInstance3D, aftermath: Node3D = null) -> void:
+func _setup_mesh(piece: MeshInstance3D) -> void:
 	# The source course still carries the authored trunks for paint collision.
 	# Only the shared MultiMeshes draw their tree canopies.
 	if piece.name.begins_with("ParkGround__") and piece.name != &"ParkGround__Wide":
 		piece.queue_free()
 		return
 	if piece.name == &"PaintGroundSurface":
-		for vertex in piece.mesh.get_faces():
-			_ground_faces.push_back(piece.to_global(vertex))
+		var faces := piece.mesh.get_faces()
+		for offset in range(0, faces.size(), 3):
+			var a: Vector3 = piece.to_global(faces[offset])
+			var b: Vector3 = piece.to_global(faces[offset + 1])
+			var c: Vector3 = piece.to_global(faces[offset + 2])
+			var center := (a + b + c) / 3.0
+			# Keep the continuous park base. Only the paving above it moves.
+			var shift := Vector3.ZERO
+			if center.y > 0.01:
+				if Layout.removed(center):
+					continue
+				shift = Layout.shift(center)
+			_ground_faces.push_back(a + shift)
+			_ground_faces.push_back(b + shift)
+			_ground_faces.push_back(c + shift)
 		piece.hide()
 		return
 	if piece.name.begins_with("PaintWalk_"):
@@ -217,9 +257,9 @@ func _setup_mesh(piece: MeshInstance3D, aftermath: Node3D = null) -> void:
 		var local_after := piece.name.begins_with("FairGuest_") \
 			or String(piece.name).get_slice("__", 0).ends_with("Aftermath") \
 			or piece.name.begins_with("LocalMeshAftermath")
-		_style_surfaces(piece, local_after if aftermath == null else aftermath.is_ancestor_of(piece))
+		_style_surfaces(piece, local_after)
 		if piece.name == &"BigTex" and not has_node("BigTexPaint"):
-			_add_mascot_paint(piece)
+			register_mesh_paint(piece, 0, true)
 		return
 	piece.create_trimesh_collision()
 	var collider := piece.get_child(0) as StaticBody3D
@@ -234,7 +274,7 @@ func _attach_sector(packed: PackedScene) -> void:
 
 
 func _build_midway_festival() -> void:
-	var festival := _art_scene(MIDWAY_MAP if stream_sectors else MIDWAY_FESTIVAL_PATH).instantiate() as Node3D
+	var festival := _art_scene(MIDWAY_MAP).instantiate() as Node3D
 	festival.name = "MidwayFestival"
 	art.add_child(festival)
 	_midway_festival_details = Node3D.new()
@@ -251,10 +291,29 @@ func _attach_overview(packed: PackedScene) -> void:
 	var overview := packed.instantiate() as Node3D
 	overview.name = "FairOverview"
 	add_child(overview)
+	var plaza := GARDEN_FENCE.playable_outline(0)
 	for sector in SECTORS.NAMES.size():
 		var district := overview.get_node("District%d" % sector) as Node3D
 		_overview_districts.append(district)
 		for piece: MeshInstance3D in district.find_children("*", "MeshInstance3D", true, false):
+			if sector == 1 or sector == 3:
+				# The distant mesh mixes buildings and trees in 128 m cells.
+				# Drop the old promenade and cells that would reach into the plaza.
+				var bounds: AABB = piece.transform * piece.get_aabb()
+				var centre := bounds.get_center()
+				var delta := Layout.shift(centre)
+				if Layout.removed(centre):
+					piece.free()
+					continue
+				if delta != Vector3.ZERO:
+					var a := bounds.position + delta
+					var b := bounds.end + delta
+					var moved := PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, a.z),
+						Vector2(b.x, b.z), Vector2(a.x, b.z)])
+					if not Geometry2D.intersect_polygons(moved, plaza).is_empty():
+						piece.free()
+						continue
+					piece.position += delta
 			_style_surfaces(piece, false)
 			piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -295,6 +354,10 @@ func _build_livestock() -> void:
 
 
 func _activate_sector() -> void:
+	for district in _details.get_children():
+		_set_scene_piece_active(district, active_sector == district.sector)
+	for street in _streets.get_children():
+		_set_scene_piece_active(street, active_sector == street.sector)
 	_set_scene_piece_active(_midway_festival_details, active_sector == 3)
 	_woodland.set_midway_active(active_sector == 3)
 	_set_scene_piece_active(_refuge_interior, active_sector == 0)
@@ -314,6 +377,7 @@ func _activate_sector() -> void:
 	for sign in _stadium_vendor_signs:
 		sign.visible = active_sector == 4
 	_set_scene_piece_active(_gate, active_sector == 4)
+	_update_shortcuts()
 	if active_sector == 2:
 		_build_livestock()
 	if DisplayServer.get_name() != "headless":
@@ -401,19 +465,34 @@ func _build_meadow() -> void:
 	assert(tuft_end > 0 and tuft_end < values.size() and values.size() % 3 == 0)
 	var meadow := FAIR_MEADOW.new()
 	meadow.name = "FairMeadow"
-	meadow.sites = values.slice(0, tuft_end)
+	var butterflies := FAIR_BUTTERFLIES.new()
+	butterflies.name = "FairButterflies"
+	# Both sets use the same authored coordinates. Compact the decoded data
+	# before either the grass or butterfly cells are built in _ready().
+	var write := 0
+	var lane_tiles := {}
+	for i in range(0, values.size(), 3):
+		var at := FAIR_WOODLAND.planting_at(Vector3(values[i], values[i + 1], values[i + 2]), lane_tiles)
+		if not at.is_finite():
+			continue
+		if i >= tuft_end:
+			butterflies.meadow_sites.append(at)
+			continue
+		values[write] = at.x
+		values[write + 1] = at.y
+		values[write + 2] = at.z
+		write += 3
+	values.resize(write)
+	meadow.sites = values
 	_meadow_root = Node3D.new()
 	_meadow_root.name = "Meadow"
 	add_child(_meadow_root)
 	_meadow_root.add_child(meadow)
-	var butterflies := FAIR_BUTTERFLIES.new()
-	butterflies.name = "FairButterflies"
-	for i in range(tuft_end, values.size(), 3):
-		butterflies.meadow_sites.append(Vector3(values[i], values[i + 1], values[i + 2]))
+	meadow.include_beds(art)
 	_meadow_root.add_child(butterflies)
 
 
-func _add_mascot_paint(view: MeshInstance3D) -> void:
+func register_mesh_paint(view: MeshInstance3D, sector: int, shared := false) -> void:
 	var target := FAIR_PAINT_MESH.new()
 	var bounds := view.mesh.get_aabb()
 	target.position = bounds.get_center()
@@ -421,12 +500,13 @@ func _add_mascot_paint(view: MeshInstance3D) -> void:
 	target.triangles = view.mesh.get_faces()
 	for i in target.triangles.size():
 		target.triangles[i] -= target.position
-	if stream_sectors:
+	if shared and stream_sectors:
 		target.position = to_local(view.to_global(target.position))
 		_register_paint_target(self, target, true)
 		target.name = "BigTexPaint"
 	else:
 		_register_paint_target(view, target, true)
+	target.set_meta(&"fair_sector", sector)
 
 
 func _build_authored_surfaces() -> void:
@@ -439,12 +519,15 @@ func _build_authored_surfaces() -> void:
 			await get_tree().process_frame
 		var at := Vector3(boxes[offset], boxes[offset + 1], boxes[offset + 2])
 		var dimensions := Vector3(boxes[offset + 3], boxes[offset + 4], boxes[offset + 5])
-		_add_paint_target(self, at, dimensions, boxes[offset + 6], boxes[offset + 7] > 0.5)
+		if Layout.removed(at):
+			continue
+		_add_paint_target(self, at + Layout.prop_shift(at), dimensions, boxes[offset + 6], boxes[offset + 7] > 0.5)
 	var payload := Marshalls.base64_to_raw(data.mesh_payload)
 	var meshes := payload.decompress_dynamic(32 * 1024 * 1024, FileAccess.COMPRESSION_DEFLATE).to_float32_array()
 	assert(not meshes.is_empty(), "Missing the authored Texas Fair prop collision meshes")
 	var cursor := 0
 	var mesh_index := 0
+	var lane_tiles := {}
 	while cursor < meshes.size():
 		if staged_loading and mesh_index > 0 and mesh_index % LOAD_BATCH_SIZE == 0:
 			await get_tree().process_frame
@@ -462,19 +545,33 @@ func _build_authored_surfaces() -> void:
 			low = low.min(point)
 			high = high.max(point)
 			cursor += 3
+		var center := (low + high) * 0.5
+		var delta := Layout.prop_shift(center)
+		if count == 144 and high.y > 5.0 and low.y < 0.0:
+			delta = FAIR_WOODLAND.trunk_shift(points, lane_tiles)
+			if not delta.is_finite():
+				continue
+		elif Layout.removed(center):
+			continue
 		var target := FAIR_PAINT_MESH.new()
-		target.position = (low + high) * 0.5
+		target.position = center + delta
 		target.size = (high - low).max(Vector3.ONE * 0.05) + Vector3.ONE * 0.002
 		for i in points.size():
-			points[i] -= target.position
+			points[i] -= center
 		target.triangles = points
 		_register_paint_target(self, target, solid)
 	var vendors: PackedFloat32Array = data.vendors
 	var menu_names: PackedStringArray = data.menu_names
 	for offset in range(0, vendors.size(), 11):
 		var at := Vector3(vendors[offset], vendors[offset + 1], vendors[offset + 2])
+		if Layout.removed(at):
+			continue
+		var shift := Layout.shift(at)
+		at += shift
+		if (absf(at.x) < 65.0 and at.z > 346.0) or not GARDEN_FENCE.contains(SECTORS.at_position(at), at):
+			continue
 		var yaw := vendors[offset + 3]
-		var sign_at := Vector3(vendors[offset + 7], vendors[offset + 8], vendors[offset + 9])
+		var sign_at := Vector3(vendors[offset + 7], vendors[offset + 8], vendors[offset + 9]) + shift
 		var facing := global_basis * Vector3.BACK.rotated(Vector3.UP, yaw)
 		var kiosk := sign_at.y - at.y > 2.4
 		var truck := vendors[offset + 4] > 2.1
@@ -482,7 +579,6 @@ func _build_authored_surfaces() -> void:
 			"position": to_global(at),
 			"facing": facing,
 			"service_half_width": vendors[offset + 4],
-			"sauce": int(vendors[offset + 5]),
 			"kiosk": kiosk,
 			"vendor_type": &"truck" if truck else (&"stall" if kiosk else &"cart"),
 			"spawn_window": to_global(at) - facing * (.20 if truck else .43)
@@ -498,16 +594,29 @@ func seed_floor_stains(floor: FloorContamination) -> void:
 	# Bootstrap the same state on every peer. Later snapshots replace it,
 	# including any cells washed by a player.
 	const STRIDE := 7
+	# Do not repeatedly upload partial masks as the loader yields.
+	var was_processing := floor.is_processing()
+	floor.set_process(false)
 	for offset in range(0, _floor_splats.size(), STRIDE):
 		if staged_loading and offset > 0 and offset % (STRIDE * LOAD_BATCH_SIZE) == 0:
 			await get_tree().process_frame
 		var at := Vector3(_floor_splats[offset], _floor_splats[offset + 1], _floor_splats[offset + 2])
+		if Layout.removed(at):
+			continue
+		at += Layout.shift(at)
 		var sauce := int(_floor_splats[offset + 3])
 		var brush := int(_floor_splats[offset + 4])
 		if brush == ContaminationGrid.BRUSH_STROKE:
 			var travel := Vector2(_floor_splats[offset + 5], _floor_splats[offset + 6])
 			brush = ContaminationGrid.stroke_brush(travel)
 		floor.paint_impact(to_global(at), -1, sauce, brush)
+	# Finish the authored tiles behind the loading screen. Once input is
+	# enabled, the single-tile budget belongs entirely to player impacts.
+	while floor.grid.dirty:
+		floor.grid.upload_if_dirty(16 if staged_loading else 0)
+		if staged_loading and floor.grid.dirty:
+			await get_tree().process_frame
+	floor.set_process(was_processing)
 
 
 func _add_paint_target(parent: Node3D, at: Vector3, dimensions: Vector3, yaw: float,
@@ -595,7 +704,10 @@ func _paint_tile(region: Rect2, origin: Vector3, faces: PackedVector3Array,
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var has_faces := false
 	var low_cell := _paint_bucket(world_bounds.position)
-	var high_cell := _paint_bucket(world_bounds.end)
+	# The upper edge is exclusive. A tile ending exactly on a bin boundary
+	# needs no candidates from the neighbouring row or column.
+	var high_cell := Vector2i(ceili(world_bounds.end.x / PAINT_BUCKET_SIZE) - 1,
+			ceili(world_bounds.end.y / PAINT_BUCKET_SIZE) - 1)
 	var candidates: PackedInt32Array
 	if low_cell == high_cell:
 		candidates = bins.get(low_cell, PackedInt32Array())
@@ -689,6 +801,7 @@ func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
 			material.set_shader_parameter("ground_weights", GROUND_WEIGHTS)
 			material.set_shader_parameter("fair_sun_depth", FAIR_SUN_DEPTH)
 			material.set_shader_parameter("fair_sun_coverage", FAIR_SUN_COVERAGE)
+			material.set_shader_parameter("fairground_shade", FAIRGROUND_SHADE)
 			material.set_shader_parameter("woodland_tint", WOODLAND_TINT)
 			_paint[key] = material
 		piece.set_surface_override_material(surface, _paint[key])
@@ -869,7 +982,22 @@ func apply_state(new_progress: int, new_searched: int) -> void:
 			and (missions & (1 << awaiting)) == 0 else -1
 	searched = new_searched & ALL_MISSIONS
 	_update_gate()
+	_update_shortcuts()
 	_refresh_sector_lock()
+
+
+func _update_shortcuts() -> void:
+	if not is_instance_valid(_shortcuts):
+		return
+	for gate in _shortcuts.get_children():
+		var mission: int = gate.mission
+		_set_scene_piece_active(gate, not stream_sectors or active_sector == mission + 1)
+		# Returning to report must already be possible via the new passage.
+		var opened := pending_mission == mission or (missions & (1 << mission)) != 0
+		gate.set_open(opened)
+		for street in _streets.get_children():
+			if street.sector == mission + 1:
+				street.set_open(opened)
 
 
 func set_debug_access(enabled: bool) -> void:

@@ -190,6 +190,7 @@ var _projectiles: Array[Dictionary] = []
 var _projectile_ray := PhysicsRayQueryParameters3D.new()
 var _close_impact_ribbons: Array[Dictionary] = []
 var _coin_mesh: CylinderMesh
+var _ground_coins := false
 var _free_projectile_ribbons: Array[StreamVisual] = []
 var _projectile_segments: Array = [[]]
 
@@ -278,6 +279,7 @@ static func build_tip(part: int, mount: Node3D, at: Vector3) -> Node3D:
 
 func _ready() -> void:
 	_rng.randomize()
+	_ground_coins = world != null and world.grounded_tomatina_pickups()
 	_coin_mesh = CylinderMesh.new()
 	_coin_mesh.top_radius = 0.21
 	_coin_mesh.bottom_radius = 0.21
@@ -287,7 +289,8 @@ func _ready() -> void:
 	gold.albedo_color = Color("ffca49")
 	gold.emission_enabled = true
 	gold.emission = Color("b7761e")
-	gold.emission_energy_multiplier = 0.38
+	gold.emission_energy_multiplier = 0.65 if _ground_coins else 0.38
+	gold.rim_enabled = _ground_coins
 	_coin_mesh.material = gold
 
 	for i in PROJECTILE_RIBBON_POINTS:
@@ -306,8 +309,10 @@ func drop_for(enemy: MayoEnemy) -> void:
 	var ground: Dictionary = world._tomatina_static_hit(at + Vector3.UP, at - Vector3.UP * 30.0)
 	if not ground.is_empty():
 		at = ground.position
+	elif _ground_coins:
+		at.y = TomatinaMap.ground_height(at)
 	_coin_serial += 1
-	_place_coin(_coin_serial, at + Vector3.UP * 0.37)
+	_place_coin(_coin_serial, at + Vector3.UP * (_coin_mesh.height * 0.5 if _ground_coins else 0.37))
 	dirty = true
 
 
@@ -335,7 +340,10 @@ func _place_coin(id: int, at: Vector3) -> void:
 	var coin := MeshInstance3D.new()
 	coin.name = "SauceCoin%d" % id
 	coin.mesh = _coin_mesh
-	coin.rotation.x = PI * 0.5
+	if _ground_coins:
+		coin.basis = world.tomatina_pickup_tilt(at)
+	else:
+		coin.rotation.x = PI * 0.5
 	coin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(coin)
 	coin.global_position = at
@@ -345,12 +353,16 @@ func _place_coin(id: int, at: Vector3) -> void:
 func advance_coins(delta: float, authority: bool) -> void:
 	for id in _coins.keys():
 		var coin: MeshInstance3D = _coins[id]
-		coin.rotation.y += delta * 2.5
+		if not _ground_coins:
+			coin.rotation.y += delta * 2.5
 		if not authority:
 			continue
 		for shooter in world._shooters.values():
 			var player: MayoPlayer = shooter.player
 			var offset := player.global_position - coin.global_position
+			# Keep the pickup volume at the same height above the road.
+			if _ground_coins:
+				offset.y -= 0.37 - _coin_mesh.height * 0.5
 			if player.state != MayoPlayer.State.NORMAL or absf(offset.y) > 1.9 \
 					or Vector2(offset.x, offset.z).length_squared() > COIN_PICKUP_RADIUS ** 2:
 				continue

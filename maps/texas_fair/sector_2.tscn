@@ -2,6 +2,8 @@
 
 [ext_resource type="Script" path="res://addons/level_designer/imported_map_mesh.gd" id="1_a0l8j"]
 [ext_resource type="PackedScene" path="res://assets/props/Stage3_TexasFair/Sectors/Sector2.glb" id="2_klgkp"]
+[ext_resource type="Script" path="res://scripts/texas_fair_stock_fence.gd" id="3_cut"]
+[ext_resource type="Script" path="res://scripts/texas_fair_clearance.gd" id="4_clear"]
 
 [node name="Sector2" type="Node3D" unique_id=31074585]
 
@@ -13,7 +15,8 @@ source_node = NodePath("./FairApproachFood__N1_N1")
 
 [node name="FairApproachFood__N1_P0" type="MeshInstance3D" parent="." unique_id=1405813722]
 skeleton = NodePath("")
-script = ExtResource("1_a0l8j")
+script = ExtResource("4_clear")
+clearance = Rect2(-88, -17, 13, 10)
 source = ExtResource("2_klgkp")
 source_node = NodePath("./FairApproachFood__N1_P0")
 
@@ -49,7 +52,7 @@ source_node = NodePath("./Livestock__N1_P4")
 
 [node name="Livestock__N2_P1" type="MeshInstance3D" parent="." unique_id=303411832]
 skeleton = NodePath("")
-script = ExtResource("1_a0l8j")
+script = ExtResource("3_cut")
 source = ExtResource("2_klgkp")
 source_node = NodePath("./Livestock__N2_P1")
 
@@ -145,13 +148,13 @@ source_node = NodePath("./Livestock__N5_P4")
 
 [node name="Livestock__Wide" type="MeshInstance3D" parent="." unique_id=1698585516]
 skeleton = NodePath("")
-script = ExtResource("1_a0l8j")
+script = ExtResource("3_cut")
 source = ExtResource("2_klgkp")
 source_node = NodePath("./Livestock__Wide")
 
 [node name="Solid_Livestock" type="MeshInstance3D" parent="." unique_id=609440253]
 skeleton = NodePath("")
-script = ExtResource("1_a0l8j")
+script = ExtResource("3_cut")
 source = ExtResource("2_klgkp")
 source_node = NodePath("./Solid_Livestock")
 
@@ -307,7 +310,8 @@ source_node = NodePath("./GrassBlades_StockPromenadePlanting__N1_P0")
 
 [node name="GrassBlades_StockPromenadePlanting__N2_P0" type="MeshInstance3D" parent="." unique_id=1609036278]
 skeleton = NodePath("")
-script = ExtResource("1_a0l8j")
+script = ExtResource("4_clear")
+clearance = Rect2(-126, -103, 15, 10)
 source = ExtResource("2_klgkp")
 source_node = NodePath("./GrassBlades_StockPromenadePlanting__N2_P0")
 
@@ -337,7 +341,8 @@ source_node = NodePath("./GrassBlades_StockPromenadePlanting__P0_N1")
 
 [node name="GrassBlades_StockVergePlanting" type="MeshInstance3D" parent="." unique_id=926550577]
 skeleton = NodePath("")
-script = ExtResource("1_a0l8j")
+script = ExtResource("4_clear")
+clearance = Rect2(-133, -154, 16, 14)
 source = ExtResource("2_klgkp")
 source_node = NodePath("./GrassBlades_StockVergePlanting")
 
@@ -415,7 +420,8 @@ source_node = NodePath("./StockPromenadePlanting__N1_P0")
 
 [node name="StockPromenadePlanting__N2_P0" type="MeshInstance3D" parent="." unique_id=1131731017]
 skeleton = NodePath("")
-script = ExtResource("1_a0l8j")
+script = ExtResource("4_clear")
+clearance = Rect2(-126, -103, 15, 10)
 source = ExtResource("2_klgkp")
 source_node = NodePath("./StockPromenadePlanting__N2_P0")
 
@@ -451,7 +457,8 @@ source_node = NodePath("./StockVergePlanting__N1_P1")
 
 [node name="StockVergePlanting__N2_P1" type="MeshInstance3D" parent="." unique_id=1498677957]
 skeleton = NodePath("")
-script = ExtResource("1_a0l8j")
+script = ExtResource("4_clear")
+clearance = Rect2(-133, -154, 16, 14)
 source = ExtResource("2_klgkp")
 source_node = NodePath("./StockVergePlanting__N2_P1")
 
@@ -553,7 +560,8 @@ source_node = NodePath("./StockPromenadeSideSpaces__N1_P0")
 
 [node name="StockPromenadeSideSpaces__N2_P0" type="MeshInstance3D" parent="." unique_id=550582231]
 skeleton = NodePath("")
-script = ExtResource("1_a0l8j")
+script = ExtResource("4_clear")
+clearance = Rect2(-130, -92, 11, 10)
 source = ExtResource("2_klgkp")
 source_node = NodePath("./StockPromenadeSideSpaces__N2_P0")
 
@@ -653,7 +661,7 @@ source = ExtResource("2_klgkp")
 source_node = NodePath("./FairGuest_094_Grandmother")
 
 [node name="FairGuest_120_Grandfather" type="MeshInstance3D" parent="." unique_id=854754018]
-transform = Transform3D(-0.6831391, 0, 0.7182434, 0, 0.9912379, 0, -0.7182434, 0, -0.6831391, -17.253143, 0.002, 46.23203)
+transform = Transform3D(-0.6831391, 0, 0.7182434, 0, 0.9912379, 0, -0.7182434, 0, -0.6831391, -32, 0.002, 42)
 skeleton = NodePath("")
 script = ExtResource("1_a0l8j")
 source = ExtResource("2_klgkp")
@@ -709,7 +717,7 @@ source = ExtResource("2_klgkp")
 source_node = NodePath("./FairGuest_160_Boy")
 
 [node name="FairGuest_161_Boy" type="MeshInstance3D" parent="." unique_id=352741550]
-transform = Transform3D(0.7196306, 0, -0.13988201, 0, 0.7330997, 0, 0.13988201, 0, 0.7196306, -500.5843, 0.044000175, -269.5797)
+transform = Transform3D(0.7196306, 0, -0.13988201, 0, 0.7330997, 0, 0.13988201, 0, 0.7196306, -93.000, 0.0005, -128.000)
 skeleton = NodePath("")
 script = ExtResource("1_a0l8j")
 source = ExtResource("2_klgkp")
@@ -730,14 +738,14 @@ source = ExtResource("2_klgkp")
 source_node = NodePath("./FairGuest_170_Boy")
 
 [node name="FairGuest_229_Woman" type="MeshInstance3D" parent="." unique_id=191343113]
-transform = Transform3D(0.7484683, 0, 0.6506335, 0, 0.99173015, 0, -0.6506335, 0, 0.7484683, -502, 0.044000056, -206)
+transform = Transform3D(0.7484683, 0, 0.6506335, 0, 0.99173015, 0, -0.6506335, 0, 0.7484683, -93.000, 0.0420, -170.000)
 skeleton = NodePath("")
 script = ExtResource("1_a0l8j")
 source = ExtResource("2_klgkp")
 source_node = NodePath("./FairGuest_229_Woman")
 
 [node name="FairGuest_230_Grandmother" type="MeshInstance3D" parent="." unique_id=1772513429]
-transform = Transform3D(0.539248, 0, 1.0141779, 0, 1.1486275, 0, -1.0141779, 0, 0.539248, -462, 0.044000175, -208)
+transform = Transform3D(0.539248, 0, 1.0141779, 0, 1.1486275, 0, -1.0141779, 0, 0.539248, -109.000, -0.0003, -100.000)
 skeleton = NodePath("")
 script = ExtResource("1_a0l8j")
 source = ExtResource("2_klgkp")
@@ -807,7 +815,7 @@ source = ExtResource("2_klgkp")
 source_node = NodePath("./FairGuest_239_Girl")
 
 [node name="FairGuest_240_Woman" type="MeshInstance3D" parent="." unique_id=697269533]
-transform = Transform3D(-0.15322345, 0, -0.9674151, 0, 0.97947395, 0, 0.9674151, 0, -0.15322345, -463, 0.044000056, -325)
+transform = Transform3D(-0.15322345, 0, -0.9674151, 0, 0.97947395, 0, 0.9674151, 0, -0.15322345, -50.844, 0.0000, -8.230)
 skeleton = NodePath("")
 script = ExtResource("1_a0l8j")
 source = ExtResource("2_klgkp")

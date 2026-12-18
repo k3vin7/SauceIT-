@@ -127,7 +127,9 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## 59 (2026-12-14): outfits carry gloves and shoes (`Cosmetics.SLOT_HANDS`, `SLOT_FEET`).
 ## 60: office snapshots include empty hands and jabs, stage actions accept 15.
 ## 61: curved office decorations expose additional surfaces, changing paint snapshot addresses.
-const PROTOCOL_VERSION := 61
+## 62: Tomatina fittings and Texas Fair streets change the ordered paint surfaces.
+## 63: fair counter offers are synced before play and paint targets include sauce bars.
+const PROTOCOL_VERSION := 63
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -1698,6 +1700,7 @@ func _finish_late_join(id: int) -> void:
 	for prop: Array in world.tomatina_prop_break_state():
 		_apply_tomatina_prop_break.rpc_id(id, _transition_id, prop[0], prop[1], prop[2], prop[3], false)
 	if selected_stage == "stage_3":
+		_sync_fair_offers.rpc_id(id, _transition_id, world.fair_refill_offers())
 		_apply_texas_fair_state.rpc_id(id, _transition_id, world.texas_fair_state())
 	_complete_late_snapshot.rpc_id(id, _transition_id)
 	_broadcast_lobby()
@@ -2146,6 +2149,8 @@ func _on_peer_connected(id: int) -> void:
 	# in this order means no join message can arrive before the reset that would
 	# have thrown it away.
 	_join_session.rpc_id(id, id, slot)
+	if is_instance_valid(world.get("_texas_fair")):
+		_sync_fair_offers.rpc_id(id, _transition_id, world.fair_refill_offers())
 	for existing_id in world.shooter_ids():
 		if existing_id != id:
 			_spawn_avatar.rpc_id(id, existing_id, _slots.get(existing_id, 0))
@@ -2489,6 +2494,8 @@ func _try_authorize_play() -> void:
 			return
 	session_phase = SessionPhase.STAGE
 	if _online:
+		if selected_stage == "stage_3" and world != null:
+			_sync_fair_offers.rpc(_transition_id, world.fair_refill_offers())
 		_authorize_play.rpc(_transition_id)
 	play_authorized.emit(_transition_id)
 	_set_status("stage started")
@@ -2806,9 +2813,10 @@ func _request_refill(sauce: int) -> void:
 		dropped_packets += 1
 		return
 	_refill_budget[sender] = _refill_budget.get(sender, REFILL_REQUESTS_PER_SECOND) - 1.0
-	# Which sauce is the station's to say, not the client's: every station
-	# hands out one, and the host knows which it is standing the body at.
-	world.refill_for(sender, world.STATION_SAUCE_HERE)
+	# Only the fair has choice counters. The host checks the guest's actual
+	# station, reach, and permitted flavour before applying the request.
+	var requested := sauce if is_instance_valid(world.get("_texas_fair")) else int(world.STATION_SAUCE_HERE)
+	world.refill_for(sender, requested)
 
 
 ## The host telling everyone a fresh bottle was selected. An event, not a value in the
@@ -3786,6 +3794,14 @@ func _ready_fair_sector(transition: int, ticket: int, loaded: bool) -> void:
 func _finish_fair_sector(transition: int, ticket: int, loaded: bool) -> void:
 	if transition == _transition_id and _world_ready():
 		world.receive_fair_sector_finish(ticket, loaded)
+
+
+# Reliable channel 0 orders this before play authorization, or before
+# snapshot completion for a late guest. _world_ready() excludes LOADING.
+@rpc("authority", "call_remote", "reliable")
+func _sync_fair_offers(transition: int, offers: PackedByteArray) -> void:
+	if transition == _transition_id and world != null:
+		world.apply_fair_refill_offers(offers)
 
 
 func broadcast_texas_fair_state(state: Vector2i) -> void:

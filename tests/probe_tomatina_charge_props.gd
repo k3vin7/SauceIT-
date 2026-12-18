@@ -158,6 +158,15 @@ func _probe_press_king_plaza(world, target: MayoPlayer) -> void:
 	_check(canopy.size() == 1 and canopy[0].broken and hit,
 		"press king did not break the low truck canopy on its way to the player")
 	await create_timer(1.0).timeout
+	for prop in [truck, crate]:
+		if not prop.broken:
+			continue
+		for piece: MeshInstance3D in prop._debris.get_children():
+			var bounds := piece.global_transform * piece.mesh.get_aabb()
+			_check(absf(bounds.position.y - TomatinaMap.ground_height(piece.global_position)) < 0.01,
+				"%s debris did not settle on the plaza floor" % prop.box.name)
+			if piece.mesh is CylinderMesh:
+				_check(piece.global_basis.y.y > 0.99, "truck wheel was left balanced on edge")
 	if not crate.drop_points.is_empty():
 		target.reset_state()
 		target.global_position = crate.drop_points[0] + Vector3.UP

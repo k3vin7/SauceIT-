@@ -1,0 +1,156 @@
+extends SceneTree
+## Compare walkable paths before and after each shutter opens. The grid is
+## a one-metre approximation, with a separate continuous sweep for the lanes.
+const Fair := preload("res://scripts/texas_fair.gd")
+const Areas := [
+	Rect2i(), Rect2i(-352, -93, 315, 280),
+	Rect2i(-260, -227, 256, 295), Rect2i(39, 38, 317, 241)]
+# Previous district distances, measured on the same one-metre grid.
+const PREVIOUS_WALKS := [Vector2.ZERO, Vector2(479.1, 442.9), Vector2(419.9, 363.5), Vector2(552.7, 486.4)]
+var failed := false
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var fair := Fair.new()
+	fair.stream_sectors = true
+	root.add_child(fair)
+	var body := CapsuleShape3D.new()
+	body.radius = MayoPlayer.CAPSULE_RADIUS
+	body.height = MayoPlayer.CAPSULE_HEIGHT
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = body
+	query.collision_mask = 1 | StageBoundary.GUARD_MASK
+	var space := fair.get_world_3d().direct_space_state
+	await physics_frame
+	var player := MayoPlayer.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = body
+	player.add_child(shape)
+	player.collision_mask = query.collision_mask
+	root.add_child(player)
+	player.set_physics_process(false)
+	query.exclude = [player.get_rid()]
+	for sector in Areas.size():
+		if sector > 0:
+			fair.apply_state(0, 0)
+			fair.change_sector(sector, await fair.prepare_sector(sector))
+			await physics_frame
+		var street: Node3D
+		for group in fair._streets.get_children():
+			_check(group.is_visible_in_tree() == (group.sector == sector), "Inactive street in view")
+			if group.sector == sector:
+				street = group
+		for guest: MeshInstance3D in fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false):
+			var at := guest.global_transform * guest.get_aabb().get_center()
+			_check(Fair.GARDEN_FENCE.contains(sector, at), "Guest outside the playable area: %s" % guest.name)
+		_sweep(player, Array(street.outbound))
+		if sector == 0:
+			for slot in 4:
+				var spawn := fair.spawn_position(slot) + Vector3.UP * .16
+				query.transform = Transform3D(Basis.IDENTITY, spawn)
+				_check(space.intersect_shape(query, 1).is_empty(), "Blocked start slot %d" % slot)
+			continue
+		_check_loops(fair, player, sector)
+		_check_notices(street, "잠김")
+		var grid := AStarGrid2D.new()
+		grid.region = Areas[sector]
+		grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+		grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+		grid.update()
+		_sample(grid, space, query, grid.region)
+		var arrival := Fair.SECTORS.arrival(sector, 0, 0)
+		var goal := fair.points[sector - 1]
+		var start := Vector2i(roundi(arrival.x), roundi(arrival.z))
+		var end := Vector2i(roundi(goal.x), roundi(goal.z))
+		var outward := grid.get_point_path(start, end)
+		_check(not outward.is_empty(), "No public access in sector %d" % sector)
+		var gate := fair._shortcuts.get_child(sector - 1) as Node3D
+		var position := Vector2i(gate.position.x, gate.position.z)
+		_check(grid.is_point_solid(position), "Closed gate missing on path")
+		fair.apply_state(sector << Fair.MISSION_COUNT, 0)
+		await physics_frame
+		_check_notices(street, "개방")
+		_sample(grid, space, query, Rect2i(position - Vector2i(6, 6), Vector2i(13, 13)))
+		var back := grid.get_point_path(end, start)
+		var crosses := false
+		for point in back:
+			if point.distance_to(Vector2(position)) < 4.0:
+				crosses = true
+				break
+		_check(crosses, "Shortest return missed the open gate in sector %d" % sector)
+		_check(_length(back) < _length(outward), "Opening had no benefit in sector %d" % sector)
+		var previous: Vector2 = PREVIOUS_WALKS[sector]
+		_check(_length(outward) < previous.x and _length(back) < previous.y,
+			"Old route length restored in sector %d" % sector)
+		var boundary := Fair.GARDEN_FENCE.playable_outline(sector)
+		var twice_area := 0.0
+		for i in boundary.size():
+			twice_area += boundary[i - 1].cross(boundary[i])
+		print("District %d enclosed area %.1f m²" % [sector, absf(twice_area) * .5])
+		print("Sector %d  closed %.1f m / open %.1f m" % [sector, _length(outward), _length(back)])
+		_sweep(player, Array(street.shortcut))
+	fair.queue_free()
+	player.queue_free()
+	await process_frame
+	if not failed:
+		print("TEXAS_FAIR_ROUTES_OK")
+	quit(1 if failed else 0)
+
+
+func _check_notices(street: Node3D, expected: String) -> void:
+	_check(street._notices.size() == 2, "Missing one end of a shortcut")
+	for notice in street._notices:
+		_check(notice.text.ends_with(expected), "Shortcut status did not follow the shutter")
+
+
+func _check_loops(fair: Fair, player: MayoPlayer, sector: int) -> void:
+	var prefix: String = ["", "Water", "Stock", "Midway"][sector]
+	var loops := {}
+	for node in fair.art.get_children():
+		if not node.name.contains("Waypoint") or not node.name.begins_with(prefix):
+			continue
+		var key := node.name.get_slice("Waypoint", 0)
+		if not loops.has(key):
+			loops[key] = []
+		loops[key].append(Vector2(node.position.x, node.position.z))
+	_check(loops.size() == [0, 3, 5, 3][sector], "A mission loop or alternate entrance was removed")
+	for path in loops.values():
+		_sweep(player, path)
+
+
+func _sample(grid: AStarGrid2D, space: PhysicsDirectSpaceState3D, query: PhysicsShapeQueryParameters3D,
+		area: Rect2i) -> void:
+	for z in range(area.position.y, area.end.y):
+		for x in range(area.position.x, area.end.x):
+			var at := Vector3(x, MayoPlayer.CAPSULE_HEIGHT * .5 + .16, z)
+			query.transform = Transform3D(Basis.IDENTITY, at)
+			grid.set_point_solid(Vector2i(x, z), not space.intersect_shape(query, 1).is_empty())
+
+
+func _sweep(player: MayoPlayer, path: Array) -> void:
+	for i in range(1, path.size()):
+		for reverse in [true, false]:
+			var a: Vector2 = path[i] if reverse else path[i - 1]
+			var b: Vector2 = path[i - 1] if reverse else path[i]
+			var origin := Vector3(a.x, MayoPlayer.CAPSULE_HEIGHT * .5 + .16, a.y)
+			var motion := Vector3(b.x - a.x, 0, b.y - a.y)
+			var hit := KinematicCollision3D.new()
+			if player.test_move(Transform3D(Basis.IDENTITY, origin), motion, hit):
+				_check(false, "Blocked %s -> %s at %s by %s" % [a, b, hit.get_position(), hit.get_collider()])
+
+
+func _length(points: PackedVector2Array) -> float:
+	var total := 0.0
+	for i in range(1, points.size()):
+		total += points[i - 1].distance_to(points[i])
+	return total
+
+
+func _check(ok: bool, message: String) -> void:
+	if not ok:
+		failed = true
+		push_error(message)

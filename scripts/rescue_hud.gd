@@ -22,6 +22,7 @@ extends Control
 ##
 ## Drawn off the view frame, not the window, so it sits inside the letterbox.
 
+const ActionPrompt := preload("res://scripts/hud_action_prompt.gd")
 const BANNER_SIZE := 40
 const LINE_SIZE := 20
 const TAG_SIZE := 16
@@ -133,12 +134,19 @@ func _draw_standing(state: Dictionary) -> void:
 	if rescue >= 0.0 or loot >= 0.0:
 		var label := "구조 중 · 가만히" if rescue >= 0.0 else "시체 수색 중…"
 		var tint := RESCUE if rescue >= 0.0 else WAIT
+		if world.map_kind == world.MapKind.TOMATINA and not world.practice_range:
+			var meter := ActionPrompt.draw(self, frame, ActionPrompt.LIFT, label, "", 144.0)
+			_bar(Rect2(meter.position + Vector2(12, 13), Vector2(132, 8)), rescue if rescue >= 0.0 else loot, tint)
+			return
 		_text(Vector2(centre.x, centre.y + 70.0), label, LINE_SIZE, tint)
 		var bar := Rect2(Vector2(centre.x - BAR.x * 0.5, centre.y + 84.0), BAR)
 		_bar(bar, rescue if rescue >= 0.0 else loot, tint)
 	elif state.get("in_reach", false):
 		var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
-		_text(Vector2(centre.x, centre.y + 70.0), "[%s] 구조 (1초, 사격·이동 금지)" % key, LINE_SIZE, RESCUE)
+		if world.map_kind == world.MapKind.TOMATINA and not world.practice_range:
+			ActionPrompt.draw(self, frame, ActionPrompt.LIFT, "구조 · 1초간 사격·이동 금지", key)
+		else:
+			_text(Vector2(centre.x, centre.y + 70.0), "[%s] 구조 (1초, 사격·이동 금지)" % key, LINE_SIZE, RESCUE)
 
 
 func _text(at: Vector2, text: String, size: int, colour: Color) -> void:

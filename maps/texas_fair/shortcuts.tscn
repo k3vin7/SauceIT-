@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/texas_fair_shortcuts.gd" id="1_gate"]
+
+[node name="MissionShortcuts" type="Node3D"]
+
+[node name="WaterGate" type="Node3D" parent="."]
+transform = Transform3D(-0.7071068, 0, -0.7071068, 0, 1, 0, 0.7071068, 0, -0.7071068, -193, 0, 31)
+script = ExtResource("1_gate")
+mission = 0
+
+[node name="PowerGate" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -119, 0, -128)
+script = ExtResource("1_gate")
+mission = 1
+
+[node name="RadioGate" type="Node3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 184, 0, 65)
+script = ExtResource("1_gate")
+mission = 2

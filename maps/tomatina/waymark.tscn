@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://b36046pcghli0" path="res://scripts/contaminable_object.gd" id="14_if03p"]
+[ext_resource type="Script" path="res://scripts/world_sign.gd" id="2_sign"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_xpp1t"]
+albedo_color = Color(0.7647059, 0.654902, 0.48235294, 1)
+roughness = 0.92
+
+[sub_resource type="BoxMesh" id="BoxMesh_5lri0"]
+material = SubResource("StandardMaterial3D_xpp1t")
+size = Vector3(1.48, 0.51, 0.11)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_7j3ip"]
+albedo_color = Color(0.24705882, 0.38039216, 0.40784314, 1)
+roughness = 0.78
+
+[sub_resource type="BoxMesh" id="BoxMesh_ks1pv"]
+material = SubResource("StandardMaterial3D_7j3ip")
+size = Vector3(1.38, 0.42, 0.036)
+
+[node name="Waymark" type="MeshInstance3D" unique_id=890410437]
+mesh = SubResource("BoxMesh_5lri0")
+
+[node name="Face" type="MeshInstance3D" parent="." unique_id=889469724]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.063)
+mesh = SubResource("BoxMesh_ks1pv")
+
+[node name="WaymarkSauce" type="StaticBody3D" parent="." unique_id=1059659285]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.013)
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("14_if03p")
+size = Vector3(1.48, 0.51, 0.136)
+
+[node name="Lettering" type="Label3D" parent="." unique_id=2093996164]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.085)
+modulate = Color(1, 0.945, 0.839, 1)
+text = "광장  →"
+script = ExtResource("2_sign")

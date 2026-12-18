@@ -20,9 +20,11 @@ static func asset(sector: int) -> String:
 
 # Classifies mixed map batches and authored paint by their world XZ coordinates.
 static func at_position(at: Vector3) -> int:
-	if absf(at.x) <= 90.0 and at.z >= 50.0:
+	if absf(at.x) <= 90.0 and at.z >= 50.0 and (at.x < 78.0 or at.z < 165.0):
 		return 0
-	if at.x < -62.0 and at.z >= -158.0 and (at.z > 25.0 or at.x < -385.0):
+	if at.x < -218.0 and at.z >= -51.0:
+		return 1
+	if at.x < -62.0 and at.z >= -133.0 and (at.z > 50.0 or at.x < -249.0 or at.x < at.z - 170.0):
 		return 1
 	if at.x < 0.0:
 		return 2

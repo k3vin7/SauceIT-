@@ -180,18 +180,7 @@ func _initialize() -> void:
 			brazier.add_child(child)
 	holder.free()
 
-	var signs := _folder(art_root, "Signs")
-	var waymarks := TomatinaVillageArt.build_plaza_waymarks(signs)
-	for index in waymarks.get_child_count():
-		var plaque := waymarks.get_child(index)
-		plaque.name = "Plaque%d" % index
-		for part in plaque.get_children():
-			if part is Label3D:
-				part.name = "Lettering"
-			elif part is MeshInstance3D:
-				part.name = "Face"
-	TomatinaVillageArt.build_route_landmarks(signs)
-	_name_generated_children(signs)
+	art_root.add_child(TomatinaVillageArt.route_signs())
 
 	# --- 쓰러진 사람 -------------------------------------------------------------
 	var victims := _folder(root, "Victims")
@@ -320,13 +309,6 @@ func _folder(parent: Node, folder_name: String) -> Node3D:
 	folder.name = folder_name
 	parent.add_child(folder)
 	return folder
-
-
-func _name_generated_children(parent: Node) -> void:
-	for child in parent.get_children():
-		if String(child.name).begins_with("@"):
-			child.name = "%s%d" % [child.get_class(), child.get_index()]
-		_name_generated_children(child)
 
 
 func _save_street_zones(streets: Node3D, output_dir: String) -> Error:

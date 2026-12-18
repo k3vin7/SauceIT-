@@ -44,8 +44,6 @@ const ALL := (1 << 3) - 1
 const COINS_EACH := 50
 const BONUS := 100
 const PICK_REACH := 2.6
-## 모형, 바닥 크기, 반짝임은 `LuxuryItemViews`가 정한다: 칸에 든 물건과 바닥에 놓인 물건이 같은 모양이다.
-const GLINT_HEIGHT := LuxuryItemViews.GLINT_HEIGHT
 const LEG := 1
 ## 2구간에서 쓰러진 토마토가 들고 있던 물건을 떨어뜨릴 확률. 떨어뜨리지 않은 채
 ## `DROP_PITY`마리째가 되면 반드시 떨어뜨린다.
@@ -89,10 +87,8 @@ var _rng := RandomNumberGenerator.new()
 ## This screen's player has heard Inés ask.
 var _heard_ask := false
 var _views: Array[Node3D] = []
-var _glints: Array[MeshInstance3D] = []
 ## Item -> seconds into its fall from the tomato.
 var _pops: Dictionary[int, float] = {}
-var _clock := 0.0
 var _radio: Panel
 var _radio_left := 0.0
 
@@ -111,7 +107,6 @@ func build() -> void:
 	for index in ITEMS.size():
 		var view := _make_view(index)
 		add_child(view)
-		view.rotation.y = [0.6, -0.9, 2.1][index]
 		view.hide()
 		_views.push_back(view)
 
@@ -380,13 +375,10 @@ func _consider_drop(at: Vector3, body: RID) -> void:
 
 ## The ground under where the tomato fell.
 func _landing(at: Vector3, body: RID) -> Vector3:
-	var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 2.0, at - Vector3.UP * 30.0, 1)
+	var excluded: Array[RID] = []
 	if body.is_valid():
-		query.exclude = [body]
-	var ground: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(query)
-	if not ground.is_empty():
-		return ground.position
-	return Vector3(at.x, TomatinaMap.ground_height(at), at.z)
+		excluded.append(body)
+	return world.pickup_ground(at, 2.0, excluded)
 
 
 func _send(cue: int, at: Vector3, value: float) -> void:
@@ -529,6 +521,9 @@ func _release_wallet_body() -> void:
 func _refresh_views() -> void:
 	for index in _views.size():
 		var view := _views[index]
+		if not view.visible and is_lying(index):
+			var yaw: float = [0.6, -0.9, 2.1][index]
+			view.basis = world.tomatina_pickup_tilt(drop_at[index]) * Basis(Vector3.UP, yaw)
 		view.visible = is_lying(index)
 		if view.visible and not _pops.has(index):
 			view.global_position = drop_at[index]
@@ -537,11 +532,8 @@ func _refresh_views() -> void:
 func _make_view(index: int) -> Node3D:
 	var view := LuxuryItemViews.build(LuxuryItems.INES[index])
 	view.name = "LostItem%d" % index
-	# Bigger than life, like everything else on this street (the players are
-	# 2.56 m tall). A glint above it, the same size on screen near or far, so a
-	# small thing on a wide street is seen from up the road.
 	LuxuryItemViews.scale_for_floor(view)
-	_glints.push_back(LuxuryItemViews.add_glint(view))
+	LuxuryItemViews.highlight_floor_item(view)
 	return view
 
 
@@ -593,7 +585,6 @@ func _place_radio() -> void:
 
 
 func _process(delta: float) -> void:
-	_clock += delta
 	if is_enabled():
 		_hear_ask()
 	for index in _pops.keys():
@@ -607,12 +598,6 @@ func _process(delta: float) -> void:
 		# Out of the tomato with a little hop, then down to where it lies.
 		var t := seconds / DROP_POP_SECONDS
 		view.global_position = drop_at[index] + Vector3.UP * (DROP_POP_HEIGHT * (1.0 - t) + 0.5 * sin(PI * t))
-	var pulse := 0.75 + 0.25 * sin(_clock * 4.0)
-	for index in _glints.size():
-		var glint := _glints[index]
-		if glint.is_visible_in_tree():
-			glint.scale = Vector3.ONE * pulse
-			glint.position.y = GLINT_HEIGHT + 0.06 * sin(_clock * 2.2 + float(index))
 	if is_instance_valid(_radio) and _radio.visible:
 		_radio_left -= delta
 		if _radio_left <= 0.0 or world.is_cinematic_active():
