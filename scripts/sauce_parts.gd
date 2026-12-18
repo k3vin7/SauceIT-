@@ -59,11 +59,11 @@ const RECOIL := {
 ## Fine grip vibration, sustained aim lift and slight side drift. Angles are radians and frequency is in Hz.
 const STREAM_AIM_RECOIL := {
 	Part.STANDARD: {"amplitude": Vector2(0.36, 0.29) * (PI / 180.0), "frequency": 7.0,
-		"lift": deg_to_rad(9.0), "side_drift": deg_to_rad(0.64)},
+		"lift": deg_to_rad(8.55), "side_drift": deg_to_rad(0.64)},
 	Part.FAN: {"amplitude": Vector2(0.50, 0.40) * (PI / 180.0), "frequency": 7.6,
-		"lift": deg_to_rad(11.5), "side_drift": deg_to_rad(0.96)},
+		"lift": deg_to_rad(10.925), "side_drift": deg_to_rad(0.96)},
 	Part.FOCUS: {"amplitude": Vector2(0.23, 0.18) * (PI / 180.0), "frequency": 8.8,
-		"lift": deg_to_rad(7.0), "side_drift": deg_to_rad(0.48)},
+		"lift": deg_to_rad(6.65), "side_drift": deg_to_rad(0.48)},
 }
 
 ## Actual projectile aim lift and recovery, in degrees and seconds.

@@ -142,6 +142,42 @@ func _probe_aim_motion(world, shooter) -> void:
 
 
 
+func _probe_first_person_stream(world, shooter) -> void:
+	# The character's muzzle is lower and farther forward than the on-screen tip.
+	var original: Vector3 = shooter.character_muzzle.position
+	world._local = shooter
+	shooter.weapon_sway = Node3D.new()
+	shooter.aim_pivot.add_child(shooter.weapon_sway)
+	shooter.viewmodel_muzzle = Marker3D.new()
+	shooter.weapon_sway.add_child(shooter.viewmodel_muzzle)
+	var tip := Vector3(0.144, -0.074, -0.57)
+	shooter.viewmodel_muzzle.position = tip
+	for pitch in [0.0, -15.0, 15.0]:
+		_aim(shooter, 0.0, pitch)
+		var eye: Transform3D = shooter.aim_pivot.global_transform
+		shooter.character_muzzle.global_position = eye * Vector3(0.0, -1.1, -1.8)
+		shooter.points.clear()
+		world._emit_point(shooter)
+		var point = shooter.points.back()
+		var previous := tip.y / -tip.z
+		var worst_dip := 0.0
+		var step: float = (point.aimed_until - STEP) / 32.0
+		for sample in 32:
+			world._simulate_points(step, shooter)
+			var shown: Vector3 = eye.affine_inverse() * world._ribbon_point_position(point, true)
+			var height := shown.y / -shown.z
+			worst_dip = maxf(worst_dip, previous - height)
+			previous = maxf(previous, height)
+		_check(worst_dip < 0.002, "stream dipped %.4f below its rising path at pitch %.0f" % [worst_dip, pitch])
+		_check(world._ribbon_point_position(point, true).distance_to(shooter.stream_target) < 0.001,
+			"first-person stream missed the sight at pitch %.0f" % pitch)
+	shooter.character_muzzle.position = original
+	shooter.weapon_sway.queue_free()
+	shooter.weapon_sway = null
+	shooter.viewmodel_muzzle = null
+	world._local = null
+
+
 func _probe_reticle_collision(world, shooter) -> void:
 	var marker := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
@@ -184,6 +220,8 @@ func _run() -> void:
 	# An unobstructed physical floor isolates true travel from buildings/enemies.
 	var world := FlightWorld.new()
 	root.add_child(world)
+	# This isolated physics fixture has no listener camera for impact audio.
+	world.splat_sounds.clear()
 	world.muzzle_forward_offset = 0.0
 	world.lateral_position_jitter = 0.0
 	world.yaw_angle_jitter = 0.0
@@ -209,6 +247,7 @@ func _run() -> void:
 	shooter.character_muzzle = shooter.muzzle
 	await physics_frame
 	_probe_aim_motion(world, shooter)
+	_probe_first_person_stream(world, shooter)
 	await _probe_reticle_collision(world, shooter)
 
 	var baseline := _flight(world, shooter, 14.0, 0.0, 0.0, false, false)

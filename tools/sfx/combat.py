@@ -125,70 +125,81 @@ def big_growl(seed, length, low=40.0, high=62.0, rasp=0.6, wet=0.5):
 
 
 # ------------------------------------------------------------------ bottle parts
-def squirt_shot(seed, power=1.0):
-    """케첩 밸브가 한 덩이를 쏘는 소리(점사·저격, 2026-12-14). 총소리가 아니다: 터지는 소리도, 방을 울리는
-    꼬리도 없다. 밸브가 젖혀지는 고무 소리, 소스보다 먼저 빠져나가는 공기("퓻"), 걸쭉한 덩어리가 공기
-    주머니와 섞여 노즐 입술을 떨며 밀려 나오는 "뿌지직", 노즐을 빠져나가는 줄기의 젖은 "쉭", 닫히는
-    밸브에 걸린 마지막 "뽁뽁". `power`가 크면(저격) 덩어리가 길고 굵고, 멀리 채찍처럼 날아간다.
-    거품 난수는 따로 쓴다(`sfx.own_bubbles`): 이 소리는 SOUNDS의 맨 앞이라, 공용 난수를 쓰면 그 뒤에
-    만드는 소리가 모두 조금씩 달라진다. 전의 총소리는 거품을 쓰지 않았다."""
-    with sfx.own_bubbles(seed):
-        return _squirt(seed, power)
-
-
-def _squirt(seed, power):
+def sauce_jet(seed, length, pitch, bass, pockets):
+    """A pressurised squeeze, a sustained wet stream and a gulp as the lip closes."""
     rng = rng_of(seed)
-    p = power
-    body = 0.05 + 0.11 * (p - 1.0) / 0.8          # 밀려 나오는 동안: 점사 50 ms, 저격 160 ms
-    n = n_of(body + 0.11 + 0.04 * p)
-    out = np.zeros(n)
-    # 밸브: 딱딱한 쇠가 아니라 고무 판이 젖혀지는 작은 "틱"
-    place(out, sfx.click(0.7, rng, 600, 4000), 0.0, 0.16)
-    # 덩어리 앞에 갇혀 있던 공기가 먼저 튀어 나간다: "퓻"
-    m = n_of(0.06)
-    tt = t_of(m)
-    puff = sfx.svf(sfx.colored(m, rng, -1.5), 1300 + 1900 * np.exp(-tt / 0.008), 1.5, "bp")
-    place(out, puff * sfx.env_ad(m, 0.0015, 0.008 + 0.007 * p), 0.0015, 0.5 + 0.25 * p)
-    # 걸쭉한 소스가 공기 주머니와 함께 노즐 입술을 떨며 나온다. 고른 떨림은 부저나 방귀처럼 울리므로,
-    # 떨림 하나하나를 잡음 덩이로 만들고 간격을 크게 흔든다: 덜컥거리는 젖은 "뿌지직"
-    m = n_of(body + 0.07)
-    tt = t_of(m)
-    f0 = rng.uniform(70, 95) / p ** 0.4 * (1 + 0.5 * np.exp(-tt / 0.025))
-    pulses = np.maximum(sfx.pulse_train(m, f0, rng, jitter=0.38, shimmer=0.8, width=0.6), 0.0)
-    pulses = sfx.lp(pulses, 260, 2)
-    grit = sfx.bp(sfx.colored(m, rng, -1.5), 250, 5000)
-    exc = grit / (np.std(grit) + 1e-9) * (0.15 + pulses / (np.max(pulses) + 1e-9))
-    lip = (sfx.svf(exc, 480 / p ** 0.25, 1.8, "bp")
-           + 0.7 * sfx.svf(exc, 1250 / p ** 0.1, 2.2, "bp")
-           + 0.35 * sfx.svf(exc, 2700, 2.0, "bp"))
-    env = np.minimum(1.0, tt / 0.004) * np.where(tt < body, 1.0, np.exp(-(tt - body) / (0.014 + 0.012 * p)))
-    env = env * sfx.smooth_random(m, rng, 45, 0.45, 1.0)   # 흐름이 덜컥거린다
-    place(out, lip / (np.std(lip) + 1e-9) * env, 0.004, 0.5)
-    # 노즐을 빠져나가는 소스 줄기: 가늘어지며 내려가는 젖은 "쉭"
-    jet = sfx.svf(sfx.colored(m, rng, -2.0), (1900 + 900 * (p - 1)) * np.exp(-tt / 0.3), 1.8, "bp")
-    place(out, jet * env, 0.004, 0.24 + 0.22 * (p - 1))
-    # 공기 주머니가 입술에서 터지는 "뽁"들: 소스가 젖은 소리를 내는 건 대부분 이것이다
-    for at in np.sort(rng.uniform(0.003, body + 0.012, int(4 + 4 * p))):
-        place(out, sfx.bubble(np.exp(rng.uniform(np.log(300), np.log(1400))), rng.uniform(0.25, 0.55),
-                              xi=0.45, damp_scale=1.5, rough=0.6), at + 0.004)
-        place(out, sfx.click(0.4, rng, 1200, 7000), at + 0.004, rng.uniform(0.03, 0.08))
-    # 밸브가 닫히며 걸린 마지막 공기, 그리고 노즐로 되빨려 드는 작은 "꿀럭"
-    place(out, sauce.sputter_pops(rng, int(rng.integers(2, 4)), (9, 18), 170, 460, 0.2), body + 0.014, 0.4)
-    place(out, sfx.bubble(rng.uniform(360, 500), 0.2, xi=0.3, damp_scale=1.7, rough=0.5, pinch=0.3),
-          body + 0.055 + 0.03 * p)
-    if p > 1.3:
-        # 저격: 긴 덩어리가 노즐을 떠나 채찍처럼 날아간다 "휙"
-        place(out, whoosh(rng, 0.10, 3800, 1400, q=2.2, peak_at=0.15), 0.008, 0.22)
-    out = sfx.hp(out, 70, 2)
-    return sfx.fade(out, 0.0003, 0.03)
+    n = n_of(length)
+    u = t_of(n) / length
+    # Use the same moving liquid resonances as the continuous spray.
+    liquid = sauce.wet_texture(n, rng, np.array([420, 900, 1600]) * pitch,
+                               [145, 330, 570], 3.4, [28, 37, 49], 0.70)
+    pressure = sfx.env_ad(n, 0.006, length * 0.20, hold=length * 0.38)
+    flow = sfx.smooth_random(n, rng, 47, 0.45, 1.0)
+    out = liquid / np.std(liquid) * pressure * flow * 0.19
+    # Air rushing through the valve falls in pitch, then rises as it pinches shut.
+    lip = (680 + 2200 * np.exp(-u * 6) + 2000 * u ** 3) * pitch
+    jet = sfx.svf(sfx.colored(n, rng, -1.5), lip, 3.2)
+    out += jet / np.std(jet) * pressure * 0.19
+    mist = sfx.bp(sfx.colored(n, rng, -1), 1450 * pitch, 5600)
+    out += mist / np.std(mist) * sfx.env_ad(n, 0.004, length * 0.32, hold=0.008) * 0.13
+    # Put the weight under the first glob, a few milliseconds into the squeeze.
+    decay = min(0.058, length * 0.16)
+    weight = sfx.thump(bass * 2.4, bass, decay, length, glide_tau=decay * 0.4)
+    place(out, weight, 0.004, 0.87)
+    with sfx.own_bubbles(seed):
+        for at, hz, gain in pockets:
+            glob = sfx.bubble(hz, gain, xi=0.47, damp_scale=0.97, rough=0.50, pinch=0.06)
+            place(out, glob, at)
+            place(out, sfx.bubble(hz * 1.7, gain * 0.43, xi=0.35, rough=0.4, pinch=0.1), at + 0.006)
+        beads = sfx.bubbles_field(n, rng, 225, 490 * pitch, 2350 * pitch, xi=0.35,
+                                  damp_scale=1.1, rough=0.26, pinch=0.07)
+        out += beads * pressure * 0.42
+        place(out, sfx.bubble(370 * pitch, 0.56, xi=0.44, rough=0.24, pinch=0.06), length * 0.72)
+        place(out, sfx.bubble(660 * pitch, 0.25, xi=0.38, pinch=0.08), length * 0.83)
+    return sfx.fade(out, 0.002, length * 0.16)
+
+
+def burst(seed=81):
+    """A single short squirt for each 100 ms valve cycle."""
+    out = sauce_jet(seed, 0.096, 1.24, 138, [
+        (0.004, 335, 1.0), (0.016, 485, 0.70), (0.036, 268, 0.61)
+    ])
+    return sfx.fade(sfx.hp(out, 76), 0.001, 0.006)
+
+
+def sniper(seed=82):
+    """A heavy plug of sauce forced through a narrow nozzle in one pulse."""
+    rng = rng_of(seed + 1)
+    out = np.zeros(n_of(0.34))
+    squeeze = sauce_jet(seed, 0.198, 0.98, 82, [
+        (0.004, 264, 1.13), (0.012, 188, 1.05), (0.027, 458, 0.71), (0.056, 330, 0.54)
+    ])
+    place(out, squeeze, 0.0)
+    # A short pressure drop with harmonics that carry through smaller speakers.
+    body = sfx.thump(230, 83, 0.055, 0.31, glide_tau=0.017)
+    place(out, np.tanh(1.65 * body), 0.004, 0.95)
+    place(out, sfx.thud(285, 0.043, 0.26, rng_of(seed + 2), tone=0.12), 0.006, 0.72)
+    with sfx.own_bubbles(seed + 3):
+        place(out, sfx.bubble(148, 0.87, xi=0.37, damp_scale=0.91, rough=0.62, pinch=0.05), 0.034)
+    # One continuous pitch sweep from the narrow opening to the trailing spray.
+    t = t_of(len(out))
+    bore = 670 + 2950 * np.exp(-t / 0.080)
+    hiss = sfx.svf(sfx.colored(len(t), rng, -1.8), bore, 5.0)
+    out += hiss / np.std(hiss) * sfx.env_ad(len(t), 0.014, 0.067, hold=0.029) * 0.235
+    with sfx.own_bubbles(seed + 1):
+        droplets = sfx.bubbles_field(len(t), rng, 170, 740, 2700, xi=0.32, rough=0.30, pinch=0.04)
+        out += droplets * sfx.env_ad(len(t), 0.052, 0.066) * 0.45
+        place(out, sfx.bubble(368, 0.39, xi=0.47, damp_scale=1.13, rough=0.3, pinch=0.07), 0.168)
+        place(out, sfx.bubble(702, 0.16, xi=0.36, pinch=0.04), 0.181)
+    return sfx.fade(sfx.hp(out, 43), 0.001, 0.05)
 
 
 def cannon(seed=51):
-    """The cannon part: a big pneumatic THOOMP and a fat gob of sauce heaved out."""
+    """The cannon part: two heavy globs of sauce leave in one squeeze."""
     rng = rng_of(seed)
-    n = n_of(0.85)
+    n = n_of(0.49)
     out = np.zeros(n)
-    place(out, sfx.click(2.5, rng, 150, 8000), 0.0, 0.9)
+    place(out, sfx.click(2.5, rng, 150, 8000), 0.0, 0.03)
     place(out, sfx.thud(240, 0.07, 0.6, rng, tone=0.45, f_tone=62), 0.0, 1.2)
     m = n_of(0.5)
     tt = t_of(m)
@@ -201,29 +212,29 @@ def cannon(seed=51):
     for at in np.sort(rng.uniform(0.01, 0.12, 5)):
         place(out, sfx.bubble(np.exp(rng.uniform(np.log(140), np.log(480))), rng.uniform(0.3, 0.6),
                               xi=0.3, damp_scale=2.2, rough=0.5), at)
-    place(out, whoosh(rng, 0.35, 900, 350, q=1.5, peak_at=0.2), 0.02, 0.25)
-    out = sfx.room(out, size=0.6, decay=0.5, mix=0.16, seed=32)[:n]
-    out = sfx.hp(out, 35, 2)
-    return sfx.fade(out, 0.0002, 0.1)
+    # Keep the original five shared bubble draws for the rest of the sound bank.
+    out *= 0.14
+    place(out, sauce_jet(seed, 0.445, 0.70, 64, [
+        (0.005, 218, 1.23), (0.021, 315, 0.79), (0.046, 174, 0.84),
+        (0.083, 270, 0.94), (0.104, 402, 0.70), (0.151, 167, 0.75),
+        (0.193, 480, 0.44), (0.237, 245, 0.65)
+    ]), 0.0)
+    place(out, sfx.thump(126, 60, 0.051, 0.32), 0.079, 0.53)
+    return sfx.fade(sfx.hp(out, 35), 0.003, 0.06)
 
 
 def mortar(seed=52):
-    """Mortar cap: a hollow tube THONK as the shell is thrown up and away."""
-    rng = rng_of(seed)
-    n = n_of(0.8)
-    out = np.zeros(n)
-    place(out, sfx.click(1.8, rng, 200, 7000), 0.0, 0.8)
-    # a stopped tube's air column: odd harmonics of c/4L
-    tube = sfx.modal([175, 525, 875, 1225], [0.06, 0.035, 0.022, 0.015], [1, 0.45, 0.25, 0.12], 0.35, rng)
-    place(out, tube, 0.0, 0.9)
-    place(out, sfx.thud(300, 0.03, 0.3, rng, tone=0.3, f_tone=85), 0.0, 0.8)
-    m = n_of(0.3)
-    air = sfx.bp(sfx.colored(m, rng, -2.0), 300, 3000) * sfx.env_ad(m, 0.002, 0.04)
-    place(out, air, 0.002, 0.5)
-    place(out, whoosh(rng, 0.55, 600, 2400, q=1.8, peak_at=0.25), 0.03, 0.3)
-    out = sfx.room(out, size=0.6, decay=0.5, mix=0.16, seed=33)[:n]
-    out = sfx.hp(out, 40, 2)
-    return sfx.fade(out, 0.0002, 0.1)
+    """A round hollow gulp followed by a rising spray."""
+    out = sauce_jet(seed, 0.345, 0.94, 95, [
+        (0.005, 245, 1.13), (0.028, 375, 0.86), (0.054, 228, 0.73),
+        (0.078, 405, 0.63), (0.123, 540, 0.58), (0.164, 315, 0.45)
+    ])
+    rng = rng_of(seed + 1)
+    tube = sfx.modal([164, 492, 820], [0.048, 0.028, 0.016], [1, 0.36, 0.18], 0.25, rng)
+    place(out, tube, 0.009, 0.41)
+    trail = whoosh(rng, 0.285, 490, 2710, q=4.3, peak_at=0.34)
+    place(out, trail / np.std(trail), 0.04, 0.15)
+    return sfx.fade(sfx.hp(out, 49), 0.001, 0.034)
 
 
 # ------------------------------------------------------------------ street monsters
@@ -882,8 +893,8 @@ def trapped_cry(seed=79):
 
 
 SOUNDS = {
-    "sauce/shot_burst": (lambda: squirt_shot(81, 1.0), -15.0),
-    "sauce/shot_sniper": (lambda: squirt_shot(82, 1.8), -14.0),
+    "sauce/shot_burst": (burst, -15.0),
+    "sauce/shot_sniper": (sniper, -14.0),
     "sauce/cannon": (cannon, -13.5),
     "sauce/mortar": (mortar, -14.5),
     "combat/overripe_fuse": (overripe_fuse, -15.0),

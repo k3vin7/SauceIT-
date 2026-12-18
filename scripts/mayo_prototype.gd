@@ -2800,7 +2800,10 @@ func _read_local_input() -> void:
 	if debug_input_override:
 		shake = clampf(debug_input_shake, 0.0, 1.0)
 	_local.bottle_shake_input = shake
-	_local.firing = live and _fire_held() and not shaking
+	# The bottle stays upright after release until the shake eases out.
+	# Gate the trigger before both the local spray preview and network input.
+	_local.firing = live and _fire_held() and not shaking and shake == 0.0 \
+		and _local.bottle_shake_pose == 0.0
 	if not _is_authority():
 		if _local.firing and not _preview_fire_down and _local.sauce > 0.0 and selected_item_slot(_local.peer_id) == 0 \
 				and not SauceParts.PROJECTILES.has(_local.sauce_part):
@@ -11798,17 +11801,20 @@ static func _release_ease_area(t: float) -> float:
 
 func _ribbon_point_position(point: MayoPoint, local_view: bool) -> Vector3:
 	if local_view and point.phase == PointPhase.AIR and point.distance_travelled < STREAM_SIDE_BLEND_DISTANCE:
-		# Steep shots need a longer perspective transition so the near strip
-		# does not dip below its rising arc before rejoining the real path.
-		var rise := smoothstep(0.05, 0.45, point.launch_direction.y)
-		var join := lerpf(STREAM_MUZZLE_BLEND_DISTANCE, STREAM_RISING_MUZZLE_BLEND_DISTANCE, rise)
+		var root: float
 		var side_join := STREAM_SIDE_BLEND_DISTANCE
 		if point.aimed_distance > 0.0:
-			# The ribbon must meet the real path before it reaches the sight.
-			var convergence := point.aimed_distance * 0.94
-			join = minf(join, convergence)
-			side_join = minf(side_join, convergence)
-		var root := 1.0 - smoothstep(0.0, join, point.distance_travelled)
+			# Spread the height correction over the shot. A short smoothstep
+			# drops the ribbon faster than the real stream rises mid-flight.
+			# Start with a linear slope and join the real arc tangentially.
+			var join := minf(point.aimed_distance, STREAM_RISING_MUZZLE_BLEND_DISTANCE)
+			var t := minf(point.distance_travelled / join, 1.0)
+			root = (1.0 - t) * (1.0 - t * t)
+			side_join = minf(side_join, point.aimed_distance * 0.94)
+		else:
+			var rise := smoothstep(0.05, 0.45, point.launch_direction.y)
+			var join := lerpf(STREAM_MUZZLE_BLEND_DISTANCE, STREAM_RISING_MUZZLE_BLEND_DISTANCE, rise)
+			root = 1.0 - smoothstep(0.0, join, point.distance_travelled)
 		var side := 1.0 - smoothstep(0.0, side_join, point.distance_travelled)
 		return point.position + point.draw_offset * root + point.draw_lateral * side
 	return point.position

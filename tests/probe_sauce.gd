@@ -306,6 +306,24 @@ func _run() -> void:
 	_check(sauce_frames == 0,
 		"a bottle in the bottom band still delivered sauce on %d frames" % sauce_frames)
 
+	# Keep squeezing as the bottle comes down from a full shake.
+	await _idle(scene, 0.8)
+	shooter.sauce = 1.0
+	scene.debug_input_shake = 1.0
+	await _idle(scene, 0.8)
+	_check(shooter.bottle_shake_pose > 0.99, "shake did not raise the bottle")
+	scene.debug_input_shake = 0.0
+	scene.debug_set_input(Vector2.ZERO, false, true)
+	var early := false
+	for frame in 40:
+		await physics_frame
+		if shooter.bottle_shake_pose <= 0.0:
+			break
+		early = early or shooter.firing or shooter.was_firing or shooter.sauce < 1.0
+	_check(not early, "sauce fired before the bottle returned to aim")
+	await physics_frame
+	_check(shooter.was_firing, "held trigger did not fire on return to aim")
+
 	if failures.is_empty():
 		print("MAYO_SAUCE_OK")
 		quit(0)
