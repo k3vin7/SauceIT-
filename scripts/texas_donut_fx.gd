@@ -1,0 +1,225 @@
+extends RefCounted
+
+const INK := preload("res://assets/enemies/Stage3_JamRoll/jam.gdshader")
+const RADIUS := .62
+const PALETTES := [
+	[Color("f65785"), Color("a11035"), Color("ffb853"), Color("fff2cf"), Color("54e8ca")],
+	[Color("763d2c"), Color("351b26"), Color("ffe4ad"), Color("b36a45"), Color("fff3d9")],
+	[Color("ffac35"), Color("ab2618"), Color("ffdb70"), Color("ed5715"), Color("ffecbb")],
+]
+var _flavour := 0
+
+var _host: Node3D
+var _piece: MeshInstance3D
+var _ink: ShaderMaterial
+var _center: Vector3
+var _spin := 0.0
+var _pressure := 0.0
+var _left := 0.0
+var _duration := 0.0
+var _dust := 0.0
+var _idle_time := 0.0
+
+
+func setup(piece: MeshInstance3D, host: Node3D, flavour := 0) -> void:
+	_flavour = flavour
+	_piece = piece
+	_host = host
+	_center = piece.mesh.get_aabb().get_center()
+	piece.extra_cull_margin = .5
+	_ink = ShaderMaterial.new()
+	_ink.shader = INK
+	_ink.set_shader_parameter("vertex_pigment", true)
+	piece.set_surface_override_material(0, _ink)
+
+
+func wind_up(duration: float) -> void:
+	_left = duration
+	_duration = duration
+
+
+func set_pressure(progress: float) -> void:
+	_pressure = progress
+	_ink.set_shader_parameter("pressure", progress)
+	if progress > 0.:
+		_left = 0. # Remote snapshots can skip the end of the windup.
+
+
+func roll(step: Vector3, delta: float) -> void:
+	var travel := Vector2(step.x, step.z).length()
+	_spin = fposmod(_spin + travel / RADIUS, TAU)
+	var angle := _spin
+	var lean := .044 * sin(angle)
+	var yaw := 0.0
+	var squash := 1.0
+	var bite := .5 - .5 * cos(angle)
+	var heat := .08 + .08 * _pressure if travel > 9.0 * delta else 0.0
+	if _left > 0.0:
+		_left = maxf(0., _left - delta)
+		var t := 1.0 - _left / _duration
+		var weight := sin(PI*t) ** 2
+		bite = weight * (.5 - .5 * cos(3.0 * TAU * t))
+		angle += TAU * 2.0 * t*t
+		squash -= .16 * weight
+		lean = weight * (.23 + .11*sin(6.*TAU*t))
+		yaw = -.94 * (1.0-t) ** 2
+		heat = t * (.60 + .35*sin(t*TAU*4.))
+	elif travel < .001:
+		_idle_time = fmod(_idle_time + delta, 1.5)
+		# Two short bites with a pause, independent of the roll angle.
+		var pulse := clampf((_idle_time - .20) / .98, 0.0, 1.0)
+		bite = pow(absf(sin(pulse * TAU)), 4.0)
+	_ink.set_shader_parameter("heat", heat)
+	_ink.set_shader_parameter("bite", bite)
+	var stretch := 1.0 / sqrt(squash)
+	var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, -lean) \
+			* Basis.from_scale(Vector3(stretch, squash, stretch)) * Basis(Vector3.LEFT, angle)
+	var pivot := Vector3.UP * (_center.y * squash)
+	_piece.transform = Transform3D(basis, pivot - basis * _center)
+	if DisplayServer.get_name() == "headless":
+		return
+	if travel > delta * 9. or (_left > 0. and _left < _duration * .67):
+		_dust -= delta
+		if _dust <= 0.:
+			_dust = .045
+			var parent := _piece.get_parent_node_3d()
+			var trail := parent.global_basis.z
+			_spray(_host,
+				parent.global_position + Vector3.UP*.09, trail, 4, .24, 0., _flavour)
+
+
+static func burst(parent: Node3D, at: Vector3, radius: float, center_height: float, flavour: int) -> void:
+	_spray(parent, at, Vector3.ZERO, 56, .67, center_height, flavour)
+	_crumble(parent, at, center_height, flavour)
+	var ripple := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = .84
+	torus.outer_radius = 1.
+	torus.rings = 36
+	torus.ring_segments = 6
+	ripple.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color("ffedb7")
+	ripple.material_override = mat
+	ripple.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(ripple)
+	ripple.global_position = at - Vector3.UP*(center_height - .18)
+	ripple.scale = Vector3.ONE*.25
+	var tween := ripple.create_tween().set_parallel()
+	tween.tween_property(ripple, "scale", Vector3(radius,.24,radius), .29).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(mat, "albedo_color:a", 0., .27).set_delay(.02)
+	tween.chain().tween_callback(ripple.queue_free)
+
+
+static var _crumbs: Dictionary[int, ArrayMesh] = {}
+static var _drop: SphereMesh
+
+
+# Short curved pieces of fried dough with exposed crumb at both cut ends.
+static func _wedge(flavour: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings: Array[PackedVector3Array] = []
+	for i in 5:
+		var a := (i - 2) * .194
+		var ring := PackedVector3Array()
+		for j in 12:
+			var b := TAU * j / 12.
+			var r := .4 + .195*cos(b)
+			ring.append(Vector3(.202*sin(b), r*cos(a)-.4, r*sin(a)))
+		rings.append(ring)
+	for j in 12:
+		var k := (j+1)%12
+		st.set_color(Color("ffcd81"))
+		for end in [0,4]:
+			var ring := rings[end]
+			st.add_vertex((ring[0]+ring[6])*.5)
+			st.add_vertex(ring[j])
+			st.add_vertex(ring[k])
+		st.set_color(Color("e98930") if j%6 in [0,5] else PALETTES[flavour][0])
+		for i in 4:
+			var u := rings[i]
+			var v := rings[i+1]
+			for p: Vector3 in [u[j], v[j], v[k], u[j], v[k], u[k]]:
+				st.add_vertex(p)
+	st.generate_normals()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	st.set_material(mat)
+	return st.commit()
+
+
+static func _crumble(parent: Node3D, at: Vector3, center_height: float, flavour: int) -> void:
+	if not _crumbs.has(flavour):
+		_crumbs[flavour] = _wedge(flavour)
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = _crumbs[flavour]
+	batch.instance_count = 8
+	var chunks := MultiMeshInstance3D.new()
+	chunks.multimesh = batch
+	chunks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(chunks)
+	chunks.global_position = at
+	var animate := func(t: float) -> void:
+		for i in 8:
+			var a := TAU*i/8.
+			var p := Vector3(cos(a),0.,sin(a)) * (.18+t*(2.3+.67*(i%3)))
+			p.y = maxf(.21-center_height, (.85+1.65*(i%4))*t-10.*t*t)
+			var spin := Basis.from_euler(Vector3(a+9.*t, a-7.*t, 4.*t))
+			var size := (.85-.09*(i%3)) * (1.-smoothstep(.35,.69,t)) * (center_height + .40)
+			batch.set_instance_transform(i,Transform3D(spin.scaled(Vector3.ONE*size),p))
+	animate.call(0.)
+	var tween := chunks.create_tween()
+	tween.tween_method(animate,0.,.69,.69)
+	tween.tween_callback(chunks.queue_free)
+
+
+static func _spray(parent: Node, at: Vector3, trail: Vector3, count: int, lifetime: float, center_height: float, flavour: int) -> void:
+	if _drop == null:
+		_drop = SphereMesh.new()
+		_drop.radius = 1.
+		_drop.height = 2.
+		_drop.radial_segments = 7
+		_drop.rings = 3
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.roughness = .51
+		_drop.material = mat
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.mesh = _drop
+	batch.instance_count = count
+	var splash := MultiMeshInstance3D.new()
+	splash.multimesh = batch
+	splash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(splash)
+	splash.global_position = at
+	var popping := trail == Vector3.ZERO
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(at)
+	var speeds := PackedVector3Array()
+	var scales := PackedFloat32Array()
+	for i in count:
+		var v := Vector3.FORWARD.rotated(Vector3.UP, 2.4*i) * rng.randf_range(1.6,6.7)
+		v.y = rng.randf_range(.5,8.5)
+		speeds.append(v if popping else v*.24 + trail*2.1)
+		scales.append(rng.randf_range(.024,.094) if popping else rng.randf_range(.016,.053))
+		batch.set_instance_color(i,PALETTES[flavour][i%3 if i%4 else i%5])
+	var animate := func(t: float) -> void:
+		for i in count:
+			var v := speeds[i]
+			var p := v*t - Vector3.UP * 10.*t*t
+			p.y = maxf(.10-center_height if popping else -.065,p.y)
+			var s := scales[i]*(1.-smoothstep(lifetime*.4, lifetime,t))
+			var basis := Basis.looking_at(v.normalized(),Vector3.UP)
+			basis = basis * Basis(Vector3.RIGHT, t*6.) * Basis.from_scale(Vector3(s,s,s*(2.-t)))
+			batch.set_instance_transform(i,Transform3D(basis,p))
+	animate.call(0.)
+	var tween := splash.create_tween()
+	tween.tween_method(animate,0.,lifetime,lifetime)
+	tween.tween_callback(splash.queue_free)

@@ -79,12 +79,113 @@ func run() -> void:
 		ok = check(spawn != Vector3.INF, "No clear mission enemy spawn %d" % mission) and ok
 	var attacks_ok := await check_attacks(world, encounters, player, roster_indices)
 	ok = attacks_ok and ok
+	var donut_ok := await check_donut(world, encounters, player)
+	ok = donut_ok and ok
 	var defeats_ok := await check_defeats(world, encounters, roster_indices)
 	ok = defeats_ok and ok
 	ok = check(fair.missions == 0 and fair.pending_mission == -1, "Combat changed mission progress") and ok
 	print("Texas Fair encounter smoke test: ", "PASS" if ok else "FAIL")
 	world.free()
 	quit(0 if ok else 1)
+
+
+func check_donut(world, encounters, player: MayoPlayer) -> bool:
+	# Keep clear of the stationary pickle left by check_attacks.
+	var ground: Vector3 = encounters._surface_at(Vector3(0, .04, 241)) + Vector3.UP * .02
+	if not check(ground.is_finite(), "Donut lane has no usable floor"):
+		return false
+	var seat := ground + Vector3.UP * MayoPlayer.CAPSULE_HEIGHT * .5
+	var ok := true
+	for scenario in ["hit", "dodge", "disarm", "rolling_disarm", "cover", "splash"]:
+		var slot: int = Encounters.R.DONUT
+		if scenario in ["dodge", "disarm"]:
+			slot = Encounters.COOKIE_ROLL
+		elif scenario in ["rolling_disarm", "splash"]:
+			slot = Encounters.MAPLE_ROLL
+		var index: int = world.tutorial_spawn_enemy(Encounters.FIRST_KIND + slot, ground)
+		var enemy := world.enemy_at(index) as Encounters.Enemy
+		enemy.attack_permission = Callable()
+		var base_height := enemy.height
+		var base_radius := enemy.radius
+		var box := (enemy.get_node("Body") as CollisionShape3D).shape as BoxShape3D
+		var initial_size := box.size
+		var last_pressure := 0.
+		var stopped_by_sauce := false
+		ok = check(is_equal_approx(box.size.y, base_height), "Shared donut collider grew") and ok
+		player.global_position = seat + Vector3.BACK * 12.
+		player.health = 100.
+		player.damage_grace = 0.
+		encounters._hazards.clear()
+		await physics_frame
+		enemy.advance(1./60., [player])
+		ok = check(enemy._preparing > 0., "Donut did not telegraph " + scenario) and ok
+		var wall: StaticBody3D
+		if scenario == "cover":
+			wall = StaticBody3D.new()
+			var shape := CollisionShape3D.new()
+			shape.shape = BoxShape3D.new()
+			shape.shape.size = Vector3(5., 4., .2)
+			wall.add_child(shape)
+			world.add_child(wall)
+			wall.global_position = seat + Vector3.BACK * 11.
+		if scenario == "disarm":
+			enemy.take_sauce_hit(Vector3.INF, enemy.health)
+		if scenario == "dodge":
+			player.global_position.x += 4.
+		if scenario == "splash":
+			player.global_position = seat + Vector3(2.,0.,19.)
+		for tick in 125:
+			await physics_frame
+			encounters._clock += 1./60.
+			encounters._advance_hazards([player])
+			if enemy.is_alive():
+				enemy.advance(1./60., [player])
+				if not is_equal_approx(enemy.height, base_height) or not is_equal_approx(enemy.radius, base_radius) \
+						or not box.size.is_equal_approx(initial_size) or not enemy._attack_pose.scale.is_equal_approx(Vector3.ONE):
+					ok = check(false, "Blisters changed the body size or collider") and ok
+					break
+				var pressure := enemy._donut._pressure
+				ok = check(pressure >= last_pressure and pressure <= 1., "Invalid blister progress") and ok
+				last_pressure = pressure
+				if scenario == "rolling_disarm" and player.global_position.z - enemy.global_position.z < 2.6:
+					ok = check(pressure > .45 and enemy.is_alive(), "Expected a rolling donut") and ok
+					enemy.take_sauce_hit(player.global_position, 1.)
+					ok = check(enemy.is_alive(), "One nonlethal sauce hit detonated the donut") and ok
+					stopped_by_sauce = enemy.take_sauce_hit(player.global_position, enemy.health)
+			if tick < 40 and player.health < 100.:
+				ok = check(false, "Early explosion " + scenario) and ok
+				break
+		if scenario == "rolling_disarm":
+			ok = check(stopped_by_sauce, "Lethal sauce did not disarm a rolling donut") and ok
+		if scenario in ["dodge", "splash"]:
+			ok = check(absf(enemy.global_position.z - ground.z - Encounters.Enemy.DONUT_RANGE) < .025
+				and is_equal_approx(last_pressure, 1.),
+				"Donut did not burst fully inflated at the end of its lane") and ok
+		if scenario == "dodge":
+			# A late snapshot must restore blister pressure without replaying the roll.
+			var replica := encounters.add_enemy(Encounters.FIRST_KIND + slot,
+				ground, true) as Encounters.Enemy
+			replica.authority = false
+			replica.apply_network_state(enemy.global_position, 0., 32., Encounters.Enemy.DONUT_POSE_STRIDE * 1024.)
+			ok = check(replica._piece.mesh == enemy._piece.mesh and is_equal_approx(replica.height, enemy.height) and is_equal_approx(
+				replica._donut._ink.get_shader_parameter("pressure"), 1.), "Late snapshot lost blister pressure") and ok
+			replica.queue_free()
+		if scenario == "hit":
+			ok = check(last_pressure > .5 and enemy.global_position.z < seat.z + 12.,
+				"Contact did not stop the rolling donut") and ok
+		if wall:
+			ok = check(enemy.global_position.z < wall.global_position.z, "Donut passed through wall") and ok
+			wall.queue_free()
+		ok = check(enemy.vanished, "Donut still active " + scenario) and ok
+		if not enemy.vanished:
+			world.retire_tomatina_enemy(index)
+			continue
+		player.damage_grace = 0.
+		encounters.burst_donut(enemy)
+		var damage := Encounters.DONUT_DAMAGE if scenario in ["hit", "splash"] else 0.
+		print("JamRoll ", scenario, " health ", player.health, " stop ", enemy.global_position)
+		ok = check(is_equal_approx(player.health, 100. - damage), "Donut damage " + scenario) and ok
+	return ok
 
 
 func check_spawn_budget(world, encounters) -> bool:
@@ -163,7 +264,7 @@ func check_attacks(world, encounters, player: MayoPlayer, indices: Array[int]) -
 	var at: Vector3 = encounters._surface_at(Vector3(0.0, .04, 263.0))
 	if not check(at.is_finite() and not indices.has(-1), "Attack fixture is unavailable"):
 		return false
-	var distances := [2.7, 6.0, 5.8, 7.0, 3.52, 2.7, 1.6, 3.5, 2.1, 3.5, 8.0]
+	var distances := [2.7, 6.0, 5.8, 7.0, 3.52, 2.7, 1.6, 3.5, 2.1, 3.5, 8.0, 12.0]
 	var seat := at + Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5)
 	for role in indices.size():
 		var enemy := world._enemies[indices[role]] as Encounters.Enemy
@@ -181,7 +282,7 @@ func check_attacks(world, encounters, player: MayoPlayer, indices: Array[int]) -
 		enemy.advance(1.0 / 60.0, [player])
 		ok = check(not encounters._hazards.is_empty(), "Role %d did not wind up" % role) and ok
 		ok = check(is_equal_approx(player.health, 100.0), "Role %d hit before its warning" % role) and ok
-		var drive := role in [Encounters.R.BRISKET, Encounters.R.CHURRO]
+		var drive := role in [Encounters.R.BRISKET, Encounters.R.CHURRO, Encounters.R.DONUT]
 		for tick in 150:
 			if drive:
 				await physics_frame
@@ -353,12 +454,23 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 	for route: Array in Encounters.MissionRoutes.STANDING:
 		expected += route.size()
 	var standing := 0
+	var donuts := [0, 0, 0]
 	for enemy: MayoEnemy in world._enemies:
 		if enemy.has_meta(&"fair_standing") and enemy.is_alive() and enemy.visible:
 			standing += 1
+			var fair_enemy := enemy as Encounters.Enemy
+			if fair_enemy.role == Encounters.R.DONUT:
+				var flavour := fair_enemy.donut_flavour
+				donuts[flavour] += 1
+				var mesh := fair_enemy._piece.mesh
+				ok = check(mesh.resource_path.get_file() == Encounters.DONUT_MODELS[flavour] + ".res"
+					and mesh.get_surface_count() == 1 and is_equal_approx(fair_enemy.height, 1.19108)
+					and is_equal_approx(fair_enemy.max_health, 32.), "Unexpected donut mesh or stats") and ok
 			ok = check(not fair.contains_refuge_player(enemy.global_position), "Standing enemy in refuge") and ok
 			ok = check(fair.GARDEN_FENCE.contains(enemy.get_meta(&"fair_sector"), fair.to_local(enemy.global_position)),
 				"Standing enemy outside district at %s" % enemy.global_position) and ok
+	print("Standing donut variants ", donuts)
+	ok = check(not donuts.has(0), "Missing standing donut variant") and ok
 	ok = check(standing == expected and world.tutorial_spawned().is_empty(),
 		"Route enemies were not present before ambush activation") and ok
 	var route_refills := 0

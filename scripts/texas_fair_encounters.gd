@@ -22,6 +22,15 @@ const IMPACT_CUE := 514
 const POOL_CUE := 518
 const POSE_CUE := 522
 const ENEMY_BURST_CUE := 523
+const DONUT_BURST_CUE := 524
+# These spare spawn slots preserve the topping in replicated and late-join spawns.
+# All three resolve to one combat role.
+const COOKIE_ROLL := 12
+const MAPLE_ROLL := 13
+const DONUT_MODELS := ["JamRoll", "CookieRoll", "MapleRoll"]
+const DONUT_RADIUS := 2.8
+const DONUT_DAMAGE := 24.0
+const DONUT_SOUND := preload("res://assets/audio/combat/spawn_pop.wav")
 const FOOTPRINT_FILL: Array[Color] = [Color("f85f252c"), Color("fb4a3770"), Color("52cbcb5e")]
 const FOOTPRINT_EDGE: Array[Color] = [Color("ffd681"), Color("fff2cf"), Color("a4fff1")]
 const OPEN_TIME := 0.6
@@ -73,19 +82,19 @@ const OBJECTIVE_ROSTERS := [
 # direction, including after a district's objective has been reported.
 const ROUTES := [
 	[[Vector2(0, 323), Vector2(-7, 218), Vector2(-5, 157)],
-		[R.CHURRO, R.PICKLE_CHIP, R.CORNDOG, R.COOKIE, R.CHURRO, R.PICKLE_CHIP]],
+		[R.CHURRO, R.PICKLE_CHIP, R.CORNDOG, R.DONUT, R.CHURRO, R.PICKLE_CHIP]],
 	[[Vector2(-105, 143), Vector2(-164, 135), Vector2(-227, 117), Vector2(-265, 65),
 		Vector2(-286, 9)],
-		[R.COOKIE, R.CHURRO, R.PICKLE_CHIP, R.PICKLE, R.CORNDOG, R.CHURRO]],
+		[R.COOKIE, R.CHURRO, R.PICKLE_CHIP, R.PICKLE, R.CORNDOG, COOKIE_ROLL]],
 	[[Vector2(-54, 16), Vector2(-100, -47), Vector2(-132, -103), Vector2(-184, -146),
 		Vector2(-229, -216), Vector2(-138, -244)],
-		[R.CORNDOG, R.COOKIE, R.PICKLE_CHIP, R.TURKEY, R.COOKIE, R.CHURRO]],
+		[R.CORNDOG, R.COOKIE, R.PICKLE_CHIP, R.TURKEY, R.COOKIE, MAPLE_ROLL]],
 	[[Vector2(99, 139), Vector2(139, 189), Vector2(186, 225), Vector2(236, 194),
 		Vector2(311, 174), Vector2(244, 69)],
-		[R.PICKLE_CHIP, R.CHURRO, R.LEMONADE, R.POPCORN, R.CHURRO, R.COOKIE]],
+		[R.PICKLE_CHIP, R.CHURRO, R.LEMONADE, R.POPCORN, R.DONUT, R.COOKIE]],
 	[[Vector2(91, 27), Vector2(156, -24), Vector2(221, -62), Vector2(276, -95),
 		Vector2(315, -137), Vector2(337, -183), Vector2(502, -286)],
-		[R.CORNDOG, R.FOAM, R.CHURRO, R.POPCORN, R.CORNDOG, R.PICKLE_CHIP]],
+		[R.CORNDOG, R.FOAM, COOKIE_ROLL, R.POPCORN, R.CORNDOG, R.PICKLE_CHIP]],
 ]
 const RETURN_ROSTERS := [
 	[R.PICKLE_CHIP, R.CORNDOG, R.CHURRO, R.PICKLE],
@@ -95,6 +104,7 @@ const RETURN_ROSTERS := [
 const DEBRIS_COLORS: Array[Color] = [
 	Color("e89b40"), Color("628441"), Color("713626"), Color("efe1ac"), Color("f1e3bd"),
 	Color("6b5147"), Color("9f9b45"), Color("cd8040"), Color("9b592e"), Color("a65628"), Color("dcd35b"),
+	Color("ed487b"),
 ]
 
 static var _models: Dictionary[String, Mesh] = {}
@@ -223,7 +233,7 @@ static func is_fair_kind(kind: int) -> bool:
 		return false
 	var slot := kind - FIRST_KIND
 	return slot < (vendor_site_base() + VENDOR_ID_LIMIT + 1) * KIND_STRIDE \
-		and slot % KIND_STRIDE < Enemy.ROSTER.size()
+		and (slot % KIND_STRIDE < Enemy.ROSTER.size() or slot % KIND_STRIDE in [COOKIE_ROLL, MAPLE_ROLL])
 
 
 static func vendor_site_base() -> int:
@@ -233,11 +243,15 @@ static func vendor_site_base() -> int:
 func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 	var slot := kind - FIRST_KIND
 	var role := slot % KIND_STRIDE
+	var flavour := 0
+	if role in [COOKIE_ROLL, MAPLE_ROLL]:
+		flavour = 1 if role == COOKIE_ROLL else 2
+		role = R.DONUT
 	var site_index := floori(float(slot) / KIND_STRIDE) - 1
 	var vendor_index := site_index - vendor_site_base()
 	if vendor_index >= _vendor_spawns.size():
 		return null
-	var key: String = Enemy.ROSTER[role][0]
+	var key: String = DONUT_MODELS[flavour] if role == R.DONUT else Enemy.ROSTER[role][0]
 	if _models.is_empty():
 		var packed := load(MODEL_PATH) as PackedScene
 		if packed == null:
@@ -247,6 +261,8 @@ func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 		for piece: MeshInstance3D in prefab.find_children("*", "MeshInstance3D", true, false):
 			_models[String(piece.name)] = piece.mesh
 		prefab.free()
+	if role == R.DONUT and not _models.has(key):
+		_models[key] = load("res://assets/enemies/Stage3_JamRoll/%s.res" % key)
 	if not _models.has(key):
 		push_error("Missing Texas Fair enemy mesh: " + key)
 		return null
@@ -263,6 +279,7 @@ func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 		enemy.collision_mask |= fair.GARDEN_FENCE.ACTOR_MASK
 	enemy.name = "Fair_%s_%d" % [key, world._enemies.size()]
 	enemy.role = role
+	enemy.donut_flavour = flavour
 	enemy.set_meta(&"fair_sector", fair.active_sector)
 	if vendor_index >= 0:
 		enemy.set_meta(&"fair_sector", _vendor_spawns[vendor_index].sector)
@@ -378,7 +395,10 @@ func hide_enemy(enemy: Enemy, index: int, burst: bool) -> void:
 		var ground := _wall_end(start, Vector3.DOWN * 20.0, enemy)
 		var floor_y := ground.y if ground.y > start.y - 19.99 else at.y - enemy.stand_height()
 		_poof(at)
-		world._leave_debris(at, clampf(enemy.radius, .35, 1.45), DEBRIS_COLORS[enemy.role], floor_y)
+		var color := DEBRIS_COLORS[enemy.role]
+		if enemy.role == R.DONUT:
+			color = Enemy.DonutFX.PALETTES[enemy.donut_flavour][0]
+		world._leave_debris(at, clampf(enemy.radius, .35, 1.45), color, floor_y)
 
 
 func _mission_allowed(mission: int) -> bool:
@@ -844,6 +864,10 @@ func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> voi
 		var camera := get_viewport().get_camera_3d()
 		if camera != null and camera.global_position.distance_squared_to(at) > 90.0 ** 2:
 			return
+	if cue == DONUT_BURST_CUE:
+		Enemy.DonutFX.burst(self, at, DONUT_RADIUS, direction.y, clampi(roundi(direction.x), 0, DONUT_MODELS.size() - 1))
+		world._play_combat_warning(at, 155.0, .25, DONUT_SOUND)
+		return
 	if cue == POSE_CUE:
 		var index := int(direction.x)
 		if index >= 0 and index < world._enemies.size():
@@ -964,6 +988,13 @@ func begin_attack(enemy: Enemy, aim: Vector3, windup: float) -> float:
 	var index: int = world._enemies.find(enemy)
 	_emit(POSE_CUE, base, Vector3(float(index), 0.0, 0.0), windup)
 	match enemy.role:
+		R.DONUT:
+			# Commit to a straight line so a sidestep after the tell works.
+			var span := _open_lane(enemy, base, heading, Enemy.DONUT_RANGE)
+			if span > .15:
+				var width := enemy.radius + MayoPlayer.CAPSULE_RADIUS
+				_queue_strike(enemy, Shape.LANE, base, heading * span + Vector3.UP * width,
+					windup, 0.0, {"type": "drive"})
 		R.CORNDOG:
 			_queue_strike(enemy, Shape.SECTOR, base,
 				_sector(heading.rotated(Vector3.UP, .36), 3.65, .77), windup, 8.0)
@@ -1130,6 +1161,42 @@ func _hit_strike(strike: Dictionary, targets: Array) -> void:
 		world._damage_player(player, strike.damage)
 		if strike.slow:
 			player.splash_mustard()
+
+
+func donut_contact(enemy: Enemy, from: Vector3, to: Vector3) -> bool:
+	var start := Vector2(from.x, from.z)
+	var end := Vector2(to.x, to.z)
+	for player: MayoPlayer in _players():
+		var at := player.global_position
+		var point := Vector2(at.x, at.z)
+		var near := start if start == end else Geometry2D.get_closest_point_to_segment(point, start, end)
+		# Use the fixed dough profile for contact, ignoring the soft jam blisters.
+		var heading := Vector2(enemy.drive_footprint.x, enemy.drive_footprint.z).normalized()
+		var gap := point - near
+		var side := gap.cross(heading) / (enemy.radius + MayoPlayer.CAPSULE_RADIUS)
+		var forward := gap.dot(heading) / (enemy.stand_height() + MayoPlayer.CAPSULE_RADIUS)
+		if absf(at.y - to.y) <= (enemy.height + enemy._target_height(player)) * .5 \
+				and side * side + forward * forward <= 1.0 \
+				and _clear_line(to, at, enemy, player):
+			return true
+	return false
+
+
+func burst_donut(enemy: Enemy) -> void:
+	if not world._is_authority() or enemy.role != R.DONUT or not enemy.is_alive() or enemy.vanished:
+		return
+	var at := enemy.global_position
+	# Health setter queues the normal replicated removal. Shooting it first disarms it.
+	enemy.health = 0.0
+	_emit(DONUT_BURST_CUE, at, Vector3(enemy.donut_flavour, enemy.stand_height(), 0.), .65)
+	for player: MayoPlayer in _players():
+		var offset := player.global_position - at
+		# Measure to the player's vertical axis so shorter party members take the same hit.
+		var half := enemy._target_height(player) * .5
+		offset.y -= clampf(offset.y, -half, half)
+		if offset.length_squared() <= DONUT_RADIUS ** 2 and _clear_line(at, player.global_position, enemy, player):
+			player.apply_enemy_impact(offset, 5.4, 1.2)
+			world._damage_player(player, DONUT_DAMAGE)
 
 
 func drive_contact(enemy: Enemy, from: Vector3, to: Vector3, heading: Vector3) -> bool:

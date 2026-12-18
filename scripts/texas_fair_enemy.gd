@@ -1,6 +1,9 @@
 extends MayoEnemy
 
-enum Role { CORNDOG, PICKLE, BRISKET, POPCORN, FOAM, GRILLER, PICKLE_CHIP, CHURRO, COOKIE, TURKEY, LEMONADE }
+enum Role { CORNDOG, PICKLE, BRISKET, POPCORN, FOAM, GRILLER, PICKLE_CHIP, CHURRO, COOKIE, TURKEY, LEMONADE, DONUT }
+const DonutFX := preload("res://scripts/texas_donut_fx.gd")
+const DONUT_RANGE := 19.0
+const DONUT_POSE_STRIDE := 8.0
 const FAIR_TOON := preload("res://assets/enemies/Stage3_FairEnemies/fair_enemy_toon.gdshader")
 static var _ink: ShaderMaterial
 
@@ -17,6 +20,7 @@ const ROSTER := [
 	["FriedCookie", 4.3, 45.0, 2.55, 0.74, 1.9],
 	["TurkeyDrumstick", 3.7, 118.0, 4.15, 0.90, 2.0],
 	["LemonadeCup", 3.5, 72.0, 12.0, 0.80, 2.4],
+	["JamRoll", 6.2, 32.0, 16.0, 0.70, 0.0],
 ]
 
 var encounters
@@ -41,6 +45,10 @@ var _piece: MeshInstance3D
 var _emergence: Node3D
 var _attack_pose: Node3D
 var _pose_tween: Tween
+var donut_flavour := 0
+var _donut: DonutFX
+var _donut_progress := 0.0
+var _donut_packet_step := Vector3.ZERO
 
 
 func build_fair(mesh: Mesh, shape: Shape3D, cell_size: float, brush_radius: float) -> void:
@@ -79,6 +87,11 @@ func build_fair(mesh: Mesh, shape: Shape3D, cell_size: float, brush_radius: floa
 	_piece = piece
 	_attack_pose.add_child(piece)
 	_finish_primitive_body(cell_size, brush_radius, mesh, visual, Color.WHITE)
+	if role == Role.DONUT:
+		_donut = DonutFX.new()
+		_donut.setup(piece, encounters, donut_flavour)
+		_attack_wait = 0.0
+		return
 	# The GLB always packs the shared palette in COLOR_0. Some Godot
 	# importers expose that array without enabling the base material flag.
 	if _ink == null:
@@ -86,6 +99,31 @@ func build_fair(mesh: Mesh, shape: Shape3D, cell_size: float, brush_radius: floa
 		_ink.shader = FAIR_TOON
 		_ink.set_shader_parameter("vertex_pigment", true)
 	piece.set_surface_override_material(0, _ink)
+
+
+func _inflate_donut(progress: float) -> void:
+	if progress == _donut_progress:
+		return
+	_donut_progress = progress
+	_donut.set_pressure(progress)
+
+
+func network_pose() -> float:
+	var pose := super.network_pose()
+	if _donut and is_alive():
+		# Absolute blister pressure survives a dropped snapshot. Preserve the underlying flinch.
+		pose += DONUT_POSE_STRIDE * roundi(_donut_progress * 1024.)
+	return pose
+
+
+func apply_network_state(new_position: Vector3, yaw: float, new_health: float,
+		new_fall_angle: float, new_max_health := 0.0, interpolate := false) -> void:
+	if _donut and new_health > 0.0:
+		_donut_packet_step = new_position - (_remote_position if _remote_position != Vector3.INF else global_position)
+		var code := roundi(new_fall_angle / DONUT_POSE_STRIDE)
+		new_fall_angle -= code * DONUT_POSE_STRIDE
+		_inflate_donut(clampf(code / 1024., 0., 1.))
+	super.apply_network_state(new_position, yaw, new_health, new_fall_angle, new_max_health, interpolate)
 
 
 func update_visual_distance(distance_squared: float, grunt_shadow_distance: float) -> void:
@@ -142,7 +180,7 @@ func _advance_special(delta: float, target: MayoPlayer) -> Dictionary:
 	_attack_wait = maxf(0.0, _attack_wait - delta)
 	if _drive_remaining > 0.0:
 		_drive_time -= delta
-		if _drive_time <= 0.0 or is_instance_valid(bait) or _blast_push.length_squared() > 1.0:
+		if not _donut and (_drive_time <= 0.0 or is_instance_valid(bait) or _blast_push.length_squared() > 1.0):
 			_drive_remaining = 0.0
 			return {"flat": Vector3.ZERO}
 		_drive_step = true
@@ -190,6 +228,9 @@ func launch_drive(origin: Vector3, footprint: Vector3) -> void:
 
 
 func show_attack_pose(windup: float) -> void:
+	if _donut:
+		_donut.wind_up(windup)
+		return
 	if is_instance_valid(_pose_tween):
 		_pose_tween.kill()
 	_attack_pose.rotation = Vector3.ZERO
@@ -221,10 +262,18 @@ func show_attack_pose(windup: float) -> void:
 func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
 	if not is_instance_valid(_piece) or not is_alive():
 		return
+	if _donut:
+		if _drive_step:
+			var travel := (global_position - drive_origin).dot(_drive)
+			_inflate_donut(clampf(travel / DONUT_RANGE, _donut_progress, 1.0))
+		_donut.roll(step if authority else _donut_packet_step, delta)
 	if _drive_step:
 		_drive_step = false
 		var progress := maxf(0.0, step.dot(_drive))
-		if encounters.drive_contact(self, global_position - step, global_position, _drive):
+		var start := global_position - step
+		var touched: bool = encounters.donut_contact(self, start, global_position) if _donut \
+			else encounters.drive_contact(self, start, global_position, _drive)
+		if touched:
 			_drive_remaining = 0.0
 		else:
 			_drive_remaining = maxf(0.0, _drive_remaining - progress)
@@ -233,6 +282,11 @@ func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
 				if collision.get_normal().dot(_drive) < -.15 and absf(collision.get_normal().y) < .55:
 					_drive_remaining = 0.0
 					break
+		if _donut and _drive_remaining <= .001:
+			_drive_remaining = 0.0
+			encounters.burst_donut(self)
+	if _donut:
+		return
 	var covered := Vector2(step.x, step.z).length()
 	var short := role in [Role.PICKLE_CHIP, Role.CHURRO, Role.COOKIE]
 	_stride += covered * (11.0 if short else 5.75)
