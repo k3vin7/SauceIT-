@@ -59,8 +59,10 @@ func run() -> void:
 	mark(pot + Vector3.FORWARD, pot)
 	mark(pot + Vector3(0,.85,-1), pot + Vector3(0,.85,0))
 	check(ray_hit(pot + Vector3(.31,0,.6), pot + Vector3(.31,0,.26)).is_empty(), "Pot box corner")
-	mark(lantern + Vector3(0,.24,-1), lantern + Vector3(0,.24,0))
-	check(ray_hit(lantern + Vector3(.22,.24,-.6), lantern + Vector3(.22,.24,-.19)).is_empty(), "Lantern box corner")
+	# 잭오랜턴은 부품을 처음 치수로 두고 통째로 키운다(`OfficeDecor._lantern`). 자리는 처음 치수로 적고 그 배율을 곱한다.
+	var size: float = (prop.find_child("Lantern", true, false) as Node3D).scale.x
+	mark(lantern + Vector3(0,.24,-1) * size, lantern + Vector3(0,.24,0) * size)
+	check(ray_hit(lantern + Vector3(.22,.24,-.6) * size, lantern + Vector3(.22,.24,-.19) * size).is_empty(), "Lantern box corner")
 	if failures.is_empty():
 		print("OFFICE_CURVED_PAINT_OK")
 	room.queue_free()
