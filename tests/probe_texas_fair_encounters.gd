@@ -25,34 +25,25 @@ func run() -> void:
 	if not check(is_instance_valid(encounters), "Missing fair encounter controller"):
 		quit(1)
 		return
-	var ok := check(encounters._sites.size() == Encounters.SITES.size(), "Missing ambush row")
 	var player: MayoPlayer = world._local.player
 	player.set_physics_process(false)
-	var standing_count: int = world._enemies.size()
-	ok = check_standing_and_refill_routes(world, fair, player) and ok
-	var site: Dictionary = encounters._sites[0]
-	ok = check(not site.is_empty(), "Entrance crate is missing markers") and ok
-	if not ok:
-		quit(1)
-		return
-	var exit: Vector3 = site.exit
-	player.global_position = exit + Vector3(0.0, MayoPlayer.CAPSULE_HEIGHT * .5, 6.0)
-	player.velocity = Vector3.ZERO
-	for i in 58:
-		await physics_frame
-	ok = check(site.opened and world._enemies.size() > standing_count, "Entrance ambush failed to pop") and ok
-	ok = check(not encounters.can_extract(), "Extraction accepted before the griller fight") and ok
+	var ok := check_standing_and_refill_routes(world, fair, player)
+	ok = check(not fair.target_available(fair.EXTRACTION), "Extraction opened before the reports") and ok
+	var initial: int = world.enemy_count()
+	for slot in Encounters.R.DONUT:
+		for source in [0, 1, Encounters.VENDOR_BASE + 1]:
+			var kind: int = Encounters.FIRST_KIND + source * Encounters.KIND_STRIDE + slot
+			ok = check(world.tutorial_spawn_enemy(kind, Vector3.ZERO) == -1, "Retired spawn accepted %d" % kind) and ok
+	ok = check(world.enemy_count() == initial and world.tutorial_spawned().is_empty(),
+		"Rejected spawns changed replication order") and ok
 	world.set_gameplay_input_enabled(false)
-	var density_ok := check_encounter_density(fair, encounters, player)
-	ok = density_ok and ok
-	var stalls_ok := await check_stall_ambushes(world, fair, encounters, player)
-	ok = stalls_ok and ok
+	ok = check_routes(fair, encounters, player) and ok
 	var queue_ok := await check_spawn_budget(world, encounters)
 	ok = queue_ok and ok
 	var roster_indices: Array[int] = []
-	for role in Encounters.Enemy.ROSTER.size():
+	for role in [Encounters.R.DONUT, Encounters.COOKIE_ROLL, Encounters.MAPLE_ROLL]:
 		var index: int = world.tutorial_spawn_enemy(Encounters.FIRST_KIND + role,
-			Vector3(-20.0 + role * 4.0, .04, 300.0))
+			Vector3(-20.0 + roster_indices.size() * 4.0, .04, 300.0))
 		roster_indices.append(index)
 		ok = check(index >= 0, "Could not load fair enemy %d" % role) and ok
 		if index < 0:
@@ -70,27 +61,27 @@ func run() -> void:
 			Vector3.FORWARD)
 		ok = check(enemy.contamination.painted_cell_count() > 0,
 			"Sauce did not stick to %s" % enemy.name) and ok
-	for prop: Dictionary in encounters._sites:
-		ok = check(not prop.is_empty(), "An authored ambush prop was not connected") and ok
-	for mission in Encounters.OBJECTIVE_ROSTERS.size():
-		var point: Vector3 = fair.points[mission if mission < 3 else fair.EXTRACTION]
-		var spawn: Vector3 = encounters._clear_spawn(point, point + Vector3(0, 1.28, 19),
-			Encounters.OBJECTIVE_ROSTERS[mission][0], 12.0)
-		ok = check(spawn != Vector3.INF, "No clear mission enemy spawn %d" % mission) and ok
-	var attacks_ok := await check_attacks(world, encounters, player, roster_indices)
-	ok = attacks_ok and ok
 	var donut_ok := await check_donut(world, encounters, player)
 	ok = donut_ok and ok
 	var defeats_ok := await check_defeats(world, encounters, roster_indices)
 	ok = defeats_ok and ok
 	ok = check(fair.missions == 0 and fair.pending_mission == -1, "Combat changed mission progress") and ok
+	fair.apply_state(fair.ALL_MISSIONS, 0)
+	world.set_gameplay_input_enabled(true)
+	for edge in [Vector3.BACK, Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD]:
+		player.global_position = fair.points[fair.EXTRACTION] + edge * 2.6
+		player.global_position.y = MayoPlayer.CAPSULE_HEIGHT * .5
+		await physics_frame
+		world.perform_context_action(1, "texas_fair", fair.EXTRACTION)
+		if world._stage_clear_emitted:
+			break
+	ok = check(world._stage_clear_emitted, "Reported missions did not permit stadium rescue") and ok
 	print("Texas Fair encounter smoke test: ", "PASS" if ok else "FAIL")
 	world.free()
 	quit(0 if ok else 1)
 
 
 func check_donut(world, encounters, player: MayoPlayer) -> bool:
-	# Keep clear of the stationary pickle left by check_attacks.
 	var ground: Vector3 = encounters._surface_at(Vector3(0, .04, 241)) + Vector3.UP * .02
 	if not check(ground.is_finite(), "Donut lane has no usable floor"):
 		return false
@@ -137,7 +128,7 @@ func check_donut(world, encounters, player: MayoPlayer) -> bool:
 		for tick in 125:
 			await physics_frame
 			encounters._clock += 1./60.
-			encounters._advance_hazards([player])
+			encounters._advance_hazards()
 			if enemy.is_alive():
 				enemy.advance(1./60., [player])
 				if not is_equal_approx(enemy.height, base_height) or not is_equal_approx(enemy.radius, base_radius) \
@@ -197,7 +188,7 @@ func check_spawn_budget(world, encounters) -> bool:
 	var count: int = world.enemy_count()
 	var budget := Encounters.SPAWNS_PER_FRAME
 	for i in budget + 1:
-		encounters._queue_spawn(Encounters.R.PICKLE_CHIP, Vector3(i * 4.0, .04, 300.0), 0.0)
+		encounters._queue_spawn(Encounters.R.DONUT, Vector3(i * 4.0, .04, 300.0), 0.0)
 	encounters.advance(0.0, [])
 	encounters.advance(0.0, [])
 	var ok := check(world.enemy_count() == count + budget and encounters._queued.size() == 1,
@@ -215,9 +206,9 @@ func check_spawn_budget(world, encounters) -> bool:
 
 func check_defeats(world, encounters, indices: Array[int]) -> bool:
 	var ok := true
-	var index := indices[Encounters.R.PICKLE]
+	var index := indices[0]
 	var enemy: MayoEnemy = world.enemy_at(index)
-	var retired := indices[Encounters.R.COOKIE]
+	var retired := indices[1]
 	var debris_count: int = world._debris.size()
 	var enemy_count: int = world.enemy_count()
 	enemy.take_sauce_hit(Vector3.INF, enemy.health)
@@ -234,9 +225,7 @@ func check_defeats(world, encounters, indices: Array[int]) -> bool:
 	if world._debris.size() > debris_count:
 		var remains: TomatoDebris = world._debris.back()
 		ok = check(remains.piece_count() > 0, "Debris pile has no rendered pieces") and ok
-	var boss: MayoEnemy = encounters._boss
-	if not check(is_instance_valid(boss), "Missing extraction guard"):
-		return false
+	var donut: MayoEnemy = world.enemy_at(indices[2])
 	var platform := StaticBody3D.new()
 	var platform_shape := CollisionShape3D.new()
 	var slab := BoxShape3D.new()
@@ -245,130 +234,26 @@ func check_defeats(world, encounters, indices: Array[int]) -> bool:
 	platform.add_child(platform_shape)
 	world.add_child(platform)
 	platform.global_position = Vector3(0.0, 4.75, 319.0)
-	boss.global_position = platform.global_position + Vector3.UP * (.25 + boss.stand_height())
+	donut.global_position = platform.global_position + Vector3.UP * (.25 + donut.stand_height())
 	await physics_frame
-	boss.take_sauce_hit(Vector3.INF, boss.health)
+	donut.take_sauce_hit(Vector3.INF, donut.health)
 	await process_frame
 	await process_frame
-	ok = check(encounters.can_extract() and boss.vanished,
-		"Defeated griller failed to disappear and unlock extraction") and ok
-	var boss_debris: TomatoDebris = world._debris.back()
-	ok = check(is_equal_approx(boss_debris.global_position.y, 5.0),
+	ok = check(donut.vanished,
+		"Defeated donut failed to disappear") and ok
+	var donut_debris: TomatoDebris = world._debris.back()
+	ok = check(is_equal_approx(donut_debris.global_position.y, 5.0),
 		"Debris fell through the elevated floor") and ok
 	platform.free()
 	return ok
 
 
-func check_attacks(world, encounters, player: MayoPlayer, indices: Array[int]) -> bool:
-	var ok := true
-	var at: Vector3 = encounters._surface_at(Vector3(0.0, .04, 263.0))
-	if not check(at.is_finite() and not indices.has(-1), "Attack fixture is unavailable"):
-		return false
-	var distances := [2.7, 6.0, 5.8, 7.0, 3.52, 2.7, 1.6, 3.5, 2.1, 3.5, 8.0, 12.0]
-	var seat := at + Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5)
-	for role in indices.size():
-		var enemy := world._enemies[indices[role]] as Encounters.Enemy
-		var original := enemy.global_position
-		var start := at + Vector3.UP * (enemy.stand_height() + .02)
-		enemy.global_position = start
-		enemy._attack_wait = 0.0
-		enemy._preparing = 0.0
-		player.global_position = seat + Vector3.BACK * float(distances[role])
-		player.health = 100.0
-		player.damage_grace = 0.0
-		player.mustard_slow = 0.0
-		encounters._hazards.clear()
-		await physics_frame
-		enemy.advance(1.0 / 60.0, [player])
-		ok = check(not encounters._hazards.is_empty(), "Role %d did not wind up" % role) and ok
-		ok = check(is_equal_approx(player.health, 100.0), "Role %d hit before its warning" % role) and ok
-		var drive := role in [Encounters.R.BRISKET, Encounters.R.CHURRO, Encounters.R.DONUT]
-		for tick in 150:
-			if drive:
-				await physics_frame
-			encounters._clock += 1.0 / 60.0
-			encounters._advance_hazards([player])
-			if drive and (enemy._preparing > 0.0 or enemy._drive_remaining > 0.0):
-				enemy.advance(1.0 / 60.0, [player])
-		if role == Encounters.R.FOAM:
-			ok = check(player.mustard_slow > 0.0 and is_equal_approx(player.health, 100.0),
-				"Foam did not slow the player inside the marked pool") and ok
-		else:
-			ok = check(player.health < 100.0, "Role %d did not land its marked attack" % role) and ok
-		if drive:
-			ok = check(enemy.global_position.distance_squared_to(start) > 1.0,
-				"Role %d did not travel down its lane" % role) and ok
-		enemy.global_position = original
-
-	var pickle := world._enemies[indices[Encounters.R.PICKLE]] as Encounters.Enemy
-	pickle.global_position = at + Vector3.UP * pickle.stand_height()
-	encounters._hazards.clear()
-	player.health = 100.0
-	player.damage_grace = 0.0
-	encounters.begin_attack(pickle, seat + Vector3.BACK * 5.0, 0.8)
-	player.global_position = seat + Vector3(2.4, 0.0, 5.0)
-	encounters._clock += .81
-	encounters._advance_hazards([player])
-	ok = check(is_equal_approx(player.health, 100.0), "Side step stayed inside the old aim") and ok
-
-	player.global_position = seat + Vector3.BACK * 5.0
-	encounters.begin_attack(pickle, player.global_position, .8)
-	var living_health := pickle.health
-	pickle.health = 0.0
-	encounters._clock += .81
-	encounters._advance_hazards([player])
-	ok = check(is_equal_approx(player.health, 100.0), "Defeated enemy finished winding up") and ok
-	pickle.health = living_health
-
-	player.global_position = seat + Vector3.BACK * 5.0
-	var cover := StaticBody3D.new()
-	var collider := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(2.5, 2.5, .35)
-	collider.shape = box
-	cover.add_child(collider)
-	world.add_child(cover)
-	cover.global_position = at + Vector3(0.0, 1.25, 2.5)
-	await physics_frame
-	encounters.begin_attack(pickle, player.global_position, .8)
-	encounters._clock += .81
-	encounters._advance_hazards([player])
-	ok = check(is_equal_approx(player.health, 100.0), "A marked attack hit through cover") and ok
-	cover.free()
-	var footprint := Encounters.Footprint
-	var outer_wave := Vector3(6.6, 3.6, 0.0)
-	ok = check(not footprint.contains(Encounters.Shape.RING, outer_wave, Vector3.RIGHT * 3.0)
-		and footprint.contains(Encounters.Shape.RING, outer_wave, Vector3.RIGHT * 5.0)
-		and not footprint.contains(Encounters.Shape.RING, outer_wave, Vector3.RIGHT * 7.0),
-		"Griller outer wave lost its center or outer safe zone") and ok
-	encounters._hazards.clear()
-	encounters._queued.clear()
-	encounters._check_at = encounters._clock + 3.0
-	for other: MayoEnemy in world._enemies:
-		if other != pickle:
-			other.set("home", at + Vector3.RIGHT * 300.0)
-	pickle.home = at
-	pickle._attack_wait = 0.0
-	pickle._preparing = 0.0
-	world._stage_input_enabled = true
-	world.set_physics_process(true)
-	for frame in 75:
-		await physics_frame
-		if player.health < 100.0:
-			break
-	world._stage_input_enabled = false
-	world.set_physics_process(false)
-	ok = check(is_equal_approx(player.health, 91.0), "Stage physics did not run the attack from AI to damage") and ok
-	return ok
-
-
-func check_encounter_density(fair, encounters, player: MayoPlayer) -> bool:
+func check_routes(fair, encounters, player: MayoPlayer) -> bool:
 	var ok := true
 	encounters._clock = 3.0
 	encounters._queued.clear()
 	for slot in 4:
 		player.global_position = fair.spawn_position(slot)
-		encounters._advance_stalls([player], Encounters.ALIVE_LIMIT)
 		encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 		ok = check(encounters._queued.is_empty(), "Entrance spawn pulled a pack before moving") and ok
 	for route in Encounters.ROUTES.size():
@@ -378,69 +263,32 @@ func check_encounter_density(fair, encounters, player: MayoPlayer) -> bool:
 		for i in anchors.size():
 			var anchor: Vector2 = anchors[i]
 			player.global_position = fair.to_global(Vector3(anchor.x, 1.3, anchor.y))
-			if route == 0 and i == 0:
-				encounters._advance_route_packs([player], 11)
-				ok = check(encounters._queued.is_empty(), "Route pack used reserved objective slots") and ok
+			encounters._advance_route_packs([player], 0)
+			ok = check(encounters._queued.is_empty(), "Spawned despite a full sector") and ok
 			if stadium and i == 0:
 				encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 				ok = check(encounters._queued.is_empty(), "Closed stadium route pulled a pack") and ok
 				fair.missions = fair.ALL_MISSIONS
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
-			if encounters._queued.size() == Encounters.ROUTES[route][1].size():
+			if encounters._queued.size() == 1:
 				full_packs += 1
-			var vendor_types := {}
 			for order: Dictionary in encounters._queued:
+				var slot: int = (order.kind - Encounters.FIRST_KIND) % Encounters.KIND_STRIDE
+				ok = check(slot == Encounters.ROUTES[route][1] and Encounters.is_fair_kind(order.kind),
+					"Unexpected route variant") and ok
 				var index := int((int(order.kind) - Encounters.FIRST_KIND) / Encounters.KIND_STRIDE) \
-					- 1 - Encounters.vendor_site_base()
+					- 1 - Encounters.VENDOR_BASE
 				ok = check(index >= 0 and index < encounters._vendor_spawns.size(),
 					"Route wave did not use a vendor window") and ok
-				if index >= 0 and index < encounters._vendor_spawns.size():
-					vendor_types[encounters._vendor_spawns[index].vendor_type] = true
 				ok = check(not fair.contains_refuge_player(order.at + Vector3.UP),
 					"Route spawn entered the refuge") and ok
-			if route == 0 and i == 0:
-				ok = check(vendor_types.has(&"truck") and vendor_types.has(&"cart") and vendor_types.has(&"stall"),
-					"The food court wave did not use its stalls, trucks and carts") and ok
 			encounters._queued.clear()
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 			ok = check(encounters._queued.is_empty(), "Revisiting the same route duplicated a pack") and ok
 		print("Texas Fair route ", route, " full packs ", full_packs, "/", anchors.size())
 		ok = check(full_packs >= anchors.size() - 1, "Too many clipped packs in route %d" % route) and ok
-	fair.missions = 0
-	var seeker := Encounters.Enemy.new()
-	for mission in fair.MISSION_COUNT:
-		var objective: Vector3 = fair.points[mission]
-		player.global_position = objective + Vector3(0, 0, 8)
-		encounters._advance_objectives([player], Encounters.ALIVE_LIMIT)
-		ok = check(encounters._queued.size() == Encounters.OBJECTIVE_ROSTERS[mission].size(),
-			"Incomplete objective wave at mission %d" % mission) and ok
-		for order: Dictionary in encounters._queued:
-			seeker.home = order.at
-			ok = check(not encounters.targets_for(seeker, [player]).is_empty(),
-				"Objective enemy cannot target the player at mission %d" % mission) and ok
-		encounters._queued.clear()
-		fair.pending_mission = mission
-		var hub: Vector3 = fair.points[fair.HUB_SUPPLY]
-		player.global_position = objective + (hub - objective).slide(Vector3.UP).normalized() * 36.0
-		encounters._advance_return_pack([player], Encounters.ALIVE_LIMIT)
-		ok = check(encounters._queued.size() == Encounters.RETURN_ROSTERS[mission].size(),
-			"Missing return reinforcements at mission %d" % mission) and ok
-		for order: Dictionary in encounters._queued:
-			seeker.home = order.at
-			ok = check(not encounters.targets_for(seeker, [player]).is_empty(),
-				"Return enemy cannot target the player at mission %d" % mission) and ok
-		encounters._queued.clear()
-		encounters._advance_return_pack([player], Encounters.ALIVE_LIMIT)
-		ok = check(encounters._queued.is_empty(), "Return wave triggered twice") and ok
-		fair.pending_mission = -1
-		fair.missions |= 1 << mission
-	seeker.free()
-	fair.missions = fair.ALL_MISSIONS
-	player.global_position = fair.points[fair.EXTRACTION]
-	encounters._advance_objectives([player], Encounters.ALIVE_LIMIT)
-	ok = check(encounters._queued.size() == Encounters.OBJECTIVE_ROSTERS[3].size(),
-		"Incomplete stadium wave") and ok
-	encounters._queued.clear()
+	ok = check(fair.target_available(fair.EXTRACTION) and fair.objective_text().contains("구조 요청"),
+		"The stadium still requires an enemy after all reports") and ok
 	fair.missions = 0
 	player.global_position = fair.points[fair.HUB_SUPPLY]
 	encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
@@ -470,7 +318,7 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 			ok = check(fair.GARDEN_FENCE.contains(enemy.get_meta(&"fair_sector"), fair.to_local(enemy.global_position)),
 				"Standing enemy outside district at %s" % enemy.global_position) and ok
 	print("Standing donut variants ", donuts)
-	ok = check(not donuts.has(0), "Missing standing donut variant") and ok
+	ok = check(donuts == [4, 5, 2], "Unexpected standing donut count") and ok
 	ok = check(standing == expected and world.tutorial_spawned().is_empty(),
 		"Route enemies were not present before ambush activation") and ok
 	var route_refills := 0
@@ -510,65 +358,3 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 		expected_refills += route.size()
 	print("Texas Fair standing enemies ", standing, ", mission stalls ", route_refills)
 	return check(route_refills == expected_refills, "Missing mission refill stands") and ok
-
-
-func check_stall_ambushes(world, fair, encounters, player: MayoPlayer) -> bool:
-	var ok := true
-	var tested := [0, 0]
-	var members := 0
-	var charger: Encounters.Enemy
-	fair.missions = fair.ALL_MISSIONS
-	for stall: Dictionary in encounters._stalls:
-		if stall.is_empty():
-			continue
-		var at: Vector3 = stall.at
-		var facing: Vector3 = stall.facing
-		player.global_position = at - facing * 4.8 + Vector3.UP * .08
-		encounters._stall_ready_at = 0.0
-		encounters._advance_stalls([player], Encounters.ALIVE_LIMIT)
-		ok = check(not stall.started, "Stall triggered from its rear") and ok
-		encounters._queued.clear()
-		player.global_position = at + facing * 7.2 + Vector3.UP * .08
-		encounters._advance_stalls([player], Encounters.ALIVE_LIMIT)
-		if not stall.started:
-			print("Texas Fair stall blocked at ", at)
-			continue
-		var variant := int(stall.heavy)
-		var roster: Array = Encounters.STALL_ROSTERS[variant]
-		var queue: Array = encounters._queued.duplicate()
-		ok = check(queue.size() >= roster.size() - 1 and queue[0].kind % Encounters.KIND_STRIDE
-			== (Encounters.FIRST_KIND + roster[0]) % Encounters.KIND_STRIDE, "Invalid stall roster at %s" % at) and ok
-		members += queue.size()
-		tested[variant] += 1
-		if stall.heavy and tested[variant] == 1:
-			player.global_position = at + facing * 1.8
-			var before: int = world.local_station_sauce()
-			var panel: ContaminableObject = stall.panel
-			ok = check(panel.visible and panel.collision_layer == 1, "Shutter needs a solid closed state") and ok
-			world._stage_input_enabled = true
-			var index: int = world.tutorial_spawn_enemy(queue[0].kind, queue[0].at)
-			world._stage_input_enabled = false
-			ok = check(index >= 0 and stall.opened and not panel.visible, "Brisket did not break the shutter") and ok
-			if index >= 0:
-				charger = world._enemies[index]
-			player.global_position = at + facing * 1.8
-			world._local.sauce = .13
-			var refilled: bool = world.refill_for(player.peer_id, world.STATION_SAUCE_HERE)
-			ok = check(refilled and world._local.sauce == 1.0 and before >= 0
-				and world.local_sauce_kind() == before, "Broken stall changed its sauce") and ok
-			player.global_position = at + facing * 7.2 + Vector3.UP * .08
-		encounters._queued.clear()
-		encounters._stall_ready_at = 0.0
-		encounters._advance_stalls([player], Encounters.ALIVE_LIMIT)
-		ok = check(encounters._queued.is_empty(), "Stall ambush repeated") and ok
-	fair.missions = 0
-	var opening: Array = encounters._hazards.filter(func(entry: Dictionary) -> bool:
-		return entry.type == "drive" and entry.owner == charger)
-	ok = check(opening.size() == 1, "Brisket did not telegraph its opening charge") and ok
-	if opening.size() == 1:
-		encounters._clock = float(opening[0].due) + .001
-		encounters._advance_hazards([player])
-	ok = check(is_instance_valid(charger) and charger._drive_remaining > 0.0,
-		"Brisket did not launch its opening charge") and ok
-	print("Texas Fair stall packs ", tested, " and ", members, " scheduled enemies")
-	return check(tested[0] + tested[1] == Encounters.STALL_ANCHORS.size(), "Missing stall coverage") and ok

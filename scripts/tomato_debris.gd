@@ -27,13 +27,15 @@ var _scales: Array[Vector3] = []
 var _velocities: Array[Vector3] = []
 var _spins: Array[Vector3] = []
 var _rest_heights: Array[float] = []
-var _washed := PackedByteArray()
-var _washed_count := 0
+var _removed := PackedByteArray()
+var _removed_count := 0
 var _piece_bounds := AABB()
 var _piece_bounds_dirty := true
 var _settled := 0
 var _active_count := 0
 var terrain_height: Callable
+## On Tomatina streets, the floor paint already represents the burst after impact.
+var dissolve_on_landing := false
 static var _shared_mesh: SphereMesh
 static var _skin_materials := {}
 
@@ -64,7 +66,7 @@ func setup(centre: Vector3, radius: float, skin: Color, floor_y := 0.0) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i((centre * 8.0).round()))
 	var scatter := rng.randf_range(0.76, 1.25)
-	var count := clampi(int(round(5.0 + radius * 4.0 * scatter)), 5, MAX_PIECES)
+	var count := 5 if dissolve_on_landing else clampi(int(round(5.0 + radius * 4.0 * scatter)), 5, MAX_PIECES)
 	if _batch == null:
 		_batch = MultiMeshInstance3D.new()
 		_batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -80,9 +82,9 @@ func setup(centre: Vector3, radius: float, skin: Color, floor_y := 0.0) -> void:
 	_batch.show()
 	_active_count = count
 	_settled = 0
-	_washed_count = 0
-	_washed.resize(count)
-	_washed.fill(0)
+	_removed_count = 0
+	_removed.resize(count)
+	_removed.fill(0)
 	_positions.resize(count)
 	_rotations.resize(count)
 	_scales.resize(count)
@@ -91,6 +93,8 @@ func setup(centre: Vector3, radius: float, skin: Color, floor_y := 0.0) -> void:
 	_rest_heights.resize(count)
 	for index in count:
 		var piece_radius := radius * rng.randf_range(0.28, 0.5)
+		if dissolve_on_landing:
+			piece_radius *= 0.65
 		# Flattened: a piece of skin lying on the road, not a marble.
 		var squash := rng.randf_range(0.35, 0.55)
 		_scales[index] = Vector3(rng.randf_range(0.8, 1.3), squash, rng.randf_range(0.8, 1.3)) * piece_radius
@@ -114,11 +118,20 @@ func _process(delta: float) -> void:
 			continue
 		velocity.y -= GRAVITY * delta
 		var at := _positions[index] + velocity * delta
-		var rest := _rest_heights[index]
+		var ground := 0.0
 		if terrain_height.is_valid():
-			rest += float(terrain_height.call(global_position + at)) - global_position.y
-		if at.y <= rest:
-			at.y = rest
+			ground = float(terrain_height.call(global_position + at)) - global_position.y
+		var height := 1.0
+		if dissolve_on_landing:
+			# Flatten along world Y even while the skin is spinning. Follow the
+			# street down to its surface and leave the existing sauce mask intact.
+			if at.y <= ground:
+				_remove_piece(index)
+				continue
+			if velocity.y < 0.0:
+				height = smoothstep(0.0, 0.45, at.y - ground)
+		elif at.y <= ground + _rest_heights[index]:
+			at.y = ground + _rest_heights[index]
 			if absf(velocity.y) < SETTLE_SPEED * 4.0 or velocity.length() < SETTLE_SPEED:
 				velocity = Vector3.ZERO
 				_rotations[index] = Vector3(0.0, _rotations[index].y, 0.0)
@@ -131,19 +144,21 @@ func _process(delta: float) -> void:
 		if velocity != Vector3.ZERO:
 			_rotations[index] += _spins[index] * delta
 		_velocities[index] = velocity
-		_write_piece_transform(index)
+		_write_piece_transform(index, height)
 	_piece_bounds_dirty = true
 	if settled():
 		set_process(false)
 
 
-func _write_piece_transform(index: int) -> void:
+func _write_piece_transform(index: int, height := 1.0) -> void:
 	var basis := Basis.from_euler(_rotations[index]).scaled_local(_scales[index])
+	if height < 1.0:
+		basis = basis.scaled(Vector3(1.0, height, 1.0))
 	_batch.multimesh.set_instance_transform(index, Transform3D(basis, _positions[index]))
 
 
 func piece_count() -> int:
-	return _active_count - _washed_count
+	return _active_count - _removed_count
 
 
 func _update_piece_bounds() -> void:
@@ -151,7 +166,7 @@ func _update_piece_bounds() -> void:
 	var first := true
 	var origin := global_position
 	for index in _active_count:
-		if _washed[index] != 0:
+		if _removed[index] != 0:
 			continue
 		var centre := origin + _positions[index]
 		var size := _scales[index].abs()
@@ -169,10 +184,10 @@ func wash_in_jet(points: PackedVector3Array, jet_bounds: AABB, segments: Array[A
 		_update_piece_bounds()
 	if not _piece_bounds.intersects(jet_bounds):
 		return
-	var before := _washed_count
+	var before := _removed_count
 	var origin := global_position
 	for index in _active_count:
-		if _washed[index] != 0:
+		if _removed[index] != 0:
 			continue
 		var centre := origin + _positions[index]
 		var piece_radius := maxf(_scales[index].x, _scales[index].z)
@@ -182,7 +197,7 @@ func wash_in_jet(points: PackedVector3Array, jet_bounds: AABB, segments: Array[A
 			continue
 		var splash := impact.is_finite() and centre.distance_squared_to(impact) <= (splash_radius + piece_radius) ** 2
 		if splash and static_hit.call(impact + Vector3.UP * 0.05, centre).is_empty():
-			_wash_piece(index)
+			_remove_piece(index)
 			continue
 		var reach_sq := (radius + piece_radius) ** 2
 		for step in segments.size():
@@ -192,19 +207,19 @@ func wash_in_jet(points: PackedVector3Array, jet_bounds: AABB, segments: Array[A
 			var nearest := Geometry3D.get_closest_point_to_segment(centre, start, points[step + 1])
 			if centre.distance_squared_to(nearest) <= reach_sq \
 					and static_hit.call(nearest.move_toward(start, 0.02), centre).is_empty():
-				_wash_piece(index)
+				_remove_piece(index)
 				break
-	if _washed_count != before:
-		if piece_count() == 0:
-			_batch.hide()
+	if _removed_count != before:
 		_piece_bounds_dirty = true
 		if settled():
 			set_process(false)
 
 
-func _wash_piece(index: int) -> void:
-	_washed[index] = 1
-	_washed_count += 1
+func _remove_piece(index: int) -> void:
+	_removed[index] = 1
+	_removed_count += 1
+	if piece_count() == 0:
+		_batch.hide()
 	if not _velocities[index].is_zero_approx():
 		_settled += 1
 	_velocities[index] = Vector3.ZERO

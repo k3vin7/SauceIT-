@@ -8143,6 +8143,7 @@ func _spawn_debris(centre: Vector3, radius: float, skin: Color, floor_y: float) 
 		debris.name = "TomatoDebris%d" % _debris.size()
 		add_child(debris)
 	debris.terrain_height = _floor.terrain_height
+	debris.dissolve_on_landing = map_kind == MapKind.TOMATINA and skin in [TomatoVisuals.TOMATO, TomatoVisuals.OVERRIPE]
 	debris.setup(centre, radius, skin, floor_y)
 	_debris.push_back(debris)
 
@@ -10539,7 +10540,8 @@ func _simulate_points(delta: float, shooter: Shooter = null) -> void:
 		var point := points[i]
 		if point.phase == PointPhase.LANDING and point.landing_age >= landing_transition_time:
 			if droplets_on_floor if point.landed_on_floor else droplets_on_surfaces:
-				_spawn_landing_droplets(point.position, point.sauce if point.sauce >= 0 else shooter.sauce_kind)
+				_spawn_landing_droplets(point.position, point.sauce if point.sauce >= 0 else shooter.sauce_kind,
+					point.landed_on_floor)
 		elif point.position.y >= strand_cutoff:
 			first_kept -= 1
 			if first_kept != i:
@@ -12707,10 +12709,14 @@ func _advance_impact_clocks(delta: float) -> void:
 ## over rather than copied, because the order its numbers come out in is shared
 ## with the rest of the simulation.
 func _spawn_landing_droplets(position: Vector3,
-		sauce := ContaminationGrid.KIND_MAYO) -> void:
+		sauce := ContaminationGrid.KIND_MAYO, on_floor := true) -> void:
+	# Keep the same RNG draws per landing. Only a brief, fine spray sits over
+	# the painted street while the stream is moving.
+	var fine := on_floor and map_kind == MapKind.TOMATINA and sauce == ContaminationGrid.KIND_KETCHUP
+	var radius_scale := 0.3 if fine else 1.0
 	_landing_droplets.spawn(position, sauce, SAUCE_TINTS[sauce],
-		droplets_per_landing, droplet_lifetime,
-		droplet_radius_min, droplet_radius_max,
+		droplets_per_landing, minf(droplet_lifetime, 0.075) if fine else droplet_lifetime,
+		droplet_radius_min * radius_scale, droplet_radius_max * radius_scale,
 		_rng, Time.get_ticks_msec() * 0.001)
 
 
@@ -15569,7 +15575,6 @@ func receive_fair_sector_finish(ticket: int, loaded: bool) -> void:
 	var target := _fair_pending_sector
 	if loaded and _fair_sector_scene != null:
 		var previous := _texas_fair.active_sector
-		_texas_encounters.finish_sector_motion()
 		_detach_fair_guests()
 		_texas_fair.change_sector(target, _fair_sector_scene)
 		_attach_fair_guests()
@@ -15627,8 +15632,6 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 		return
 	if target == TexasFair.EXTRACTION:
-		if is_instance_valid(_texas_encounters) and not _texas_encounters.can_extract():
-			return
 		for teammate: Shooter in _shooters.values():
 			if teammate.player.global_position.distance_to(at) > 32.0:
 				return

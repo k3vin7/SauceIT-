@@ -1,40 +1,12 @@
 extends RefCounted
 
-# Floor locations along the main paths and inside the mission districts.
+# Original donut placements only, in deterministic sector and network order.
 const STANDING := [
-	[
-		Vector2(-14, 206), Vector2(-4, 215),
-		Vector2(-15, 179), Vector2(-3.30, 164.99),
-	],
-	[
-		Vector2(-101.45, 145.13), Vector2(-110.20, 140.00), Vector2(-99.80, 140.00),
-		Vector2(-155.70, 137.01), Vector2(-164.99, 132.36), Vector2(-153.31, 126.63),
-		Vector2(-210, 126), Vector2(-218, 136), Vector2(-252, 100),
-		Vector2(-258.81, 76.51), Vector2(-271, 59), Vector2(-272, 18),
-		Vector2(-284, -7), Vector2(-290, -15),
-	],
-	[
-		Vector2(-49, 24), Vector2(-60, 29), Vector2(-78, -21), Vector2(-89, -18),
-		Vector2(-111, -47), Vector2(-106, -56), Vector2(-155, -70),
-		Vector2(-146, -107), Vector2(-161, -101), Vector2(-150, -133),
-		Vector2(-170, -138), Vector2(-178, -174), Vector2(-156, -178),
-		Vector2(-233, -200), Vector2(-132, -250),
-	],
-	[
-		Vector2(99.00, 145.00), Vector2(96.00, 133.00),
-		Vector2(125, 184), Vector2(136, 190), Vector2(187, 246),
-		Vector2(214, 226), Vector2(227, 218), Vector2(235, 205),
-		Vector2(244, 191), Vector2(254, 179), Vector2(272.55, 158.98),
-		Vector2(291, 179), Vector2(312, 144), Vector2(272, 86),
-	],
-	[
-		Vector2(79, 42), Vector2(85, 35), Vector2(116, 7), Vector2(126, 8),
-		Vector2(151, -22), Vector2(177, -32), Vector2(182, -42),
-		Vector2(220, -60), Vector2(250, -77), Vector2(256, -88),
-		Vector2(284, -102), Vector2(300, -126), Vector2(320, -150),
-		Vector2(337, -183), Vector2(419, -232), Vector2(497.20, -282.40),
-		Vector2(501.29, -291.96),
-	],
+	[Vector2(-3.30, 164.99)],
+	[Vector2(-164.99, 132.36), Vector2(-271, 59)],
+	[Vector2(-89, -18), Vector2(-150, -133)],
+	[Vector2(96, 133), Vector2(235, 205), Vector2(272, 86)],
+	[Vector2(151, -22), Vector2(284, -102), Vector2(501.29, -291.96)],
 ]
 
 # Service-side locations and yaw, grouped by the three original sauce rotations.

@@ -46,66 +46,28 @@ func _run() -> void:
 		_check(host.has_meta(&"fair_standing") and peer.has_meta(&"fair_standing")
 			and host.get("role") == peer.get("role") and host.get("home") == peer.get("home"),
 			"Standing enemy indices differ between peers")
-	var site: Dictionary = server_world._texas_encounters._sites[0]
-	var at: Vector3 = site.exit
-	var kind := Encounters.FIRST_KIND + Encounters.KIND_STRIDE + Encounters.R.PICKLE_CHIP
-	var host_index: int = server_world.tutorial_spawn_enemy(kind, at)
-	print("Texas Fair network host index=", host_index,
-		" stage=", server_world._net.session_phase, " client stage=", client_world._net.session_phase,
-		" peers=", server_world._net.multiplayer.get_peers(),
-		" client ready=", client_world._net._world_ready(),
-		" host history=", server_world.tutorial_spawned().size(),
-		" floor compressed bytes=", server_world._floor.snapshot_cells().compress(FileAccess.COMPRESSION_ZSTD).size())
+	var encounters = server_world._texas_encounters
+	var player: MayoPlayer = server_world._local.player
+	player.set_physics_process(false)
+	var court: Vector2 = Encounters.ROUTES[0][0][0]
+	player.global_position = Vector3(court.x, 1.33, court.y)
+	encounters._queued.clear()
+	encounters._clock = 3.0
+	encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
+	var start: int = server_world._enemies.size()
+	_check(encounters._queued.size() == 1, "Expected one court donut")
+	encounters.advance(2.4, [player])
 	var mirrored := await _until(func() -> bool:
-		return client_world._enemies.size() > host_index, 900)
-	_check(host_index >= 0 and mirrored, "The ambush enemy was not replicated (host %d client count %d)"
-		% [host_index, client_world._enemies.size()])
-	if mirrored and host_index >= 0:
-		var enemy: MayoEnemy = client_world._enemies[host_index]
-		_check(enemy.get("role") == Encounters.R.PICKLE_CHIP and not enemy.authority,
-			"The peer got the wrong enemy role or simulated it locally")
-		_check(client_world._texas_encounters._sites[0].opened,
-			"The replicated enemy did not open its ambush lid")
-		var encounters = server_world._texas_encounters
-		var player: MayoPlayer = server_world._local.player
-		player.set_physics_process(false)
-		var court: Vector2 = Encounters.ROUTES[0][0][0]
-		player.global_position = Vector3(court.x, 1.33, court.y)
-		encounters._queued.clear()
-		encounters._clock = 3.0
-		encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
-		var start: int = server_world._enemies.size()
-		var expected: Array = encounters._queued.duplicate()
-		_check(expected.size() == Encounters.ROUTES[0][1].size(), "The route did not schedule its roster on the host")
-		encounters.advance(2.4, [player])
-		var pack_received := await _until(func() -> bool:
-			return client_world._enemies.size() >= start + expected.size(), 360)
-		_check(pack_received, "Route pack did not reach the client")
-		if pack_received:
-			for i in expected.size():
-				var role: int = (int(expected[expected.size() - 1 - i].kind) - Encounters.FIRST_KIND) % Encounters.KIND_STRIDE
-				_check(client_world._enemies[start + i].get("role") == role,
-					"Route pack enemy order differs between peers")
-				var from_vendor: int = server_world._enemies[start + i].get_meta(&"fair_spawn_vendor", -1)
-				_check(from_vendor >= 0 and from_vendor == client_world._enemies[start + i].get_meta(&"fair_spawn_vendor", -1),
-					"The two peers selected different food service windows")
-		for i in encounters._stalls.size():
-			var stall: Dictionary = encounters._stalls[i]
-			if stall.is_empty() or not stall.heavy:
-				continue
-			player.global_position = stall.at + stall.facing * 7.2
-			await physics_frame
-			encounters._queued.clear()
-			encounters._advance_stalls([player], Encounters.ALIVE_LIMIT)
-			_check(stall.started, "Heavy stall did not trigger on the host")
-			var end: int = server_world._enemies.size() + encounters._queued.size()
-			encounters.advance(2.4, [player])
-			var stall_received := await _until(func() -> bool:
-				return client_world._enemies.size() >= end, 360)
-			var remote: Dictionary = client_world._texas_encounters._stalls[i]
-			_check(stall_received and remote.opened and not remote.panel.visible,
-				"Client missed the stall pack or broken shutter")
-			break
+		return client_world._enemies.size() > start, 360)
+	_check(mirrored, "Court donut did not reach the client")
+	if mirrored:
+		var host := server_world._enemies[start] as Encounters.Enemy
+		var remote := client_world._enemies[start] as Encounters.Enemy
+		_check(remote.role == Encounters.R.DONUT and not remote.authority
+			and remote.donut_flavour == host.donut_flavour, "Wrong donut variant or authority")
+		var vendor: int = host.get_meta(&"fair_spawn_vendor", -1)
+		_check(vendor >= 0 and remote.get_meta(&"fair_spawn_vendor", -1) == vendor,
+			"Peers selected different food service windows")
 	await _check_replicated_attack()
 	_finish()
 
@@ -123,21 +85,22 @@ func _check_replicated_attack() -> void:
 	victim.damage_grace = 0.0
 	victim.state = MayoPlayer.State.NORMAL
 	victim.global_position = ground + Vector3.UP * (MayoPlayer.CAPSULE_HEIGHT * .5) + Vector3.BACK * 5.0
-	var index: int = server_world.tutorial_spawn_enemy(Encounters.FIRST_KIND + Encounters.R.PICKLE, ground)
+	var index: int = server_world.tutorial_spawn_enemy(Encounters.FIRST_KIND + Encounters.MAPLE_ROLL, ground)
 	if index < 0:
 		_check(false, "Missing network attack fixture enemy")
 		return
 	var attacker := server_world._enemies[index] as Encounters.Enemy
 	var initial_received := await _wait_for_health(mirrored, victim.max_health)
 	_check(initial_received, "Client missed pre-attack health")
-	encounters._hazards.clear()
-	encounters.begin_attack(attacker, victim.global_position, .82)
-	encounters._clock += .4
-	encounters._advance_hazards([victim])
-	_check(is_equal_approx(victim.health, victim.max_health), "Host attack hit during windup")
-	encounters._clock += .43
-	encounters._advance_hazards([victim])
-	_check(is_equal_approx(victim.health, victim.max_health - 9.0), "Host attack did not resolve once")
+	_check(is_equal_approx(victim.health, victim.max_health), "Donut hit before starting its roll")
+	var blast: int = server_world.tutorial_spawn_enemy(Encounters.FIRST_KIND + Encounters.COOKIE_ROLL,
+		ground + Vector3.BACK * 3.0)
+	if blast < 0:
+		_check(false, "Missing explosion fixture")
+		return
+	encounters.burst_donut(server_world._enemies[blast])
+	_check(is_equal_approx(victim.health, victim.max_health - Encounters.DONUT_DAMAGE),
+		"Host donut damage did not resolve once")
 	var damage_received := await _wait_for_health(mirrored, victim.health)
 	_check(damage_received, "Client did not receive host attack damage")
 	var remote: MayoEnemy = client_world.enemy_at(index)
@@ -147,6 +110,7 @@ func _check_replicated_attack() -> void:
 			_check(false, "Client missed the defeat fixture enemy")
 			return
 		remote = client_world.enemy_at(index)
+	_check(remote.get("donut_flavour") == 2, "Client lost the maple topping")
 	var prior: PackedFloat32Array = server_world.enemy_state(index, 1)
 	var host_debris: int = server_world._debris.size()
 	var client_debris: int = client_world._debris.size()

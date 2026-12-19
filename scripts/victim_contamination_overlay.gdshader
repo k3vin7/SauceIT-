@@ -19,10 +19,7 @@ uniform vec3 box_size = vec3(1.65, 0.48, 2.15);
 // A body that stands or runs is seen from in front and from behind, and has no
 // underside against the ground: the stain is drawn on both.
 uniform bool both_sides = false;
-// Metres the stain stands proud of the surface it is on. Zero for a body whose
-// own material is drawn before this pass. A body wearing a shader that happens
-// to be drawn after it would otherwise paint over the stain wherever the two
-// are at the same depth -- which is everywhere.
+// View-space depth bias in metres for materials that draw after the stain.
 uniform float lift = 0.0;
 uniform sampler2D contour_texture : filter_linear, repeat_disable, hint_default_black;
 
@@ -38,7 +35,14 @@ varying float ketchup_gloss;
 void vertex() {
 	box_position = (world_to_box * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	box_normal = (world_to_box * MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
-	VERTEX += NORMAL * lift;
+	// Split normals on low-poly faces would pull their shared edges apart.
+	// Keep the original screen footprint and borrow only the nearer depth.
+	vec4 clip = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
+	vec4 nearer = clip + PROJECTION_MATRIX[2] * lift;
+	if (lift > 0.0 && nearer.w > 0.0) {
+		clip.z = (nearer.z / nearer.w) * clip.w;
+	}
+	POSITION = clip;
 }
 
 // The top face's grid: u along +x, v along -z, cell (0,0) at the (-u, -v)

@@ -68,7 +68,6 @@ var points: Array[Vector3] = []
 var _entrance_spawn: Vector3
 var missions := 0
 var pending_mission := -1
-var extraction_guard_down := false
 var searched := 0
 var _gate: AnimatableBody3D
 var _gate_y := 0.0
@@ -944,8 +943,6 @@ func update_prompt(at: Vector3, enabled: bool, co_op := false, confirmed := fals
 		_prompt.text = "[E]  %s" % TARGETS[index][1]
 		if index == HUB_SUPPLY and pending_mission >= 0:
 			_prompt.text = "[E]  미션 완료 보고"
-		elif index == EXTRACTION and not extraction_guard_down:
-			_prompt.text = "하프타임 그릴러를 먼저 쓰러뜨리세요"
 		_prompt.global_position = points[index] + Vector3.UP * 0.85
 	elif survivor >= 0:
 		_prompt.text = "[E]  대화 · %s" % FAIR_REFUGE.PEOPLE[survivor][0]
@@ -1020,8 +1017,6 @@ func objective_text() -> String:
 	if missions == ALL_MISSIONS:
 		if stream_sectors and active_sector == 0:
 			return "중앙 대피소\n4구역 · 코튼 볼 출입구 개방"
-		if not extraction_guard_down:
-			return "코튼 볼 서비스 게이트 개방\n경기장에서 하프타임 그릴러 처치"
 		return "코튼 볼 서비스 게이트 개방\n경기장 안쪽으로 이동해 구조 요청"
 	if pending_mission >= 0:
 		return "%s 완료\n생존 팀원 전원 중앙 대피소 복귀\n보급대에서 [E] 보고" % TARGETS[pending_mission][1]

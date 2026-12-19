@@ -89,8 +89,7 @@ func show_both_sides(value: bool) -> void:
 		_overlay.set_shader_parameter("both_sides", value)
 
 
-## Stands the stain this far off the body's own surface, for a body whose
-## material would otherwise be drawn over it (see the overlay's `lift`).
+## Bias only the stain's depth so the body's material cannot cover it.
 func lift_stain(metres: float) -> void:
 	_overlay_lift = metres
 	if _overlay != null:
