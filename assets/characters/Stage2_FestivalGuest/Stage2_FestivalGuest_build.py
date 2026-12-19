@@ -1,8 +1,8 @@
-"""Rig the approved Texas Fair character surfaces for Tomatina.
+"""Build the shared Tomatina / Texas Fair cast in Blender 5.2.
 
-Existing Tomatina action timing, attachment sockets and bone names are the
-reference for this reskin. The same approved face, hair and clothing meshes
-are built upright and are paired with jointed limbs and a moving mouth.
+Run with --background --factory-startup --python Stage2_FestivalGuest_build.py
+and append -- Woman 2, another role and 1-based look, or -- Ines. Default Man 1
+is the editable sample. The firefighter builder also uses the shared rig.
 """
 import importlib.util
 import math
@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import bpy
+import bmesh
 from mathutils import Euler, Quaternion, Vector
 
 
@@ -26,90 +27,44 @@ spec = importlib.util.spec_from_file_location("approved_fair_characters", source
 fair = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fair)
 APPROVED_COLORS = dict(zip(("Shirt","Trousers","Skin","Hair","Scarf"),fair.guest_colors(PROFILE,LOOK)))
-FRINGED_BOB = PROFILE == "Woman" and LOOK == 2
-
-
-def round_guest_surface(at, radii, color, sides=10):
-    # The previous hips and skirt were closed ovals. The rigged trousers
-    # provide the lower silhouette, including the narrow fabric fork.
-    if at in ((0, -.15, .213), (0, .27, .175), (0, .41, .204), (0, .42, .211)):
-        return
-    x, z, y = at
-    width, depth, height = radii
-    if IS_INES and depth in (.187, .243):
-        return
-    if radii == (.052, .075, .069):
-        # The ear meets the side of the head below the hairline.
-        x *= .91 if FRINGED_BOB else .99
-        z += .049
-        y -= .017
-        width, depth, height = (.025, .057, .037) if FRINGED_BOB else (.036, .057, .042)
-    elif depth == .203 and height == .238:
-        hair_cap(z + .137, color)
-        return
-    elif depth == .187 and height == .122:
-        # Keep the side lock in front of the ear instead of across it.
-        y += .041
-        width *= .76
-    rings = []
-    for row in range(1, 16):
-        angle = math.pi * row / 16
-        radius = math.sin(angle)
-        rings.append((y - height * math.cos(angle), x, z, width * radius, depth * radius))
-    fair.mascot_loft(rings, color, max(20, sides * 2))
-
-
-def hair_cap(head_center, color):
-    """Follow the skull from its crown to the temple and nape."""
-    head_width, head_length = fair.GUEST_BUILDS[PROFILE][LOOK][-2:]
-    front_volume = .215 + LOOK * .009
-    segments, layers = 40, 12
-    vertices = [(0, head_center - head_length - .020, .235)]
-    faces = []
-    for layer in range(1, layers + 2):
-        for side in range(segments):
-            azimuth = math.tau * side / segments
-            front = math.sin(azimuth)
-            side_cut = (1.0 - front * front) ** 3
-            edge = 1.70 - .36 * front - .34 * side_cut
-            if IS_INES:
-                sweep = math.cos(azimuth)
-                edge = 1.78 - .46 * front - .27 * side_cut + .21 * max(0, front) * sweep
-            elif FRINGED_BOB:
-                edge = 1.90 - .45 * front
-            elif PROFILE in ("Woman", "Girl", "Grandmother"):
-                edge += .10 * (1.0 - front * front)
-            latitude = edge * min(layer, layers) / layers
-            rim = .94 if layer > layers else 1.0
-            radial = math.sin(latitude) * rim
-            vertices.append(((head_width + .018) * radial * math.cos(azimuth),
-                             head_center - (head_length + .020) * math.cos(latitude) * rim,
-                             .235 + (front_volume + .017) * radial * front))
-    for side in range(segments):
-        nxt = (side + 1) % segments
-        faces.append((0, 1 + nxt, 1 + side))
-        for layer in range(layers):
-            a = 1 + layer * segments
-            b = a + segments
-            faces.append((a + side, a + nxt, b + nxt, b + side))
-    fair.mesh(vertices, faces, color)
-
-
-fair.guest_oval = round_guest_surface
+chest,hip,_,head_width,head_length = fair.GUEST_BUILDS[PROFILE][LOOK]
+child = PROFILE in fair.CHILD_GUEST_ROLES
+elder = PROFILE in ("Grandmother", "Grandfather")
+crew = bool(globals().get("uniform_builder"))
+cap = (PROFILE, LOOK) in {("Boy", 0), ("Boy", 1), ("Vendor", 0), ("Vendor", 2), ("Girl", 1)}
+chef = PROFILE == "Cook"
+hair_style = {
+    "Man": ("crop", "quiff", "buzz"), "Woman": ("pony", "wave", "bob"),
+    "Boy": ("crop", "crop", "curls"), "Girl": ("tails", "pony", "buns"),
+    "Grandmother": ("bun", "curls", "bob"), "Grandfather": ("part", "bald", "wave"),
+    "Cook": ("crop", "bun", "crop"), "Vendor": ("crop", "part", "pony")
+}[PROFILE][LOOK]
+if crew or IS_INES:
+    hair_style = "crop" if crew else "part"
+hw = head_width * .93
+hd = (.215 + LOOK*.009) * 1.13
+hh = head_length * 1.04
+eye_x = hw * (.398, .421, .374)[LOOK]
+eye_z = 1.937 if child else 1.95 if elder else 1.942
+shoulder_x = .422 if crew else chest * .86
+elbow_x = .548 if crew else max(chest, .295) + .106
+wrist_x = .587 if crew else elbow_x + .036
+hip_x = .21 if crew else .084 + hip * .304
+ankle_x = .245 if crew else hip_x + .035
 
 
 def face_space(point, joint):
-    x,y,z=point
+    x,y,z = point
     if joint.startswith(("Eye.", "Pupil.", "Brow.")):
-        width, length = fair.GUEST_BUILDS[PROFILE][LOOK][-2:]
-        xx = x*.49
-        zz = 1.92+(z-2.056)*.51
-        # Wrap the eyelid and iris to the same surface used by the head mesh.
-        radial = math.sqrt(max(.13, 1-(xx/(width*.93))**2-((zz-1.96)/(length*1.04))**2))
-        return (xx, -(.215+LOOK*.009)*1.13*radial + (y+.401)*.43+.007, zz)
-    if IS_INES:
-        return (x*.45, (y+.397)*.44-.200, 1.92+(z-2.056)*.51)
-    return (x*.49, (y+.397)*.46-.215, 1.92+(z-2.056)*.51)
+        xx = x * eye_x / .182
+        zz = eye_z + (z-2.056) * (.66 if child else .56)
+        radial = math.sqrt(max(.1, 1-(xx/hw)**2-((zz-1.96)/hh)**2))
+        return xx, -hd*radial + (y+.412)*.39, zz
+    # Wrap the corners into the cheeks. The mouth bone scales around the lips.
+    xx = x * hw * (1.13 if child else 1.23)
+    zz = 1.822 + (z-1.83)*.405
+    radial = math.sqrt(max(.15, 1-(xx/hw)**2-((zz-1.96)/hh)**2))
+    return xx, -hd*radial + (y+.43)*.29, zz
 
 
 def sculpt(point):
@@ -143,7 +98,18 @@ def material(name, hex_color):
 
 palette = {name: material(name, color) for name, color in {
     **{role:fair.PALETTE[tint] for role,tint in APPROVED_COLORS.items()},
-    "Shoes": fair.PALETTE["wood_dark"],
+    # Keep each costume in the fair palette family while breaking repeated colour pairs.
+    "Shirt": {
+        "Man": ("396787","9a4939","566349"), "Woman": ("a24246","367567","385681"),
+        "Boy": ("688344","325d90","b65d36"), "Girl": ("327584","91465b","688044"),
+        "Grandmother": ("99424a","536944","385578"), "Grandfather": ("396653","395a73","7f3e38"),
+        "Vendor": ("a44438","505f46","285b75"), "Cook": ("f1dfbe","e7d4ae","f2e7d4")
+    }[PROFILE][LOOK],
+    "Frame": "392d31",
+    "Shoes": (("b04d37","28566c","d19537") if child else
+              ("382722","222733","502b25") if chef or elder else
+              ("673c2a","314755","423333"))[LOOK],
+    "Sole": "efe0bb" if child or PROFILE=="Woman" else ("ac7649","1a2029","845b3b")[LOOK],
     "Eyes": "fff9ea", "Pupils": "201916", "Mouth": "3d1824", "Lip": "a65e48",
     "Tongue": "d64c5f", "Trim": "81654b",
     "Beer": "c57b24", "Foam": "fff1ce", "Cup": "854523",
@@ -181,14 +147,14 @@ bone("Body", (0, 0, .91), (0, 0, 1.57), "Root")
 bone("Head", (0, 0, 1.59), (0, 0, 2.20), "Body")
 bone("Mouth", (0, -.431, 1.83), (0, -.431, 1.98), "Head")
 for side, sign in (("L", 1), ("R", -1)):
-    shoulder, elbow, wrist = ((sign * .422, 0, 1.47), (sign * .548, 0, 1.16),
-                              (sign * .587, -.012, .91))
-    hip, knee, ankle = ((sign * .21, 0, .92), (sign * .22, .015, .52),
-                        (sign * .245, 0, .17))
+    shoulder, elbow, wrist = ((sign * shoulder_x, 0, 1.47), (sign * elbow_x, 0, 1.16),
+                              (sign * wrist_x, -.012, .91))
+    hip_joint, knee, ankle = ((sign * hip_x, 0, .92), (sign * (hip_x+.016), .015, .52),
+                        (sign * ankle_x, 0, .17))
     bone("Upper." + side, shoulder, elbow, "Body")
     bone("Fore." + side, elbow, wrist, "Upper." + side, True)
     bone("Hand." + side, wrist, (wrist[0], -.03, .75), "Fore." + side, True)
-    bone("Thigh." + side, hip, knee, "Root")
+    bone("Thigh." + side, hip_joint, knee, "Root")
     bone("Shin." + side, knee, ankle, "Thigh." + side, True)
     bone("Foot." + side, ankle, (ankle[0], -.23, .12), "Shin." + side, True)
     eye = (sign * .182, -.388, 2.056)
@@ -210,7 +176,7 @@ def skin(obj, color, joint):
     hard = {"Trim","Helmet","Visor","Badge","Beer","Cup","iron","steel","gold","cream_dark"}
     for polygon in obj.data.polygons:
         name = obj.data.materials[polygon.material_index].name
-        polygon.use_smooth = name not in hard
+        polygon.use_smooth = name not in hard and name not in {"Hair","Shoes","Scarf","Shirt"}
     layer = obj.data.color_attributes.new(name="Color", type="FLOAT_COLOR", domain="POINT")
     colors=[(1,1,1,1)]*len(obj.data.vertices)
     for polygon in obj.data.polygons:
@@ -308,38 +274,142 @@ def outfit_proportions(point):
 
 
 shirt,trousers,skin_tint,hair,accent=fair.guest_colors(PROFILE,LOOK)
-if IS_INES:
-    oval("Neck", (0, .02, 1.695), (.116, .105, .146), "Skin", "Body")
-else:
-    approved_part("Approved fair outfit","Body",
-                  lambda:fair.guest_torso(PROFILE,LOOK,shirt,trousers,skin_tint,accent,uniform=False),
-                  outfit_proportions)
-head_center=.87 if PROFILE in fair.CHILD_GUEST_ROLES else .96
+oval("Neck", (0, .018, 1.674), (.113, .109, .155), "Skin", "Body")
 
 
-def head_proportions(point):
-    x, length, depth = point
-    z = 1.96 + (length - head_center) * 1.04
-    if IS_INES:
-        z -= .36 * max(0, z - 2.045)
-    return (x * .93, -(depth - .235) * 1.13, z)
+def guest_head():
+    # Shape the crown, jaw and temples separately. The eyes and lip rim follow
+    # the same cheek section, so even the narrow faces keep their expressions.
+    jaw = (.96, .87, 1.09)[LOOK] if not child else 1.04
+    profiles = []
+    for i in range(1, 18):
+        a = math.pi*i/18
+        t = -math.cos(a)
+        r = math.sin(a)
+        width = hw*r*(1+(jaw-1)*max(0, -t-.30)*1.55)
+        profiles.append((1.96+hh*t, width, hd*r, 0))
+    rings("Cheeks and jaw", profiles, "Skin", "Head", 24)
+    for sign in (-1,1):
+        oval("Ear", (sign*hw*(.90 if hair_style=="bob" else .96),.013,1.90), (.036,.039,.056), "Skin","Head")
+    nose = (.042,.032,.052)[LOOK] * (.76 if child else 1)
+    oval("Nose", (0,-hd+.011,1.883), (nose,.045 if not child else .032,nose*.92), "Skin","Head")
+    # Contoured hairline continues beneath the cap, down into the nape.
+    style = hair_style
+    loops = []
+    for step in range(0 if style=="bald" else 12):
+        loop = []
+        for i in range(24):
+            a = math.tau*i/24
+            x,front = math.cos(a),-math.sin(a)
+            edge = 1.61 - .44*front - .20*x**6
+            if style in ("part","quiff","wave","pony"):
+                edge += front**2 * (.20*x - .10)
+            if style == "bob":
+                edge += .77*(1-max(0,front)**2)
+            angle = max(.065,edge)*(1-.96*max(0,step-1)/10)
+            r = .91 if step==0 else 1.0
+            thick = .012 if style=="buzz" or cap or chef else .026
+            loop.append(((hw+thick)*math.sin(angle)*x*r,
+                         -(hd+thick)*math.sin(angle)*front*r,
+                         1.96+(hh+thick)*math.cos(angle)*r))
+        loops.append(loop)
+    if style=="bald":
+        # Open crown with a continuous horseshoe of hair behind the ears.
+        for sign in (-1,1):
+            oval("Silver temple", (sign*hw*.935,.050,1.998), (.035,.094,.096),"Hair","Head")
+        oval("Nape", (0,.176,1.975), (hw*.86,.096,.137),"Hair","Head")
+    else:
+        loft("Hairline",loops,"Hair","Head")
+    if style in ("pony","bun","wave") and not chef:
+        for sign in (-1,1):
+            oval("Temple curl",(sign*hw*.886,-.069,1.989),(.042,.065,.118),"Hair","Head",sign*.12)
+    if style == "bun":
+        oval("Bun",(-.039,.223,2.106 if not chef else 1.953),(.13,.113,.125),"Hair","Head")
+    elif style == "pony":
+        oval("Tie",(-hw*.73,.17,2.076),(.075,.071,.068),"Scarf","Head")
+        oval("Ponytail",(-hw*1.15,.19,1.985),(.098,.086,.199),"Hair","Head",.54)
+    elif style in ("tails","buns"):
+        for sign in (-1,1):
+            puffs = style=="buns"
+            oval("Tie",(sign*hw*.85,.101,2.04),(.066,.066,.073),"Scarf","Head")
+            oval("Pigtail",(sign*(hw+.037),.113,2.112 if puffs else 1.961),
+                 (.098,.110,.112 if puffs else .164),"Hair","Head",-.46*sign)
+    elif style=="curls":
+        for i in range(9):
+            a = i*math.tau/9
+            oval("Curl",(.79*hw*math.cos(a),hd*.72*math.sin(a),2.125+.026*math.cos(3*a)),
+                 (.097,.109,.111),"Hair","Head",a)
+    elif style in ("wave","quiff","part"):
+        oval("Swept fringe",(.028,-hd*.52,2.168), (hw*.87,.117,.097),"Hair","Head",.26)
+        if style=="wave":
+            for sign in (-1,1):
+                oval("Side wave",(sign*hw*.86,.070,1.975),(.068,.137,.19),"Hair","Head",sign*.14)
+    if PROFILE=="Man" and LOOK==2:
+        rings("Beard",[(1.682,.104,.109,-.066),(1.735,.188,.165,-.049),
+                        (1.798,.225,.205,-.032),(1.862,.244,.154,-.015)],"Hair","Head",18)
+    if PROFILE=="Grandfather" and LOOK!=1 or PROFILE=="Cook" and LOOK==0:
+        for sign in (-1,1):
+            oval("Moustache",(sign*.044,-hd*.968,1.852),(.051,.022,.022),"Hair","Head",sign*.26)
+    if elder and LOOK!=2 or PROFILE=="Man" and LOOK==1:
+        for sign in (-1,1):
+            bpy.ops.mesh.primitive_torus_add(major_segments=12,minor_segments=5,major_radius=1,minor_radius=.083)
+            rim=bpy.context.object
+            for v in rim.data.vertices:
+                x,z,d=v.co
+                v.co=(sign*eye_x+x*.068,-hd-.022+d*.070+sign*x*.018,eye_z+z*(.045 if LOOK else .056))
+            skin(rim,"Frame","Head")
+            start = Vector((sign*(eye_x+.068),-hd-.004,eye_z))
+            end = Vector((sign*hw,.027,1.939))
+            bar = oval("Temple arm",(0,0,0),(.007,.007,(end-start).length*.51),"Frame","Head")
+            rotation = Vector((0,0,1)).rotation_difference(end-start)
+            for v in bar.data.vertices:
+                v.co = rotation @ v.co + (start+end)*.5
+        oval("Bridge",(0,-hd-.039,eye_z+.004), (eye_x-.056,.009,.009),"Frame","Head")
+    if chef or cap:
+        headwear(chef)
 
 
-approved_part("Approved fair head","Head",
-              lambda:fair.guest_head(PROFILE,LOOK,0,skin_tint,hair,accent,animated=True),
-              head_proportions)
+def headwear(toque):
+    # One fitted band for every skull. The visor starts inside the front arc.
+    w,d = hw+.025,hd+.024
+    z = 1.96+hh*.39
+    if toque:
+        rings("Toque band", [(z,w,d,0),(z+.095,w*1.02,d*1.02,0),
+                              (z+.151,w*.97,d*.96,0)], "Eyes","Head",20)
+        rings("Toque piping",[(z+.017,w+.004,d+.004,0),(z+.031,w+.004,d+.004,0)],"Scarf","Head",20)
+        h = (.33,.277,.365)[LOOK]
+        loops = []
+        for height,r in ((.089,.98),(.131,1.12),(h-.079,1.19),(h-.022,1.03),(h,.67)):
+            loop = ellipse(z+height,w*r,d*r,.025,32)
+            loops.append([(x*(1+.05*(i%2)),y*(1+.05*(i%2)),a) for i,(x,y,a) in enumerate(loop)])
+        loft("Pleated toque",loops,"Shirt","Head")
+    else:
+        rings("Cap",[(z,w,d,0),(z+.067,w,d,.002),(z+hh*.55,w*.79,d*.79,.006),
+                     (z+hh*.73,w*.43,d*.42,.008),(z+hh*.77,w*.12,d*.12,.008)],"Scarf","Head",20)
+        oval("Top button",(0,.008,z+hh*.77),(.031,.032,.016),"Badge","Head")
+        brim=[]
+        for dz in (0,.023):
+            row=[]
+            for i in range(20):
+                a=math.tau*i/20
+                row.append((w*.88*math.cos(a),-d*.89+.131*math.sin(a),
+                            z+dz+.029-.047*math.cos(a)**2+.018*math.sin(a)))
+            brim.append(row)
+        loft("Curved visor",brim,"Scarf" if LOOK else "Badge","Head")
+        oval("Cap patch",(0,-d+.009,z+.081),(.048,.024,.038),"Badge","Head")
 
-chest,hip,_,_,_=fair.GUEST_BUILDS[PROFILE][LOOK]
-child=PROFILE in fair.CHILD_GUEST_ROLES
-arm_width=.097 if child else .106+chest*.02
-leg_width=hip*.51
-shoe_width=(.085,.098,.108)[LOOK] if child else (.103,.090,.123)[LOOK]
-waist_width = .225 + hip * .39
+
+guest_head()
+
+arm_width=.097 if child else .087+chest*.083
+leg_width=.073+hip*.233
+shoe_width = .115 if child else .128 + (hip-.27)*.15
+waist_width = hip_x + leg_width + .012
 shirt_profile = [
-    (1.025, waist_width * .79, .113, .010),
-    (1.065, waist_width * .86, .129, .007),
-    (1.13, chest * .83, .150, .010),
-    (1.27, chest * .92, .176, .013),
+    (.994, waist_width * .952, .164, .010),
+    (1.059, waist_width * .966, .169, .007),
+    (1.13, (chest + waist_width) * .46, .162, .010),
+    (1.27, chest * (.84 if PROFILE=="Woman" else .92), .176, .013),
     (1.43, chest, .183, .009),
     (1.53, chest * .86, .151, .013),
     (1.605, chest * .53, .115, .009),
@@ -352,9 +422,15 @@ if IS_INES:
         (1.18, chest * .74, .145, .010),
         (1.29, chest * .86, .171, .010),
     ]
+if (PROFILE, LOOK) in {("Man",2),("Grandfather",1),("Cook",0)}:
+    shirt_profile[1:4] = [(1.065,waist_width*1.04,.195,-.012),
+                          (1.176,chest*1.02,.235,-.022),
+                          (1.297,chest*1.01,.219,-.011)]
 rings("Tailored coat" if IS_INES else "Tailored shirt", shirt_profile, "Shirt", "Body", segments=24)
 
 if not IS_INES:
+    rings("Collar",[(1.577,chest*.695,.148,.009),(1.606,chest*.55,.134,.007),
+                    (1.645,.123,.112,.008)],"Scarf","Body",20)
     cloth_rings = [(height,width,depth,-center) for height,width,depth,center in shirt_profile]
 
     def cloth_front(x, z):
@@ -362,14 +438,39 @@ if not IS_INES:
         xx, _, height = outfit_proportions((x, -z, .213))
         _, depth_scale, _ = outfit_proportions((x, -z, 1.213))
         front = fair.guest_shirt_front(xx, height, cloth_rings)
-        if PROFILE in ("Cook","Vendor"):
-            # The hem sits over the trousers even when the hips fold into a seat.
-            front += .034 * min(1.0,max(0.0,(z-.077)/.10))
         return .213 - front / depth_scale
 
-    approved_part("Fitted festival uniform", "Body",
-                  lambda:fair.guest_uniform(PROFILE,LOOK,chest,shirt,accent,trousers,True,cloth_front),
-                  outfit_proportions)
+    def outfit():
+        if PROFILE not in ("Woman", "Man") or (PROFILE=="Man" and LOOK==2):
+            fair.guest_uniform(PROFILE,LOOK,chest,shirt,accent,trousers,True,cloth_front)
+            return
+        panel = fair.guest_fabric_panel
+        if PROFILE=="Woman" and LOOK==0:
+            panel([(-.516,-.123,.123),(-.457,-.143,.14),(-.35,-.055,.075),
+                   (-.296,-.006,.015)],cloth_front,accent)
+            for z in (-.25,-.16,-.07):
+                fair.guest_oval((0,z,cloth_front(0,z)+.011),(.014,.014,.008),"flag_ivory",8)
+        elif PROFILE=="Woman" and LOOK==2:
+            # Rugby stripe and a narrow second welt.
+            for z, height in ((-.345,.073),(-.248,.019)):
+                panel([(z,-.271,.271),(z+height,-.268,.268)],cloth_front,accent)
+        elif LOOK==1:
+            # Narrow V-neck with a contrast placket, or a wrap shirt.
+            if PROFILE=="Man":
+                panel([(-.525,-.092,.092),(-.45,-.125,.125),(-.27,-.012,.012)],
+                      cloth_front,"flag_ivory")
+                panel([(-.49,-.025,.025),(-.416,-.019,.019),(-.3,-.01,.01)],cloth_front,accent,.026)
+                for z in (-.21,-.095,.02):
+                    fair.guest_oval((0,z,cloth_front(0,z)+.012),(.012,.012,.009),"wood_dark",8)
+            else:
+                panel([(-.507,-.123,-.069),(-.393,-.02,.033),(-.24,.096,.14),
+                       (-.068,.165,.195)],cloth_front,accent)
+        else:
+            for sign in (-1,1):
+                rows = [(-.508,.12,.162),(-.409,.182,.232),(-.275,.171,.225),(.049,.132,.191)]
+                panel([(z,a,b) if sign==1 else (z,-b,-a) for z,a,b in rows],cloth_front,accent)
+            panel([(-.34,.032,.123),(-.294,.032,.123)],cloth_front,"flag_ivory")
+    approved_part("Fitted festival uniform","Body",outfit,outfit_proportions)
 
 
 def trousers_mesh():
@@ -387,9 +488,11 @@ def trousers_mesh():
             nxt = (i + 1) % count
             faces.append((lower[i], lower[nxt], upper[nxt], upper[i]))
 
-    waist = ring(.93, waist_width, .129, 0, .012, {"Body": 1})
-    top = ring(1.075, waist_width * .86, .117, 0, .010, {"Body": 1})
-    connect(waist, top)
+    waist = ring(.918, waist_width, .165, 0, .012, {"Body": 1})
+    belt = ring(.992, waist_width*.966, .157, 0, .012, {"Body": 1})
+    top = ring(1.067, waist_width*.90, .149, 0, .010, {"Body": 1})
+    connect(waist, belt)
+    connect(belt, top)
     faces.append(tuple(top))
 
     # Each thigh shares half of the waist and both share the fabric seam
@@ -398,20 +501,21 @@ def trousers_mesh():
     for i in range(5, 12):
         angle = i * math.tau / count
         fork[i] = len(vertices)
-        vertices.append((0, .012 + .129 * math.sin(angle), .93 + .112 * math.cos(angle)))
-        weights.append({"Body": .42, "Thigh.L": .29, "Thigh.R": .29})
+        vertices.append((0, .012 + .165 * math.sin(angle), .918 + .094 * math.cos(angle)))
+        follow = .37 * min(1, (12-i)/3)
+        weights.append({"Body": 1-2*follow, "Thigh.L": follow, "Thigh.R": follow})
 
     profiles = [
-        (.194, .66, .72, .244, .004, 1), (.242, .85, .85, .241, .006, 1),
-        (.34, .95, .96, .235, .009, 1), (.443, .94, .98, .226, .012, .94),
-        (.521, .97, 1.0, .22, .015, .52), (.589, .99, 1.04, .218, .02, .1),
-        (.68, 1.06, 1.08, .214, .022, 0), (.773, 1.04, 1.06, .212, .024, 0),
+        (.143,.65,.65,.035,.002,1), (.198,.732,.73,.034,.004,1), (.228,.818,.83,.033,.006,1),
+        (.337,.91,.94,.027,.013,1), (.458,.855,.896,.019,.017,.985),
+        (.52,.865,.925,.016,.015,.5), (.58,.909,.948,.014,.012,.025),
+        (.701,.988,1.04,.009,.009,0), (.762,1.045,1.08,.004,.008,0),
     ]
     for side, sign in (("L", 1), ("R", -1)):
         thigh, shin = "Thigh." + side, "Shin." + side
         last = None
         for z, width, depth, x, y, bend in profiles:
-            current = ring(z, width * leg_width, depth * leg_width, sign * x, y,
+            current = ring(z, width * leg_width, depth * leg_width, sign * (hip_x+x), y,
                            {thigh: 1 - bend, shin: bend})
             if last is None:
                 faces.append(tuple(reversed(current)))
@@ -422,7 +526,18 @@ def trousers_mesh():
             rise = [fork.get(i, waist[i]) for i in range(count)]
         else:
             rise = [waist[i] if 4 <= i <= 12 else fork[(8 - i) % count] for i in range(count)]
-        connect(last, rise)
+        # Intermediate contour eases the thigh into the shared saddle.
+        contour = []
+        for below, above in zip(last, rise):
+            contour.append(len(vertices))
+            p = Vector(vertices[below]).lerp(Vector(vertices[above]),.51)
+            p.y *= 1.061
+            if abs(p.x) < hip_x:
+                p.z -= .012 * abs(p.x)/hip_x
+            vertices.append(tuple(p))
+            weights.append({thigh:.72,"Body":.28})
+        connect(last, contour)
+        connect(contour, rise)
 
     mesh = bpy.data.meshes.new("Cut and sewn trousers")
     mesh.from_pydata(vertices, [], faces)
@@ -443,43 +558,48 @@ def trousers_mesh():
 
 
 trousers_mesh()
+rings("Waistband",[(.962,waist_width*.99,.169,.012),(.998,waist_width*.975,.172,.009),
+                   (1.012,waist_width*.971,.173,.008)],"Trim","Body",24)
 
 for side, sign in (("L", 1), ("R", -1)):
     oval("Inset eyelid rim." + side, (sign*.182,-.400,2.056), (.106,.059,.068), "Skin", "Eye."+side, .10*sign)
     oval("Recessed eye." + side, (sign*.182,-.423,2.056), (.090,.047,.055), "Eyes", "Eye."+side, .10*sign)
-    oval("Pupil." + side, (sign*.177,-.470,2.055), (.029,.011,.029), "Pupils", "Pupil."+side)
-    oval("Eye glint." + side, (sign*.177-.009,-.479,2.066), (.007,.005,.007), "Eyes", "Pupil."+side)
-    oval("Brow." + side, (sign*.176,-.362,2.226), (.106,.042,.024), "Hair", "Brow."+side, .13*sign)
-    if IS_INES:
-        oval("Set-in coat shoulder." + side, (sign*.307,.009,1.407), (.124,.104,.102),
-             "Shirt", "Upper."+side, -.42*sign)
-    else:
-        oval("Sleeve." + side, (sign*.367,.009,1.373), (arm_width*1.13,arm_width*1.09,.164),
-             "Shirt", "Upper."+side, -.30*sign)
-    arm_sections = [
-        (.842,.079,.079,sign*.595,-.015,1), (.911,.11,.112,sign*.586,-.012,1),
-        (1.03,.128,.123,sign*.57,-.009,1), (1.11,.133,.125,sign*.558,-.003,.91),
-        (1.16,.131,.125,sign*.548,0,.48), (1.216,.134,.13,sign*.526,0,.1),
-        (1.3,.146,.142,sign*.491,0,0), (1.401,.139,.136,sign*.45,.002,0),
-        (1.466,.089,.092,sign*.423,0,0),
-    ]
-    limb("Continuous arm." + side,
-         [(z,w*arm_width/.145,d*arm_width/.145,x-sign*.085*max(0,(z-1.16)/.306),y,weight)
-          for z,w,d,x,y,weight in arm_sections],
-         "Shirt" if IS_INES or PROFILE in ("Cook","Grandmother","Grandfather") or LOOK==2 else "Skin",
-         "Upper."+side, "Fore."+side)
-    if IS_INES:
-        loft("Satin coat cuff." + side, [
-            ellipse(.877, .071, .074, -.014, 20, sign * .592),
-            ellipse(.894, .081, .082, -.014, 20, sign * .589),
-            ellipse(.936, .093, .095, -.013, 20, sign * .583),
-        ], "Lapel", "Fore." + side)
-    oval("Hand." + side, (sign*.59,-.025,.858), (.070,.059,.097), "Skin", "Hand."+side)
-    oval("Thumb." + side, (sign*.547,-.060,.898), (.035,.036,.056), "Skin", "Hand."+side)
-    oval("Shoe sole." + side, (sign*.247,-.08,.046),
-         (shoe_width*.94,.157,.045), "Trim", "Foot."+side)
-    oval("Shoe." + side, (sign*.247,-.076,.125),
-         (shoe_width*.94,.166,.095), "Shoes", "Foot."+side)
+    oval("Pupil." + side, (sign*.177,-.470,2.055), (.044,.015,.041), "Pupils", "Pupil."+side)
+    oval("Eye glint." + side, (sign*.177-.009,-.484,2.066), (.010,.008,.010), "Eyes", "Pupil."+side)
+    oval("Brow." + side, (sign*.176,-.421,2.205), (.098,.041,.023), "Hair", "Brow."+side, .13*sign)
+    upper, fore, hand, foot = (prefix+"."+side for prefix in ("Upper","Fore","Hand","Foot"))
+    long = IS_INES or PROFILE in ("Cook","Grandmother","Grandfather") or LOOK==2
+    r = arm_width
+    def arm_x(z):
+        if z < 1.16:
+            return sign*(elbow_x+(wrist_x-elbow_x)*min(1,(1.16-z)/.25))
+        return sign*(elbow_x+(shoulder_x-elbow_x)*min(1,(z-1.16)/.31))
+
+    # Ease into the elbow on both sides of the pivot, then narrow at the wrist.
+    rows = [(.886,.51,1),(.95,.67,1),(1.054,.90,1),(1.113,.91,.94),
+            (1.16,.85,.5),(1.211,.93,.06),(1.292,1.01,0),(1.367,.96,0)]
+    limb("Arm."+side,[(z,w*r,w*r,arm_x(z),-.012*max(0,(1.16-z)/.25),bend)
+                       for z,w,bend in rows], "Shirt" if long else "Skin",upper,fore)
+    sleeve = [(1.254,1.09),(1.296,1.16),(1.417,1.32),(1.487,1.19),(1.539,.78),(1.558,.35)]
+    loft("Shoulder seam."+side,
+         [ellipse(z,w*r,w*r*1.03,0,16,arm_x(z)) for z,w in sleeve],"Shirt",upper)
+    edge = .908 if long else 1.257
+    radius = r*(.789 if long else 1.19)
+    loft("Rolled hem."+side,[ellipse(z,radius,radius,-.012 if long else 0,16,arm_x(z))
+                             for z in (edge-.009,edge+.03)],
+         "Lapel" if IS_INES else "Scarf" if child or chef or elder else "Shirt",fore if long else upper)
+    x = sign*wrist_x
+    loft("Palm."+side,[ellipse(z,w,d,y,12,x) for z,w,d,y in [
+        (.745,.039,.037,-.051),(.774,.072,.058,-.048),(.835,.081,.067,-.032),
+        (.882,.069,.058,-.018),(.924,.051,.047,-.014)]],"Skin",hand)
+    oval("Thumb."+side,(x-sign*.054,-.074,.853),(.035,.041,.064),"Skin",hand,.28*sign)
+    # Flat tread and shaped heel under the ankle, continuous through a flexed knee.
+    x = sign*ankle_x
+    for name,mat,profiles in [
+        ("Tread","Sole",[(0,.94,.203,-.071),(.026,1,.212,-.072),(.05,1,.208,-.071)]),
+        ("Boot","Shoes",[(.043,.985,.206,-.071),(.092,.985,.208,-.075),
+                         (.124,.95,.187,-.058),(.165,.91,.138,-.019),(.201,.945,.12,.002)])]:
+        loft(name+"."+side,[ellipse(z,shoe_width*w,d,y,16,x) for z,w,d,y in profiles],mat,foot)
 
 
 def mouth():
@@ -612,14 +732,16 @@ for obj in [
     oval("Beer foam", (0,-.149,1.03), (.117,.103,.039), "Foam", "Hand.R"),
     rings("Beer base", [(.786,.095,.087,-.149), (.828,.113,.104,-.149)], "Cup", "Hand.R"),
 ]:
-    obj.location.x = -.59
+    obj.location.x = -wrist_x*.94
 
 helmet_start = len(parts)
-rings("Helmet dome", [(2.24,.502,.433,.028), (2.33,.472,.403,.028),
-    (2.47,.369,.326,.036), (2.535,.234,.198,.04), (2.57,.092,.084,.04)], "Helmet", "Head")
-rings("Helmet brim", [(2.219,.495,.436,-.008), (2.246,.549,.496,-.018),
-    (2.279,.503,.452,-.009)], "Visor", "Head")
-oval("Helmet badge", (0,-.375,2.366), (.087,.059,.086), "Badge", "Head")
+w, d = hw+.047, hd+.048
+rings("Helmet dome", [(2.065,w,d,0),(2.137,w,d,0),(2.245,w*.84,d*.84,.01),
+                      (2.313,w*.56,d*.54,.018),(2.337,w*.21,d*.21,.018)],"Helmet","Head",20)
+rings("Helmet brim",[(2.059,w+.04,d+.055,-.021),(2.076,w+.049,d+.063,-.02),
+                     (2.095,w+.036,d+.04,-.015)],"Helmet","Head",20)
+rings("Helmet band",[(2.095,w+.003,d+.003,0),(2.126,w+.004,d+.004,0)],"Visor","Head",20)
+oval("Helmet badge",(0,-d+.008,2.154),(.051,.023,.049),"Badge","Head")
 
 
 def join(objects, name):
@@ -641,6 +763,15 @@ for part in parts:
         vertex.co = sculpt(point)
 
 body = join(parts[:cup_start], "GuestBody")
+# The head and the fabric panels come from different coordinate conventions.
+# Unify winding before export so Godot can cull the insides consistently.
+bm = bmesh.new()
+bm.from_mesh(body.data)
+bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+assert all(e.is_manifold for e in bm.edges), PROFILE
+bm.to_mesh(body.data)
+bm.free()
+body.data.update()
 mug = join(parts[cup_start:helmet_start], "BeerMug")
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 helmet = join(parts[helmet_start:], "FireHelmet")
@@ -651,6 +782,9 @@ helmet = join(parts[helmet_start:], "FireHelmet")
 # hand, split-second freeze on the reveal and a one-sided backward glance.
 EXPRESSIONS = {
     # mouth width, opening, eye opening, brow lift, outside brow roll, pupil size
+    "rest": (.84,.21,.88,.001,0,1.03),
+    "shut": (.84,.21,.067,-.01,-3,1.03),
+    "say": (.81,.78,.97,.012,5,1),
     "smile": (1, .57, .95, .005, 0, 1),
     "laugh": (1.08, .92, .63, .013, -9, 1),
     "blink": (1, .52, .09, -.012, -4, 1),
@@ -664,7 +798,32 @@ EXPRESSIONS = {
 }
 
 
+# At 1.5x playback a planted foot travels back about .16 m per frame.
+# Solve in the sagittal plane for a short support phase and a tucked recovery.
+# The hip and ankle keep their existing lateral offsets and the root stays in place.
+def leg_pose(y, height, lift, pitch=0):
+    thigh = Vector(sculpt((0,.015,.52))) - Vector(sculpt((0,0,.92)))
+    shin = Vector(sculpt((0,0,.17))) - Vector(sculpt((0,.015,.52)))
+    a,b = thigh.length,shin.length
+    down = -thigh.z-shin.z + lift-height
+    r = min(a+b-.0001, math.hypot(y,down))
+    theta = math.atan2(y,down) - math.acos((a*a+r*r-b*b)/(2*a*r))
+    flex = math.acos((r*r-a*a-b*b)/(2*a*b))
+    upper = math.degrees(theta-math.atan2(thigh.y,-thigh.z))
+    lower = math.degrees(theta+flex-math.atan2(shin.y,-shin.z))
+    return upper, lower-upper, pitch-lower
+
+
+def planted(angle_map, lift):
+    for side in ("L","R"):
+        for joint, angle in zip(("Thigh.","Shin.","Foot."),leg_pose(0,0,lift)):
+            angle_map[joint+side] = (angle,0,0)
+    return angle_map
+
+
 def pose(frame, lift=0, expression="smile", gaze=(0, 0), **angles):
+    if lift < 0 and rig.animation_data.action.name in {"Startle","TomatoHit","Throw-loop"}:
+        planted(angles,lift)
     width, opening, eyelids, raised, brow_roll, pupil_size = EXPRESSIONS[expression]
     for joint in rig.pose.bones:
         joint.rotation_mode = "QUATERNION"
@@ -682,7 +841,7 @@ def pose(frame, lift=0, expression="smile", gaze=(0, 0), **angles):
         elif joint.name.startswith("Brow."):
             side = 1 if joint.name.endswith(".L") else -1
             rotation = (0, side * brow_roll, 0)
-            offset = Vector((0, raised * .59, raised))
+            offset = Vector((0, raised * .45, raised * .68))
         euler = Euler(tuple(math.radians(a) for a in rotation))
         joint.rotation_quaternion = orient.inverted() @ euler.to_quaternion() @ orient
         joint.location = orient.inverted() @ offset
@@ -724,7 +883,7 @@ for frame, torso, arm_angle, fore, lift, face in [(0,0,-18,-37,0,"smile"),
 
 action("Sip", 70, True)
 for frame, upper, fore, head in [(0,-21,-39,0), (13,-37,-87,4),
-                                 (23,-48,-121,-6), (40,-48,-121,-6), (57,-21,-39,0), (70,-21,-39,0)]:
+                                 (23,-48,-121,-2), (40,-48,-121,-2), (57,-21,-39,0), (70,-21,-39,0)]:
     pose(frame, expression="sip" if 13 <= frame <= 40 else "smile",
          Head=(head,0,0), **{"Upper.R":(upper,0,16), "Fore.R":(fore,-8,9),
                                  "Hand.R":(36,0,0), "Fore.L":(-17,0,0)})
@@ -733,7 +892,7 @@ for frame, upper, fore, head in [(0,-21,-39,0), (13,-37,-87,4),
 # follows the hand, so the lift into this pose can be edited as regular keys.
 shoulder, rest_elbow, rest_wrist = [
     rig.data.bones[name].head_local for name in ("Upper.R", "Fore.R", "Hand.R")]
-wrist = Vector(sculpt((-.190, -.343, 1.655)))
+wrist = Vector(sculpt((-.181, -hd-.041, 1.707)))
 upper_length = (rest_elbow - shoulder).length
 fore_length = (rest_wrist - rest_elbow).length
 reach = wrist - shoulder
@@ -799,13 +958,23 @@ pose(18, 0, "fear", (-.7,.05), Body=(-17,1,-9), Head=(-1,4,62),
      **{"Upper.L":(-17,-17,0), "Upper.R":(-88,20,0), "Fore.R":(-76,0,0)})
 
 action("Panic", 18, True)
-for frame, stride, lift, turn in [(0,49,.015,64), (4,14,.12,71), (8,-48,.023,37),
-                                  (13,-9,.16,27), (16,22,.09,51), (18,49,.015,64)]:
-    pose(frame, lift, "fear", (-.8,.25), Body=(-21,stride*.12,-turn*.18), Head=(13,7,turn),
-         **{"Thigh.L":(-stride,0,-4), "Thigh.R":(stride*.91,0,4),
-            "Shin.L":(11+max(0,stride)*1.22,0,0), "Shin.R":(8+max(0,-stride)*1.08,0,0),
-            "Upper.R":(-55+stride*.72,22,0), "Upper.L":(-54-stride*.65,-18,0),
-            "Fore.R":(-77,0,0), "Fore.L":(-73,0,0)})
+# Contact, compression, toe-off, tucked passing leg, reach, next contact.
+steps = [(-.40,0,0),(-.24,0,0),(-.08,0,0),(.08,0,0),(.24,0,0),(.40,0,0),
+         (.53,.086,15),(.59,.185,28),(.61,.288,42),(.57,.385,51),
+         (.49,.433,55),(.33,.416,51),(.10,.357,40),(-.14,.28,25),
+         (-.34,.22,12),(-.50,.17,2),(-.57,.12,-5),(-.53,.064,-6)]
+for f in range(19):
+    lift = (-.093,-.116,-.136,-.132,-.105,-.091,-.042,-.009,-.036)[f%9]
+    swing = math.cos(math.tau*f/18)
+    turn = 35+19*math.cos(math.tau*f/18-.4)
+    joints = {}
+    for side,phase,s in (("L",f%18,1),("R",(f+9)%18,-1)):
+        y,h,pitch = steps[phase]
+        for joint,angle in zip(("Thigh.","Shin.","Foot."),leg_pose(y,h,lift,pitch)):
+            joints[joint+side] = (angle,0,0)
+        joints["Upper."+side] = (-8+s*39*swing,-s*16,0)
+        joints["Fore."+side] = (-77-s*13*swing,0,0)
+    pose(f,lift,"fear",(-.8,.25),Body=(12,4*swing,7*swing),Head=(-9,5,turn),**joints)
 
 action("Hit", 25)
 pose(0, expression="fear", **{"Fore.L":(-24,0,0), "Fore.R":(-24,0,0)})
@@ -815,9 +984,73 @@ pose(11,.28, "squint", Body=(44,0,-19), Head=(-16,0,4),
 pose(25, expression="closed", Body=(12,0,-13), Head=(12,0,14),
      **{"Upper.L":(-105,-50,0), "Upper.R":(-66,35,0), "Thigh.L":(-27,0,0), "Shin.L":(48,0,0)})
 
+# Pose references (gameplay screenshot descriptions, no frame timings):
+# PEAK campfire group https://gnn.gamer.com.tw/detail.php?sn=287348
+# Seated scouts hold their hands out in front with the hips anchored.
+# New Horizons plaza https://www.actugaming.net/animal-crossing-new-horizons-happy-home-440415/
+# The raised arms read separately from the torso even in a crowd.
+# Original timing: eyes lead the turn, chest follows, then hold and settle.
+# A reply anticipates with a small dip, opens one arm and trails off at the wrist.
+# The adult seat is .71 above the floor, the hip is .86. Keep soles level.
+def shelter_actions():
+    handed = 1 if elder or (LOOK + fair.GUEST_ROLES.index(PROFILE)) % 2 else -1
+    energy = 1.24 if child else .72 if elder else 1
+    for seated in (False,True):
+        for reply in (False,True):
+            name = ("SeatedTalk" if seated else "Talk") if reply else ("Seated" if seated else "Idle")
+            clip = action(name, 60 if reply else 128, True)
+            if name=="Idle":
+                preview = clip
+            # Frame, breath, focus, emphasis, expression. Quiet beats separate blinks.
+            beats = [
+                (0,0,0,0,"rest"),(12,.68,0,0,"rest"),(22,1,.12,0,"rest"),
+                (25,.92,.36,0,"shut"),(28,.82,.72,0,"rest"),(36,.3,1,.18,"rest"),
+                (53,-.86,.97,.13,"rest"),(65,-.1,.75,.05,"rest"),
+                (76,.79,-.12,0,"rest"),(90,.63,-.42,0,"rest"),(103,-.47,-.39,0,"rest"),
+                (116,-.82,-.06,0,"rest"),(128,0,0,0,"rest")
+            ] if not reply else [
+                (0,0,0,0,"rest"),(5,-.76,.1,-.10,"shut"),(9,.23,.25,.36,"smile"),
+                (13,.88,.19,.82,"rest"),(17,1,.09,1,"say"),(21,.4,0,.93,"rest"),
+                (26,-.12,-.16,.8,"smile"),(31,.43,-.23,.64,"rest"),
+                (36,.64,-.23,.73,"say"),(41,-.27,-.17,.43,"rest"),
+                (46,.21,.02,.24,"smile"),(51,-.33,.04,.05,"rest"),(60,0,0,0,"rest")
+            ]
+            for f,breath,turn,gesture,expression in beats:
+                joints = {}
+                for side,s in (("L",1),("R",-1)):
+                    if seated:
+                        bend = 77.1 if not child else 82 + s*4*breath
+                        joints["Thigh."+side] = (-bend,0,0)
+                        joints["Shin."+side] = (bend,0,0)
+                    wave = gesture*energy if s==handed else .11*gesture
+                    # The mug in the seated elders' right hand stays upright.
+                    hold = seated and elder and s==-1
+                    if hold:
+                        wave = 0
+                    elbow = -65 if hold else -43 if seated else (-17,-31,-11)[LOOK]
+                    angle = (-10 if seated else (-4,-7,0)[LOOK]) - s*2 - 1.25*breath
+                    if not seated and s != handed and (child or chef or elder):
+                        elbow -= 18
+                        angle -= 7
+                    joints["Upper."+side] = (angle-27*wave,-s*(2+14*wave),-s*3)
+                    joints["Fore."+side] = (elbow-41*wave-3*breath,0,-s*(6 if hold else 28 if seated else 9))
+                    joints["Hand."+side] = ((81+3*breath) if hold else 9*wave, s*wave*21,0)
+                lean = (-6 if seated else (6 if elder else 0)) + (-5 if seated and elder else -1)
+                pose(f,expression=expression,gaze=(handed*turn*.77,.24*breath),
+                     Body=(lean+breath*1.65,handed*(breath*1.1+turn*1.65),handed*turn*4),
+                     Head=(-lean*.65+breath*(5 if reply else 1.8),-handed*(2+gesture*5),
+                           handed*turn*16*energy), **joints)
+    return preview
+
+
+if not uniform and not IS_INES:
+    idle = shelter_actions()
+
 if uniform:
     idle = uniform.actions(globals())
 rig.animation_data.action = idle
+scene.frame_end = int(idle.frame_end)
+rig["actions"] = ", ".join(a.name for a in bpy.data.actions)
 scene.frame_set(0)
 bpy.ops.object.select_all(action="DESELECT")
 body.select_set(True)

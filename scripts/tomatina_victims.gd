@@ -484,7 +484,7 @@ func _advance_runner(runner: Dictionary, delta: float) -> bool:
 		return false
 	var animation := person.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if before < 0.0 and animation != null and animation.has_animation("Panic"):
-		animation.play("Panic", 0.15, 1.5)
+		animation.play("Panic", 0.15, HUMANS.panic_speed(person, WAKE_RUN_SPEED))
 	var path: PackedVector3Array = runner.path
 	var left := walked
 	for point in range(1, path.size()):

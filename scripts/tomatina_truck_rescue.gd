@@ -587,7 +587,7 @@ func _advance_person(van: Dictionary, delta: float) -> void:
 		return
 	var animation := person.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if before < 0.0 and animation != null and animation.has_animation("Panic"):
-		animation.play("Panic", 0.15, 1.5)
+		animation.play("Panic", 0.15, HUMANS.panic_speed(person, RUN_SPEED))
 	var left := walked
 	for index in range(1, path.size()):
 		var span := path[index - 1].distance_to(path[index])

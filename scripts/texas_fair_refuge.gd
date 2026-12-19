@@ -56,7 +56,10 @@ const PEOPLE := [
 		"바깥에서 뛰어오다가 모자를 놓쳤는데, 여기 있는 게 더 안전하대요."],
 ]
 const SEATED := [12, 13, 14, 15]
-const VOLUNTEER_HELMETS := [0, 2, 10, 16]
+# The sorting volunteer (Cook 3) already wears a toque.
+const VOLUNTEER_HELMETS := [0, 2, 10]
+
+var _performers: Array[AnimationPlayer] = []
 
 var _talk: Label3D
 var _talk_left := 0.0
@@ -137,17 +140,15 @@ func build(fair) -> void:
 		var mug := guest.find_child("BeerMug", true, false) as Node3D
 		if mug != null:
 			mug.visible = index in [12, 13]
-		var animation := guest.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		var child := HUMANS.is_child(entry[1])
 		if index in SEATED:
-			if animation != null:
-				animation.stop()
-			_seat(guest, index)
-		elif animation != null:
-			for clip in animation.get_animation_list():
-				if "idle" in clip.to_lower():
-					animation.play(clip)
-					animation.advance(.19 * index)
-					break
+			# The bench top is at .71. Let the knees clear its front edge.
+			guest.position.y = .81 - 1.26 * guest.scale.y if child else -.411
+			guest.position.x += signf(-guest.position.x) * (.46 if child else .32)
+		var player := guest.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		_performers.append(player)
+		_play_survivor(index, false)
+		player.advance(fmod(.83 * index, player.current_animation_length))
 	_talk = _sign("", Vector3.ZERO, .28)
 	_talk.modulate = Color("#f7e5b3")
 	_talk.hide()
@@ -389,21 +390,13 @@ func _build_supplies(furniture: StaticBody3D) -> void:
 	kit.free()
 
 
-func _seat(guest: Node3D, index: int) -> void:
-	var skeletons := guest.find_children("*", "Skeleton3D", true, false)
-	if skeletons.is_empty():
-		return
-	var skeleton := skeletons[0] as Skeleton3D
-	for side in ["L", "R"]:
-		for joint in [["Thigh.", -79.0], ["Shin.", 82.0], ["Upper.", -14.0], ["Fore.", -29.0]]:
-			var bone := skeleton.find_bone(joint[0] + side)
-			if bone >= 0:
-				HUMANS.bend(skeleton, bone, joint[1])
-	var hips := skeleton.find_bone("Thigh.L")
-	if hips >= 0:
-		var height := guest.to_local(skeleton.to_global(skeleton.get_bone_global_pose(hips).origin)).y
-		guest.position.y = .77 - height
-		guest.position.x += .12 if index % 2 else -.12
+func _play_survivor(index: int, speaking: bool) -> void:
+	var player := _performers[index]
+	var clip := "Talk" if speaking else "Idle"
+	if index in SEATED:
+		clip = "SeatedTalk" if speaking else "Seated"
+	var speed := 1.0 if speaking else .90 + .043 * (index % 6)
+	player.play(clip, .18 if player.is_playing() else 0.0, speed)
 
 
 func _sign(text: String, at: Vector3, height: float) -> Label3D:
@@ -431,6 +424,9 @@ func nearby_survivor(at: Vector3) -> int:
 
 
 func talk(index: int) -> void:
+	if _talking_to >= 0 and _talking_to != index:
+		_play_survivor(_talking_to, false)
+	_play_survivor(index, true)
 	_talking_to = index
 	_talk_left = 5.0
 	_talk.text = "%s\n%s" % [PEOPLE[index][0], PEOPLE[index][5]]
@@ -448,3 +444,5 @@ func _process(delta: float) -> void:
 	_talk_left -= delta
 	if _talk_left <= 0.0:
 		_talk.hide()
+		_play_survivor(_talking_to, false)
+		_talking_to = -1

@@ -21,8 +21,10 @@ def dress(g):
         if joint.startswith(("Head", "Mouth", "Eye.", "Pupil.", "Brow.")):
             if joint == "Head":
                 for v in obj.data.vertices:
-                    v.co.y = min(v.co.y, .231)
-                    v.co.z = min(v.co.z, 2.21)
+                    if v.co.y > .16:
+                        v.co.y = .16 + (v.co.y - .16) * .55
+                    if v.co.z > 2.06:
+                        v.co.z = 2.06 + (v.co.z - 2.06) * .60
             continue
         parts.remove(obj)
         bpy.data.objects.remove(obj, do_unlink=True)
@@ -49,12 +51,14 @@ def dress(g):
 
     rings("Bunker coat",[(.808,.383,.261,0),(.853,.406,.273,0),(1.04,.366,.242,0),
         (1.28,.39,.26,0),(1.45,.427,.25,0),(1.53,.353,.213,0),(1.58,.258,.192,0)],"Kevlar","Body",16)
-    flash(0,0,.9,.41,.28,"Body")
+    flash(0,0,.9,.422,.29,"Body")
     flash(0,0,1.346,.423,.27,"Body")
     tube("Utility belt",0,0,[(1.02,.389,.26),(1.11,.386,.26)],"Rubber")
     block("Buckle",(0,-.27,1.065),(.16,.046,.074),"Alloy")
     block("Storm flap",(0,-.255,1.306),(.065,.049,.39),"Panel")
-    tube("Hood",0,.022,[(1.51,.257,.211),(1.7,.255,.23),(1.91,.221,.196)],"Rubber","Head")
+    tube("Hood",0,.039,[(1.51,.257,.211),(1.7,.255,.23),(1.84,.229,.191)],"Rubber","Head")
+    tube("Nape guard",0,.148,[(1.62,.19,.105),(1.78,.237,.144),
+                               (1.97,.235,.142),(2.055,.206,.13)],"Kevlar","Head")
     tube("Standing collar",0,0,[(1.492,.298,.248),(1.65,.287,.241)],"Panel")
     # Swept brim projects farther down the nape than over the eyes.
     rings("Rescue shell",[(2.006,.302,.303,0),(2.16,.321,.321,.009),(2.28,.27,.269,.021),
@@ -92,8 +96,8 @@ def dress(g):
             (1.23,.162,.519,.06),(1.382,.173,.452,0),(1.487,.149,.402,0),(1.526,.087,.381,0)]],
             "Kevlar",upper,fore)
         oval("Shoulder",(s*.402,0,1.426),(.172,.169,.133),"Panel",upper)
-        flash(s*.481,0,1.317,.182,.18,upper)
-        flash(s*.577,0,1.012,.156,.153,fore)
+        flash(s*.481,0,1.317,.203,.186,upper)
+        flash(s*.577,0,1.012,.164,.158,fore)
         tube("Gauntlet",s*.588,0,[(.863,.115,.115),(.966,.146,.139)],"Rubber",fore)
         oval("Glove",(s*.59,-.02,.842),(.115,.104,.114),"Rubber",hand)
         oval("Thumb",(s*.508,-.081,.875),(.065,.06,.073),"Panel",hand)
@@ -101,7 +105,7 @@ def dress(g):
             (.21,.148,.242,1),(.423,.173,.226,.99),(.526,.163,.22,.53),(.636,.178,.214,.02),
             (.865,.191,.205,0),(.975,.165,.201,0)]],"Kevlar",thigh,shin)
         oval("Knee pad",(s*.22,-.151,.501),(.128,.066,.109),"Panel",shin)
-        flash(s*.24,0,.363,.181,.199,shin)
+        flash(s*.233,.008,.363,.184,.199,shin)
         tube("Boot",s*.244,0,[(.108,.145,.163),(.293,.16,.168)],"Rubber",shin)
         tube("Sole",s*.245,-.079,[(.0,.154,.247),(.052,.163,.252)],"Rubber",foot)
         tube("Toe cap",s*.245,-.077,[(.045,.161,.249),(.123,.151,.218),(.176,.128,.156)],"Panel",foot)

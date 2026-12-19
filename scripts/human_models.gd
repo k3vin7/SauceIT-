@@ -6,6 +6,7 @@ extends RefCounted
 const ROOT := "res://assets/characters/Stage2_FestivalGuest/Stage2_FestivalGuest"
 const INES_MODEL := "res://assets/characters/Stage2_Ines/Stage2_Ines.glb"
 const ROLES := ["Man", "Woman", "Boy", "Girl", "Grandmother", "Grandfather", "Cook", "Vendor"]
+const CHILD_SCALE := .71
 
 
 static func make(role: String, look := 1) -> Node3D:
@@ -18,6 +19,13 @@ static func make(role: String, look := 1) -> Node3D:
 	var scene := load(path) as PackedScene
 	assert(scene != null, "Missing human model: " + role)
 	var actor := scene.instantiate() as Node3D
+	if is_child(role):
+		actor.scale = Vector3.ONE * CHILD_SCALE
+	# Uniform hats are part of GuestBody. Only the scene can opt into extra equipment.
+	for prop_name in ["BeerMug", "FireHelmet"]:
+		var prop := actor.find_child(prop_name, true, false) as Node3D
+		if prop != null:
+			prop.hide()
 	actor.set_meta(&"human_role", role)
 	actor.set_meta(&"human_look", look)
 	return actor
@@ -25,6 +33,11 @@ static func make(role: String, look := 1) -> Node3D:
 
 static func is_child(role: String) -> bool:
 	return role == "Boy" or role == "Girl"
+
+
+## Panic 접지 구간에서는 발이 프레임당 0.16m씩 뒤로 간다.
+static func panic_speed(actor: Node3D, metres_per_second: float) -> float:
+	return metres_per_second / (24.0 * .16 * actor.scale.y)
 
 
 ## 뼈 하나를 쉬는 자세에서 몸의 좌우 축(골격의 X축)을 중심으로 `degrees`만큼 굽힌다.

@@ -193,6 +193,8 @@ class Survivor extends Node3D:
 	var mouth_bone: int
 	var head_rest: Quaternion
 	var mouth_rest: Vector3
+	var eyes: Array[int] = []
+	var eye_open := .74
 	var phase := 0.0
 	var replying := 0.0
 	var sauce_target: SauceTarget
@@ -368,7 +370,7 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 	var stern: bool = survivor.person.get("stern_face", false)
 	var guest := HUMANS.make(identity[0], identity[1])
 	guest.name = "Guest_" + String(survivor.person.name)
-	guest.position = Vector3(0, -0.55, -0.13)
+	guest.position = Vector3(0, -.484, -.13)
 	for prop_name in ["BeerMug", "FireHelmet"]:
 		var prop := guest.find_child(prop_name, true, false) as Node3D
 		if prop != null:
@@ -425,13 +427,20 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 	var injured := "L" if bone_name.ends_with(".L") else "R"
 	for leg in ["L", "R"]:
 		var leg_relax := 3.0 * posmod(side + survivor.room_index, 3)
-		HUMANS.bend(skeleton, skeleton.find_bone("Thigh." + leg), -82.0 if leg == injured else -74.0 - leg_relax)
-		HUMANS.bend(skeleton, skeleton.find_bone("Shin." + leg), 83.0 if leg == injured else 78.0 + leg_relax)
+		# The cushion top is at .633. Extend a bandaged leg and level each sole.
+		var resting_leg: bool = leg == injured and bone_name.begins_with("Shin.")
+		var bend := 83.0 if resting_leg else 84.9
+		var reach := 16.0 if resting_leg else leg_relax
+		HUMANS.bend(skeleton, skeleton.find_bone("Thigh." + leg), -bend)
+		HUMANS.bend(skeleton, skeleton.find_bone("Shin." + leg), bend - reach)
+		HUMANS.bend(skeleton, skeleton.find_bone("Foot." + leg), reach)
 		HUMANS.bend(skeleton, skeleton.find_bone("Upper." + leg), -23.0 if leg == injured else -10.0 - leg_relax)
 		HUMANS.bend(skeleton, skeleton.find_bone("Fore." + leg), -51.0 if leg == injured else -26.0 - leg_relax)
 		var eye := skeleton.find_bone("Eye." + leg)
 		var eye_scale := skeleton.get_bone_pose_scale(eye)
-		eye_scale.y = 0.57 if stern else 0.74
+		survivor.eyes.append(eye)
+		survivor.eye_open = .57 if stern else .74
+		eye_scale.y = survivor.eye_open
 		skeleton.set_bone_pose_scale(eye, eye_scale)
 		if stern:
 			var brow := skeleton.find_bone("Brow." + leg)
@@ -722,6 +731,11 @@ func _process(delta: float) -> void:
 		var breathing := sin(survivor.phase * (2.05 + 0.32 * survivor.room_index))
 		survivor.skeleton.set_bone_pose_rotation(survivor.body_bone, survivor.breath_rest \
 			* Quaternion(survivor.breath_axis, breathing * deg_to_rad(1.35)))
+		var blink_time := fmod(survivor.phase, 3.86 + .21 * survivor.room_index)
+		var opening := smoothstep(.012, .105, absf(blink_time - .12))
+		for eye in survivor.eyes:
+			var eye_scale := Vector3(1, lerpf(.055, survivor.eye_open, opening), 1)
+			survivor.skeleton.set_bone_pose_scale(eye, eye_scale)
 		if survivor.replying > 0.0:
 			if survivor.replying <= delta:
 				survivor.stop_reply()
@@ -732,5 +746,7 @@ func _process(delta: float) -> void:
 				jaw.y += .32 * syllable
 				survivor.skeleton.set_bone_pose_scale(survivor.mouth_bone, jaw)
 		survivor.skeleton.set_bone_pose_rotation(survivor.head_bone,
-			survivor.head_rest * Quaternion(Vector3.RIGHT, -0.085 if survivor.replying > 0.0 else breathing * 0.023 + (0.06 * sin(survivor.phase * 1.7) if survivor.room_index == 2 else 0.0)))
+			survivor.head_rest * Quaternion(survivor.breath_axis,
+				-.085 + .044 * sin(survivor.phase * 6.5) if survivor.replying > 0.0
+				else breathing * .023 + (.06 * sin(survivor.phase * 1.7) if survivor.room_index == 2 else 0.0)))
 		survivor.sauce_target.update_character_collision()

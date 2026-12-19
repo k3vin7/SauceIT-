@@ -449,7 +449,7 @@ func _add_guest(anchor: Vector3, offset: Vector3, yaw: float, action: String, ph
 	guest.at_square = anchor == square
 	var size := [1.0, .92, 1.11, .98, .86][index % 5] as float
 	if HUMANS.is_child(role):
-		size *= .71
+		size *= HUMANS.CHILD_SCALE
 		if action == "Sip":
 			guest.action = "Cheer"
 	guest.actor.scale = Vector3(size * (1 + .05 * sin(index * 2.3)), size, size)
