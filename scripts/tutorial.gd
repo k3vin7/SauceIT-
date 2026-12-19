@@ -38,6 +38,9 @@ const KIND_BOWLING_TOMATO := 4
 const KIND_KETCHUP_SPITTER := 5
 const KIND_CAPRESE_CRAWLER := 6
 const KIND_PRESS_KING := 7
+## 터지는 것(과숙)이 섞이지 않은 일반 토마토. 크기는 몸의 번호로 정해지므로, 종류로 알려야 모든 피어가 같은
+## 번호에 같은 몸을 짓는다(`MayoPrototype.OVERRIPE_AFTER_KILLS`).
+const KIND_FRESH_GRUNT := 8
 ## 수업용 몸. 스테이지의 몸과 번호가 겹치지 않게 음수를 쓴다. 무엇이 다른지는 `prepare_body`.
 const KIND_SCARECROW := -1
 const KIND_STALE_TOAST := -2

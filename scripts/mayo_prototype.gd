@@ -1249,6 +1249,9 @@ const TOMATINA_HORDE_BASE := 86
 ## How many of the placed grunts nearest the arch still stand there when the
 ## rest are summoned: the ones the opening narration shows.
 const OPENING_GRUNTS := 3
+## 팀이 모두 합쳐 이만큼 쓰러뜨리기 전에는 터지는 토마토(과숙)가 새로 나오지 않는다. 처음 선 셋도 늘
+## 일반 토마토다. 트럭을 에워싼 토마토는 처음부터 서 있는 몸이라 그대로다.
+const OVERRIPE_AFTER_KILLS := 15
 ## Where a body that was taken away, not killed, is put.
 const RETIRED_ENEMY_DEPTH := -60.0
 const FINALE_DURATION := 30.0
@@ -2023,6 +2026,9 @@ func apply_bottle_state_code(shooter: Shooter, code: float) -> void:
 
 ## How far the bottle is tipped up to be shaken, from pointing ahead.
 const BOTTLE_SHAKE_UPRIGHT_DEGREES := 78.0
+## 벽 앞에서 거둔 1인칭 소스통: 세우는 각도와 옮기는 거리(소스통의 공간, m). 조준점을 가리지 않게 낮춘다.
+const FIRST_PERSON_TUCK_DEGREES := 58.0
+const FIRST_PERSON_TUCK_OFFSET := Vector3(0.05, -0.07, 0.05)
 
 
 ## Whether the local player is holding the shake button with the bottle out.
@@ -2611,6 +2617,13 @@ func _apply_nozzle_sway(shooter: Shooter) -> void:
 		angles.x += deg_to_rad(BOTTLE_SHAKE_UPRIGHT_DEGREES) * upright
 		displacement += Vector3(0.0, -0.10, -0.06) * upright
 		displacement.y += wave * 0.09
+	# 벽 앞에서는 몸이 소스통을 거두는 만큼 여기서도 당기고 세운다(`player_procedural_motion.gd`의 `tuck`).
+	# 1인칭 소스통은 짧아서 벽에 안 닿지만, 남들에게 세워져 보이는 것을 쏘는 사람도 알아야 한다.
+	var motion = shooter.procedural_motion
+	if is_instance_valid(motion) and motion.tuck > 0.001:
+		var settled := 1.0 - smoothstep(0.0, 1.0, shooter.bottle_shake_pose)
+		angles.x += deg_to_rad(FIRST_PERSON_TUCK_DEGREES) * motion.tuck_rise(motion.tuck) * settled
+		displacement += FIRST_PERSON_TUCK_OFFSET * motion.tuck_pull(motion.tuck) * settled
 	var pose := Transform3D(Basis.from_euler(angles) if angles != Vector3.ZERO else Basis.IDENTITY, displacement)
 	if shooter.weapon_sway.transform != pose:
 		shooter.weapon_sway.transform = pose
@@ -5744,6 +5757,9 @@ func prepare_stage_intro() -> void:
 func warm_stage_materials() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	# The office sets its options, the render scale among them, right after it
+	# adds this world.
+	await get_tree().process_frame
 	if map_kind == MapKind.TOMATINA:
 		await _warm_opening_views()
 	for ribbon: StreamVisual in [_local.air_visual, _local.landing_visual, _local.shadow_visual]:
@@ -5751,21 +5767,25 @@ func warm_stage_materials() -> void:
 	var warmup := SubViewport.new()
 	warmup.size = Vector2i(128, 128)
 	warmup.own_world_3d = true
-	warmup.msaa_3d = get_viewport().msaa_3d
+	_match_main_view(warmup)
 	warmup.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(warmup)
 	var camera := Camera3D.new()
 	camera.position.z = 2.4
 	camera.current = true
+	camera.environment = get_world_3d().environment
 	warmup.add_child(camera)
-	var light := DirectionalLight3D.new()
 	# An embedded world (the office firing range) has no sun of its own: it is
 	# lit by the room it stands in, which is a sun without shadows and lamps.
+	# A stage lends its own: the sky is lit by it, and another sun here would
+	# have the sky's light worked out again for the stage.
 	var stage_light := get_node_or_null("KeyLight") as DirectionalLight3D
-	light.rotation_degrees = Vector3(-35.0, -35.0, 0.0)
+	var light: DirectionalLight3D
 	if stage_light != null:
-		light.shadow_enabled = stage_light.shadow_enabled
-		light.directional_shadow_mode = stage_light.directional_shadow_mode
+		light = stage_light.duplicate() as DirectionalLight3D
+	else:
+		light = DirectionalLight3D.new()
+		light.rotation_degrees = Vector3(-35.0, -35.0, 0.0)
 	warmup.add_child(light)
 	if embedded:
 		# The shader is specialised by the kinds of light on it, so the office's
@@ -5831,6 +5851,7 @@ func warm_stage_materials() -> void:
 			boss.scale *= 0.12
 			boss.position = Vector3(-0.88, -0.92, 0.0)
 			warmup.add_child(boss)
+	_warm_first_kill(warmup)
 	if map_kind == MapKind.TOMATINA:
 		if not practice_range:
 			# Warm the same unshadowed skin/overlay and fragment passes as the plaza.
@@ -5882,6 +5903,50 @@ func warm_stage_materials() -> void:
 	warmup.queue_free()
 
 
+## A shader is built once for each way it is drawn. Below full render scale the
+## main view leaves tone mapping to a later pass, so samples drawn at full scale
+## would prepare versions the game never uses.
+func _match_main_view(viewport: SubViewport) -> void:
+	var view := get_viewport()
+	viewport.msaa_3d = view.msaa_3d
+	viewport.scaling_3d_mode = view.scaling_3d_mode
+	viewport.scaling_3d_scale = view.scaling_3d_scale
+
+
+## What the first fight draws for the first time: the red edges of the first
+## hurt, a tomato close enough to pick up, and a coin. A second set lies under a
+## lamp, as it would beside a refuge's fire. The warning ring of an overripe one
+## shares the blast's material, which is among the samples above.
+func _warm_first_kill(viewport: SubViewport) -> void:
+	if _damage_edges != null:
+		var edges := ColorRect.new()
+		edges.material = _damage_edges.material
+		edges.size = Vector2.ONE * 8.0
+		viewport.add_child(edges)
+	if map_kind != MapKind.TOMATINA or practice_range:
+		return
+	_ensure_tomatina_tomato_materials()
+	var tomato_mesh := SphereMesh.new()
+	tomato_mesh.radius = 0.12
+	tomato_mesh.height = 0.24
+	for side: float in [-1.0, 1.0]:
+		var tomato := MeshInstance3D.new()
+		tomato.mesh = tomato_mesh
+		tomato.material_override = _tomatina_tomato_materials[2]
+		tomato.position = Vector3(side * 0.9, 1.35, 0.0)
+		viewport.add_child(tomato)
+		var coin := MeshInstance3D.new()
+		coin.mesh = _sauce_parts._coin_mesh
+		coin.rotation.x = PI * 0.5
+		coin.position = Vector3(side * 0.45, 1.35, 0.0)
+		coin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		viewport.add_child(coin)
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(0.68, 1.5, 0.2)
+	lamp.omni_range = 0.4
+	viewport.add_child(lamp)
+
+
 func _warm_opening_views() -> void:
 	# Draw the actual level from the starting directions under the loading
 	# overlay. The separate material samples do not cover the world's mesh,
@@ -5891,7 +5956,7 @@ func _warm_opening_views() -> void:
 	var warmup := SubViewport.new()
 	warmup.size = Vector2i(320, maxi(2, roundi(320.0 * size.y / maxf(size.x, 1.0))))
 	warmup.world_3d = get_world_3d()
-	warmup.msaa_3d = viewport.msaa_3d
+	_match_main_view(warmup)
 	warmup.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(warmup)
 	var camera := Camera3D.new()
@@ -7237,7 +7302,9 @@ func _build_enemies() -> void:
 			var deck := TomatinaMap.balcony_deck_height(site) if tag == &"terrace_spitter" else INF
 			if deck != INF:
 				site.y = deck
-			var index := _add_tomatina_enemy(int(TOMATINA_KINDS[entry[0]]), site)
+			var kind: int = MayoTutorial.KIND_FRESH_GRUNT if opening_grunts.has(slot) \
+				else int(TOMATINA_KINDS[entry[0]])
+			var index := _add_tomatina_enemy(kind, site)
 			var enemy := _enemies[index]
 			var leg := TomatinaMap.encounter_at(StreetMap.cell_at(enemy.position))
 			enemy.set_meta("encounter", leg)
@@ -7430,6 +7497,9 @@ func retire_tomatina_enemy(index: int) -> void:
 ## On the authority this also tells every peer to append the same body, and
 ## remembers it so a peer joining later can be caught up in the same order.
 func tutorial_spawn_enemy(kind: int, at: Vector3) -> int:
+	if kind == MayoTutorial.KIND_TOMATO_GRUNT and dynamic_spawns_enabled() \
+			and _tomatina_kills < OVERRIPE_AFTER_KILLS:
+		kind = MayoTutorial.KIND_FRESH_GRUNT
 	var index := tutorial_add_enemy(kind, at)
 	if index < 0 or not _is_authority():
 		return index
@@ -7532,10 +7602,11 @@ func tutorial_spawned() -> Array:
 ## large one is the overripe tomato, and it looks it. **A pure function of the
 ## body's index and the map's seed**, so every peer deals the same card to
 ## body N and a client can throw body N's fragments without being told how far.
-func _deal_grunt_burst(index: int) -> Dictionary:
+## `fresh` leaves the overripe card out and keeps the other two in proportion.
+func _deal_grunt_burst(index: int, fresh := false) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = TomatinaMap.SEED ^ (index * 0x9E3779B1)
-	var roll := rng.randf()
+	var roll := rng.randf() * (0.78 if fresh else 1.0)
 	if roll < 0.50:
 		return {"tier": 0, "radius": rng.randf_range(1.2, 2.0)}
 	if roll < 0.78:
@@ -7574,6 +7645,7 @@ func _register_enemy(enemy: MayoEnemy) -> void:
 		_active_tomatina_order_dirty = true
 		if not is_ball:
 			enemy.defeated.connect(_queue_healing_drop.bind(index))
+			enemy.defeated.connect(_count_tomatina_kill.bind(index))
 			enemy.defeated.connect(_note_lost_item_kill.bind(index))
 		if enemy.kind == MayoEnemy.EnemyKind.TOMATO_GRUNT:
 			enemy.simulation_wake_requested.connect(_wake_tomatina_enemy.bind(index))
@@ -7599,8 +7671,8 @@ func _add_tomatina_enemy(kind: int, at: Vector3) -> int:
 	add_child(enemy)
 	var speed_fraction := 1.0
 	match kind:
-		MayoTutorial.KIND_TOMATO_GRUNT:
-			var deal := _deal_grunt_burst(index)
+		MayoTutorial.KIND_TOMATO_GRUNT, MayoTutorial.KIND_FRESH_GRUNT:
+			var deal := _deal_grunt_burst(index, kind == MayoTutorial.KIND_FRESH_GRUNT)
 			enemy.name = "Tomatina%02d_Grunt" % index
 			# Keep cosmetics deterministic across peers and independent of burst rolls.
 			var appearance := hash(Vector2i(TomatinaMap.SEED, index)) % MayoEnemy.TomatinaEnemyRig.GRUNTS.size()
@@ -8396,7 +8468,7 @@ func _update_juice_splash(shooter: Shooter, delta: float) -> void:
 		_juice_splash_clock[shooter.peer_id] = left
 		return
 	_juice_splash_clock[shooter.peer_id] = 0.0
-	if not grounded or not (landed or player.is_running()):
+	if not grounded or not (landed or player.is_running()) or not _feet_at_floor(player):
 		return
 	var under := player.global_position
 	if _floor.thickness_at(under) < JUICE_SPLASH_MIN_COATS \
@@ -8456,7 +8528,7 @@ func _update_juice_kickup(delta: float) -> void:
 		# the same way on every peer -- off the velocity rather than the key.
 		var pace := Vector2(player.velocity.x, player.velocity.z).length()
 		var running := not jumped and clock <= 0.0 and absf(rising) < 0.5 and pace > player.walk_speed * 1.15
-		if not jumped and not running:
+		if not (jumped or running) or not _feet_at_floor(player):
 			continue
 		var feet := player.global_position + Vector3.DOWN * (MayoPlayer.CAPSULE_HEIGHT * 0.5 - 0.05)
 		var thickness := _floor.thickness_at(feet)
@@ -9985,12 +10057,28 @@ func _make_stream_visual(visual_name: String, material: Material, point_capacity
 	return visual
 
 
+## 발이 바닥에서 이만큼 안에 있어야 바닥의 소스를 밟은 것이다: 연석이나 얇은 잔해는 들고, 트럭은 안 든다.
+const FLOOR_SAUCE_REACH := 0.35
+
+
+## 이 사람의 발이 바닥 높이에 있는가. 바닥 소스의 격자는 높이를 버려서, 트럭 지붕 위에서 물어도 그 밑
+## 도로의 소스를 답한다. 그래서 바닥 소스가 사람에게 하는 일(튀는 케찹, 머스타드, 마요)은 모두 이것부터
+## 묻는다. 텍사스 박람회는 격자가 땅과 높은 층을 스스로 나눈다(`FloorContamination.raised_layer_width`).
+func _feet_at_floor(player: MayoPlayer) -> bool:
+	if map_kind == MapKind.TEXAS_FAIR:
+		return true
+	var at := player.global_position
+	var ground: float = _floor.terrain_height.call(at) if _floor.terrain_height.is_valid() \
+		else _floor.global_position.y
+	return absf(at.y - MayoPlayer.CAPSULE_HEIGHT * 0.5 - ground) <= FLOOR_SAUCE_REACH
+
+
 ## Running over a painted cell trips the player. The test is a plain cell
 ## lookup on the same grid the floor draws, so it is exact and repeatable:
 ## there is no probability anywhere in it.
 func _update_slip(shooter: Shooter) -> void:
 	var player := shooter.player
-	if not player.can_slip() or not player.is_running():
+	if not player.can_slip() or not player.is_running() or not _feet_at_floor(player):
 		return
 	# Asked of the floor, not decided here. "Is this spot slippery" is a fact
 	# about the floor, and the floor is what the shader draws from -- so what
@@ -10027,7 +10115,7 @@ func _update_mustard_field() -> void:
 			var contact := player.global_position
 			if map_kind == MapKind.TEXAS_FAIR:
 				contact.y -= MayoPlayer.CAPSULE_HEIGHT * 0.5
-			player.in_mustard = _floor.is_slowing_at(contact)
+			player.in_mustard = _feet_at_floor(player) and _floor.is_slowing_at(contact)
 	if is_instance_valid(_texas_encounters):
 		for index in _texas_encounters.active_enemies:
 			var enemy := _enemies[index]
@@ -12880,6 +12968,15 @@ func _ensure_tomatina_tomato_materials() -> void:
 func _queue_healing_drop(index: int) -> void:
 	if _is_authority() and not _healing_deaths.has(index):
 		_pending_healing_deaths[index] = true
+
+
+## 팀이 쓰러뜨린 토마토의 수. 호스트만 센다. 치워진 몸(`retire_tomatina_enemy`)은 쓰러뜨린 것이 아니다.
+var _tomatina_kills := 0
+
+
+func _count_tomatina_kill(index: int) -> void:
+	if _is_authority() and not _healing_deaths.has(index):
+		_tomatina_kills += 1
 
 
 ## A tomato put down may have been carrying Inés's bag or keys (`TomatinaLostItems`).
@@ -15875,9 +15972,55 @@ func _advance_jab(shooter: Shooter, delta: float, authoritative: bool) -> void:
 			var other := hit.collider as MayoPlayer
 			if not embedded or other == _local.player:
 				other.knock_down_from(shooter.player.global_position)
-		elif hit.collider is MayoEnemy and (not embedded or shooter == _local):
-			_jab_enemy(shooter, hit.collider, hit.position)
-		return
+			return
+		if _can_be_jabbed(hit.collider as MayoEnemy):
+			if not embedded or shooter == _local:
+				_jab_enemy(shooter, hit.collider, hit.position)
+			return
+		break
+	if not embedded or shooter == _local:
+		var close := _jab_body_ahead(shooter)
+		if close != null:
+			_jab_enemy(shooter, close, close.global_position)
+
+
+func _can_be_jabbed(enemy: MayoEnemy) -> bool:
+	return enemy != null and enemy.is_alive() and not enemy.vanished and not enemy.hidden_in_breakout \
+		and enemy.kind != MayoEnemy.EnemyKind.TOMATO_BALL
+
+
+## 눈에서 뻗은 선이 놓치는, 바로 앞에 선 적. 토마토는 눈보다 1.4 m 넘게 낮아서 붙어 서 있어도 짧은 선이
+## 그 위로 지나갔다: 캐릭터 1~3은 어떤 각도로도 맞히지 못했다. 몸 앞을 발치에서 눈높이까지 훑어 가장
+## 가까운 적을 고른다. 보스는 눈높이에 몸이 있고 맞은 자리를 따지므로 선으로만 맞힌다.
+func _jab_body_ahead(shooter: Shooter) -> MayoEnemy:
+	if effective_aim_pitch(shooter) > Jab.CLOSE_PITCH_LIMIT:
+		return null
+	var origin := shooter.player.global_position
+	var feet := origin.y - MayoPlayer.CAPSULE_HEIGHT * 0.5
+	var eye := player_eye_position(shooter).y
+	var depth := MayoPlayer.CAPSULE_RADIUS * float(PLAYER_CHARACTER_SIZE_MULTIPLIERS[shooter.character_index]) \
+		+ Jab.CLOSE_GAP
+	var facing := Basis(Vector3.UP, shooter.aim_yaw + shooter.stream_recoil_yaw)
+	var space := BoxShape3D.new()
+	space.size = Vector3(Jab.CLOSE_WIDTH, eye - feet + 0.2, depth)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = space
+	query.transform = Transform3D(facing, Vector3(origin.x, (eye + feet - 0.2) * 0.5, origin.z)
+		+ facing * Vector3.FORWARD * depth * 0.5)
+	query.collision_mask = 1
+	query.exclude = sauce_self_exclusions(shooter)
+	var nearest: MayoEnemy
+	var nearest_gap := INF
+	for hit in get_world_3d().direct_space_state.intersect_shape(query, 32):
+		var enemy := hit.collider as MayoEnemy
+		if not _can_be_jabbed(enemy) or enemy is PressKing:
+			continue
+		var at := enemy.global_position
+		var gap := Vector2(at.x - origin.x, at.z - origin.z).length() - enemy.radius
+		if gap < nearest_gap and _tomatina_static_hit(Vector3(origin.x, at.y, origin.z), at).is_empty():
+			nearest = enemy
+			nearest_gap = gap
+	return nearest
 
 
 func _jab_enemy(shooter: Shooter, enemy: MayoEnemy, at: Vector3) -> void:

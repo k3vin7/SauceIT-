@@ -78,6 +78,15 @@ func run() -> void:
 	var push := enemy._blast_push
 	check(push.dot(Vector3.FORWARD) > 0.0, "jab pushes enemy away")
 	check(is_equal_approx(push.length(), world.Jab.KNOCKBACK_SPEED * enemy.blast_push_share()), "knockback resistance")
+	enemy.global_position.x = 30.0
+	await check_low_bodies(world, me)
+	world.set_character_variant(peer, 0)
+	me.player.global_position = Vector3(0, 30, 0)
+	me.aim_pitch = 0.0
+	world._update_aim(me)
+	enemy.global_position = world.player_eye_position(me) + Vector3.FORWARD * 1.5
+	await physics_frame
+	await physics_frame
 	world._unhandled_input(click)
 	world.tomato_action(peer, 10)
 	world._advance_jab(me, .15, true)
@@ -87,3 +96,74 @@ func run() -> void:
 	if errors.is_empty():
 		print("EMPTY_HAND_JAB_OK")
 	quit(int(not errors.is_empty()))
+
+
+## 땅에 선 토마토는 눈보다 1.4 m 넘게 낮다. 그래도 바로 앞에 있으면 어느 캐릭터의 주먹이든 맞아야 하고,
+## 멀거나 옆·뒤에 있거나 벽 너머에 있거나 위를 보고 뻗으면 맞지 않아야 한다.
+func check_low_bodies(world, me) -> void:
+	var spot := Vector3(60, 30, 0)
+	var grunts: Array[MayoEnemy] = []
+	for _i in 2:
+		var grunt: MayoEnemy = world.enemy_at(world._add_tomatina_enemy(MayoTutorial.KIND_TOMATO_GRUNT, spot))
+		grunt.set_physics_process(false)
+		grunts.push_back(grunt)
+	var wall := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var slab := BoxShape3D.new()
+	slab.size = Vector3(4, 4, 0.1)
+	shape.shape = slab
+	wall.add_child(shape)
+	world.add_child(wall)
+	var low := spot.y - MayoPlayer.CAPSULE_HEIGHT * 0.5 + grunts[0].stand_height()
+	var checked := 0
+	for variant in 4:
+		world.set_character_variant(me.peer_id, variant)
+		world.item_slots(me.peer_id)[1] = 0
+		world.tomato_action(me.peer_id, 11)
+		me.player.global_position = spot
+		var touching: float = MayoPlayer.CAPSULE_RADIUS * float(world.PLAYER_CHARACTER_SIZE_MULTIPLIERS[variant]) \
+			+ grunts[0].radius
+		# [이름, 몸 사이의 거리, 옆으로 벗어난 거리, 보는 각도, 벽이 있는가, 맞는가]
+		for case: Array in [["touching", 0.0, 0.0, 0.0, false, true],
+				["a step away", 0.3, 0.0, -30.0, false, true],
+				["at arm's length", 0.55, 0.0, 0.0, false, true],
+				["out of reach", 1.3, 0.0, 0.0, false, false],
+				["to the side", -touching, 1.6, 0.0, false, false],
+				["behind", -touching * 2.0, 0.0, 0.0, false, false],
+				["below an upward punch", 0.0, 0.0, 50.0, false, false],
+				["behind a wall", 0.3, 0.0, 0.0, true, false]]:
+			me.aim_yaw = 0.0
+			me.aim_pitch = deg_to_rad(case[3])
+			world._update_aim(me)
+			grunts[0].global_position = Vector3(spot.x + float(case[2]), low, spot.z - touching - float(case[1]))
+			grunts[1].global_position = Vector3(spot.x, low, spot.z - 12.0)
+			wall.global_position = Vector3(spot.x, spot.y, spot.z - touching + grunts[0].radius - 0.15) if case[4] \
+				else spot + Vector3.UP * 40.0
+			var took: float = await punch(world, me, grunts[0])
+			check(took == (world.Jab.DAMAGE if case[5] else 0.0),
+				"character %d, a tomato %s took %.1f" % [variant + 1, case[0], took])
+			checked += 1
+		# 둘이 겹쳐 있으면 가까운 쪽만 맞는다.
+		me.aim_pitch = 0.0
+		world._update_aim(me)
+		wall.global_position = spot + Vector3.UP * 40.0
+		grunts[0].global_position = Vector3(spot.x + 0.2, low, spot.z - touching - 0.5)
+		grunts[1].global_position = Vector3(spot.x, low, spot.z - touching - 0.05)
+		var before := grunts[0].health
+		check(await punch(world, me, grunts[1]) == world.Jab.DAMAGE and grunts[0].health == before,
+			"character %d hits the farther of two tomatoes" % (variant + 1))
+	check(checked == 32, "only %d of the 32 punches at low bodies were thrown" % checked)
+	for grunt in grunts:
+		grunt.global_position = spot + Vector3(0, 0, 60)
+	wall.queue_free()
+
+
+## 한 번 때리고 `target`이 잃은 체력을 돌려준다.
+func punch(world, me, target: MayoEnemy) -> float:
+	await physics_frame
+	await physics_frame
+	target.health = target.max_health
+	me.jab.start(me.jab.serial + 1)
+	world._advance_jab(me, world.Jab.CONTACT + 0.01, true)
+	me.jab.age = world.Jab.DURATION
+	return target.max_health - target.health

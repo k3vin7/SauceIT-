@@ -3,9 +3,15 @@ extends RefCounted
 const DURATION := 0.38
 const CONTACT := 0.14
 const REACH := 1.55
-const DAMAGE := 3.0
-# About one metre of breathing room against a minion, half against a heavy.
-const KNOCKBACK_SPEED := 8.0
+# Four punches put down a plain tomato (40).
+const DAMAGE := 10.0
+# A light shove: about 0.6 metres for a minion, half that for a heavy.
+const KNOCKBACK_SPEED := 4.8
+# A body standing right in front is hit whatever its height: the gap between the
+# two bodies, how wide "in front" is, and how far up the player may be looking.
+const CLOSE_GAP := 0.6
+const CLOSE_WIDTH := 0.9
+const CLOSE_PITCH_LIMIT := 0.61
 const MOTION_LEFT := 5
 const MOTION_RIGHT := 6
 

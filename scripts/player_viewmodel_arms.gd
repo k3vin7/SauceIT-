@@ -162,8 +162,8 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 		if punching:
 			var guard: float = jab.guard()
 			var reach: float = jab.extension() if j == jab.arm() else 0.0
-			var ready := Vector3(across * .23, -.14, -.36)
-			hand = hand.lerp(ready, guard).lerp(Vector3(across * .058, -.052, -.92), reach)
+			var ready := Vector3(across * .23, -.14, -minf(.36, _punch_depth(motion, .22)))
+			hand = hand.lerp(ready, guard).lerp(Vector3(across * .058, -.052, -_punch_depth(motion, .12)), reach)
 			shoulder += Vector3(0, .12, -.15) * reach
 			elbow = shoulder.lerp(hand, .49) + Vector3(.08 * across, -.09, .04) * (1.0 - reach)
 			palm = palm.slerp(frame * jab.palm(-across, reach), guard)
@@ -172,6 +172,15 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 		Grasp.curl(_rig,side,close,bottle and not reaching)
 		if punching:
 			jab.tuck_thumb(_rig, side)
+
+## 눈에서 주먹을 뻗는 깊이. 벽이 가까우면 벽 앞에서 멈춘다. `girth`: 시선에서 주먹 바깥쪽까지.
+func _punch_depth(motion, girth: float) -> float:
+	const FULL := .92
+	const FIST_AHEAD := .21
+	var eye: Transform3D = get_parent_node_3d().global_transform
+	var room: float = motion.solid_distance(eye.origin, -eye.basis.z.normalized(),
+		FULL + FIST_AHEAD + girth * 2.0, girth) if is_instance_valid(motion) else INF
+	return FULL if is_inf(room) else clampf(room - FIST_AHEAD, .20, FULL)
 
 ## 오른손의 먹기. 안경 닦기는 `refresh_pose`가 닦는 손(`wiper`)에 따로 준다.
 func _action_hand(hand: Vector3) -> Vector3:

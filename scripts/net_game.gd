@@ -129,7 +129,8 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## 61: curved office decorations expose additional surfaces, changing paint snapshot addresses.
 ## 62: Tomatina fittings and Texas Fair streets change the ordered paint surfaces.
 ## 63: fair counter offers are synced before play and paint targets include sauce bars.
-const PROTOCOL_VERSION := 63
+## 64: grunts that are never overripe are summoned as their own kind (`MayoTutorial.KIND_FRESH_GRUNT`).
+const PROTOCOL_VERSION := 64
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5

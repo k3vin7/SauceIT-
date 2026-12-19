@@ -22,6 +22,27 @@ var feet := {}
 var grip := [0.0,0.0]
 var look_up := 0.0
 
+## 소스통을 벽 앞에서 몸 쪽으로 거둔 정도. 0이면 앞으로 뻗은 평소 자세, 1이면 가슴 앞에 세운 자세다.
+## 소스통은 1 m 앞까지 나가서 몸이 벽에 닿으면 벽 너머로 나왔다. 벽과 몸 사이에는 소스통이 들어갈
+## 자리가 없어서 몸(보이는 것만)도 그만큼 뒤로 물린다. 모든 화면이 같은 벽을 보고 스스로 계산한다.
+var tuck := 0.0
+## 여기까지는 당기기만 하고, 그다음부터 세운다.
+const TUCK_PULL := .45
+const TUCK_SECONDS := .11
+const TUCK_RELEASE_SECONDS := .22
+const TUCK_UPRIGHT_DEGREES := 84.0
+## 다 거뒀을 때 소스통 밑동의 자리와 몸이 물러나는 거리(뼈대의 공간, 캐릭터별).
+const TUCK_REST := [Vector3(0,.96,.31),Vector3(0,.96,.31),Vector3(-.04,.96,.31),Vector3(-.30,1.0,.31)]
+const TUCK_STEP_BACK := [.48,.44,.56,.66]
+## 소스통과 두 손의 크기(뼈대의 공간): 밑동에서 노즐 끝까지, 굵기, 손까지의 앞쪽 길이와 반폭.
+const BOTTLE_LENGTH := 1.05
+const BOTTLE_GIRTH := .12
+const HANDS_AHEAD := .34
+const HANDS_HALF_WIDTH := .42
+var _solid := PhysicsShapeQueryParameters3D.new()
+var _solid_ray := PhysicsRayQueryParameters3D.new()
+var _probe_shape := BoxShape3D.new()
+
 func configure(owner_shooter, owner_world) -> void:
 	shooter = owner_shooter
 	world = owner_world
@@ -123,6 +144,7 @@ func _process_modification() -> void:
 	eat_left = maxf(0,eat_left-dt)
 	if body.state == MayoPlayer.State.DEAD:
 		look_up=0.0
+		tuck=0.0
 		feet.clear()
 		return
 	if shooter.was_firing and not previous_fire:
@@ -189,6 +211,11 @@ func _process_modification() -> void:
 	if local.length_squared()>.5:
 		pose.basis=Basis(Quaternion(Vector3.BACK,local.normalized()))
 	pose.basis=pose.basis.slerp(Basis(Vector3.RIGHT,-deg_to_rad(world.BOTTLE_SHAKE_UPRIGHT_DEGREES)),up)
+	var blocked:=_tuck_needed(sk,pose) if bottle and body.state==MayoPlayer.State.NORMAL else 0.0
+	tuck=move_toward(tuck,blocked,dt/(TUCK_SECONDS if blocked>tuck else TUCK_RELEASE_SECONDS))
+	if tuck>0.0:
+		pose=_tucked(pose,tuck)
+		_step_back(sk,head,body)
 	sk.set_bone_global_pose(socket,pose)
 	if shooter.hose_brace>.001:
 		var spine:=sk.get_bone_parent(head)
@@ -259,7 +286,7 @@ func _process_modification() -> void:
 			var pitch := clampf(shooter.aim_pitch, -.95, .95)
 			var line := Basis(Vector3.RIGHT, -pitch)
 			var contact := shoulder + line * Vector3(-shoulder.x * .82, .22, 1.26)
-			var wrist := neutral.origin.lerp(ready, guard).lerp(contact, reach)
+			var wrist := _short_of_wall(sk, shoulder, neutral.origin.lerp(ready, guard).lerp(contact, reach))
 			var elbow := sk.get_bone_global_pose(bones[side+"ForeArm"]).origin
 			var bend := Vector3(s * .19, -.34, -.08).lerp(Vector3(s * .04, -.045, 0), reach)
 			elbow = elbow.lerp(shoulder.lerp(wrist, .5) + line * bend, guard)
@@ -291,6 +318,9 @@ func _process_modification() -> void:
 					raised.y-=.07
 					raised.z+=.12
 					elbow=elbow.lerp(raised,smoothstep(0,.78,lift))
+				if bottle and tuck>0.0:
+					# 팔꿈치도 손보다 앞으로 나가지 않게: 벽에 먼저 닿는다.
+					elbow.z=minf(elbow.z,lerpf(elbow.z,dest.z-.10,smoothstep(0,1,tuck)))
 			if j==1 and tomato:
 				elbow=elbow.lerp(Vector3(-1.12,1.12,-.34),draw)
 			elif j==1 and pitching:
@@ -305,6 +335,147 @@ func _process_modification() -> void:
 			jab.tuck_thumb(sk, side)
 		if body.state==MayoPlayer.State.NORMAL:
 			_ground_foot(side,dt,body.velocity.length())
+
+## `tuck`에서 당긴 몫과 세운 몫. 1인칭 소스통도 이것을 쓴다(`MayoPrototype._apply_nozzle_sway`).
+func tuck_pull(amount: float) -> float:
+	return smoothstep(0.0,TUCK_PULL,amount)
+
+func tuck_rise(amount: float) -> float:
+	return smoothstep(TUCK_PULL*.75,1.0,amount)
+
+## 평소 자세 `held`를 `amount`만큼 거둔 자세(뼈대의 공간).
+func _tucked(held: Transform3D, amount: float) -> Transform3D:
+	var rest:Vector3=TUCK_REST[shooter.character_index]
+	var pull:=tuck_pull(amount)
+	var rise:=tuck_rise(amount)
+	var at:=held.origin.lerp(rest,pull)
+	at.y=lerpf(held.origin.y,rest.y,rise)
+	return Transform3D(held.basis.orthonormalized().slerp(
+		Basis(Vector3.RIGHT,-deg_to_rad(TUCK_UPRIGHT_DEGREES)),rise),at)
+
+## 벽, 닫힌 문, 트럭 같은 고정된 것에 안 닿는 가장 작은 `tuck`. 적과 팀원 앞에서는 거두지 않는다:
+## 그들은 쏠 대상이다. 소스가 지나가는 막이(`sauce_pass_through`)도 벽이다: 피난처 문과 거리 소품은
+## 몸을 막는 상자와 소스를 받는 면이 따로 있고, 그 표시는 상자 쪽에 붙어 있다.
+## 몸의 축에서 겨눈 쪽으로 소스통 높이가 얼마나 비었는지 재고, 그 안에 드는 자세를 고른다. 밑동부터
+## 재면 팔이 긴 캐릭터는 밑동이 이미 얇은 벽 너머라서 벽을 놓친다.
+func _tuck_needed(sk: Skeleton3D, held: Transform3D) -> float:
+	var body=shooter.player
+	var size:float=sk.global_basis.get_scale().y
+	var base:=sk.to_global(held.origin)
+	var length:float=BOTTLE_LENGTH*size+world.SauceParts.tip_reach(shooter.sauce_part)
+	var tip:=base+(sk.global_basis*held.basis.z).normalized()*length
+	var from:=Vector3(body.global_position.x,0,body.global_position.z)
+	var line:=Vector3(tip.x,0,tip.z)-from
+	var far:=line.length()
+	if far<.1:
+		return 0.0
+	var ahead:=line/far
+	var girth:=BOTTLE_GIRTH*size
+	# 바닥을 겨눌 때 가까워지는 것은 벽이 아니라 바닥이다.
+	var feet:float=body.global_position.y-MayoPlayer.CAPSULE_HEIGHT*.5
+	var low:=maxf(minf(base.y,tip.y),feet+.45)-girth
+	var high:=maxf(maxf(base.y,tip.y)+girth,low+girth)
+	from.y=(low+high)*.5
+	var frame:=Basis(Vector3.UP.cross(-ahead),Vector3.UP,-ahead)
+	var space:PhysicsDirectSpaceState3D=body.get_world_3d().direct_space_state
+	_solid.shape=_probe_shape
+	_solid.collision_mask=1
+	_solid.exclude=[body.get_rid()]
+	_solid.motion=Vector3.ZERO
+	_probe_shape.size=Vector3(HANDS_HALF_WIDTH*2.0*size,high-low,far)
+	_solid.transform=Transform3D(frame,from+ahead*far*.5)
+	var passing:Array[RID]=[body.get_rid()]
+	var solid:=false
+	for hit in space.intersect_shape(_solid,32):
+		if hit.collider is StaticBody3D:
+			solid=true
+		else:
+			passing.push_back(hit.rid)
+	if not solid:
+		return 0.0
+	_solid.exclude=passing
+	_solid.motion=ahead*far
+	var room:=Vector2.ZERO
+	for k in 2:
+		_probe_shape.size=Vector3((girth if k==0 else HANDS_HALF_WIDTH*size)*2.0,high-low,.04)
+		_solid.transform=Transform3D(frame,from)
+		room[k]=space.cast_motion(_solid)[0]*far
+	var needed:=_tuck_for(sk,held,from,ahead,length,room)
+	# 내릴 때는 조금 더 비어야 한다. 딱 그 거리에 서 있어도 오르내리지 않게.
+	if needed<tuck:
+		needed=minf(tuck,_tuck_for(sk,held,from,ahead,length,room-Vector2.ONE*.06))
+	return needed
+
+func _tuck_for(sk: Skeleton3D, held: Transform3D, from: Vector3, ahead: Vector3, length: float, room: Vector2) -> float:
+	var below:=0.0
+	for step in range(1,9):
+		var amount:=step/8.0
+		if not _tuck_fits(sk,_tucked(held,amount),from,ahead,length,room):
+			below=amount
+			continue
+		for _halving in 3:
+			var middle:=(below+amount)*.5
+			if _tuck_fits(sk,_tucked(held,middle),from,ahead,length,room):
+				amount=middle
+			else:
+				below=middle
+		return amount
+	return 1.0
+
+## `room`: 몸의 축에서 앞으로 빈 거리. x는 소스통 폭, y는 두 손 폭으로 잰 것이다.
+func _tuck_fits(sk: Skeleton3D, pose: Transform3D, from: Vector3, ahead: Vector3, length: float, room: Vector2) -> bool:
+	var size:float=sk.global_basis.get_scale().y
+	var base:=(sk.to_global(pose.origin)-from).dot(ahead)
+	var along:=(sk.global_basis*pose.basis.z).normalized().dot(ahead)
+	var girth:=BOTTLE_GIRTH*size*sqrt(maxf(0.0,1.0-along*along))
+	var forward:=maxf(along,0.0)
+	return base+forward*length+girth<=room.x and base+forward*HANDS_AHEAD*size+girth<=room.y
+
+## `from`에서 `direction`으로 가장 가까운 고정된 것까지의 거리. `reach` 안에 없으면 INF.
+## `girth`는 그 길로 가는 것의 반 두께다. 비스듬한 면에는 한가운데보다 옆이 먼저 닿으므로 그만큼 뺀다.
+func solid_distance(from: Vector3, direction: Vector3, reach: float, girth := 0.0) -> float:
+	_solid_ray.from=from
+	_solid_ray.to=from+direction*reach
+	_solid_ray.collision_mask=1
+	var passing:Array[RID]=[shooter.player.get_rid()]
+	var space:PhysicsDirectSpaceState3D=shooter.player.get_world_3d().direct_space_state
+	while true:
+		_solid_ray.exclude=passing
+		var hit:=space.intersect_ray(_solid_ray)
+		if hit.is_empty():
+			break
+		if hit.collider is StaticBody3D:
+			var facing:=clampf(-direction.dot(hit.normal),.2,1.0)
+			return from.distance_to(hit.position)-girth*sqrt(1.0-facing*facing)/facing
+		passing.push_back(hit.rid)
+	return INF
+
+## 소스통이 들어갈 자리만큼 몸을 뒤로 물린다. 뒤도 막혀 있으면 빈 만큼만.
+func _step_back(sk: Skeleton3D, head: int, body) -> void:
+	var size:float=sk.global_basis.get_scale().y
+	var wanted:float=TUCK_STEP_BACK[shooter.character_index]*tuck_pull(tuck)
+	var behind:=solid_distance(body.global_position,sk.global_basis.z.normalized()*-1.0,(wanted+.64)*size)
+	if is_finite(behind):
+		wanted=clampf(behind/size-.64,0.0,wanted)
+	var waist:=sk.get_bone_parent(head)
+	sk.set_bone_pose_position(waist,sk.get_bone_pose_position(waist)+Vector3.FORWARD*wanted)
+
+## 손목에서 주먹 끝까지와 주먹의 반 두께(뼈대의 공간).
+const FIST_AHEAD := .31
+const FIST_HALF_THICKNESS := .18
+
+## 벽이 가까우면 주먹이 벽 앞에서 멈추도록 손목을 당긴다. 몸의 축이 있는 면에서 잰다: 어깨 앞은 이미
+## 벽일 수 있다.
+func _short_of_wall(sk: Skeleton3D, shoulder: Vector3, wrist: Vector3) -> Vector3:
+	var size:float=sk.global_basis.get_scale().y
+	var from:=Vector3(shoulder.x,shoulder.y,0)
+	var line:=wrist-from
+	var far:=line.length()
+	if far<.01:
+		return wrist
+	var room:=solid_distance(sk.to_global(from),(sk.global_basis*line).normalized(),
+		(far+FIST_AHEAD+FIST_HALF_THICKNESS*2.0)*size,FIST_HALF_THICKNESS*size)
+	return wrist if is_inf(room) else from+line*(clampf(room/size-FIST_AHEAD,minf(.25,far),far)/far)
 
 ## 안경을 닦는 손이 갈 곳(뼈대의 공간): 안경알 한가운데의 바로 앞을 좌우로 쓴다. 안경은 얼굴에 맞춰 잰
 ## 것이라(`MayoPrototype._measure_face`) 네 캐릭터 모두 제 얼굴 앞이다. 얼굴을 재지 못한 몸은 예전 자리.
