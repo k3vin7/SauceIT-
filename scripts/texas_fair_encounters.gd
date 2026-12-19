@@ -81,7 +81,7 @@ const OBJECTIVE_ROSTERS := [
 # Route bends and side exits from the level layout. Packs trigger in either
 # direction, including after a district's objective has been reported.
 const ROUTES := [
-	[[Vector2(0, 323), Vector2(-7, 218), Vector2(-5, 157)],
+	[[Vector2(0, 299), Vector2(-7, 218), Vector2(-5, 157)],
 		[R.CHURRO, R.PICKLE_CHIP, R.CORNDOG, R.DONUT, R.CHURRO, R.PICKLE_CHIP]],
 	[[Vector2(-105, 143), Vector2(-164, 135), Vector2(-227, 117), Vector2(-265, 65),
 		Vector2(-286, 9)],
@@ -704,7 +704,9 @@ func _advance_route_packs(targets: Array, capacity: int) -> void:
 			if _route_packs.has(key):
 				continue
 			var at: Vector3 = fair.to_global(Vector3(anchors[i].x, .05, anchors[i].y))
-			var player := _near_player(targets, at, ROUTE_REACH)
+			# Start the court encounter on approach to the arch, outside the spawn row.
+			var reach := 6.0 if route == 0 and i == 0 else ROUTE_REACH
+			var player := _near_player(targets, at, reach)
 			if player != null and _queue_vendor_pack(at, player, roster, route, .33):
 				_route_packs[key] = true
 				return

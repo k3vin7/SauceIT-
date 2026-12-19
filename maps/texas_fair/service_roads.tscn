@@ -8,8 +8,8 @@
 [node name="FoodStreet" type="Node3D" parent="."]
 script = ExtResource("1_street")
 sector = 0
-outbound = PackedVector2Array(0, 256, 0, 240, 0, 226, -14, 212, -15, 193, -10, 175, 0, 125)
-road_width = 6.5
+outbound = PackedVector2Array(0, 309, 0, 299, 0, 256, 0, 240, 0, 226, -14, 212, -15, 193, -10, 175, 0, 125)
+road_width = 0.0
 signs = PackedVector3Array(5.8, 237, 0)
 
 [node name="Esplanade" type="Node3D" parent="."]

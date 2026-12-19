@@ -179,7 +179,7 @@ func build() -> void:
 	_entrance_spawn = _marker("EntranceSpawn").global_position
 	_add_sign("STATE FAIR OF TEXAS", _marker("GateSign").global_position, 1.85)
 	_add_sign("FAIR FOOD", _marker("FoodRowSign").global_position, 0.69)
-	_add_sign("FOOD TRUCK COURT", _marker("TruckCourtSign").global_position, 0.54)
+	_add_sign("STATE FAIR OF TEXAS", _marker("FairEntranceSign").global_position, 0.69)
 	_add_sign("SHELTER", _marker("HubSign").global_position, 1.55)
 	_add_sign("COTTON BOWL", _marker("StadiumSign").global_position, 2.05, -27.6)
 	_stadium_vendor_signs.append(_add_sign("HOT DOGS", _marker("HotDogSign").global_position, 0.64))
@@ -514,10 +514,12 @@ func _build_authored_surfaces() -> void:
 	assert(data != null, "Missing the authored Texas Fair paint surfaces")
 	_floor_splats = data.floor_splats
 	var boxes: PackedFloat32Array = data.boxes
+	var arch := art.get_node("FoodStreetArch")
 	for offset in range(0, boxes.size(), 8):
 		if staged_loading and offset > 0 and offset % (8 * LOAD_BATCH_SIZE) == 0:
 			await get_tree().process_frame
 		var at := Vector3(boxes[offset], boxes[offset + 1], boxes[offset + 2])
+		at = arch.align_pillar(at)
 		var dimensions := Vector3(boxes[offset + 3], boxes[offset + 4], boxes[offset + 5])
 		if Layout.removed(at):
 			continue
@@ -810,8 +812,9 @@ func _style_surfaces(piece: MeshInstance3D, aftermath: bool) -> void:
 func spawn_position(slot: int) -> Vector3:
 	if stream_sectors and active_sector != 0:
 		return SECTORS.arrival(active_sector, 0, slot)
-	return _entrance_spawn + Vector3((float(slot % 4) - 1.5) * 3.0,
-		MayoPlayer.CAPSULE_HEIGHT * 0.5, 0.0)
+	const STARTS := [Vector2.ZERO, Vector2(-3, 0), Vector2(3, 0), Vector2(0, 3)]
+	var offset: Vector2 = STARTS[slot % 4]
+	return _entrance_spawn + Vector3(offset.x, MayoPlayer.CAPSULE_HEIGHT * 0.5, offset.y)
 
 
 func _marker(marker_name: String) -> Node3D:

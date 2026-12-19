@@ -10,6 +10,7 @@ const IVORY := Color("f0dab2")
 const IRON := Color("394548")
 
 @export_range(0, 3) var sector := 0
+## Zero keeps the outbound lane clear without covering the existing plaza floor.
 @export var road_width := 9.0
 @export var outbound: PackedVector2Array
 @export var shortcut: PackedVector2Array
@@ -36,18 +37,20 @@ func _ready() -> void:
 	_tint = Gate.COLORS[sector - 1] if sector else Color("344f66")
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_pave(surface, outbound, road_width, .102, false)
+	if road_width > 0.0:
+		_pave(surface, outbound, road_width, .102, false)
 	if not shortcut.is_empty():
 		_pave(surface, shortcut, 6.6, .112, true)
 	var finish := StandardMaterial3D.new()
 	finish.vertex_color_use_as_albedo = true
 	finish.roughness = .92
-	var paving := MeshInstance3D.new()
-	paving.name = "Paving"
-	paving.mesh = surface.commit()
-	paving.material_override = finish
-	paving.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(paving)
+	if not _floor.is_empty():
+		var paving := MeshInstance3D.new()
+		paving.name = "Paving"
+		paving.mesh = surface.commit()
+		paving.material_override = finish
+		paving.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(paving)
 	for i in range(0, fences.size(), 2):
 		_fence(fences[i], fences[i + 1])
 	for pose in seating:
@@ -80,8 +83,9 @@ func _ready() -> void:
 
 
 func register_surfaces(fair: Node3D) -> void:
-	$Paving.material_override = fair._paint["fair_palette"]
-	fair._ground_faces.append_array(_floor)
+	if has_node("Paving"):
+		$Paving.material_override = fair._paint["fair_palette"]
+		fair._ground_faces.append_array(_floor)
 	for tank in _tanks:
 		fair.register_mesh_paint(tank, sector)
 	if has_node("PumpGenerator"):

@@ -49,10 +49,27 @@ func _run() -> void:
 			_check(Fair.GARDEN_FENCE.contains(sector, at), "Guest outside the playable area: %s" % guest.name)
 		_sweep(player, Array(street.outbound))
 		if sector == 0:
+			var plaza := fair._details.get_node("PlazaDetails")
+			var center: Vector2 = plaza.monument
+			var loop := []
+			for step in 33:
+				loop.append(center + Vector2.from_angle(step * TAU / 32) * 13.0)
+			_sweep(player, loop)
+			_sweep(player, [Vector2(0, 240), center + Vector2(0, 13)])
+			_sweep(player, [center - Vector2(0, 13), Vector2(0, 160)])
+			var arch := fair.art.get_node("FoodStreetArch") as MeshInstance3D
+			var gate_z: float = arch.entrance_z
+			_check(absf(arch.get_aabb().position.z - gate_z) < 2.0, "Entrance mesh missed the gate")
+			for x in [-8.8, 8.8]:
+				var post := Vector3(x, 2, gate_z)
+				var ray := PhysicsRayQueryParameters3D.create(post + Vector3.BACK * 2, post, 1)
+				_check(not space.intersect_ray(ray).is_empty(), "Missing entrance pillar at %s" % post)
 			for slot in 4:
 				var spawn := fair.spawn_position(slot) + Vector3.UP * .16
 				query.transform = Transform3D(Basis.IDENTITY, spawn)
 				_check(space.intersect_shape(query, 1).is_empty(), "Blocked start slot %d" % slot)
+				_check(spawn.z > gate_z and spawn.z < gate_z + 20.0, "Spawn outside entrance approach")
+				_sweep(player, [Vector2(spawn.x, spawn.z), Vector2(spawn.x, gate_z - 3)])
 			continue
 		_check_loops(fair, player, sector)
 		_check_notices(street, "잠김")

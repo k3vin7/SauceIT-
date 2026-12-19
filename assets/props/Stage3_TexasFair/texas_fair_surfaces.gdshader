@@ -163,7 +163,13 @@ vec3 dusty_paint(vec3 paint) {
 	return mix(paint, dusty, 0.32);
 }
 
+#include "res://assets/props/Stage3_TexasFair/texas_fair_plaza.gdshaderinc"
+
 vec3 blended_floor(vec2 plan, vec2 ground_uv, vec2 footprint, float pixel_width, vec3 local_paint) {
+	vec2 court = plan - vec2(0.0, 200.0);
+	if (dot(court, court) < 32.0 * 32.0) {
+		return plaza_floor(plan, court, footprint, pixel_width);
+	}
 	// Turf is cut at the same half-coverage contour as the raised curb.
 	// Only the transitions between hard materials use the irregular blend.
 	if (texture(ground_weights, ground_uv).b >= 0.5) {

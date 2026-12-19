@@ -73,6 +73,9 @@ func register_surfaces(fair: Node3D) -> void:
 # Extra food stalls have no encounter windows. Register their actual shelf
 # edge, independently of any neighbouring scripted vendor.
 func food_counter(frame: Transform3D, edge: Vector3, half_width: float) -> void:
+	# The shadow baker builds detached scenery and has no gameplay counters.
+	if not is_inside_tree():
+		return
 	var pose_world := global_transform * frame
 	_counters.append({
 		"position": pose_world * edge,

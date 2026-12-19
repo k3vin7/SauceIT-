@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://addons/level_designer/imported_map_mesh.gd" id="1_tnt3c"]
 [ext_resource type="PackedScene" path="res://assets/props/Stage3_TexasFair/Sectors/Shared.glb" id="2_nqeqv"]
+[ext_resource type="Script" path="res://scripts/texas_fair_arch.gd" id="3_arch"]
 
 [node name="Shared" type="Node3D" unique_id=139030267]
 
@@ -144,16 +145,17 @@ source = ExtResource("2_nqeqv")
 source_node = NodePath("./EntrancePennants")
 
 [node name="EntranceSpawn" type="Node3D" parent="." unique_id=81280854]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 256)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 309)
 
 [node name="FoodRowSign" type="Node3D" parent="." unique_id=2142054494]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.04, 391.585)
 
 [node name="FoodStreetArch" type="MeshInstance3D" parent="." unique_id=1446845495]
 skeleton = NodePath("")
-script = ExtResource("1_tnt3c")
+script = ExtResource("3_arch")
 source = ExtResource("2_nqeqv")
 source_node = NodePath("./FoodStreetArch")
+entrance_z = 299.0
 
 [node name="FoodStreetLights" type="MeshInstance3D" parent="." unique_id=1441419589]
 skeleton = NodePath("")
@@ -395,8 +397,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -139, 0, -170)
 [node name="StockPowerLoopWaypoint07" type="Node3D" parent="." unique_id=586098823]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -129, 0, -173)
 
-[node name="TruckCourtSign" type="Node3D" parent="." unique_id=660490577]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.04, 339.585)
+[node name="FairEntranceSign" type="Node3D" parent="." unique_id=660490577]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.04, 299.585)
 
 [node name="Walk_ParkGround" type="MeshInstance3D" parent="." unique_id=1772159929]
 skeleton = NodePath("")

@@ -6,6 +6,7 @@ Use --shadows-only to rebuild the depth map with the existing tree placements.
 
 import argparse
 import os
+import re
 import struct
 import zlib
 
@@ -80,6 +81,13 @@ def scene_geometry(name, include=None, *, full_detail=False):
             if "COLOR_0" not in attributes:
                 continue
             points = world_vertices(node, read_accessor(model, binary, attributes["POSITION"]))
+            if name == "FoodStreetArch":
+                # Match texas_fair_arch.gd without moving the blue arch in the same mesh.
+                scene = os.path.join(ROOT, "../../../maps/texas_fair/shared.tscn")
+                with open(scene, encoding="utf8") as source:
+                    entry = re.search(r"^entrance_z = ([-.\d]+)", source.read(), re.M)
+                if entry:
+                    points[np.abs(points[:, 2] - 339) < 2, 2] += float(entry[1]) - 339
             triangles = read_accessor(model, binary, primitive["indices"]).reshape(-1, 3)
             if full_detail:
                 yield points[triangles], None
