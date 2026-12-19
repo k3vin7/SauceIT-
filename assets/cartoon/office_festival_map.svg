@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="800" viewBox="0 0 1440 600">
+  <defs>
+    <linearGradient id="ocean" x2="0" y2="1">
+      <stop stop-color="#10516f"/><stop offset="1" stop-color="#17849a"/>
+    </linearGradient>
+    <path id="land" d="M-10 24L81 27 122 50 192 34 236 68 292 50 321 73 357 51 396 76 441 65 464 88 431 119 451 149 490 152 509 125 550 151 593 117 635 136 626 163 566 183 557 206 509 216 485 242 475 277 452 265 443 243 414 253 393 276 392 302 412 317 442 311 452 328 429 347 462 367 504 351 540 374 588 384 601 411 648 432 633 470 589 484 571 522 529 539 513 568 484 596 465 583 477 555 478 504 462 473 441 465 425 433 405 415 420 388 392 365 359 352 326 314 300 302 274 258 291 260 324 296 303 254 254 231 240 196 208 180 173 135 114 140 85 117 62 126 49 99 5 118 -10 102Z
+      M498 -8L545 14 588 9 628 27 665 6 770 -10 748 46 700 61 678 95 636 103 616 74 561 64 542 42 509 47Z
+      M324 12L361 6 385 22 353 37 329 29Z M402 19L464 11 476 48 440 51 429 36Z
+      M486 91L515 77 541 97 526 115 504 107Z M595 185L633 176 648 194 618 201Z
+      M445 290L476 285 513 301 493 310 453 304Z M526 310L557 315 542 324 525 321Z
+      M723 83L749 72 775 88 763 98 735 99Z
+      M925 159L916 128 929 110 944 131 941 147 956 159 944 171 917 173Z M897 145L907 140 911 158 892 162Z
+      M955 238L948 207 983 202 970 184 990 173 1011 145 1041 144 1057 124 1063 100 1039 125 1014 111 1026 82 1084 42 1117 38 1142 55 1121 72 1094 69 1080 98 1108 95 1129 84 1165 97 1196 65 1235 62 1259 42 1316 61 1328 37 1383 21 1450 38 1450 359 1400 323 1380 282 1345 288 1311 324 1301 362 1280 339 1263 282 1208 269 1225 298 1208 326 1175 339 1158 307 1132 274 1142 313 1170 355 1142 393 1125 445 1091 456 1068 499 1033 514 1011 468 1016 440 986 413 991 372 959 351 921 362 882 333 879 307 908 271 932 250 998 249 1013 265 1042 253 1089 271 1114 254 1095 241 1081 219 1060 225 1048 213 1035 190 1015 195 1004 231 982 242Z
+      M1179 433L1198 404 1209 419 1190 466 1173 462Z
+      M1361 488L1414 465 1450 477 1450 564 1415 540 1375 554 1344 536Z"/>
+    <g id="mountains">
+      <path fill="#397e68" d="M0 26L17 3 33 26ZM20 26L42 -6 66 26Z"/>
+      <path fill="#ffefbd" d="M10 13L17 3 24 13 17 11ZM33 7L42 -6 52 8 42 5Z"/>
+    </g>
+    <g id="trees" fill="#357c66"><path d="M0 19L9 2 18 19H11V24H7V19ZM15 14L24 -4 33 14H26V19H22V14ZM30 22L37 8 44 22H39V26H35V22Z"/></g>
+    <path id="wave" d="M0 0q7 7 14 0q7 7 14 0q7 7 14 0" fill="none" stroke="#85d8d8" stroke-width="3" stroke-linecap="round"/>
+    <path id="needle" d="M0 -54L9 -9 0 0 -9 -9Z"/>
+  </defs>
+  <rect width="1440" height="600" fill="url(#ocean)"/>
+  <path d="M120 0V600M240 0V600M360 0V600M480 0V600M600 0V600M720 0V600M840 0V600M960 0V600M1080 0V600M1200 0V600M1320 0V600M0 100H1440M0 200H1440M0 300H1440M0 400H1440M0 500H1440" stroke="#8ed7d9" opacity=".21" stroke-width="1.5"/>
+  <g stroke-linejoin="round">
+    <use xlink:href="#land" fill="#195e72" stroke="#319697" stroke-width="24" opacity=".83"/>
+    <use xlink:href="#land" fill="#347762" stroke="#347762" stroke-width="6" y="6"/>
+    <use xlink:href="#land" fill="#75bd83" stroke="#c3da91" stroke-width="4"/>
+  </g>
+  <path fill="#a7ce81" d="M320 202L363 164 437 168 464 188 446 220 390 249 351 247Z M471 401L519 381 575 403 594 434 544 469 503 464Z M1092 153L1178 112 1264 127 1283 176 1225 192 1134 183Z"/>
+  <path fill="#e0c37e" d="M894 312L946 265 988 265 1044 288 1088 293 1129 346 1038 331 981 344 926 336Z M1168 286L1207 300 1183 325Z"/>
+  <path fill="#d1ebce" d="M550 25L588 18 627 36 674 14 742 0 710 35 659 58 644 84 612 55 573 54Z M1032 86L1087 50 1110 48 1075 70 1060 90 1027 105Z"/>
+  <use xlink:href="#mountains" x="246" y="133"/><use xlink:href="#mountains" transform="translate(285,173) scale(.72)"/>
+  <use xlink:href="#mountains" transform="translate(477,456) scale(.68)"/><use xlink:href="#mountains" x="1197" y="201"/>
+  <use xlink:href="#mountains" transform="translate(1037,166) scale(.65)"/>
+  <use xlink:href="#trees" x="421" y="182"/><use xlink:href="#trees" x="524" y="418"/><use xlink:href="#trees" x="1031" y="377"/>
+  <use xlink:href="#trees" x="1150" y="134"/><use xlink:href="#trees" x="1344" y="108"/><use xlink:href="#trees" x="1305" y="232"/>
+  <g opacity=".76">
+    <use xlink:href="#wave" x="115" y="238"/><use xlink:href="#wave" x="194" y="400"/><use xlink:href="#wave" x="279" y="505"/>
+    <use xlink:href="#wave" x="644" y="294"/><use xlink:href="#wave" x="787" y="227"/><use xlink:href="#wave" x="771" y="456"/>
+    <use xlink:href="#wave" x="1371" y="403"/><use xlink:href="#wave" x="1256" y="514"/>
+  </g>
+  <g transform="translate(104 498)" fill="#fce8ad">
+    <circle r="38" fill="#145a70" stroke="#cde8d3" stroke-width="2"/>
+    <circle r="29" fill="none" stroke="#6daaa6" stroke-width="6" stroke-dasharray="2 6"/>
+    <use xlink:href="#needle" fill="#ff794e"/><use xlink:href="#needle" transform="rotate(90) scale(.82)"/>
+    <use xlink:href="#needle" transform="rotate(180) scale(.85)"/><use xlink:href="#needle" transform="rotate(270) scale(.82)"/>
+    <circle r="6" fill="#0e4559" stroke="#fce8ad" stroke-width="3"/>
+  </g>
+</svg>

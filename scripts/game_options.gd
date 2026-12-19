@@ -1,5 +1,6 @@
 extends RefCounted
 const UI := preload("res://scripts/sauce_ui.gd")
+const Festival := preload("res://scripts/festival_ui.gd")
 const DEFAULTS := {"window_mode": 2, "resolution": 0, "quality": 1,
 	"render_scale": 0, "shadows": 0, "frame_limit": 2, "vsync": false,
 	"fov": 74.0, "motion": 1.0, "ui_scale": 1.0, "viewmodel": 0.88, "show_fps": false}
@@ -114,8 +115,11 @@ func build(display: VBoxContainer, view: VBoxContainer, keys: VBoxContainer) -> 
 	_choice(display, "그림자", "shadows", ["그래픽 품질 따름", "끄기", "중간", "높음"])
 	_choice(display, "최대 프레임", "frame_limit", ["60 FPS", "90 FPS", "120 FPS", "144 FPS", "제한 없음"])
 	_slider(display, "UI 크기", "ui_scale", 0.85, 1.25, 0.05)
-	_toggle(display, "수직 동기화", "vsync", "VSync")
-	_toggle(display, "FPS 표시", "show_fps", "ShowFPS")
+	var toggles := HBoxContainer.new()
+	toggles.add_theme_constant_override("separation", 16)
+	display.add_child(toggles)
+	_toggle(toggles, "수직 동기화", "vsync", "VSync")
+	_toggle(toggles, "FPS 표시", "show_fps", "ShowFPS")
 	_slider(view, "시야각", "fov", 60.0, 90.0, 1.0)
 	_slider(view, "화면 흔들림", "motion", 0.0, 1.0, 0.05)
 	_slider(view, "1인칭 소스통 크기", "viewmodel", 0.75, 1.0, 0.05)
@@ -196,18 +200,28 @@ func commit() -> void:
 	bindings = _binding_draft.duplicate()
 
 func _choice(parent: VBoxContainer, title: String, key: String, choices: Array) -> void:
-	var label := Label.new()
-	label.text = title
-	parent.add_child(label)
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var label := Festival.label(title, 19)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
 	var field := OptionButton.new()
+	field.custom_minimum_size.x = 320
+	field.add_theme_font_size_override("font_size", 18)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var style := Festival.card(Festival.BLUE if state == "normal" else Color("44577f"), 10, 2, 12)
+		style.content_margin_top = 5
+		style.content_margin_bottom = 5
+		field.add_theme_stylebox_override(state, style)
 	for choice in choices:
 		field.add_item(choice)
 	field.select(int(settings[key]))
-	parent.add_child(field)
+	row.add_child(field)
 	_controls[key] = field
 
-func _toggle(parent: VBoxContainer, title: String, key: String, node_name: String) -> void:
+func _toggle(parent: HBoxContainer, title: String, key: String, node_name: String) -> void:
 	var field := CheckButton.new()
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	field.name = node_name
 	field.text = title
 	field.button_pressed = bool(settings[key])
@@ -215,14 +229,13 @@ func _toggle(parent: VBoxContainer, title: String, key: String, node_name: Strin
 	_controls[key] = field
 
 func _slider(parent: VBoxContainer, title: String, key: String, low: float, high: float, step: float) -> void:
-	var label := Label.new()
-	label.text = "%s · %.2f" % [title, float(settings[key])]
-	parent.add_child(label)
 	var slider := HSlider.new()
 	slider.min_value = low
 	slider.max_value = high
 	slider.step = step
 	slider.value = settings[key]
-	slider.value_changed.connect(func(value): label.text = "%s · %.2f" % [title, value])
-	parent.add_child(slider)
+	var formatter := Festival.percent
+	if key == "fov":
+		formatter = func(degrees: float): return "%d°" % roundi(degrees)
+	Festival.slider_row(parent, title, slider, formatter)
 	_controls[key] = slider

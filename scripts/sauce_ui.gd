@@ -73,28 +73,3 @@ static func eyebrow(text_value: String, tint := MINT) -> Label:
 	label.add_theme_color_override("font_color", tint)
 	label.add_theme_font_size_override("font_size", 14)
 	return label
-
-
-class TitleBackdrop extends Control:
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		resized.connect(queue_redraw)
-
-	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), INK)
-		var mark := size * Vector2(0.36, 0.47)
-		var scale_factor := minf(size.x, size.y) / 720.0
-		for ring in [225.0, 251.0, 278.0]:
-			draw_arc(mark, ring * scale_factor, 0.0, TAU, 96, Color("344950"), 1.4, true)
-		var splash := PackedVector2Array()
-		for i in 48:
-			var angle := TAU * float(i) / 48.0
-			var reach := 171.0 + 18.0 * sin(angle * 5.0) + 9.0 * cos(angle * 11.0)
-			splash.append(mark + Vector2.from_angle(angle) * reach * scale_factor)
-		draw_colored_polygon(splash, Color("a83d36"))
-		for drop in [Vector3(-175, -151, 15), Vector3(171, -122, 10),
-				Vector3(-198, 102, 8), Vector3(138, 155, 22)]:
-			draw_circle(mark + Vector2(drop.x, drop.y) * scale_factor,
-				drop.z * scale_factor, Color("a83d36"), true, -1.0, true)
-		draw_line(Vector2(48.0, 52.0), Vector2(size.x - 48.0, 52.0), EDGE, 1.0)
-		draw_line(Vector2(48.0, size.y - 52.0), Vector2(size.x - 48.0, size.y - 52.0), EDGE, 1.0)

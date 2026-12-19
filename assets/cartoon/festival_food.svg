@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="144" viewBox="0 0 180 72">
+<g stroke="#141936" stroke-linejoin="round" stroke-linecap="round" stroke-width="3.4">
+<!-- sprinkle donut -->
+<g transform="rotate(18 144 37)">
+<circle cx="145" cy="39" r="28" fill="#f49a3d"/>
+<circle cx="145" cy="34" r="27" fill="#ff77ae"/>
+<path fill="#ffc1d6" stroke="none" d="M122 33Q125 9 148 11Q129 15 122 33"/>
+<circle cx="145" cy="34" r="9" fill="#f5a03c"/>
+<path fill="#fff4cc" d="M137 36Q145 28 153 36Q146 49 137 36"/>
+<path stroke="#fff8e1" d="M132 23l-3 4m32 1l4 2m-24 20l3 4"/>
+<path stroke="#ffe247" d="M141 17l5-2m-18 27l4 1m24-24l2 4"/>
+<path stroke="#2fcad2" d="M151 51l5-4m7-7l3-3"/>
+</g>
+<!-- hot dog -->
+<g transform="rotate(-28 90 38)">
+<rect x="54" y="18" width="73" height="29" rx="14" fill="#ffbd48"/>
+<rect x="49" y="26" width="82" height="22" rx="11" fill="#f34b36"/>
+<rect x="55" y="37" width="71" height="21" rx="10" fill="#ffa330"/>
+<path d="M61 43H119" stroke="#ffde75" stroke-width="6"/>
+<path d="M60 32q4-7 8 0t8 0t8 0t8 0t8 0t8 0t8 0t5 0" fill="none" stroke="#ffeb50" stroke-width="4"/>
+</g>
+<!-- burger -->
+<g transform="rotate(10 36 36)">
+<rect x="8" y="43" width="57" height="19" rx="10" fill="#ff9e2f"/>
+<rect x="6" y="35" width="60" height="16" rx="8" fill="#9f4729"/>
+<path fill="#ffe346" d="M8 34h54l-5 6-13 9-9-8H15Z"/>
+<path fill="#8ac639" d="M8 28q-12 12 3 12q6-7 14-2q8 5 17-1q4-3 12 2q20 5 10-11Z"/>
+<path fill="#ffb73d" d="M7 29C8-1 62-2 65 29Z"/>
+<path d="M18 20l3-2m9-5l2 1m11 5l2-2m6 6h2" stroke="#fff4b0"/>
+</g>
+</g></svg>

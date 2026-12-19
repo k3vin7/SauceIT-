@@ -42,7 +42,7 @@ const WaterSpray := preload("res://scripts/water_spray.gd")
 const SHOWER_WATER := preload("res://assets/cartoon/shower_water.tres")
 
 ## 아래 세 값은 방 씬에 해당 노드가 없을 때만 쓰는 기본값이다.
-const SCREEN_POSITION := Vector3(0.0, 2.35, -8.65)
+const SCREEN_POSITION := Vector3(0.0, 2.65, -8.65)
 const LOCKER_POSITION := Vector3(-8.45, 1.5, 2.5)
 const OFFICE_WALK_SPEED := 5.2
 ## 달리기 키를 누른 동안의 속도. 스테이지의 달리기와 같다(`MayoPlayer.run_speed`): 병을 들기
@@ -243,9 +243,15 @@ var _doctor_last := -1
 var _doctor_rng := RandomNumberGenerator.new()
 var _announce: Label
 var _announce_left := 0.0
+const Festival := preload("res://scripts/festival_ui.gd")
 var _info_label: Label
+var _destination: Label
+var _stage_badge: Label
+var _mode: Label
+var _members: Label
+var _connection: Label
 var _prompt: PromptChip
-var _screen_label: Label3D
+var _screen_map: ShaderMaterial
 var _map_layer: CanvasLayer
 var _map_bots: HBoxContainer
 var _map_bot_buttons: Array[Button] = []
@@ -297,13 +303,14 @@ func _physics_process(delta: float) -> void:
 	_update_departure(delta)
 	var target := _target() if not _busy() and not is_carrying() else Target.NONE
 	if _prompt != null and not is_carrying():
-		# 스테이지와 같은 안내: 키 칸과 글자가 든 판이 그 물건 옆에 붙어 뜬다.
+		# 지도는 가까이서 중앙이 시야 밖으로 나가도 안내가 보이게 한다.
 		_prompt.visible = target != Target.NONE
 		_prompt.show_key = true
+		_prompt.bottom_centered = target == Target.MAP
 		_prompt.anchor = _shower_anchor if target == Target.SHOWER else _target_position(target)
 		_prompt.camera = _view_camera()
 		if target == Target.MAP:
-			_prompt.text = "축제 지도 보기"
+			_prompt.text = "지도 열기"
 		elif target == Target.LOCKER:
 			_prompt.text = "락커 열기 · 캐릭터 · 모자 · 장갑 · 신발"
 		elif target == Target.DOCTOR:
@@ -396,6 +403,7 @@ func is_map_open() -> bool:
 func open_map() -> void:
 	if is_map_open() or session == null:
 		return
+	_prompt.hide()
 	_build_map_panel()
 	_cursor_free = true
 	_apply_mouse_mode()
@@ -850,9 +858,12 @@ func _target() -> int:
 			continue
 		# 어디를 보고 있는가는 안내가 붙는 자리로 잰다.
 		var mark := _shower_anchor if target == Target.SHOWER else nearest
+		# 큰 지도는 아래쪽을 보며 다가가도 눈높이에서 상호작용한다.
+		if target == Target.MAP:
+			mark.y = camera.global_position.y
 		var to_mark := mark - camera.global_position
 		var alignment := facing.dot(to_mark.normalized()) if to_mark.length() > 0.01 else 1.0
-		if alignment < -0.1:
+		if alignment < (0.05 if target == Target.MAP else -0.1):
 			continue
 		var score := flat * 0.15 + (1.0 - alignment)
 		if score >= best_score:
@@ -1205,11 +1216,16 @@ func _build_truck() -> void:
 	_room = ROOM_SCENE.instantiate() as Node3D
 	_room.name = "Room"
 	add_child(_room)
-	var screen := _room.get_node_or_null("MapScreen/Screen") as Node3D
+	var screen := _room.get_node_or_null("MapScreen/Screen") as MeshInstance3D
 	if screen != null:
 		_screen_position = screen.global_position
-		_spans[Target.MAP] = [screen.global_basis.x.normalized(), 3.4]
-	_screen_label = _room.get_node_or_null("MapScreen/Label") as Label3D
+		var bounds := screen.get_aabb().size
+		_spans[Target.MAP] = [screen.global_basis.x.normalized(), bounds.x * .5]
+		# 같은 프로세스의 다른 로비와 목적지 표시를 공유하지 않는다.
+		_screen_map = screen.get_active_material(0).duplicate() as ShaderMaterial
+		_screen_map.set_shader_parameter("screen_size", Vector2(bounds.x, bounds.y))
+		_screen_map.set_shader_parameter("office", OFFICE_PIN)
+		screen.material_override = _screen_map
 	var spawn_root := _room.get_node_or_null("Spawns")
 	if spawn_root != null:
 		var spawns: Array = []
@@ -1239,28 +1255,51 @@ func _build_ui() -> void:
 	add_child(layer)
 	var panel := PanelContainer.new()
 	_ui_panel = panel
+	panel.name = "FestivalPass"
 	panel.theme = UI.theme()
-	panel.position = Vector2(20.0, 20.0)
-	panel.custom_minimum_size = Vector2(330.0, 0.0)
+	panel.add_theme_stylebox_override("panel", Festival.card(Festival.NAVY, 16, 4))
+	panel.position = Vector2(20, 20)
+	panel.custom_minimum_size.x = 334
 	layer.add_child(panel)
-	var margin := _pad(14)
+	var margin := _pad(7)
 	panel.add_child(margin)
+	var ticket := VBoxContainer.new()
+	ticket.add_theme_constant_override("separation", 0)
+	margin.add_child(ticket)
+	ticket.add_child(Festival.header("사무실", true))
+	var inset := _pad(9)
+	ticket.add_child(inset)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
-	margin.add_child(column)
-	column.add_child(UI.eyebrow("출격 준비"))
-	var title := Label.new()
-	title.text = "사무실"
-	title.add_theme_font_size_override("font_size", 26)
-	column.add_child(title)
-	_info_label = Label.new()
+	inset.add_child(column)
+	var route := HBoxContainer.new()
+	route.add_theme_constant_override("separation", 10)
+	column.add_child(route)
+	_stage_badge = Festival.label("", 15, Festival.INK, true)
+	_stage_badge.add_theme_stylebox_override("normal", UI.box(Festival.AQUA, Color.TRANSPARENT, 6, 7))
+	_stage_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	route.add_child(_stage_badge)
+	_destination = Festival.label("", 22, Festival.CREAM, true)
+	route.add_child(_destination)
+	_hint_label = Festival.label("", 17, Festival.CREAM)
+	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_hint_label)
+	column.add_child(Festival.rule())
+	var party := HBoxContainer.new()
+	column.add_child(party)
+	_mode = Festival.label("", 16, Festival.GOLD)
+	_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	party.add_child(_mode)
+	_members = Festival.label("", 16, Festival.CREAM)
+	party.add_child(_members)
+	_info_label = Festival.label("", 16)
 	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_info_label)
-	_hint_label = Label.new()
-	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint_label.add_theme_color_override("font_color", UI.MUTED)
-	_hint_label.add_theme_font_size_override("font_size", 14)
-	column.add_child(_hint_label)
+	_connection = Festival.label("", 15, Festival.FADED)
+	_connection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_connection)
+	column.add_child(Festival.rule())
+	column.add_child(Festival.label("F4  조작표       Esc  환경 설정", 15, Festival.FADED))
 	refresh_control_labels()
 	_prompt = PromptChip.new()
 	_prompt.visible = false
@@ -1300,16 +1339,8 @@ func _build_ui() -> void:
 
 
 func refresh_control_labels() -> void:
-	var interact := Controls.key_label("interact", "E")
 	if _hint_label != null:
-		var move := "/".join([
-			Controls.key_label("move_forward", "W"), Controls.key_label("move_left", "A"),
-			Controls.key_label("move_backward", "S"), Controls.key_label("move_right", "D")])
-		_hint_label.text = "%s 이동 · %s 달리기 · %s 점프 · %s 상호작용 · Esc 메뉴\n축제 지도에서 출격 준비\n모두 트럭에 타면 출발\n연습장에서 소스·파츠 · 홀의 물 호스로 청소" \
-			% [move, Controls.key_label("run", "Shift"), Controls.key_label("jump", "Space"), interact]
-	if _screen_label != null and session != null:
-		_screen_label.text = "축제 지도\n▶ %s\n[%s] 지도 열기" \
-			% [StageRegistry.display_name(session.selected_stage), interact]
+		_hint_label.text = "축제 지도에서 목적지를 확인하세요.\n모두 트럭에 타면 출발!"
 
 
 func _refresh_hint() -> void:
@@ -1329,22 +1360,19 @@ func _refresh_panel(assignments: Dictionary) -> void:
 			var walking_range: bool = _in_range if int(peer_id) == _local_id() \
 				else _range_peers.has(peer_id)
 			visual.visible = session.has_character(int(peer_id)) and not walking_range
-	var stage_name := StageRegistry.display_name(session.selected_stage)
 	refresh_control_labels()
 	if _info_label != null:
-		var lines: Array[String] = []
-		if not session.is_online():
-			lines.push_back("혼자하기")
-		elif session.is_server():
-			lines.push_back("같이하기 · 방장")
-			lines.push_back(session.connection_summary())
-		else:
-			lines.push_back("같이하기 · 참가자")
-		lines.push_back("")
-		lines.push_back(_roster_text(assignments))
-		lines.push_back("")
-		lines.push_back("목적지: %s" % stage_name)
-		_info_label.text = "\n".join(lines)
+		var stage := session.selected_stage
+		_stage_badge.text = StageRegistry.display_name(stage).get_slice(" · ", 0)
+		_destination.text = StageRegistry.short_name(stage)
+		_mode.text = "혼자하기"
+		if session.is_online():
+			_mode.text = "같이하기 · 방장" if session.is_server() else "같이하기 · 참가자"
+		_members.text = "참가자  %d / %d" % [assignments.size(), MayoNet.MAX_CLIENTS + 1]
+		_info_label.text = _roster_text(assignments, false)
+		_connection.visible = session.is_online() and session.is_server()
+		if _connection.visible:
+			_connection.text = session.connection_summary()
 	_refresh_progress()
 	_refresh_bench()
 	_refresh_map()
@@ -1926,6 +1954,7 @@ func _update_carry() -> void:
 	if _prompt != null:
 		_prompt.visible = true
 		_prompt.show_key = _carry_reason.is_empty()
+		_prompt.bottom_centered = false
 		_prompt.camera = _view_camera()
 		_prompt.anchor = place.origin + Vector3.UP * (OfficeDecor.height_of(_carry_id) + 0.35)
 		_prompt.text = "%s 놓기 · 휠/Q 돌리기 · Esc 그만두기" % OfficeDecor.name_of(_carry_id) \
@@ -2392,8 +2421,10 @@ func _on_status(_message: String) -> void:
 
 # -- 내부 ----------------------------------------------------------------------
 
-func _roster_text(assignments: Dictionary) -> String:
-	var lines: Array[String] = ["참가자 %d / %d" % [assignments.size(), MayoNet.MAX_CLIENTS + 1]]
+func _roster_text(assignments: Dictionary, include_count := true) -> String:
+	var lines: Array[String] = []
+	if include_count:
+		lines.push_back("참가자 %d / %d" % [assignments.size(), MayoNet.MAX_CLIENTS + 1])
 	var ids: Array = assignments.keys()
 	ids.sort_custom(func(a, b): return int(assignments[a]) < int(assignments[b]))
 	for peer_id in ids:
@@ -2508,6 +2539,8 @@ func _build_map_panel() -> void:
 
 
 func _refresh_map() -> void:
+	if _screen_map != null and session != null:
+		_screen_map.set_shader_parameter("destination", StageRegistry.map_pin(session.selected_stage))
 	if not is_map_open() or session == null:
 		return
 	_map_bots.visible = _can_add_bots()
@@ -2583,10 +2616,9 @@ class MapCanvas extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("43545b"), false, 2.0)
 
 
-## 상호작용 안내 판. 스테이지의 것(`HealthHud._draw_action_chip`)과 같은 모양과 크기로, 그
-## 물건(`anchor`) 오른쪽에 붙어 뜬다. 물건이 화면 밖이면 그리지 않는다.
+## 물건 옆에 띄우되, 화면보다 넓어질 수 있는 지도는 아래쪽에 작게 고정한다.
 class PromptChip extends Control:
-	const ZOOM := 2.0
+	var bottom_centered := false
 	var text := ""
 	var show_key := true
 	var anchor := Vector3.INF
@@ -2603,25 +2635,30 @@ class PromptChip extends Control:
 			queue_redraw()
 
 	func _draw() -> void:
-		if text.is_empty() or camera == null or not is_instance_valid(camera) \
-				or not anchor.is_finite() or camera.is_position_behind(anchor):
+		if text.is_empty() or not is_instance_valid(camera):
 			return
-		var at := camera.unproject_position(anchor)
-		if not Rect2(Vector2.ZERO, size).has_point(at):
-			return
+		var zoom := 1.35 if bottom_centered else 2.0
 		var font := ThemeDB.fallback_font
-		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(17 * ZOOM)).x
-		var lead := 43.0 if show_key else 12.0
-		var chip := Vector2(width + (lead + 19.0) * ZOOM, 38.0 * ZOOM)
-		# 물건 오른쪽에, 그 둘레 0.2 m는 비워 두고.
-		var clear := camera.unproject_position(anchor + camera.global_basis.x * 0.2).x - at.x
-		var corner := (at + Vector2(maxf(clear, 0.0) + 12.0, -chip.y * 0.5)).clamp(Vector2.ZERO, size - chip)
+		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(17 * zoom)).x
+		var key_text := Controls.key_label("interact", "E")
+		var key_width := maxf(25 * zoom, font.get_string_size(key_text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(15 * zoom)).x + 8 * zoom)
+		var lead := key_width + 18 * zoom if show_key else 12 * zoom
+		var chip := Vector2(width + lead + 19 * zoom, 38 * zoom)
+		var corner := Vector2((size.x - chip.x) * .5, size.y * .74 - chip.y * .5)
+		if not bottom_centered:
+			if not anchor.is_finite() or camera.is_position_behind(anchor):
+				return
+			var at := camera.unproject_position(anchor)
+			if not Rect2(Vector2.ZERO, size).has_point(at):
+				return
+			var clear := camera.unproject_position(anchor + camera.global_basis.x * .2).x - at.x
+			corner = (at + Vector2(maxf(clear, 0.0) + 12.0, -chip.y * .5)).clamp(Vector2.ZERO, size - chip)
 		draw_style_box(_plate, Rect2(corner, chip))
 		if show_key:
-			var key := Rect2(corner + Vector2(8.0, 7.0) * ZOOM, Vector2(25.0, 24.0) * ZOOM)
+			var key := Rect2(corner + Vector2(8.0, 7.0) * zoom, Vector2(key_width, 24.0 * zoom))
 			draw_style_box(_key_box, key)
-			draw_string(font, key.position + Vector2(0.0, 17.0 * ZOOM),
-				preload("res://scripts/game_options.gd").key_label("interact", "E"),
-				HORIZONTAL_ALIGNMENT_CENTER, key.size.x, roundi(15 * ZOOM), UI.CREAM)
-		draw_string(font, corner + Vector2(lead, 25.0) * ZOOM, text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(17 * ZOOM), UI.CREAM)
+			draw_string(font, key.position + Vector2(0.0, 17.0 * zoom), key_text,
+				HORIZONTAL_ALIGNMENT_CENTER, key.size.x, roundi(15 * zoom), UI.CREAM)
+		draw_string(font, corner + Vector2(lead, 25.0 * zoom), text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(17 * zoom), UI.CREAM)

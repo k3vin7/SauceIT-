@@ -104,7 +104,7 @@ func _run() -> void:
 		root.add_child(app)
 		await _frames(2)
 		_check(app.flow == SauceApp.Flow.TITLE, "app did not begin at title")
-		for text in ["혼자하기", "같이하기", "튜토리얼", "옵션", "종료"]:
+		for text in ["혼자하기", "같이하기", "튜토리얼", "환경 설정", "종료"]:
 			_check(_find_button(app, text) != null, "the title has no %s button" % text)
 		_find_button(app, "혼자하기").pressed.emit()
 		await _frames(2)

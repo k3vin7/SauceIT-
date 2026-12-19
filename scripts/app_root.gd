@@ -25,6 +25,7 @@ const STATUS_TEXT := {
 const CharacterSelectScript := preload("res://scripts/character_select.gd")
 const TextAdvance := preload("res://scripts/cutscene_text_advance.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
+const Festival := preload("res://scripts/festival_ui.gd")
 
 @export var save_path_override := ""
 
@@ -187,59 +188,42 @@ func _show_title(message := "") -> void:
 	_title_layer = CanvasLayer.new()
 	_title_layer.name = "TitleUI"
 	add_child(_title_layer)
-	var backdrop := UI.TitleBackdrop.new()
-	_title_layer.add_child(backdrop)
+	var backdrop := preload("res://scripts/festival_title.gd").new()
+	backdrop.name = "FestivalTitle"
+	backdrop.motion = float(save_store.game_options.settings.motion)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var centre := CenterContainer.new()
-	centre.theme = UI.theme()
-	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_title_layer.add_child(centre)
-	var layout := HBoxContainer.new()
-	layout.add_theme_constant_override("separation", 78)
-	centre.add_child(layout)
-	var brand := VBoxContainer.new()
-	brand.custom_minimum_size.x = 470.0
-	brand.alignment = BoxContainer.ALIGNMENT_CENTER
-	brand.add_theme_constant_override("separation", 10)
-	layout.add_child(brand)
-	var tag := UI.eyebrow("01–04 PLAYERS   /   CO-OP FOOD FIGHT", UI.CREAM)
-	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	brand.add_child(tag)
-	var title := Label.new()
-	title.text = "SAUCE IT!"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 88)
-	title.add_theme_color_override("font_shadow_color", Color("642e2d"))
-	title.add_theme_constant_override("shadow_offset_x", 3)
-	title.add_theme_constant_override("shadow_offset_y", 5)
-	brand.add_child(title)
-	var subtitle := Label.new()
-	subtitle.text = "소스를 쏘고, 서로의 사선을 비켜라"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 19)
-	brand.add_child(subtitle)
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(310.0, 0.0)
-	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	layout.add_child(panel)
-	var margin := _margin(26)
-	panel.add_child(margin)
+	_title_layer.add_child(backdrop)
+	# Keep the controls in the negative space below the title lettering.
+	var frame := Control.new()
+	frame.anchor_left = 0.016
+	frame.anchor_top = 0.48
+	frame.anchor_right = 0.189
+	frame.anchor_bottom = 0.968
+	frame.theme = Festival.theme()
+	_title_layer.add_child(frame)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
-	margin.add_child(column)
-	column.add_child(UI.eyebrow("출격 메뉴"))
-	column.add_child(_button("혼자하기", _start_solo, true))
-	column.add_child(_button("같이하기", _open_party_panel, true))
-	column.add_child(_button("튜토리얼", _show_tutorial))
-	column.add_child(_button("옵션", _open_options))
-	column.add_child(_button("종료", func(): get_tree().quit()))
+	column.add_theme_constant_override("separation", 0)
+	frame.add_child(column)
+	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.add_child(Festival.title_button(Festival.Icon.SOLO, "혼자하기", _start_solo))
+	column.add_child(Festival.title_button(Festival.Icon.PARTY, "같이하기", _open_party_panel))
+	column.add_child(Festival.title_button(Festival.Icon.GUIDE, "튜토리얼", _show_tutorial))
+	column.add_child(Festival.title_button(Festival.Icon.OPTIONS, "환경 설정", _open_options))
+	column.add_child(Festival.title_button(Festival.Icon.QUIT, "종료", func(): get_tree().quit()))
+	column.get_child(0).grab_focus()
 	if not _notice.is_empty():
 		var notice := Label.new()
 		notice.name = "TitleNotice"
 		notice.text = _status_text(_notice)
 		notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		notice.add_theme_color_override("font_color", UI.GOLD)
-		column.add_child(notice)
+		notice.add_theme_stylebox_override("normal", Festival.card(Festival.NAVY, 10, 2, 16))
+		notice.add_theme_color_override("font_color", Festival.CREAM)
+		notice.anchor_left = 0.47
+		notice.anchor_right = 0.98
+		notice.anchor_top = 0.98
+		notice.anchor_bottom = 0.98
+		notice.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_title_layer.add_child(notice)
 		_notice = ""
 
 
@@ -283,21 +267,18 @@ func _open_party_panel() -> void:
 	dim.color = UI.SHADE
 	_party_layer.add_child(dim)
 	var centre := CenterContainer.new()
-	centre.theme = UI.theme()
+	centre.theme = Festival.theme()
 	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_party_layer.add_child(centre)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(760.0, 0.0)
+	panel.custom_minimum_size = Vector2(940.0, 0.0)
 	centre.add_child(panel)
 	var margin := _margin(22)
 	panel.add_child(margin)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 9)
 	margin.add_child(column)
-	var title := Label.new()
-	title.text = "같이하기"
-	title.add_theme_font_size_override("font_size", 30)
-	column.add_child(title)
+	column.add_child(Festival.header("같이하기"))
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 22)
 	column.add_child(columns)
@@ -340,6 +321,8 @@ func _open_party_panel() -> void:
 	_join_button = _button("참여하기", _join_room, true)
 	_join_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(_join_button)
+	Festival.paint_button(_host_button, Festival.GOLD, 22)
+	Festival.paint_button(_join_button, Festival.AQUA, 22)
 	_cancel_join_button = _button("접속 취소", session.cancel_join)
 	_cancel_join_button.visible = false
 	column.add_child(_cancel_join_button)
@@ -1072,36 +1055,35 @@ func _open_options() -> void:
 	dim.color = UI.SHADE
 	_options_layer.add_child(dim)
 	var centre := CenterContainer.new()
-	centre.theme = UI.theme()
+	centre.theme = Festival.theme()
 	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_options_layer.add_child(centre)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size.x = 760.0
+	panel.custom_minimum_size.x = 1100.0
 	centre.add_child(panel)
-	var margin := _margin(24)
+	var margin := _margin(16)
 	panel.add_child(margin)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	margin.add_child(column)
-	var heading := Label.new()
-	heading.text = "옵션"
-	heading.add_theme_font_size_override("font_size", 32)
-	column.add_child(heading)
-	column.add_child(HSeparator.new())
+	column.add_child(Festival.header("환경 설정"))
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 20)
 	column.add_child(body)
 	var navigation := VBoxContainer.new()
-	navigation.custom_minimum_size.x = 150.0
-	navigation.add_theme_constant_override("separation", 8)
+	navigation.custom_minimum_size.x = 238.0
+	navigation.add_theme_constant_override("separation", 13)
 	body.add_child(navigation)
-	body.add_child(VSeparator.new())
+	var sheet := PanelContainer.new()
+	sheet.add_theme_stylebox_override("panel", UI.box(Festival.INK, Color.TRANSPARENT, 14, 22))
+	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(sheet)
 	var tabs := TabContainer.new()
 	tabs.name = "OptionPages"
 	tabs.tabs_visible = false
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	body.add_child(tabs)
+	sheet.add_child(tabs)
 	var pages: Array[VBoxContainer] = []
 	var buttons: Array[Button] = []
 	var category_group := ButtonGroup.new()
@@ -1111,6 +1093,7 @@ func _open_options() -> void:
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
 		button.button_group = category_group
+		Festival.nav_button(button, Festival.Icon.AUDIO + index)
 		navigation.add_child(button)
 		buttons.append(button)
 		pages.append(_add_options_page(tabs, category))
@@ -1121,6 +1104,7 @@ func _open_options() -> void:
 		debug_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		debug_button.toggle_mode = true
 		debug_button.button_group = category_group
+		Festival.nav_button(debug_button, Festival.Icon.DEBUG)
 		navigation.add_child(debug_button)
 		buttons.append(debug_button)
 		SauceDebug.build_page(_add_options_page(tabs, "디버그"), self)
@@ -1140,9 +1124,10 @@ func _open_options() -> void:
 	_sensitivity_slider.max_value = 0.3
 	_sensitivity_slider.step = 0.005
 	_sensitivity_slider.value = save_store.mouse_sensitivity
-	view.add_child(_labeled("마우스 감도", _sensitivity_slider))
+	Festival.slider_row(view, "마우스 감도", _sensitivity_slider,
+		func(value: float): return "%.3f" % value)
 	save_store.game_options.build(pages[OptionsPage.DISPLAY], view, pages[OptionsPage.KEYS])
-	column.add_child(HSeparator.new())
+	column.add_child(Festival.rule())
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 10)
 	column.add_child(footer)
@@ -1151,25 +1136,30 @@ func _open_options() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(spacer)
-	footer.add_child(_button("닫기", _close_options))
-	footer.add_child(_button("적용 및 저장", _save_options, true))
+	var close := _button("닫기", _close_options)
+	var apply := _button("적용 및 저장", _save_options)
+	Festival.paint_button(close, Festival.BLUE, 21)
+	Festival.paint_button(apply, Festival.GOLD, 21)
+	close.custom_minimum_size.x = 128
+	apply.custom_minimum_size.x = 216
+	footer.add_child(close)
+	footer.add_child(apply)
 	_set_mouse_visible(true)
 
 
 func _add_options_page(tabs: TabContainer, title: String) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.y = 420.0
+	scroll.custom_minimum_size.y = 476.0
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	tabs.add_child(scroll)
 	var page := VBoxContainer.new()
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page.add_theme_constant_override("separation", 8)
+	page.add_theme_constant_override("separation", 7 if title == "화면" else 24)
 	scroll.add_child(page)
-	var heading := Label.new()
-	heading.text = title
-	heading.add_theme_font_size_override("font_size", 24)
-	page.add_child(heading)
+	page.add_child(Festival.label(title, 26, Festival.AQUA, true))
+	if title == "음량":
+		page.add_child(Festival.label("음량을 바꾸면 바로 반영되고 창을 닫을 때 저장됩니다.", 17, Festival.FADED))
 	return page
 
 
@@ -1227,12 +1217,8 @@ func _audio_slider(column: VBoxContainer, caption: String, value: float) -> HSli
 	slider.max_value = 1.0
 	slider.step = 0.01
 	slider.value = value
-	var row := _labeled(caption + "  %d%%" % roundi(value * 100), slider)
-	column.add_child(row)
-	var label := row.get_child(0) as Label
-	slider.value_changed.connect(func(amount: float):
-		label.text = caption + "  %d%%" % roundi(amount * 100)
-		_preview_audio_options())
+	Festival.slider_row(column, caption, slider, Festival.percent)
+	slider.value_changed.connect(func(_amount: float): _preview_audio_options())
 	return slider
 
 
@@ -1258,6 +1244,8 @@ func _audio_sliders_ready() -> bool:
 
 func _apply_options() -> void:
 	save_store.game_options.apply_window(get_window())
+	if is_instance_valid(_title_layer):
+		_title_layer.get_node("FestivalTitle").motion = float(save_store.game_options.settings.motion)
 	_fps_badge.visible = bool(save_store.game_options.settings.show_fps)
 	_fps_refresh_left = 0.0
 	_apply_audio_values(save_store.master_volume, save_store.bgm_volume, save_store.sfx_volume)
@@ -1314,7 +1302,7 @@ func _open_pause() -> void:
 		warning.text = "멀티플레이는 메뉴 중에도 계속됩니다."
 		column.add_child(warning)
 	column.add_child(_button("계속", _close_pause, true))
-	column.add_child(_button("옵션", _open_options))
+	column.add_child(_button("환경 설정", _open_options))
 	if session.is_online():
 		column.add_child(_button("방 나가기", _leave_session))
 	column.add_child(_button("타이틀로", func(): _show_title()))

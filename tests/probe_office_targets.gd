@@ -57,6 +57,7 @@ func _run() -> void:
 		body = office._occupants[office._local_id()]
 		camera = office._view_camera()
 		eye_height = camera.global_position.y - body.global_position.y
+		await _map_prompt()
 		# 이제부터 몸과 눈은 검사가 옮긴다.
 		office.set_process(false)
 		office.set_physics_process(false)
@@ -67,6 +68,29 @@ func _run() -> void:
 	for failure in failures:
 		push_error(failure)
 	quit(0 if failures.is_empty() else 1)
+
+
+func _map_prompt() -> void:
+	var world := office.range_world()
+	var at := office._screen_position
+	_check(not office._room.has_node("MapScreen/Label"), "permanent text covers the map")
+	for distance in [OfficeLobby.OFFICE_REACH + 0.5, 1.2]:
+		world._local.player.global_position = Vector3(at.x, MayoPlayer.CAPSULE_HEIGHT * 0.5, at.z + distance)
+		world._local.player.velocity = Vector3.ZERO
+		for frame in 6:
+			await physics_frame
+			world.debug_aim_at(at + Vector3.DOWN * 1.6)
+		if distance > OfficeLobby.OFFICE_REACH:
+			_check(not office._prompt.visible, "map prompt visible out of reach")
+		else:
+			_check(office._prompt.visible and office._prompt.bottom_centered and office._prompt.show_key,
+				"missing compact prompt near the lower part of the map")
+	Input.action_press("interact")
+	await physics_frame
+	await physics_frame
+	Input.action_release("interact")
+	_check(office.is_map_open() and not office._prompt.visible, "E should replace the prompt with the map")
+	office.close_map()
 
 
 ## `spot`(x, z)에 서서 `mark`를 바라볼 때 E가 쓰는 것.

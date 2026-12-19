@@ -4,6 +4,8 @@
 [ext_resource type="Shader" path="res://assets/cartoon/office_toon.gdshader" id="2_toon"]
 [ext_resource type="Shader" path="res://assets/cartoon/office_hologram.gdshader" id="3_hologram"]
 [ext_resource type="Script" path="res://scripts/office_mirror.gd" id="4_mirror"]
+[ext_resource type="Shader" path="res://assets/cartoon/office_festival_map.gdshader" id="5_map"]
+[ext_resource type="Texture2D" path="res://assets/cartoon/office_festival_map.svg" id="6_chart"]
 
 [sub_resource type="QuadMesh" id="Mesh_mirror"]
 size = Vector2(1.8, 1.1)
@@ -165,10 +167,9 @@ shader = ExtResource("2_toon")
 shader_parameter/albedo = Color(0.113725, 0.435294, 0.54902, 1)
 shader_parameter/glow = 0.9
 
-[sub_resource type="ShaderMaterial" id="Mat_map_land"]
-shader = ExtResource("2_toon")
-shader_parameter/albedo = Color(0.309804, 0.603922, 0.415686, 1)
-shader_parameter/glow = 0.8
+[sub_resource type="ShaderMaterial" id="Mat_festival_map"]
+shader = ExtResource("5_map")
+shader_parameter/chart = ExtResource("6_chart")
 
 [sub_resource type="ShaderMaterial" id="Mat_glass"]
 shader = ExtResource("2_toon")
@@ -700,87 +701,42 @@ material = SubResource("Mat_wood")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -9.825)
 
 [node name="Housing" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.6, 0.55)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.71, 0.55)
 use_collision = true
-size = Vector3(8.5, 4.1, 1.1)
+size = Vector3(10.2, 4.32, 1.1)
 material = SubResource("Mat_housing")
 
 [node name="Plinth" type="CSGBox3D" parent="MapScreen"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0.62)
 use_collision = true
-size = Vector3(8.9, 0.6, 1.3)
+size = Vector3(10.5, 0.6, 1.3)
 material = SubResource("Mat_metal_dark")
 
 [node name="Screen" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 1.175)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.65, 1.175)
 use_collision = true
-size = Vector3(7.8, 3.4, 0.12)
-material = SubResource("Mat_screen_glow")
+size = Vector3(9.6, 4, 0.12)
+material = SubResource("Mat_festival_map")
 
 [node name="BezelTop" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.13, 1.19)
-size = Vector3(8.12, 0.16, 0.16)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.72, 1.19)
+size = Vector3(9.88, 0.14, 0.16)
 material = SubResource("Mat_yellow")
 
 [node name="BezelBottom" type="CSGBox3D" parent="MapScreen"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.625, 1.19)
-size = Vector3(8.12, 0.05, 0.16)
+size = Vector3(9.88, 0.05, 0.16)
 material = SubResource("Mat_yellow")
 
 [node name="BezelLeft" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.98, 2.35, 1.19)
-size = Vector3(0.16, 3.4, 0.16)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.87, 2.65, 1.19)
+size = Vector3(0.14, 4, 0.16)
 material = SubResource("Mat_yellow")
 
 [node name="BezelRight" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.98, 2.35, 1.19)
-size = Vector3(0.16, 3.4, 0.16)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.87, 2.65, 1.19)
+size = Vector3(0.14, 4, 0.16)
 material = SubResource("Mat_yellow")
-
-[node name="Land1" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.1, 2.3, 1.24)
-size = Vector3(2.2, 1.4, 0.02)
-material = SubResource("Mat_map_land")
-
-[node name="Land2" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 2.75, 1.24)
-size = Vector3(2.6, 1.2, 0.02)
-material = SubResource("Mat_map_land")
-
-[node name="Land3" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.9, 1.25, 1.24)
-size = Vector3(1.1, 0.7, 0.02)
-material = SubResource("Mat_map_land")
-
-[node name="Land4" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.1, 3.5, 1.24)
-size = Vector3(0.9, 0.5, 0.02)
-material = SubResource("Mat_map_land")
-
-[node name="RouteDot1" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.9, 3.35, 1.255)
-size = Vector3(0.12, 0.12, 0.02)
-material = SubResource("Mat_bulb")
-
-[node name="RouteDot2" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.15, 3.23, 1.255)
-size = Vector3(0.12, 0.12, 0.02)
-material = SubResource("Mat_bulb")
-
-[node name="RouteDot3" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.4, 3.11, 1.255)
-size = Vector3(0.12, 0.12, 0.02)
-material = SubResource("Mat_bulb")
-
-[node name="RouteDot4" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.65, 2.99, 1.255)
-size = Vector3(0.12, 0.12, 0.02)
-material = SubResource("Mat_bulb")
-
-[node name="RouteDot5" type="CSGBox3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1, 2.87, 1.255)
-size = Vector3(0.12, 0.12, 0.02)
-material = SubResource("Mat_bulb")
 
 [node name="StatusLight1" type="CSGBox3D" parent="MapScreen"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.25, 0.36, 1.28)
@@ -811,13 +767,6 @@ material = SubResource("Mat_sign_yellow")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.25, 0.36, 1.28)
 size = Vector3(0.22, 0.1, 0.04)
 material = SubResource("Mat_lamp_red")
-
-[node name="Label" type="Label3D" parent="MapScreen"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 1.27)
-pixel_size = 0.012
-modulate = Color(1, 0.96, 0.86, 1)
-text = "축제 지도"
-font_size = 56
 
 [node name="RecordBoard" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.8, 0, -9.825)
