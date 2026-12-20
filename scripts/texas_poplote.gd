@@ -3,6 +3,8 @@ extends "res://scripts/texas_fair_enemy.gd"
 # A single timeline leaves no path back from the stripped cob to the ambush.
 const RANGE := 3.0
 const RISE := .32
+# Both the rig and the release poses in scatter.gd use the same source clock.
+const SHAKE_SPEED := 3.2
 const TIP_HEIGHT := .16
 const WALK_SPEED := 1.65
 const WALK_CODE := 200
@@ -21,7 +23,7 @@ func _start_rig(rig: Node3D) -> void:
 	_animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	_animator.play(&"Shake")
 	_animator.advance(0.)
-	_end = RISE + _animator.current_animation_length
+	_end = RISE + _animator.current_animation_length / SHAKE_SPEED
 	_emergence.position.y = TIP_HEIGHT - height
 
 
@@ -67,7 +69,7 @@ func _set_time(seconds: float) -> void:
 		_animator.play(&"Waddle")
 		_animator.advance(0.)
 	elif elapsed >= RISE:
-		_animator.seek(elapsed - RISE, true)
+		_animator.seek((elapsed - RISE) * SHAKE_SPEED, true)
 
 
 func _advance_special(_delta: float, _target: MayoPlayer) -> Dictionary:

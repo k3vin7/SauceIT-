@@ -4,7 +4,11 @@ extends Node3D
 # table. Only the server consumes mines, including on a subsequent landing.
 const DROPS := preload("res://assets/enemies/Stage3_PopLote/scatter.gd").DROPS
 const Dust := preload("res://scripts/texas_poplote_dust.gd")
-const RISE := preload("res://scripts/texas_poplote.gd").RISE
+const PopLote := preload("res://scripts/texas_poplote.gd")
+const RISE := PopLote.RISE
+# Keep the original arc and landing points while shortening the flight.
+const FLIGHT_SCALE := .70
+const ARC := 5.8 / (FLIGHT_SCALE * FLIGHT_SCALE)
 const LIFETIME := 30.
 const FADE := 27.
 const TOE_REACH := .36
@@ -73,9 +77,17 @@ func _physics_process(delta: float) -> void:
 		advance(delta)
 
 
+static func release_at(i: int) -> float:
+	return float(DROPS[i][0]) / PopLote.SHAKE_SPEED
+
+
+static func flight_time(i: int) -> float:
+	return float(DROPS[i][3]) * FLIGHT_SCALE
+
+
 func live(i: int) -> bool:
-	var t := age - float(DROPS[i][0])
-	return i < limit and t >= float(DROPS[i][3]) and t < LIFETIME and not (consumed & (1 << i))
+	var t := age - release_at(i)
+	return i < limit and t >= flight_time(i) and t < LIFETIME and not (consumed & (1 << i))
 
 
 func landing(i: int) -> Vector3:
@@ -92,7 +104,7 @@ func advance(delta: float) -> void:
 		else:
 			_dust.animate(age + RISE)
 	var all_mines := (1 << limit) - 1
-	if limit <= 0 or age >= float(DROPS[limit - 1][0]) + LIFETIME or (consumed & all_mines) == all_mines:
+	if limit <= 0 or age >= release_at(limit - 1) + LIFETIME or (consumed & all_mines) == all_mines:
 		_context.popcorn.erase(source_id)
 		queue_free()
 		return
@@ -100,7 +112,7 @@ func advance(delta: float) -> void:
 	visible = _context._active_sector(sector)
 	if not visible:
 		return
-	if age < float(DROPS[0][0]):
+	if age < release_at(0):
 		return
 	if _context.world._is_authority():
 		for shooter in _context.world._shooters.values():
@@ -147,7 +159,7 @@ func detonate(i: int) -> void:
 func stop_releasing() -> void:
 	# An interrupted shake leaves already airborne pieces and armed mines intact.
 	var count := 0
-	while count < limit and float(DROPS[count][0]) <= age:
+	while count < limit and release_at(count) <= age:
 		count += 1
 	limit = count
 
@@ -175,17 +187,18 @@ func _draw(previous: float, refresh := true) -> void:
 	_moving = false
 	for i in limit:
 		var row: Array = DROPS[i]
-		var t := age - float(row[0])
+		var released := release_at(i)
+		var t := age - released
 		if t < 0.:
 			_moving = true
 			break
 		released_count += 1
-		var prior := previous - float(row[0])
+		var prior := previous - released
 		if t >= LIFETIME or consumed & (1 << i):
 			if refresh or (t >= LIFETIME and prior < LIFETIME):
 				_batch.set_instance_transform(i, NONE)
 			continue
-		var flight: float = row[3]
+		var flight := flight_time(i)
 		# On an interrupted shake the last release may land before its peers.
 		if t < flight + .33:
 			_moving = true
@@ -194,7 +207,7 @@ func _draw(previous: float, refresh := true) -> void:
 		var radius: float = row[4]
 		var u := minf(t / flight, 1.)
 		var p: Vector3 = row[1].lerp(row[2], u)
-		p.y += (radius + _floor_lift) * u + 5.8 * t * maxf(0., flight - t)
+		p.y += (radius + _floor_lift) * u + ARC * t * maxf(0., flight - t)
 		var bounce := clampf((t - flight) / .21, 0., 1.)
 		var roll := clampf((t - flight - .21) / .12, 0., 1.)
 		p.y += .52 * bounce * (1. - bounce) + .16 * roll * (1. - roll)
@@ -204,7 +217,6 @@ func _draw(previous: float, refresh := true) -> void:
 		_batch.set_instance_transform(i, Transform3D(rot.scaled(Vector3.ONE * size), p))
 		# One burst per handful. Flakes rustle on contact without popping again.
 		if i % 4 == 0 or i >= FIRST_SINGLE:
-			var released := float(row[0])
 			if previous < released:
 				_play_pop(i, to_global(row[1]), false)
 			if previous < released + flight and age >= released + flight:

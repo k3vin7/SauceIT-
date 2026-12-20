@@ -82,7 +82,12 @@ func _run() -> void:
 	check(field._dust != null, "Dust ended before the rise")
 	check(not cob._body.disabled and absf(cob._emergence.position.y) < .001 and cob.is_shaking(),
 		"Emergence stopped when player backed off")
-	field.advance(1.49)
+	check(Field.release_at(0) < .25 and Field.release_at(35) - Field.release_at(0) < 1.,
+		"The 36 kernels should burst out in under one second")
+	cob.advance(.47, [])
+	field.advance(.47)
+	check(is_equal_approx(cob._animator.current_animation_position, field.age * Corn.SHAKE_SPEED),
+		"Shake pose drifted away from the popcorn")
 	check(field._dust == null, "Dust persisted during popcorn release")
 	check(field._batch.visible_instance_count == 12, "Wrong number of released kernels")
 	var replay := Field.new()
@@ -92,17 +97,20 @@ func _run() -> void:
 		replay._make_batch()
 	check(replay._dust == null, "Late join replayed an old dust burst")
 	replay.restore(2, 0)
-	replay.advance(.15)
+	replay.advance(.55)
 	check(replay._batch.visible_instance_count == 2 and replay._moving,
 		"Late join or interruption stopped a longer flight too early")
-	replay.advance(.3)
+	replay.advance(.12)
 	check(not replay._moving, "Interrupted field did not settle")
 	replay.queue_free()
-	check(not field.live(0), "Airborne popcorn armed too early")
+	field.advance(.30)
+	check(not field.live(0) and field.live(1), "Airborne popcorn armed too early")
 	field.advance(.02)
 	check(field.live(0) and not field.live(35), "Release schedule is not staggered")
-	cob.advance(5.21, [player])
-	field.advance(5.21 - field.age)
+	field.advance(1.14 - field.age)
+	check(field._batch.visible_instance_count == 36 and not field.live(35), "Slow final kernel")
+	cob.advance(Corn.RISE + 1.64 - cob.elapsed, [player])
+	field.advance(2.05 - field.age)
 	check(field._batch.visible_instance_count == 36 and not field._moving, "Unsettled or hidden minefield")
 	check(cob._animator.current_animation == &"Waddle" and not cob.is_shaking(), "Bare walk not playing")
 	for i in Field.DROPS.size():
@@ -131,11 +139,11 @@ func _run() -> void:
 	player.global_position = at + feet + Vector3.BACK * 8.
 	check(Field.fade_scale(26.99) == 1. and Field.fade_scale(27.29) < .25
 		and Field.fade_scale(29.9) < .35 and Field.fade_scale(30.) == 0., "Invalid fade")
-	field.advance(30.699 - field.age)
+	field.advance(Field.release_at(0) + 29.999 - field.age)
 	check(field.live(0), "First mine timed out before 30s")
 	field.advance(.002)
 	check(not field.live(0) and field.live(35), "Expiry not measured from individual spawn")
-	field.advance(3.1)
+	field.advance(1.)
 	check(host.popcorn.is_empty() and player.health == 100. - world.POPCORN_DAMAGE, "Expiry damage or leaked field")
 	var extra := host.add_enemy(Encounters.FIRST_KIND + Encounters.R.POPLOTE, at, true) as Corn
 	world._register_enemy(extra)
@@ -148,8 +156,8 @@ func _run() -> void:
 		return
 	var partial := host.popcorn[extra.roster_index]
 	partial.set_physics_process(false)
-	partial.advance(Corn.RISE + .82)
-	extra.advance(Corn.RISE + .82, [player])
+	partial.advance(Corn.RISE + .26)
+	extra.advance(Corn.RISE + .26, [player])
 	extra.take_sauce_hit(Vector3.INF, extra.health)
 	await physics_frame
 	player.global_position = at + feet + Vector3.BACK * 8.

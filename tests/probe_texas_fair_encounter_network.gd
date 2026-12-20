@@ -257,11 +257,13 @@ func _check_popcorn_sync() -> void:
 	field.set_physics_process(false)
 	copy.set_physics_process(false)
 	_check(field.landing(5).is_equal_approx(copy.landing(5)), "Popcorn landings differ between peers")
-	corn.advance(5.6, [player])
+	corn.advance(1.98, [player])
 	server_world._net._send_fair_enemy_snapshots(1, false)
 	_check(await _until(func(): return remote._animator.current_animation == &"Waddle", 120) and not remote._body.disabled,
 		"Remote cob did not switch to its bare walk")
-	field.advance(7.)
+	field.advance(2.1 - field.age)
+	copy.advance(2.1 - copy.age)
+	_check(field.live(35) and copy.live(35), "Final kernel should have landed on both peers")
 	for i in [0, 35]:
 		host._emit(host.POP_BURST, field.landing(i), Vector3(id, i, 0), 0.)
 	var triggered := await _until(func() -> bool: return copy.consumed == field.consumed, 120)
