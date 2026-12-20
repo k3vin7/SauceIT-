@@ -1,5 +1,7 @@
 extends Node
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const TomatinaRefuge := preload("res://scripts/tomatina_refuge.gd")
 
 # The world owns paint, navigation, and network indices. These roots mount the
@@ -158,12 +160,12 @@ func opens_onto_active_sector(door: TomatinaRefuge.Door) -> bool:
 
 func door_prompt(door: TomatinaRefuge.Door) -> String:
 	if opens_onto_active_sector(door):
-		return "%s 문 %s" % [door.route_label(), "닫기" if door.opened else "열기"]
+		return L10n.t("%s 문 %s") % [L10n.t(door.route_label()), L10n.t("닫기") if door.opened else L10n.t("열기")]
 	if _door_arrivals[door].is_empty():
-		return "이동 지점이 막혀 있습니다"
+		return L10n.t("이동 지점이 막혀 있습니다")
 	for other: TomatinaRefuge.Door in world._refuge_doors:
 		if other != door and other.room_index == door.room_index and not other.is_fully_closed():
-			return "밖의 적이 따라오지 않게 반대편 문을 먼저 닫으세요"
+			return L10n.t("밖의 적이 따라오지 않게 반대편 문을 먼저 닫으세요")
 	var inside := 0
 	var living := 0
 	for player: MayoPlayer in _players():
@@ -172,15 +174,15 @@ func door_prompt(door: TomatinaRefuge.Door) -> String:
 		living += 1
 		inside += int(_inside_room(player, door.room_index))
 	if inside != living:
-		return "대피소 집결 %d/%d" % [inside, living]
+		return L10n.t("대피소 집결 %d/%d") % [inside, living]
 	if door.is_entrance:
-		return "이전 구역 돌아가기"
+		return L10n.t("이전 구역 돌아가기")
 	if is_instance_valid(world._lost_items) and world._lost_items.state_asked:
 		var lost = world._lost_items
 		var left := TomatinaLostItems.count((lost.pending() & ~lost.in_hand()) | (lost.dropped & ~lost.picked))
 		if left > 0:
-			return "다음 구역으로 이동 · 바닥에 이네스의 물건 %d개" % left
-	return "다음 구역으로 이동"
+			return L10n.t("다음 구역으로 이동 · 바닥에 이네스의 물건 %d개") % left
+	return L10n.t("다음 구역으로 이동")
 
 
 func _players() -> Array[MayoPlayer]:

@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const UI := preload("res://scripts/sauce_ui.gd")
 const Controls := preload("res://scripts/game_options.gd")
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
@@ -202,7 +204,7 @@ func _advance_dialogue(previous: float) -> void:
 	if _elapsed >= SEARCH_LINE and _elapsed < FOUND_LINE:
 		var dot_count := clampi(1 + floori((_elapsed - FIRST_SEARCH_DOT) / SEARCH_DOT_INTERVAL),
 			0, SEARCH_DOT_COUNT)
-		_line = SEARCH_TEXT + ".".repeat(dot_count)
+		_line = L10n.t(SEARCH_TEXT) + ".".repeat(dot_count)
 	if previous < FOUND_LINE and _elapsed >= FOUND_LINE:
 		_say_page(Page.FOUND, "길가 상자! 저기에 토마토가 남아 있군.", DoctorVoice.URGENT)
 	if previous < CRATE_LINE and _elapsed >= CRATE_LINE:
@@ -355,8 +357,7 @@ func _build_guide() -> void:
 	_guide.add_child(_instruction)
 	_add_photo(CRATE_PHOTO, "토마토 박스")
 	_add_photo(TRUCK_PHOTO, "토마토 트럭")
-	var key := Controls.key_label("interact", "E")
-	_action = _centered_label("가까이 다가가 [%s] 키를 눌러 보급" % key, 19)
+	_action = _centered_label("", 19)
 	_action.add_theme_color_override("font_color", UI.GOLD)
 	_guide.add_child(_action)
 	_guide.hide()
@@ -400,6 +401,7 @@ func _layout() -> void:
 		else:
 			_radio.position = frame.end - _radio.size - Vector2(28.0, 46.0)
 	if _guide.visible:
+		_action.text = L10n.t("가까이 다가가 [%s] 키를 눌러 보급") % Controls.key_label("interact", "E")
 		var width := minf(1060.0, minf(frame.size.x * 0.87, frame.size.y * 1.8))
 		const PADDING := 22.0
 		const GAP := 14.0

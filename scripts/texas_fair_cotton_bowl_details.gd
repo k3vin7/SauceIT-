@@ -72,7 +72,7 @@ func _shop(f: Transform3D, color: Color, variant: int) -> void:
 			box(f, Vector3(x, 1.33 + k * .10, .64), Vector3(.69, .1, .52),
 				[CREAM, color, GOLD][(j + k) % 3])
 	box(f, Vector3(0, .79, 1.13), Vector3(3.2, .48, .09), trim)
-	label(f, Vector3(0, .79, 1.19), "TEAM SHOP", Vector2(2.96, .38), CREAM)
+	label(f, Vector3(0, .79, 1.19), "팀 기념품점", Vector2(2.96, .38), CREAM)
 
 
 func _smoker(f: Transform3D, color: Color) -> void:
@@ -110,7 +110,7 @@ func _smoker(f: Transform3D, color: Color) -> void:
 	for x: float in [-2.57, .53]:
 		box(f, Vector3(x, 2.08, -.93), Vector3(.1, 2.64, .10), STEEL)
 	box(f, Vector3(-1.02, 3.04, -.84), Vector3(3.43, .76, .13), color)
-	label(f, Vector3(-1.02, 3.04, -.76), "PIT BBQ", Vector2(3.1, .53), CREAM)
+	label(f, Vector3(-1.02, 3.04, -.76), "장작 바비큐", Vector2(3.1, .53), CREAM)
 
 
 func _goal(f: Transform3D, color: Color) -> void:

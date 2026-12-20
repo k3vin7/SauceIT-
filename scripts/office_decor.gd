@@ -279,7 +279,11 @@ static func blocked(state: Dictionary, id: String, x: float, z: float, rot: int,
 			continue
 		var at: Array = spots[other]
 		if inner.intersects(rect_at(other, at[0], at[1], at[2])):
-			return "%s 겹쳐요" % with_particle(name_of(other))
+			const Language := preload("res://scripts/i18n/language.gd")
+			var other_name := name_of(other)
+			if Language.current == Language.DEFAULT:
+				return "%s 겹쳐요" % with_particle(other_name)
+			return Language.t("%s 겹쳐요") % Language.t(other_name)
 	if flat:
 		return ""
 	for clear in keep_clear():
@@ -783,7 +787,8 @@ static func _ball(radius: float, height := -1.0) -> SphereMesh:
 
 static func _text(parent: Node3D, text: String, at: Vector3, font_size: int, pixel: float, color: Color,
 		turn := Vector3.ZERO) -> Label3D:
-	var label := Label3D.new()
+	var label := preload("res://scripts/i18n/fitted_label_3d.gd").new()
+	label.area = pixel * ThemeDB.fallback_font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	label.text = text
 	label.position = at
 	label.rotation = turn
@@ -810,7 +815,7 @@ static func _crate(root: Node3D) -> void:
 		_add(root, _box(Vector3(0.96, 0.4, 0.04)), Vector3(0, 0.24, side * 0.21), wood)
 		_add(root, _box(Vector3(0.04, 0.4, 0.46)), Vector3(side * 0.46, 0.24, 0), wood)
 		_add(root, _box(Vector3(0.97, 0.05, 0.05)), Vector3(0, 0.4, side * 0.215), dark)
-	_text(root, "TOMATO", Vector3(0, 0.22, 0.235), 48, 0.004, Color("7c1f17"))
+	_text(root, "토마토", Vector3(0, 0.22, 0.235), 48, 0.004, Color("7c1f17"))
 	var spots := [Vector3(-0.32, 0, -0.08), Vector3(-0.1, 0, 0.08), Vector3(0.12, 0, -0.06),
 		Vector3(0.33, 0, 0.07), Vector3(-0.22, 0.08, 0.06), Vector3(0.02, 0.09, -0.02), Vector3(0.24, 0.08, 0.0)]
 	for spot: Vector3 in spots:

@@ -1,6 +1,8 @@
 class_name MayoTutorialHud
 extends Control
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## 튜토리얼이 화면에 띄우는 것 전부: 왼쪽 위의 수업 카드, 가야 할 곳의 표시, 등 뒤의 위협을
 ## 가리키는 화살표, 박사의 대화창, 수업을 마쳤을 때의 도장, 마지막 수료증.
 ##
@@ -148,8 +150,14 @@ func _build_card() -> void:
 static func lesson_title(number: int) -> String:
 	if number <= 0 or number >= MayoTutorial.LESSON_NAMES.size():
 		return ""
-	var title: String = MayoTutorial.LESSON_NAMES[number]
-	return title if number > 7 else "%d교시 · %s" % [number, title]
+	var title := L10n.t(MayoTutorial.LESSON_NAMES[number])
+	return title if number > 7 else L10n.t("%d교시 · %s") % [number, title]
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_shown_lesson = 0
+		_shown_objective = ""
 
 
 func _update_card() -> void:
@@ -170,7 +178,7 @@ func _update_card() -> void:
 	if spelled == _shown_objective:
 		return
 	_shown_objective = spelled
-	_fill_objective(text)
+	_fill_objective(L10n.t(text))
 	_card.reset_size.call_deferred()
 
 
@@ -346,7 +354,7 @@ func _break_between_words(text: String, width: float) -> String:
 func _stamp(number: int) -> void:
 	_stamp_left = STAMP_SECONDS
 	_stamp_title = lesson_title(number)
-	_stamp_word = "합격" if number == 8 else "통과"
+	_stamp_word = L10n.t("합격") if number == 8 else L10n.t("통과")
 	if tutorial != null:
 		tutorial.play_chime()
 
@@ -431,15 +439,15 @@ func _build_certificate() -> void:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(row)
-	for entry in [["걸린 시간", "%d분 %02d초" % [floori(seconds / 60.0), seconds % 60]],
-			["미끄러진 횟수", "%d번" % tutorial.slip_count], ["쓰러진 횟수", "%d번" % tutorial.fall_count]]:
+	for entry in [["걸린 시간", L10n.t("%d분 %02d초") % [floori(seconds / 60.0), seconds % 60]],
+			["미끄러진 횟수", L10n.t("%d번") % tutorial.slip_count], ["쓰러진 횟수", L10n.t("%d번") % tutorial.fall_count]]:
 		var cell := VBoxContainer.new()
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(cell)
 		_write(cell, entry[0], 15, Color("8a6d3b"))
 		_write(cell, entry[1], 27, UI.INK)
-	_write(column, "박사의 한마디 · " + remark(tutorial.slip_count, tutorial.fall_count), 19, STAMP_INK)
+	_write(column, L10n.t("박사의 한마디 · ") + remark(tutorial.slip_count, tutorial.fall_count), 19, STAMP_INK)
 	_write(column, "소세지 박사  (홀로그램이라 도장은 못 찍음)", 16, Color("6d604a"))
 	_advance = TextAdvance.new()
 	_certificate.add_child(_advance)
@@ -460,12 +468,12 @@ func _place_paper() -> void:
 
 static func remark(slips: int, falls: int) -> String:
 	if falls > 0:
-		return "쓰러져도 다시 일어나는 게 재능이라네."
+		return L10n.t("쓰러져도 다시 일어나는 게 재능이라네.")
 	if slips > 1:
-		return "미끄러지는 데 소질이 있군."
+		return L10n.t("미끄러지는 데 소질이 있군.")
 	if slips == 1:
-		return "한 번 미끄러진 건 내 탓으로 해 두지."
-	return "흠잡을 데가 없군. 재미없게."
+		return L10n.t("한 번 미끄러진 건 내 탓으로 해 두지.")
+	return L10n.t("흠잡을 데가 없군. 재미없게.")
 
 
 func _write(parent: Control, text: String, font_size: int, color: Color) -> void:
@@ -473,6 +481,8 @@ func _write(parent: Control, text: String, font_size: int, color: Color) -> void
 	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if parent.get_parent() == _paper:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
 	parent.add_child(label)
@@ -511,10 +521,10 @@ func _draw_arrow() -> void:
 	draw_polyline(outline, ARROW_EDGE, 1.5)
 	# 화살표만 있으면 "저리 가라"로도 읽힌다.
 	var font := ThemeDB.fallback_font
-	var width := font.get_string_size(ARROW_LABEL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, ARROW_LABEL_SIZE).x
+	var width := font.get_string_size(L10n.t(ARROW_LABEL), HORIZONTAL_ALIGNMENT_LEFT, -1.0, ARROW_LABEL_SIZE).x
 	var label_at := tip + direction * (ARROW_SIZE * 0.6 + float(ARROW_LABEL_SIZE)) - Vector2(width * 0.5, 0.0)
-	draw_string(font, label_at + Vector2(2.0, 2.0), ARROW_LABEL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, ARROW_LABEL_SIZE, ARROW_EDGE)
-	draw_string(font, label_at, ARROW_LABEL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, ARROW_LABEL_SIZE, tint)
+	draw_string(font, label_at + Vector2(2.0, 2.0), L10n.t(ARROW_LABEL), HORIZONTAL_ALIGNMENT_LEFT, -1.0, ARROW_LABEL_SIZE, ARROW_EDGE)
+	draw_string(font, label_at, L10n.t(ARROW_LABEL), HORIZONTAL_ALIGNMENT_LEFT, -1.0, ARROW_LABEL_SIZE, tint)
 
 
 # ---------------------------------------------------------------------------
@@ -553,7 +563,7 @@ func _draw_marker() -> void:
 	])
 	draw_colored_polygon(diamond, tint)
 	draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), MARKER_EDGE, 2.0)
-	var label: String = tutorial.marker_label()
+	var label := L10n.t(tutorial.marker_label())
 	if label.is_empty():
 		return
 	if outside:

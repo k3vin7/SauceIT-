@@ -3,6 +3,7 @@ extends Node3D
 ## Local +Z faces the mission and -Z faces the shelter.
 const SIGN := preload("res://scripts/world_sign.gd")
 const DISTRICTS := ["급수장", "가축관", "미드웨이"]
+const SHORTCUTS := ["대피소 지름길", "급수장 지름길", "가축관 지름길", "미드웨이 지름길"]
 const CONDITIONS := ["급수 설비 복구 후 개방", "발전기 가동 후 개방", "무전기 회수 후 개방"]
 const COLORS := [Color("28676d"), Color("86532b"), Color("973d2d")]
 const TRIM := Color("ead5aa")
@@ -45,7 +46,7 @@ func _ready() -> void:
 		_box(_shutter, Vector3(0, rib * HEIGHT / 15.0, 0), Vector3(WIDTH, .04, .27), Color("555c58"))
 	_box(_shutter, Vector3(0, .10, 0), Vector3(WIDTH, .20, .39), IRON)
 	for side: float in [-1.0, 1.0]:
-		var title: String = "대피소 지름길" if side > 0 else DISTRICTS[mission] + " 지름길"
+		var title: String = SHORTCUTS[0 if side > 0 else mission + 1]
 		var lettering := SIGN.mount(self, title, Vector3(0, HEIGHT + .55, side * .478), Vector2(4.9, .85))
 		lettering.rotation.y = PI if side < 0 else 0.0
 		lettering.visibility_range_end = 115.0

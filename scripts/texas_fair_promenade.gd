@@ -70,7 +70,7 @@ func _crossing(f: Transform3D) -> void:
 func _market(f: Transform3D, i: int) -> void:
 	food_counter(f, Vector3(0, 1.2, 1.70), 2.47)
 	var tint: Color = SALE[i % 4]
-	var title: String = ["PEACHES", "FARM  FRESH", "SWEET  CORN", "ORCHARD"][i % 4]
+	var title: String = ["복숭아", "산지 직송", "초당옥수수", "과수원"][i % 4]
 	# Two pitched canvas faces stitched along the ridge.
 	for side: float in [-1, 1]:
 		for j in 9:

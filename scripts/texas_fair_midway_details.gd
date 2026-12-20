@@ -16,7 +16,7 @@ const GOLD := Color("ffc242")
 const LAMP := Color("fff2a0")
 const STRIPES := [Color("d63738"), Color("178c91"), Color("f09b28"),
 		Color("315a9b"), Color("b22f52")]
-const CAPTIONS := ["BULLSEYE", "CAN KNOCKDOWN", "LUCKY DUCKS"]
+const CAPTIONS := ["과녁 맞히기", "깡통 쓰러뜨리기", "행운의 오리"]
 const FACE := Vector3(PI * .5, 0, 0)
 
 

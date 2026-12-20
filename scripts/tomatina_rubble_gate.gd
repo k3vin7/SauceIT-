@@ -1,6 +1,8 @@
 class_name TomatinaRubbleGate
 extends Node3D
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## Stage 2, first leg: the road into the water yard is buried under a collapsed
 ## heap (`TomatinaMap.rubble_gate_box`). Sauce does nothing to it; a brute's
 ## charge does. Walk up to it and two brutes come up the street behind the
@@ -119,7 +121,7 @@ func blocks_along(along: float, gate_along: float) -> bool:
 
 ## The mission card, while the party is at it.
 func objective_text() -> String:
-	return "브루트를 유인해 잔해 뚫기 %d/%d" % [hits_taken(), hits_needed()]
+	return L10n.t("브루트를 유인해 잔해 뚫기 %d/%d") % [hits_taken(), hits_needed()]
 
 
 ## One physics step, on the authority.

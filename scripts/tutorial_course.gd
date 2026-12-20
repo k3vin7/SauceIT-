@@ -1436,14 +1436,16 @@ func _sign(text: String, at: Vector3, yaw: float, size: Vector2, board: Color, i
 	(parent if parent != null else self as Node3D).add_child(holder)
 	_box(holder, Vector3(0.0, 0.0, -0.05), Vector3(size.x + 0.14, size.y + 0.14, 0.06), _toon(WOOD_DARK))
 	_box(holder, Vector3.ZERO, Vector3(size.x, size.y, 0.06), _toon(board, 0.12))
-	var widest := ThemeDB.fallback_font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 56)
-	pixel = minf(pixel, minf((size.x - 0.3) / widest.x, (size.y - 0.1) / widest.y))
-	_label(text, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.045)), pixel, ink, Color(board, 0.0), holder)
+	_label(text, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.045)), pixel, ink, Color(board, 0.0), holder,
+		HORIZONTAL_ALIGNMENT_CENTER, size - Vector2(0.3, 0.1))
 
 
 func _label(text: String, placed: Transform3D, pixel: float, ink: Color, outline: Color,
-		parent: Node3D = null, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
-	var label := Label3D.new()
+		parent: Node3D = null, align := HORIZONTAL_ALIGNMENT_CENTER, area := Vector2.ZERO) -> void:
+	var label := preload("res://scripts/i18n/fitted_label_3d.gd").new()
+	# The timetable and equipment decals already have a print area in Korean.
+	label.area = area if area != Vector2.ZERO else pixel * ThemeDB.fallback_font.get_multiline_string_size(
+		text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 56)
 	label.text = text
 	label.horizontal_alignment = align
 	label.font_size = 56

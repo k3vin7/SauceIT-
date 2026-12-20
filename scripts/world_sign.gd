@@ -3,10 +3,28 @@ extends Label3D
 ## Single-sided lettering on the local +Z face of a physical sign.
 ## Authored labels and runtime mounts both use printable sizes in metres.
 @export var face_size := Vector2(1.22, 0.36)
+var _sample := ""
+var _caption := ""
+var _args: Array = []
 
 
 func _ready() -> void:
-	fit(self, face_size)
+	_refresh_caption()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_refresh_caption()
+
+
+func _refresh_caption() -> void:
+	if not _args.is_empty():
+		var localized := _args.duplicate()
+		for i in localized.size():
+			if localized[i] is String:
+				localized[i] = tr(localized[i])
+		text = tr(_caption) % localized
+	fit(self, face_size, _sample)
 
 
 static func fit(sign: Label3D, area: Vector2, sample := "") -> void:
@@ -16,19 +34,25 @@ static func fit(sign: Label3D, area: Vector2, sample := "") -> void:
 	sign.double_sided = false
 	sign.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	sign.no_depth_test = false
-	var line := sign.text if sample.is_empty() else sample
-	var size := sign.font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size)
+	var size := sign.font.get_string_size(sign.tr(sign.text), HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size)
+	if not sample.is_empty():
+		size = size.max(sign.font.get_string_size(sign.tr(sample), HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size))
 	sign.pixel_size = minf(area.x / maxf(size.x, 1.0), area.y / maxf(size.y, 1.0))
 
 
 static func mount(holder: Node3D, caption: String, at: Vector3, area: Vector2,
-		ink := Color("fff1d6"), sample := "") -> Label3D:
-	var sign := Label3D.new()
-	sign.text = caption
+		ink := Color("fff1d6"), sample := "", args: Array = []) -> Label3D:
+	var sign := new()
+	sign.text = caption if args.is_empty() else caption % args
+	sign._caption = caption
+	sign._args = args
 	sign.modulate = ink
 	sign.position = at
-	fit(sign, area, sample)
+	sign.face_size = area
+	sign._sample = sample
 	holder.add_child(sign)
+	if not sign.is_node_ready():
+		fit(sign, area, sample)
 	return sign
 
 

@@ -1,6 +1,8 @@
 class_name MayoNet
 extends Node
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const SauceParts := preload("res://scripts/sauce_parts.gd")
 
 ## LAN session for two players over ENet. One peer hosts, the other types an IP.
@@ -233,6 +235,41 @@ const LOAD_TIMEOUT := 20.0
 const STAGE_LOAD_FAILED := "stage scene could not be loaded"
 const STAGE_LOAD_TIMEOUT := "stage loading timed out; returned to truck"
 
+## What the session says in its own words, in the player's.
+const STATUS_TEXT := {
+	"wrong lobby code": "입장 코드가 맞지 않습니다.",
+	"room is full": "방이 가득 찼습니다 (최대 4명).",
+	"session is already in progress": "이미 출발한 방입니다. 팀이 사무실로 돌아오면 다시 참여할 수 있습니다.",
+	"connection failed": "연결하지 못했습니다. IP와 포트를 확인하세요.",
+	"connection cancelled": "접속을 취소했습니다.",
+	"host closed the session": "방장이 방을 닫았습니다.",
+	"game version differs from the host": "방장과 게임 버전이 다릅니다.",
+	STAGE_LOAD_FAILED: "스테이지를 불러오지 못해 사무실로 돌아왔습니다.",
+	STAGE_LOAD_TIMEOUT: "로딩 시간이 초과되어 사무실로 돌아왔습니다.",
+	"offline": "오프라인",
+	"solo": "혼자하기",
+	"only the host can start": "방장만 출발할 수 있습니다.",
+	"waiting for every player to initialize the lobby": "모든 팀원이 대기실에 들어오기를 기다리고 있습니다.",
+	"waiting for every player to pick a character": "모든 팀원이 캐릭터를 고르기를 기다리고 있습니다.",
+	"loading %s": "%s 불러오는 중",
+	"truck lobby": "트럭 대기실",
+	"joined stage at safe point": "안전 지점에서 합류했습니다.",
+	"could not open port %d (error %d)": "%d번 포트를 열 수 없습니다 (오류 %d).",
+	"hosting on port %d%s, waiting for a player": "포트 %d%s · 참가자 대기 중",
+	"could not reach %s:%d (error %d)": "%s:%d에 연결할 수 없습니다 (오류 %d).",
+	"connecting to %s:%d": "%s:%d에 연결 중",
+	"a player was turned away: blocked for %d s": "차단된 플레이어의 입장을 거부했습니다 (남은 시간 %d초).",
+	"a player was turned away: different game version": "게임 버전이 다른 플레이어의 입장을 거부했습니다.",
+	"a player was turned away: wrong code": "입장 코드가 틀린 플레이어의 입장을 거부했습니다.",
+	"player %d joined the truck": "플레이어 %d님이 트럭에 탑승했습니다.",
+	"player %d connected": "플레이어 %d님이 접속했습니다.",
+	"player %d left": "플레이어 %d님이 나갔습니다.",
+	"connected as player %d": "플레이어 %d번으로 접속했습니다.",
+	"joined truck lobby as player %d": "플레이어 %d번으로 트럭 대기실에 입장했습니다.",
+	"blocked, %d s left": "잠시 후 다시 시도하세요 (%d초)",
+	"stage started": "스테이지가 시작됐습니다.",
+}
+
 ## The lobby code both ends must agree on. Checked during the handshake, before
 ## a peer is a peer at all: a guest that gets it wrong is disconnected without
 ## ever reaching the world, so none of the RPCs above are exposed to it. Empty
@@ -243,6 +280,8 @@ var world: Node
 var _peer: ENetMultiplayerPeer
 var _online := false
 var _status := "offline"
+var _status_source := "offline"
+var _status_values: Array = []
 ## peer id -> the last input packet from that client, applied every tick until
 ## the next one arrives so a dropped packet coasts instead of stuttering.
 var _client_input: Dictionary = {}
@@ -1450,7 +1489,7 @@ func request_stage_start() -> bool:
 	if _online:
 		_begin_stage_transition.rpc(selected_stage, _transition_id, _transition_roster)
 	transition_requested.emit(selected_stage, _transition_id)
-	_set_status("loading %s" % selected_stage)
+	_set_status("loading %s", [selected_stage])
 	return true
 
 
@@ -1763,9 +1802,9 @@ func connection_summary() -> String:
 			addresses.push_back(address)
 	if addresses.is_empty():
 		addresses.push_back("127.0.0.1")
-	return "IP %s · UDP %d · 코드 %s" % [
+	return L10n.t("IP %s · UDP %d · 코드 %s") % [
 		", ".join(addresses), hosted_port,
-		"없음" if lobby_code.is_empty() else lobby_code]
+		L10n.t("없음") if lobby_code.is_empty() else lobby_code]
 
 
 func local_id() -> int:
@@ -1789,7 +1828,7 @@ func host(port := DEFAULT_PORT, open_to_anyone := false) -> bool:
 	# can receive an explicit "room full" reason instead of a generic timeout.
 	var error := peer.create_server(port, MAX_CLIENTS + 1)
 	if error != OK:
-		_set_status("could not open port %d (error %d)" % [port, error])
+		_set_status("could not open port %d (error %d)", [port, error])
 		return false
 	if open_to_anyone:
 		lobby_code = ""
@@ -1802,7 +1841,7 @@ func host(port := DEFAULT_PORT, open_to_anyone := false) -> bool:
 	_arm_authentication()
 	_connect_signals()
 	# The host keeps the body it already had; it just stops being the only one.
-	_set_status("hosting on port %d%s, waiting for a player" % [
+	_set_status("hosting on port %d%s, waiting for a player", [
 		port, "" if lobby_code.is_empty() else ", code '%s'" % lobby_code])
 	return true
 
@@ -1813,14 +1852,14 @@ func join(address: String, port := DEFAULT_PORT) -> bool:
 	var peer := ENetMultiplayerPeer.new()
 	var error := peer.create_client(address, port)
 	if error != OK:
-		_set_status("could not reach %s:%d (error %d)" % [address, port, error])
+		_set_status("could not reach %s:%d (error %d)", [address, port, error])
 		return false
 	_peer = peer
 	multiplayer.multiplayer_peer = peer
 	_online = true
 	_arm_authentication()
 	_connect_signals()
-	_set_status("connecting to %s:%d" % [address, port])
+	_set_status("connecting to %s:%d", [address, port])
 	return true
 
 
@@ -1946,7 +1985,7 @@ func _on_peer_authenticating(id: int) -> void:
 		var remaining := block_remaining(address)
 		if remaining > 0.0:
 			blocked_attempts += 1
-			_set_status("a player was turned away: blocked for %d s" % ceili(remaining))
+			_set_status("a player was turned away: blocked for %d s", [ceili(remaining)])
 			if _may_answer_block(address):
 				blocked_replies += 1
 				scene_multiplayer.send_auth(id,
@@ -2140,7 +2179,7 @@ func _on_peer_connected(id: int) -> void:
 	if lobby_flow:
 		_accept_lobby.rpc_id(id, id, slot, selected_stage, _roster_packet())
 		_broadcast_lobby()
-		_set_status("player %d joined the truck" % id)
+		_set_status("player %d joined the truck", [id])
 		return
 	if world == null:
 		return
@@ -2181,7 +2220,7 @@ func _on_peer_connected(id: int) -> void:
 	var tutorial = world.tutorial()
 	if tutorial != null:
 		send_tutorial_state(id, tutorial.state())
-	_set_status("player %d connected" % id)
+	_set_status("player %d connected", [id])
 
 
 ## The lowest spawn nobody is standing on.
@@ -2236,7 +2275,7 @@ func _on_peer_disconnected(id: int) -> void:
 				_overflow_recount_at = _now() + 0.1
 			elif result_packet.size() >= _slots.size() and not _slots.is_empty():
 				call_deferred("_after_result_votes")
-	_set_status("player %d left" % id)
+	_set_status("player %d left", [id])
 
 
 func _on_connected_to_server() -> void:
@@ -2245,7 +2284,7 @@ func _on_connected_to_server() -> void:
 	_blocked_until_local = 0.0
 	# The world is not touched here: the server's first message does that, so
 	# that a spawn cannot land before the reset and be wiped by it.
-	_set_status("connected as player %d" % multiplayer.get_unique_id())
+	_set_status("connected as player %d", [multiplayer.get_unique_id()])
 
 
 func _on_connection_failed() -> void:
@@ -2256,7 +2295,7 @@ func _on_connection_failed() -> void:
 	var waiting := blocked_seconds()
 	leave()
 	if waiting > 0:
-		_set_status("blocked, %d s left" % waiting)
+		_set_status("blocked, %d s left", [waiting])
 		return
 	_set_status("game version differs from the host" if mismatched else (
 		"room is full" if full else (
@@ -2278,7 +2317,7 @@ func _on_server_disconnected() -> void:
 	if world != null and not was_lobby_flow:
 		world.reset_to_offline()
 	if waiting > 0:
-		_set_status("blocked, %d s left" % waiting)
+		_set_status("blocked, %d s left", [waiting])
 		return
 	var reason := "game version differs from the host" if mismatched else (
 		"room is full" if full else (
@@ -2288,9 +2327,27 @@ func _on_server_disconnected() -> void:
 	session_ended.emit(reason)
 
 
-func _set_status(message: String) -> void:
-	_status = message
-	status_changed.emit(message)
+func _set_status(message: String, values: Array = []) -> void:
+	_status_source = message
+	_status_values = values
+	_status = message if values.is_empty() else message % values
+	status_changed.emit(_status)
+
+
+## Keep the diagnostic string intact for callers. Each screen formats the
+## original event in this client’s language, including after a locale change.
+func display_status(message := "") -> String:
+	if not message.is_empty() and message != _status:
+		return L10n.t(STATUS_TEXT.get(message, message))
+	var caption := L10n.t(STATUS_TEXT.get(_status_source, _status_source))
+	if _status_values.is_empty():
+		return caption
+	var values := _status_values.duplicate()
+	if _status_source == "loading %s" and StageRegistry.has_stage(values[0]):
+		values[0] = L10n.t(StageRegistry.display_name(values[0]))
+	elif _status_source == "hosting on port %d%s, waiting for a player":
+		values[1] = "" if lobby_code.is_empty() else L10n.t(" · 입장 코드 %s") % lobby_code
+	return caption % values
 
 
 # --------------------------------------------------------------------------
@@ -2381,7 +2438,7 @@ func _accept_lobby(id: int, seat: int, stage_id: String,
 	_refused_version = false
 	session_phase = SessionPhase.TRUCK
 	selected_stage = stage_id
-	_set_status("joined truck lobby as player %d" % id)
+	_set_status("joined truck lobby as player %d", [id])
 	lobby_joined.emit()
 	roster_changed.emit()
 	if not defer_lobby_ready:
@@ -2456,7 +2513,7 @@ func _begin_stage_transition(stage_id: String, transition: int,
 	_loaded_peers.clear()
 	_load_clock = 0.0
 	session_phase = SessionPhase.LOADING
-	_set_status("loading %s" % stage_id)
+	_set_status("loading %s", [stage_id])
 	transition_requested.emit(stage_id, transition)
 
 

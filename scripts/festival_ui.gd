@@ -66,7 +66,7 @@ static func label(caption: String, points: int, tint := CREAM, bold := false) ->
 	return line
 
 
-static func header(title: String, compact := false) -> PanelContainer:
+static func header(title: String, compact := false, extra: Control = null) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var bar := UI.box(GOLD, Color.TRANSPARENT, 12 if compact else 16, 8 if compact else 16)
 	bar.corner_radius_bottom_left = 3
@@ -77,6 +77,8 @@ static func header(title: String, compact := false) -> PanelContainer:
 	var caption := label(title, 23 if compact else 37, INK, true)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(caption)
+	if extra != null:
+		row.add_child(extra)
 	var art := TextureRect.new()
 	art.texture = FOOD
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -154,6 +156,10 @@ class TitleButton extends Button:
 		slide.tween_property(self, "shift", 1.0 if active else 0.0, 0.18)
 		queue_redraw()
 
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSLATION_CHANGED:
+			queue_redraw()
+
 	func _draw() -> void:
 		var h := size.y
 		if h <= 0:
@@ -183,14 +189,18 @@ class TitleButton extends Button:
 			draw_line(Vector2(-89, -21), Vector2(-83, -21), cream, 4, true)
 		var font := get_theme_font("font")
 		var points := clampi(roundi(43 / scale_factor), 39, 46)
-		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+		var caption := tr(text)
+		var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+		if width > 218.:
+			points = maxi(18, floori(points * 218. / width))
+			width = font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
 		var pos := Vector2(-width * 0.5, (font.get_ascent(points) - font.get_descent(points)) * 0.5)
 		draw_set_transform_matrix(pose.scaled_local(Vector2.ONE * (1.0 + 0.04 * shift)))
 		if not active:
-			draw_string_outline(font, pos + Vector2(-2, 5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, points, 6, ink)
+			draw_string_outline(font, pos + Vector2(-2, 5), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points, 6, ink)
 		var color := ink if active else cream
-		draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, points, 4, color)
-		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, points, color)
+		draw_string_outline(font, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points, 4, color)
+		draw_string(font, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points, color)
 
 
 static func title_button(index: int, caption: String, action: Callable) -> Button:

@@ -1,6 +1,8 @@
 class_name TruckLobby
 extends Node3D
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const UI := preload("res://scripts/sauce_ui.gd")
 
 signal start_requested
@@ -93,6 +95,11 @@ var _idle_camera: Node3D
 var _yaw := 0.0
 var _pitch := 0.0
 var _cursor_free := false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready() and _roster_label != null and session != null:
+		_refresh_panel(session.seat_assignments())
 
 
 func _ready() -> void:
@@ -545,13 +552,12 @@ func _refresh_panel(assignments: Dictionary) -> void:
 	var ids: Array = assignments.keys()
 	ids.sort_custom(func(a, b): return int(assignments[a]) < int(assignments[b]))
 	for peer_id in ids:
-		lines.push_back("좌석 %d · 플레이어 %d%s" % [int(assignments[peer_id]) + 1, peer_id,
-			" (방장)" if int(peer_id) == 1 else ""])
-	_roster_label.text = "참가자 %d / 4\n%s" % [assignments.size(), "\n".join(lines)]
-	_stage_label.text = "선택: %s" % StageRegistry.display_name(session.selected_stage)
+		lines.push_back(L10n.t("좌석 %d · 플레이어 %d%s") % [int(assignments[peer_id]) + 1, peer_id,
+			L10n.t(" (방장)") if int(peer_id) == 1 else ""])
+	_roster_label.text = L10n.t("참가자 %d / 4\n%s") % [assignments.size(), "\n".join(lines)]
+	_stage_label.text = L10n.t("선택: %s") % L10n.t(StageRegistry.display_name(session.selected_stage))
 	var host := session.is_server()
-	_status_label.text = "%s\n%s" % [session.connection_summary(), session.status()] \
-		if host and session.is_online() else session.status()
+	_on_status(session.status())
 	_start_button.visible = host
 	_start_button.disabled = not host or not session.all_lobby_ready()
 	_start_button.tooltip_text = "모든 참가자의 로비 초기화를 기다리는 중" \
@@ -667,8 +673,9 @@ func _adopt_local(body: CharacterBody3D, seat: int) -> void:
 
 func _on_status(message: String) -> void:
 	if _status_label != null:
-		_status_label.text = "%s\n%s" % [session.connection_summary(), message] \
-			if session != null and session.is_server() and session.is_online() else message
+		var caption := session.display_status(message) if session != null else L10n.t(MayoNet.STATUS_TEXT.get(message, message))
+		_status_label.text = "%s\n%s" % [session.connection_summary(), caption] \
+			if session != null and session.is_server() and session.is_online() else caption
 
 
 func _box(node_name: String, at: Vector3, size: Vector3, color: Color) -> void:

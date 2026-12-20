@@ -1,6 +1,8 @@
 class_name TeamAchievements
 extends RefCounted
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## 도전과제(2026-12-06, 전리품을 대신한다). 이룬 것은 팀 진행의 `achievements`에, 보상(꾸미기·의상)은
 ## `owned`에 들어간다(`OfficeEconomy`). 사무실 기록판이 진행도와 함께 보여 준다.
 ## 가져온 토마토는 인원과 무관한 팀 총합(`tomatoes`)이다.
@@ -50,7 +52,7 @@ static func reward_place_of(id: String) -> String:
 
 ## 달성을 알리는 한 줄: "도전과제 달성! 이름 · 보상 이름".
 static func earned_line(id: String) -> String:
-	return "도전과제 달성! %s · 보상 %s" % [title_of(id), reward_name_of(id)]
+	return L10n.t("도전과제 달성! %s · 보상 %s") % [L10n.t(title_of(id)), L10n.t(reward_name_of(id))]
 
 
 ## 지금까지와 목표. 이미 이뤘으면 목표만큼.

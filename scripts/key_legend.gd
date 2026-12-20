@@ -105,6 +105,8 @@ func _draw() -> void:
 	var widest := 0.0
 	var key_width := float(KEY_COLUMN)
 	for row in rows:
+		for index in row.size():
+			row[index] = tr(row[index])
 		key_width = maxf(key_width, _font.get_string_size(str(row[0]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_size).x + 12.0)
 		var text: String = row[1]
 		if row[2] != "":
@@ -120,7 +122,7 @@ func _draw() -> void:
 		frame.position.y + frame.size.y - size.y - MARGIN - HealthHud.STATUS_CLEARANCE)
 	var box := Rect2(at, size)
 	draw_style_box(_plate, box)
-	draw_string(_font, at + Vector2(PADDING.x, 21.0), "조작표",
+	draw_string(_font, at + Vector2(PADDING.x, 21.0), tr("조작표"),
 		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, UI.MINT)
 	var baseline := at + PADDING + Vector2(0.0, _font.get_ascent(_font_size) + 24.0)
 	for row in rows:

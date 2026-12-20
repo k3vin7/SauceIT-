@@ -1,4 +1,6 @@
 extends Node3D
+
+const L10n := preload("res://scripts/i18n/language.gd")
 ## Tomatina-only presentation, encounter budget and mission bookkeeping.
 ## Authority remains in the world; this node never decides hits on a client.
 
@@ -153,7 +155,7 @@ func _watch_party(delta: float) -> void:
 		_seen_room = room
 		play_chime(Chime.CHECKPOINT)
 		var services := ["회복 완료 · 세척과 보급 후 시장으로 이동하세요", "주민과 대화하고 장비를 정비하세요", "마지막 보급 지점 · 교회 광장 진입 준비"]
-		world._health_hud.notify_action("%s · %s" % [TomatinaMap.safe_room_names()[room], services[room]], Color("91e6d0"))
+		world._health_hud.notify_action("%s · %s" % [L10n.t(TomatinaMap.safe_room_names()[room]), L10n.t(services[room])], Color("91e6d0"))
 	var boss = world._press_king
 	var armor := 0
 	if is_instance_valid(boss) and boss.is_alive():
@@ -182,7 +184,7 @@ func _watch_party(delta: float) -> void:
 			_radio = preload("res://scripts/doctor_dialogue.gd").new()
 			_radio.festival = not world.practice_range
 			world._hud_layer.add_child(_radio)
-		_radio.set_dialogue("P%d 대원이 쓰러졌네!\n어서 구해 주게!" % (shooter.spawn_slot + 1), 380.0)
+		_radio.set_dialogue("P%d 대원이 쓰러졌네!\n어서 구해 주게!", 380.0, [shooter.spawn_slot + 1])
 		_place_radio(world._view_layout)
 		_radio.reveal_dialogue()
 		if not world.muted:
@@ -370,7 +372,7 @@ func context_candidates(shooter, for_prompt := false) -> Array:
 		var door = world._refuge_doors[index]
 		if door.in_reach(at):
 			var handle: Vector3 = door.interaction_point()
-			var label := "%s 문 %s" % [door.route_label(), "닫기" if door.opened else "열기"]
+			var label := L10n.t("%s 문 %s") % [L10n.t(door.route_label()), L10n.t("닫기") if door.opened else L10n.t("열기")]
 			if is_instance_valid(world._tomatina_sectors):
 				label = world._tomatina_sectors.door_prompt(door)
 			_candidate(out, shooter, "refuge_door", index, handle, label, 0.0, handle)
@@ -395,7 +397,7 @@ func context_candidates(shooter, for_prompt := false) -> Array:
 			if ally == shooter or not world.needs_regroup(ally.player):
 				continue
 			if not TomatinaMap.in_rect(world._plaza_rect, ally.player.global_position):
-				prompt = "P%d 광장 미도착 · 먼저 가동" % (ally.spawn_slot + 1)
+				prompt = L10n.t("P%d 광장 미도착 · 먼저 가동") % (ally.spawn_slot + 1)
 				break
 		_candidate(out, shooter, "generator", 0, at, prompt, -2.0, generator + Vector3.UP * 1.3)
 	var hose := held_slot
@@ -465,14 +467,14 @@ func context_candidates(shooter, for_prompt := false) -> Array:
 		if item >= 0:
 			var lying: Vector3 = world._lost_items.item_at(item)
 			_candidate(out, shooter, "lost_item", item, lying + Vector3.UP * 0.2,
-				world._lost_items.prompt(item) if room_in_slots else FULL_SLOTS % ("이네스의 " + TomatinaLostItems.ITEMS[item]),
+				world._lost_items.prompt(item) if room_in_slots else L10n.t(FULL_SLOTS) % L10n.t(LuxuryItems.name_of(LuxuryItems.INES[item])),
 				-0.5 if room_in_slots else 1.0, lying + Vector3.UP * 0.9)
 	if is_instance_valid(world._floor_items):
 		for id: int in world._floor_items.in_reach(at):
 			var lying: Vector3 = world._floor_items.position_of(id)
-			var name := LuxuryItems.name_of(world._floor_items.kind_of(id))
+			var name := L10n.t(LuxuryItems.name_of(world._floor_items.kind_of(id)))
 			_candidate(out, shooter, "floor_item", id, lying + Vector3.UP * 0.2,
-				"%s 줍기" % name if room_in_slots else FULL_SLOTS % name,
+				L10n.t("%s 줍기") % name if room_in_slots else L10n.t(FULL_SLOTS) % name,
 				-0.5 if room_in_slots else 1.0, lying + Vector3.UP * 0.9)
 	return out
 
@@ -497,7 +499,7 @@ func _add_loot_candidate(out: Array, shooter, body: int) -> void:
 	if searching != 0 and searching != shooter.peer_id:
 		_candidate(out, shooter, "busy", body, lying, "팀원이 수색 중", 2.0, lying + Vector3.UP * 0.3)
 		return
-	_candidate(out, shooter, "loot", body, lying, "시체 수색 · %d초간 누르기" % TomatinaVictims.LOOT_TIME,
+	_candidate(out, shooter, "loot", body, lying, L10n.t("시체 수색 · %d초간 누르기") % TomatinaVictims.LOOT_TIME,
 		0.2, lying + Vector3.UP * 0.3)
 
 func _candidate(out: Array, shooter, kind: String, id: int, at: Vector3, text: String, priority: float,
@@ -549,4 +551,4 @@ func interaction_hint() -> String:
 	# Same label as the key legend and the tutorial; InputEvent.as_text() reads
 	# "E - Physical" for a physical binding.
 	var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
-	return "[%s] %s" % [key, target.text]
+	return "[%s] %s" % [key, L10n.t(target.text)]

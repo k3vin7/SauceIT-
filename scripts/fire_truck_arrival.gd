@@ -1,5 +1,7 @@
 extends "res://scripts/press_king_entrance.gd"
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const COLLAPSE := preload("res://assets/props/Stage2_ExtractionRubble/Stage2_ExtractionRubble.glb")
 const AUTHORED_SPAN := 31.648
 const ESCAPE_DURATION := 24.5
@@ -61,7 +63,7 @@ func configure(owner_world) -> void:
 	_build_physical_wall()
 	_build_titles()
 	title.text = "소방차 도착"
-	subtitle.text = "생존 팀원과 집결한 뒤 [%s] 구조대에 인계" % preload("res://scripts/game_options.gd").key_label("interact", "E")
+	subtitle.text = L10n.t("생존 팀원과 집결한 뒤 [%s] 구조대에 인계") % preload("res://scripts/game_options.gd").key_label("interact", "E")
 	barrier = StaticBody3D.new()
 	barrier.name = "EntireExtractionBayLocked"
 	barrier.position = Vector3(bay.get_center().x,3.4,bay.get_center().y)
@@ -307,7 +309,7 @@ func start_escape() -> void:
 	elif is_instance_valid(world._truck_rescue):
 		var rescued: int = world._truck_rescue.rescued_count()
 		if rescued > 0:
-			line = "주민 %d명이 무사하다네! 잘했어!" % rescued
+			line = L10n.t("주민 %d명이 무사하다네! 잘했어!") % rescued
 	_farewell.set_dialogue(line, minf(world.get_viewport().get_visible_rect().size.x - 48.0, 530.0))
 	_farewell.position = Vector2(24, 8)
 	_farewell.reveal_dialogue()
@@ -538,13 +540,13 @@ func _drive(t: float) -> void:
 
 
 func _update_escape_title_card() -> void:
-	title.text = "LA TOMATINA"
+	title.text = "라 토마티나"
 	if escape_elapsed < 2.35:
 		subtitle.text = "주민 구조  ·  이쪽입니다! 소방차 뒤로 오세요!"
 	elif escape_elapsed < RESCUE_TIME:
 		subtitle.text = "여긴 우리가 맡을게요! 먼저 출발하세요!"
 	else:
-		subtitle.text = "부뇰 외곽  ·  " + world.resident_rescue_summary()
+		subtitle.text = L10n.t("부뇰 외곽  ·  ") + world.resident_rescue_summary()
 
 
 func _finish_escape() -> void:

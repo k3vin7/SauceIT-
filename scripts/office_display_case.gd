@@ -1,6 +1,8 @@
 class_name OfficeDisplayCase
 extends Node3D
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## 사무실 진열장 10칸(2026-12-06, `reports/luxury_economy_plan_2026_12_06.md`).
 ##
 ## 팀 진행의 `case`(`OfficeEconomy`)를 칸마다 물건 모형과 이름표로 보여 준다. 칸의 자리는
@@ -67,16 +69,20 @@ func refresh(records: Array, away := -1) -> void:
 			key = "away" if index == away else "%d/%d/%d/%d" % [int(record.get("kind", 0)),
 				int(record.get("state", 0)), int(record.get("value", 0)), int(bool(record.get("genuine", false)))]
 		var shown: Dictionary = _shown[index]
+		if shown.key == key and shown.get("locale") == L10n.current:
+			continue
+		shown.locale = L10n.current
+		var tag: Label3D = shown.tag
+		var occupied := key != "empty" and key != "away"
+		var caption := LuxuryItems.tag_text(record) if occupied else L10n.t("전송기 위" if key == "away" else EMPTY_TAG)
+		_fit_tag(tag, caption, occupied and LuxuryItems.is_ines(int(record.kind)))
 		if shown.key == key:
 			continue
 		shown.key = key
 		if is_instance_valid(shown.view):
 			shown.view.queue_free()
 		shown.view = null
-		var tag: Label3D = shown.tag
 		if key == "empty" or key == "away":
-			tag.text = "전송기 위" if key == "away" else EMPTY_TAG
-			tag.pixel_size = TAG_PIXEL
 			tag.modulate = Color(0.75, 0.72, 0.68)
 			continue
 		var view := LuxuryItemViews.build(int(record.kind))
@@ -85,9 +91,6 @@ func refresh(records: Array, away := -1) -> void:
 		view.position = Vector3(0.0, 0.04, -0.02)
 		view.rotation.y = 0.35 if index % 2 == 0 else -0.35
 		shown.view = view
-		var long_name := LuxuryItems.is_ines(int(record.kind))
-		tag.text = LuxuryItems.tag_text(record).replace("이네스의 ", "이네스의\n") if long_name else LuxuryItems.tag_text(record)
-		tag.pixel_size = LONG_TAG_PIXEL if long_name else TAG_PIXEL
 		var known := int(record.get("state", 0)) >= 2
 		tag.modulate = Color(1.0, 0.96, 0.86) if not known \
 			else (Color(1.0, 0.86, 0.42) if bool(record.get("genuine", false)) else Color(0.8, 0.84, 0.9))
@@ -103,3 +106,23 @@ func view_at(index: int) -> Node3D:
 
 func tag_at(index: int) -> String:
 	return str(_shown[index].tag.text) if index >= 0 and index < _shown.size() else ""
+
+
+func _fit_tag(tag: Label3D, caption: String, long_name: bool) -> void:
+	var lines := caption.split("\n")
+	if long_name:
+		var name_line := lines[0]
+		var split_at := -1
+		for pos in range(1, name_line.length() - 1):
+			if name_line[pos] == " " and (split_at < 0 or \
+					absi(2 * pos - name_line.length()) < absi(2 * split_at - name_line.length())):
+				split_at = pos
+		if split_at > 0:
+			lines[0] = name_line.left(split_at)
+			lines.insert(1, name_line.substr(split_at + 1))
+	tag.text = "\n".join(lines)
+	var font := ThemeDB.fallback_font
+	var widest := 1.0
+	for line in lines:
+		widest = maxf(widest, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size).x)
+	tag.pixel_size = minf(LONG_TAG_PIXEL if long_name else TAG_PIXEL, 0.91 / (widest + 2 * tag.outline_size))

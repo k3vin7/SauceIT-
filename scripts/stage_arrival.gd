@@ -1,6 +1,8 @@
 class_name StageArrival
 extends CanvasLayer
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## 도착 연출: 축제 현장 위에서 내려와 플레이어 시점으로 이어지는 짧은 카메라 이동.
 ##
 ## 스테이지가 전부 불러와지고 모두가 준비된 뒤(`play_authorized`)에 시작한다. 연출 동안
@@ -117,7 +119,7 @@ func _build_overlay(stage_name: String) -> void:
 		add_child(bar)
 	var caption := Label.new()
 	caption.theme = UI.theme()
-	caption.text = "%s  ·  현장 도착" % stage_name
+	caption.text = L10n.t("%s  ·  현장 도착") % L10n.t(stage_name)
 	caption.add_theme_font_size_override("font_size", 26)
 	caption.add_theme_color_override("font_color", UI.CREAM)
 	caption.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)

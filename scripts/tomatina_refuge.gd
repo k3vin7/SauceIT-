@@ -35,7 +35,7 @@ func build(room: Rect2i, index: int) -> void:
 	box(self, "RoofCap", Vector3(0, CEILING + 0.47, 0), Vector3(span.x + 0.92, 0.19, span.y + 0.92), accent)
 	var entrances: Dictionary = DOORWAYS[index] if index < DOORWAYS.size() else {}
 	var room_names := TomatinaMap.safe_room_names()
-	var following := "%s 방향" % room_names[index + 1] if index + 1 < room_names.size() else "광장 방향"
+	var following := ["%s 방향", [room_names[index + 1]]] if index + 1 < room_names.size() else ["광장 방향", []]
 	for side: Vector2i in SIDES:
 		var wall := Node3D.new()
 		wall.position = Vector3(side.x * span.x * 0.5, 0, side.y * span.y * 0.5)
@@ -56,8 +56,8 @@ func build(room: Rect2i, index: int) -> void:
 			door.encounter = TomatinaMap.encounter_at(StreetMap.cell_at(door.global_position + door.global_basis.z))
 			# The approach is on the route leg ending at this refuge.
 			door.is_entrance = door.encounter == index
-			var exterior := "%02d %s" % [index + 1, room_names[index]]
-			var interior := "이전 구역 방향" if door.is_entrance else following
+			var exterior := ["%02d %s", [index + 1, room_names[index]]]
+			var interior := ["이전 구역 방향", []] if door.is_entrance else following
 			_build_door(door, 1.0 if offset < 0.0 else -1.0, exterior, interior, accent)
 			doors.append(door)
 		else:
@@ -169,7 +169,7 @@ func _build_counter(at: Vector3, accent: StandardMaterial3D) -> void:
 	WorldSign.mount(self, "보급 · 장비 개조", plaque + Vector3.BACK * 0.084, Vector2(2.38, 0.42))
 
 
-func _build_door(door: Door, slide_side: float, exterior: String, interior: String,
+func _build_door(door: Door, slide_side: float, exterior: Array, interior: Array,
 		accent: StandardMaterial3D) -> void:
 	var lintel := CEILING - DOOR_HEIGHT
 	box(door, "Header", Vector3(0, DOOR_HEIGHT + lintel * 0.5, 0),
@@ -187,8 +187,9 @@ func _build_door(door: Door, slide_side: float, exterior: String, interior: Stri
 		var direction := exterior if face > 0.0 else interior
 		if face > 0.0 and not door.is_entrance:
 			var services := ["급수 · 세척", "주민 · 물자", "광장 진입 전 보급"]
-			direction = "%02d · %s" % [door.room_index + 1, services[door.room_index]]
-		WorldSign.mount(sign, direction, Vector3(0.48, 0, 0.103), Vector2(2.36, 0.52))
+			direction = ["%02d · %s", [door.room_index + 1, services[door.room_index]]]
+		WorldSign.mount(sign, direction[0], Vector3(0.48, 0, 0.103), Vector2(2.36, 0.52),
+			Color("fff1d6"), "", direction[1])
 	# Stand the rail off the header so the sliding hangers clear the wall.
 	var gap := TRACK_Z - 0.10 - WALL_DEPTH * 0.5
 	for x: float in [-1.64, 1.64, 5.52]:

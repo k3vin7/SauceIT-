@@ -1,6 +1,8 @@
 class_name Minimap
 extends Control
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const Art := preload("res://scripts/hud_art.gd")
 const MapIcons := preload("res://scripts/hud_map_icons.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
@@ -198,9 +200,9 @@ func _draw_location(box: Rect2, centre: Vector2, unit: float, at: Vector3, kind:
 
 func _draw_alerts(box: Rect2, centre: Vector2, unit: float) -> void:
 	if world._approach_left > 0.0:
-		_draw_approach(box, centre, unit, world._approach_at, world._approach_left, "진입", UI.GOLD)
+		_draw_approach(box, centre, unit, world._approach_at, world._approach_left, L10n.t("진입"), UI.GOLD)
 	if world._flank_left > 0.0 and world._hose_wave_pending > 0:
-		_draw_approach(box, centre, unit, world._flank_at, world._flank_left, "측면", Color("87dfff"))
+		_draw_approach(box, centre, unit, world._flank_at, world._flank_left, L10n.t("측면"), Color("87dfff"))
 
 
 func _draw_approach(box: Rect2, centre: Vector2, unit: float, at: Vector3, left: float, label: String, tint: Color) -> void:
@@ -256,11 +258,12 @@ func _draw() -> void:
 	else:
 		draw_style_box(_plate, card)
 		draw_string(ThemeDB.fallback_font, card.position + Vector2(10.0, 18.0),
-			"주변 지도", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, UI.CREAM)
+			L10n.t("주변 지도"), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, UI.CREAM)
 		if world._shooters.size() > 1:
-			draw_circle(Vector2(card.end.x - 55.0, card.position.y + 13.0), 3.0, UI.MINT)
-			draw_string(ThemeDB.fallback_font, Vector2(card.end.x - 46.0, card.position.y + 18.0),
-				"팀원", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
+			var team_width := ThemeDB.fallback_font.get_string_size(L10n.t("팀원"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			draw_circle(Vector2(card.end.x - team_width - 18, card.position.y + 13.0), 3.0, UI.MINT)
+			draw_string(ThemeDB.fallback_font, Vector2(card.end.x - team_width - 9, card.position.y + 18.0),
+				L10n.t("팀원"), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UI.MUTED)
 		draw_rect(box, BACKING, true)
 
 	var per_cell := box.size.x / (VIEW_CELLS * 2.0)
@@ -327,9 +330,10 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO)
 		Art.lettering(self, "N", box.position + Vector2(SIZE-20,19),15,Art.PAPER)
 		if world._shooters.size() > 1:
-			Art.signboard(self, Rect2(box.position.x+SIZE-62,box.end.y-13,65,23), Art.INK)
-			draw_circle(box.end - Vector2(49,2),4,UI.MINT)
-			Art.lettering(self,"팀원",box.end - Vector2(39,-3),13,Art.PAPER)
+			var label_width := maxf(39, ThemeDB.fallback_font.get_string_size(L10n.t("팀원"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 9)
+			Art.signboard(self, Rect2(box.end.x-label_width-23,box.end.y-13,label_width+26,23), Art.INK)
+			draw_circle(box.end - Vector2(label_width+10,2),4,UI.MINT)
+			Art.lettering(self,L10n.t("팀원"),box.end - Vector2(label_width,-3),13,Art.PAPER)
 	else:
 		draw_rect(box, EDGE, false, 2.0)
 
@@ -340,7 +344,7 @@ func _draw_landmark(box: Rect2, centre: Vector2, unit: float, at: Vector3, text:
 		return
 	draw_circle(pos, 5.5, BACKING)
 	draw_circle(pos, 3.5, color)
-	var size := Vector2(30 if text.begins_with("P") else 36, 17)
+	var size := Vector2(maxf(30, ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 8), 17)
 	var direction := 1 if pos.y >= box.get_center().y or text.begins_with("P") else -1
 	var label := Rect2(Vector2.ZERO, size)
 	var centre_marker := Rect2(box.get_center() - Vector2(12,12), Vector2(24,24))

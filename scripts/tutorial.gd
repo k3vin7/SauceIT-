@@ -1,6 +1,8 @@
 class_name MayoTutorial
 extends Node
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## 신입 요원 속성 과정: 튜토리얼의 수업 진행.
 ##
 ## 방장이 단계(`Stage`)를 올리고, 나머지 화면은 단계를 받아 같은 문을 열고 같은 목표를 띄운다.
@@ -1497,15 +1499,16 @@ static func key_name(token: String) -> String:
 			return " ".join([GameOptions.key_label("move_forward", "W"), GameOptions.key_label("move_left", "A"),
 				GameOptions.key_label("move_backward", "S"), GameOptions.key_label("move_right", "D")])
 		"lmb":
-			return "좌클릭"
+			return L10n.t("좌클릭")
 		"rmb":
-			return "우클릭"
+			return L10n.t("우클릭")
 		"mouse":
-			return "마우스"
+			return L10n.t("마우스")
 	return token
 
 
 static func spell_keys(text: String) -> String:
+	text = L10n.t(text)
 	for token in ["run", "jump", "interact", "wipe", "move", "lmb", "rmb", "mouse"]:
 		text = text.replace("{%s}" % token, "[%s]" % key_name(token))
 	return text

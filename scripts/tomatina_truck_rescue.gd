@@ -1,6 +1,8 @@
 class_name TomatinaTruckRescue
 extends Node3D
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## Stage 2's stranded vans. Some of the vans parked along the street have a
 ## festival-goer shut inside and a ring of grunts around them: the horn goes,
 ## somebody inside is screaming, the hazard lights blink. Clear the ring, open
@@ -270,9 +272,9 @@ func rescued_count() -> int:
 func objective_suffix() -> String:
 	if vans.is_empty():
 		return ""
-	var line := "\n주민 구조 %d/%d" % [rescued_count(), vans.size()]
+	var line := L10n.t("\n주민 구조 %d/%d") % [rescued_count(), vans.size()]
 	if rescued_count() == vans.size():
-		return line + " · 전원 대피"
+		return line + L10n.t(" · 전원 대피")
 	if world._local == null:
 		return line
 	for van in vans:
@@ -283,7 +285,7 @@ func objective_suffix() -> String:
 			var enemy: MayoEnemy = world._enemies[index]
 			if enemy.is_alive() and enemy.global_position.distance_to(van.at) < SIEGE_RADIUS:
 				left += 1
-		return line + (" · 차량 주변 %d마리" % left if left else " · 승합차 문 열기")
+		return line + (L10n.t(" · 차량 주변 %d마리") % left if left else L10n.t(" · 승합차 문 열기"))
 	return line
 
 

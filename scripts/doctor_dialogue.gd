@@ -26,6 +26,8 @@ const PADDING := 14.0
 var festival := false
 var speaker_name := "소세지 박사 · 무전"
 var _message := Label.new()
+var _template := ""
+var _values: Array = []
 var _reveal: Tween
 var _voice := AudioStreamPlayer.new()
 
@@ -79,8 +81,20 @@ func _ready() -> void:
 	visibility_changed.connect(_on_visibility_changed)
 
 
-func set_dialogue(line: String, width: float) -> void:
-	_message.text = line
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready() and not _template.is_empty():
+		# Reflow after the child label has received the new locale, too.
+		_layout_message.call_deferred(size.x)
+
+
+func set_dialogue(line: String, width: float, values: Array = []) -> void:
+	_template = line
+	_values = values
+	_layout_message(width)
+
+
+func _layout_message(width: float) -> void:
+	_message.text = _template if _values.is_empty() else tr(_template) % _values
 	_message.size.x = maxf(24.0, width - TEXT_X - PADDING)
 	_message.size.y = _message.get_line_height() * _message.get_line_count()
 	size = Vector2(width, maxf(PORTRAIT_SIZE + PADDING * 2.0,

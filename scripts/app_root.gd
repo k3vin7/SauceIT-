@@ -1,27 +1,21 @@
 class_name SauceApp
 extends Node
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 enum Flow { TITLE, TUTORIAL, OFFICE, LOADING, STAGE, RESULT }
 enum OptionsPage { AUDIO, DISPLAY, VIEW, KEYS }
 
 const TutorialScene := preload("res://tutorial_world.tscn")
 const OfficeScene := preload("res://office_lobby.tscn")
+# Compile the map root script on the main thread. Loading this script for the
+# first time in the stage loader left a RefCounted behind on Godot 4.7.2.
+# The map scene and its art still stream in when the team departs.
+const TomatinaMapRoot := preload("res://scripts/tomatina_map_editor.gd")
 const OPTIONS_CATEGORIES := ["음량", "화면", "시점·조작", "키 매핑"]
 const FPS_REFRESH_SECONDS := 0.25
 ## What a new room is headed for until the host picks on the office map.
 const DEFAULT_STAGE := "stage_2"
-## What the session says in its own words, in the player's.
-const STATUS_TEXT := {
-	"wrong lobby code": "입장 코드가 맞지 않습니다.",
-	"room is full": "방이 가득 찼습니다 (최대 4명).",
-	"session is already in progress": "이미 출발한 방입니다. 팀이 사무실로 돌아오면 다시 참여할 수 있습니다.",
-	"connection failed": "연결하지 못했습니다. IP와 포트를 확인하세요.",
-	"connection cancelled": "접속을 취소했습니다.",
-	"host closed the session": "방장이 방을 닫았습니다.",
-	"game version differs from the host": "방장과 게임 버전이 다릅니다.",
-	MayoNet.STAGE_LOAD_FAILED: "스테이지를 불러오지 못해 사무실로 돌아왔습니다.",
-	MayoNet.STAGE_LOAD_TIMEOUT: "로딩 시간이 초과되어 사무실로 돌아왔습니다.",
-}
 const CharacterSelectScript := preload("res://scripts/character_select.gd")
 const TextAdvance := preload("res://scripts/cutscene_text_advance.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
@@ -252,7 +246,7 @@ func _on_tutorial_completed() -> void:
 	if flow != Flow.TUTORIAL:
 		return
 	var error := save_store.save_progress_complete()
-	_show_title("튜토리얼 완료 저장 실패 (오류 %d)" % error if error != OK else "")
+	_show_title(L10n.t("튜토리얼 완료 저장 실패 (오류 %d)") % error if error != OK else "")
 
 
 func _open_party_panel() -> void:
@@ -482,7 +476,7 @@ func _on_transition_requested(stage_id: String, transition: int) -> void:
 		_practice_bot_count = (current_space as OfficeLobby).practice_bot_count
 	flow = Flow.LOADING
 	_active_transition = transition
-	_show_loading("%s 로딩 중…\n모든 참가자를 기다립니다." % StageRegistry.display_name(stage_id))
+	_show_loading(L10n.t("%s 로딩 중…\n모든 참가자를 기다립니다.") % L10n.t(StageRegistry.display_name(stage_id)))
 	_clear_space()
 	# 스테이지를 읽는 동안 화면이 멈춘다. 로딩 화면이 먼저 그려지도록 두 프레임을 넘긴 뒤에
 	# 읽는다 -- 그러지 않으면 멈춘 화면이 사무실의 마지막 장면("출발까지 1")이다.
@@ -674,8 +668,8 @@ func _on_stage_cleared() -> void:
 		"players": session.seat_assignments().size()}
 	if current_space != null and current_space.has_method("party_size"):
 		summary.players = current_space.party_size()
-	if current_space != null and current_space.has_method("resident_rescue_summary"):
-		var rescue: String = current_space.call("resident_rescue_summary")
+	if current_space != null and current_space.has_method("resident_rescue_counts"):
+		var rescue: Array = current_space.call("resident_rescue_counts")
 		if not rescue.is_empty():
 			summary["residents"] = rescue
 	if current_space != null and current_space.has_method("damage_report"):
@@ -706,7 +700,7 @@ func _settle_reward(_players: int) -> Dictionary:
 		reward["ines_returned"] = bool(current_space.call("ines_all_returned"))
 	var outcome := save_store.add_reward(session.selected_stage, reward)
 	if int(outcome.get("error", OK)) != OK:
-		push_warning("보상 저장 실패 (오류 %d)" % int(outcome.error))
+		push_warning(L10n.t("보상 저장 실패 (오류 %d)") % int(outcome.error))
 	return {
 		"saved": int(outcome.get("error", OK)) == OK,
 		"tomatoes": int(reward.tomatoes),
@@ -719,13 +713,13 @@ func _settle_reward(_players: int) -> Dictionary:
 
 
 static func reward_text(reward: Dictionary) -> String:
-	var lines: Array[String] = ["통장에 입금됐어요" if reward.get("saved", true) else "저장 실패 · 현재 세션에만 보상이 반영됐어요"]
-	lines.push_back("가져온 토마토 %d개" % int(reward.get("tomatoes", 0)))
+	var lines: Array[String] = [L10n.t("통장에 입금됐어요") if reward.get("saved", true) else L10n.t("저장 실패 · 현재 세션에만 보상이 반영됐어요")]
+	lines.push_back(L10n.t("가져온 토마토 %d개") % int(reward.get("tomatoes", 0)))
 	var items := int(reward.get("items", 0))
 	if items > 0:
-		lines.push_back("가져온 물건 %d개 · 사무실 진열장으로" % items)
+		lines.push_back(L10n.t("가져온 물건 %d개 · 사무실 진열장으로") % items)
 	if int(reward.get("overflow", 0)) > 0:
-		lines.push_back("진열장이 %d칸 넘쳐요 · 돌아가는 트럭에서 정리해요" % int(reward.overflow))
+		lines.push_back(L10n.t("진열장이 %d칸 넘쳐요 · 돌아가는 트럭에서 정리해요") % int(reward.overflow))
 	for id in reward.get("achievements", PackedStringArray()):
 		lines.push_back(TeamAchievements.earned_line(str(id)))
 	return "\n".join(lines)
@@ -738,6 +732,7 @@ func _on_result_ready(summary: Dictionary) -> void:
 	if current_space != null and current_space.has_method("set_gameplay_input_enabled"):
 		current_space.call("set_gameplay_input_enabled", false)
 	_clear_ui(_loading_layer)
+	_loading_layer = null
 	_result_layer = CanvasLayer.new()
 	_result_layer.name = "ResultUI"
 	_result_layer.layer = 8
@@ -774,14 +769,15 @@ func _on_result_ready(summary: Dictionary) -> void:
 	margin.add_child(column)
 	column.add_child(UI.eyebrow("임무 결과", UI.GOLD))
 	var title := Label.new()
-	title.text = str(summary.get("title", "STAGE CLEAR"))
+	var result_title := str(summary.get("title", "STAGE CLEAR"))
+	title.text = "스테이지 클리어" if result_title == "STAGE CLEAR" else result_title
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 42)
 	column.add_child(title)
 	var detail := Label.new()
-	detail.text = "%s\n참가자 %d명" % [summary.get("stage", ""), summary.get("players", 1)]
-	if summary.has("residents"):
-		detail.text += "  ·  " + str(summary.residents)
+	detail.text = L10n.t("%s\n참가자 %d명") % [L10n.t(summary.get("stage", "")), summary.get("players", 1)]
+	if summary.get("residents") is Array and summary.residents.size() == 2:
+		detail.text += "  ·  " + L10n.t("주민 구조 %d/%d") % summary.residents
 	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(detail)
 	if summary.get("reward") is Dictionary:
@@ -849,7 +845,7 @@ func _reveal_stat(tabs: TabContainer, index: int) -> void:
 	tabs.set_tab_hidden(index, false)
 	tabs.current_tab = index
 	if is_instance_valid(_result_vote_label):
-		_result_vote_label.text = "스탯 %d/%d" % [index + 1, tabs.get_tab_count()]
+		_result_vote_label.text = L10n.t("스탯 %d/%d") % [index + 1, tabs.get_tab_count()]
 
 
 func _finish_stat_reveal() -> void:
@@ -858,7 +854,7 @@ func _finish_stat_reveal() -> void:
 	_result_continue_button.disabled = false
 	_result_continue_button.text = "다음으로 넘어가기 동의"
 	var status := session.result_continue_status()
-	_result_vote_label.text = "다음 이동 동의 %d/%d" % [status.x, status.y]
+	_result_vote_label.text = L10n.t("다음 이동 동의 %d/%d") % [status.x, status.y]
 
 
 func _vote_result_continue() -> void:
@@ -912,7 +908,7 @@ func _on_result_votes_changed(ready: int, total: int) -> void:
 	if flow == Flow.RESULT and is_instance_valid(_result_vote_label) \
 			and is_instance_valid(_result_continue_button) \
 			and not _result_continue_button.text.begins_with("스탯 공개"):
-		_result_vote_label.text = "다음 이동 동의 %d/%d" % [ready, total]
+		_result_vote_label.text = L10n.t("다음 이동 동의 %d/%d") % [ready, total]
 
 
 ## The party stood in a row, each over what they dealt: their own character,
@@ -963,7 +959,7 @@ func _add_damage_lineup(column: VBoxContainer, rows) -> void:
 		holder.add_child(view)
 		_stand_character(view, int(row[3]))
 		var who := Label.new()
-		who.text = "플레이어 %d%s" % [int(row[1]) + 1, " (나)" if int(row[0]) == session.local_id() else ""]
+		who.text = L10n.t("플레이어 %d%s") % [int(row[1]) + 1, L10n.t(" (나)") if int(row[0]) == session.local_id() else ""]
 		who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.add_child(who)
 		var amount_label := Label.new()
@@ -1032,7 +1028,7 @@ func _on_session_ended(reason: String) -> void:
 
 
 func _status_text(message: String) -> String:
-	return str(STATUS_TEXT.get(message, message))
+	return session.display_status(message) if session != null else L10n.t(MayoNet.STATUS_TEXT.get(message, message))
 
 
 func _on_session_status(message: String) -> void:
@@ -1066,7 +1062,7 @@ func _open_options() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	margin.add_child(column)
-	column.add_child(Festival.header("환경 설정"))
+	column.add_child(Festival.header("환경 설정", false, save_store.game_options.language_picker()))
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 20)
 	column.add_child(body)
@@ -1116,7 +1112,7 @@ func _open_options() -> void:
 			buttons[i].set_pressed_no_signal(i == index))
 	var audio := pages[OptionsPage.AUDIO]
 	_volume_slider = _audio_slider(audio, "전체 음량", save_store.master_volume)
-	_bgm_slider = _audio_slider(audio, "BGM", save_store.bgm_volume)
+	_bgm_slider = _audio_slider(audio, "배경 음악", save_store.bgm_volume)
 	_sfx_slider = _audio_slider(audio, "효과음", save_store.sfx_volume)
 	var view := pages[OptionsPage.VIEW]
 	_sensitivity_slider = HSlider.new()
@@ -1159,7 +1155,9 @@ func _add_options_page(tabs: TabContainer, title: String) -> VBoxContainer:
 	scroll.add_child(page)
 	page.add_child(Festival.label(title, 26, Festival.AQUA, true))
 	if title == "음량":
-		page.add_child(Festival.label("음량을 바꾸면 바로 반영되고 창을 닫을 때 저장됩니다.", 17, Festival.FADED))
+		var help := Festival.label("음량을 바꾸면 바로 반영되고 창을 닫을 때 저장됩니다.", 17, Festival.FADED)
+		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		page.add_child(help)
 	return page
 
 
@@ -1190,7 +1188,7 @@ func _save_options() -> void:
 
 func _close_options() -> void:
 	_save_audio_options()
-	save_store.game_options.cancel_key_capture()
+	save_store.game_options.end_preview()
 	_clear_ui(_options_layer)
 	_options_layer = null
 	if _options_owns_pause:
@@ -1202,7 +1200,7 @@ func _close_options() -> void:
 
 func _show_pause_from_options() -> void:
 	_save_audio_options()
-	save_store.game_options.cancel_key_capture()
+	save_store.game_options.end_preview()
 	_options_owns_pause = false
 	_clear_ui(_options_layer)
 	_options_layer = null
@@ -1243,6 +1241,7 @@ func _audio_sliders_ready() -> bool:
 
 
 func _apply_options() -> void:
+	L10n.apply(save_store.game_options.settings.language)
 	save_store.game_options.apply_window(get_window())
 	if is_instance_valid(_title_layer):
 		_title_layer.get_node("FestivalTitle").motion = float(save_store.game_options.settings.motion)
@@ -1374,7 +1373,7 @@ func _clear_all_ui() -> void:
 	_result_reveal_tween = null
 	_drop_arrival()
 	if _options_layer != null:
-		save_store.game_options.cancel_key_capture()
+		save_store.game_options.end_preview()
 	for layer in [_title_layer, _options_layer, _pause_layer, _party_layer,
 			_character_layer, _loading_layer, _result_layer, _intro_hint_layer]:
 		_clear_ui(layer)

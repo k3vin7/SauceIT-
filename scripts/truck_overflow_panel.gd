@@ -1,6 +1,8 @@
 class_name TruckOverflowPanel
 extends PanelContainer
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## 돌아가는 트럭의 진열장 정리 화면(`TruckOverflowVote`, `MayoNet.overflow_*`). 결과 화면 자리에 뜬다.
 ## 카드를 눌러 박사에게 보낼 물건을 고르고 "결정하기"를 누른다. 카드에는 모두의 표가 바로 보인다.
 ## 정해지면 보낸 카드에 도장이 찍힌다. 경계에서 표가 같았으면 화살표가 그 카드들 위를 돌다가
@@ -86,14 +88,14 @@ func refresh() -> void:
 		_shown_stage = session.overflow_stage
 		_result_clock = 0.0
 	var send: int = session.overflow_send
-	_info.text = ("가져온 물건이 진열장에 다 들어가지 않아요. 박사에게 보낼 물건 %d개를 골라 주세요. "
-		+ "표를 많이 받은 것부터 보내요.\n트럭에서는 진품인지 가품인지만 알 수 있어요. "
-		+ "보낸 물건은 진품이어도 가품 값으로 팔려 통장에 들어가요.") % send
+	_info.text = (L10n.t("가져온 물건이 진열장에 다 들어가지 않아요. 박사에게 보낼 물건 %d개를 골라 주세요. ")
+		+ L10n.t("표를 많이 받은 것부터 보내요.\n트럭에서는 진품인지 가품인지만 알 수 있어요. ")
+		+ L10n.t("보낸 물건은 진품이어도 가품 값으로 팔려 통장에 들어가요.")) % send
 	var done: bool = session.overflow_confirmed.has(session.local_id())
 	_confirm.visible = session.overflow_stage == 1
 	_confirm.disabled = done
-	_confirm.text = "결정함 · 다른 사람을 기다려요" if done \
-		else "결정하기 · %d/%d개 골랐어요" % [session.overflow_mine.size(), send]
+	_confirm.text = L10n.t("결정함 · 다른 사람을 기다려요") if done \
+		else L10n.t("결정하기 · %d/%d개 골랐어요") % [session.overflow_mine.size(), send]
 	_footer.text = "결정하지 않은 사람의 표도 시간이 다 되면 그때까지 고른 대로 세요." \
 		if session.overflow_stage == 1 else ""
 	_paint()
@@ -194,11 +196,11 @@ func _paint() -> void:
 			break
 		var card: Dictionary = session.overflow_cards[index]
 		var votes: int = session.overflow_counts[index] if index < session.overflow_counts.size() else 0
-		var where := "새로 가져옴" if bool(card.get("new", false)) else "진열장"
+		var where := L10n.t("새로 가져옴") if bool(card.get("new", false)) else L10n.t("진열장")
 		var sent := stamped(index)
 		var button := _cards[index]
 		var text := "%s\n%s" % [TruckOverflowVote.card_text(card),
-			"박사에게 보냄" if sent else "%s · 표 %d" % [where, votes]]
+			L10n.t("박사에게 보냄") if sent else L10n.t("%s · 표 %d") % [where, votes]]
 		if button.text != text:
 			button.text = text
 		button.disabled = stage != 1 or done
@@ -212,9 +214,9 @@ func _paint() -> void:
 		button.add_theme_color_override("font_disabled_color", UI.CREAM if sent or stage == 1 else UI.MUTED)
 		_arrows[index].visible = pointed == index
 	if stage == 1:
-		_clock.text = "남은 시간 %d초 · 결정 %d/%d명" % [ceili(session.overflow_left),
+		_clock.text = L10n.t("남은 시간 %d초 · 결정 %d/%d명") % [ceili(session.overflow_left),
 			session.overflow_confirmed.size(), session.result_continue_status().y]
 	elif spinning():
-		_clock.text = "표가 같은 물건이 있어요 · 화살표가 고르는 중..."
+		_clock.text = L10n.t("표가 같은 물건이 있어요 · 화살표가 고르는 중...")
 	elif stage == 2:
-		_clock.text = "정리 끝 · 보낸 물건 %d개는 가품 값으로 통장에 입금됐어요" % session.overflow_sent.size()
+		_clock.text = L10n.t("정리 끝 · 보낸 물건 %d개는 가품 값으로 통장에 입금됐어요") % session.overflow_sent.size()

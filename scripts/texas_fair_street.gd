@@ -29,6 +29,7 @@ var _tanks: Array[MeshInstance3D] = []
 ## Mission end first, shelter end second.
 @export var trailheads: PackedVector3Array
 var _notices: Array[Label3D] = []
+var _is_open := false
 
 var _floor := PackedVector3Array()
 var _solids: Array[Array] = []
@@ -209,7 +210,7 @@ func _board(at: Vector3, yaw: float, title: String) -> void:
 	for side: float in [-1.0, 1.0]:
 		var caption := title
 		if side < 0.0 and title == TITLES[sector]:
-			caption = TITLES[0] if sector else "FOOD TRUCK COURT"
+			caption = TITLES[0] if sector else "푸드트럭 광장"
 		var sign := Sign.mount(self, caption, center + frame.z * (.15 * side), Vector2(4.12, .76))
 		sign.rotation.y = yaw + (PI if side < 0.0 else 0.0)
 		sign.visibility_range_end = 90.0
@@ -249,10 +250,17 @@ func _trailhead(at: Vector3, yaw: float) -> void:
 	_notices.append(notice)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		set_open(_is_open)
+
+
 func set_open(opened: bool) -> void:
+	_is_open = opened
 	for i in _notices.size():
-		var destination: String = "대피소" if i == 0 else Gate.DISTRICTS[sector - 1]
-		_notices[i].text = destination + " 지름길  /  " + ("개방" if opened else "잠김")
+		var destination := tr(Gate.SHORTCUTS[0 if i == 0 else sector])
+		_notices[i].text = destination + "  /  " + tr("개방" if opened else "잠김")
+		Sign.fit(_notices[i], Vector2(3.78, .62))
 		_notices[i].modulate = Color("86f0ae") if opened else IVORY
 
 

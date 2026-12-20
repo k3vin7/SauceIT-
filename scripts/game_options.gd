@@ -1,7 +1,11 @@
 extends RefCounted
+
+signal language_previewed
+
 const UI := preload("res://scripts/sauce_ui.gd")
 const Festival := preload("res://scripts/festival_ui.gd")
-const DEFAULTS := {"window_mode": 2, "resolution": 0, "quality": 1,
+const Language := preload("res://scripts/i18n/language.gd")
+const DEFAULTS := {"language": Language.DEFAULT, "window_mode": 2, "resolution": 0, "quality": 1,
 	"render_scale": 0, "shadows": 0, "frame_limit": 2, "vsync": false,
 	"fov": 74.0, "motion": 1.0, "ui_scale": 1.0, "viewmodel": 0.88, "show_fps": false}
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]
@@ -23,6 +27,7 @@ var _button: Button
 var _key_hint: Label
 var _controls := {}
 var _binding_draft := {}
+var _language: OptionButton
 
 static func key_label(action: String, fallback := "E") -> String:
 	if not InputMap.has_action(action):
@@ -35,6 +40,7 @@ static func key_label(action: String, fallback := "E") -> String:
 func load_config(config: ConfigFile) -> void:
 	for key in DEFAULTS:
 		settings[key] = config.get_value("display", key, DEFAULTS[key])
+	settings.language = Language.valid_code(settings.language)
 	for action in ACTIONS:
 		bindings[action] = int(config.get_value("keys", action, KEYS[action]))
 	settings.fov = clampf(float(settings.fov), 60.0, 90.0)
@@ -104,6 +110,39 @@ func apply_world(world: Node) -> void:
 	world.get_viewport().scaling_3d_scale = RENDER_SCALES[scale_level]
 	if world.has_method("set_fps_display_visible"):
 		world.set_fps_display_visible(bool(settings.show_fps))
+
+func language_picker() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var caption := Festival.label("언어 / Language", 19, Festival.INK, true)
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(caption)
+	_language = OptionButton.new()
+	_language.name = "Language"
+	_language.custom_minimum_size.x = 270
+	_language.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_language.accessibility_name = Language.t("언어 / Language")
+	for code: String in Language.NAMES:
+		_language.add_item(Language.NAMES[code])
+		var index := _language.item_count - 1
+		_language.set_item_metadata(index, code)
+		if code == settings.language:
+			_language.select(index)
+	_language.item_selected.connect(func(index: int):
+		cancel_key_capture()
+		Language.apply(_language.get_item_metadata(index))
+		_language.accessibility_name = Language.t("언어 / Language")
+		language_previewed.emit())
+	row.add_child(_language)
+	return row
+
+
+func end_preview() -> void:
+	cancel_key_capture()
+	Language.apply(settings.language)
+	_language = null
+
 
 func build(display: VBoxContainer, view: VBoxContainer, keys: VBoxContainer) -> void:
 	cancel_key_capture()
@@ -190,6 +229,8 @@ func capture_key(event: InputEvent) -> bool:
 	return true
 
 func commit() -> void:
+	if is_instance_valid(_language):
+		settings.language = Language.valid_code(_language.get_item_metadata(_language.selected))
 	for key in _controls:
 		var control: Control = _controls[key]
 		if control is OptionButton:

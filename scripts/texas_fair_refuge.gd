@@ -153,6 +153,8 @@ func build(fair) -> void:
 		_play_survivor(index, false)
 		player.advance(fmod(.83 * index, player.current_animation_length))
 	_talk = _sign("", Vector3.ZERO, .28)
+	_talk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_talk.width = 920
 	_talk.modulate = Color("#f7e5b3")
 	_talk.hide()
 
@@ -432,9 +434,19 @@ func talk(index: int) -> void:
 	_play_survivor(index, true)
 	_talking_to = index
 	_talk_left = 5.0
-	_talk.text = "%s\n%s" % [PEOPLE[index][0], PEOPLE[index][5]]
+	_update_talk_text()
 	_talk.position = PEOPLE[index][3] + Vector3.UP * 3.2
 	_talk.show()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready() and _talking_to >= 0:
+		_update_talk_text()
+
+
+func _update_talk_text() -> void:
+	var entry: Array = PEOPLE[_talking_to]
+	_talk.text = "%s\n%s" % [tr(entry[0]), tr(entry[5])]
 
 
 func is_talking_to(index: int) -> bool:

@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const UI := preload("res://scripts/sauce_ui.gd")
 
 ## Four characters, pick one.
@@ -270,7 +272,7 @@ func _select(index: int) -> void:
 			continue
 		animator.play(clip if walk_index == selected else &"Idle")
 	if _confirm != null:
-		_confirm.text = "%s 선택" % NAMES[selected]
+		_confirm.text = L10n.t("%s 선택") % L10n.t(NAMES[selected])
 		_confirm.disabled = _held_by_other(selected)
 
 
@@ -304,7 +306,7 @@ func _refresh_taken() -> void:
 				holders[pick].push_back("P%d" % int(id))
 	for index in _taken.size():
 		var names: PackedStringArray = holders[index]
-		_taken[index].text = "" if names.is_empty() else "%s 선택함" % ", ".join(names)
+		_taken[index].text = "" if names.is_empty() else L10n.t("%s 선택함") % ", ".join(names)
 		_cards[index].disabled = not names.is_empty()
 		_cards[index].modulate = Color(1.0, 1.0, 1.0, 0.45 if not names.is_empty() else 1.0)
 	# Standing on a card that has just been taken: step to the first free one.

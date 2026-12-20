@@ -89,7 +89,7 @@ const BARS := preload("res://maps/texas_fair/sauce_bars.tscn")
 const RACK := preload("res://assets/props/Stage3_SauceRack/Stage3_SauceRack.res")
 const PUMPS := preload("res://assets/props/Stage3_SaucePumps/Stage3_SaucePumps.res")
 const LETTERS := preload("res://scripts/world_sign.gd")
-const FLAVOURS := ["1  MAYO", "2  MUSTARD", "3  KETCHUP"]
+const FLAVOURS := ["1  마요네즈", "2  머스타드", "3  케찹"]
 const CANVAS_COLORS := [Color("#398082"), Color("#c78632"), Color("#a54733")]
 const OAK := Color("#966647")
 const IRON := Color("#454848")
@@ -142,9 +142,9 @@ static func _add_bar(fair: Node3D, stand: MeshInstance3D, stations: Array[Dictio
 	stand.visibility_range_end = 150.0
 	stand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var rack := stand.mesh == RACK
-	var title := LETTERS.mount(stand, "SAUCE BAR", Vector3(0, 2.8, 1.464), Vector2(2.18, .48))
+	var title := LETTERS.mount(stand, "소스 바", Vector3(0, 2.8, 1.464), Vector2(2.18, .48))
 	title.visibility_range_end = 62
-	var panel := LETTERS.mount(stand, "SELF SERVICE", Vector3(0, .67, .552), Vector2(2.3, .32))
+	var panel := LETTERS.mount(stand, "셀프 서비스", Vector3(0, .67, .552), Vector2(2.3, .32))
 	panel.visibility_range_end = 28
 	for i in FLAVOURS.size():
 		var tag := Vector3((i - 1) * .76, 2.0 if rack else 1.665, .931 if rack else .891)
@@ -180,7 +180,7 @@ static func _build_stand(fair: Node3D, stand: Node3D, sauce: int) -> void:
 		_box(stand, Vector3(x, 3.277, -.03), Vector3(.51, .028, 2.66), tone)
 		_box(stand, Vector3(x, 3.10, 1.32), Vector3(.51, .25, .045), tone)
 	_box(stand, Vector3(0, 2.77, 1.09), Vector3(2.56, .49, .11), canvas.darkened(.41))
-	var sign: Label3D = fair._add_sign("FAIR FOOD", stand.to_global(Vector3(0, 2.77, 1.155)),
+	var sign: Label3D = fair._add_sign("박람회 먹거리", stand.to_global(Vector3(0, 2.77, 1.155)),
 		.29, stand.global_rotation_degrees.y)
 	sign.visibility_range_end = 85.0
 	sign.reparent(stand)

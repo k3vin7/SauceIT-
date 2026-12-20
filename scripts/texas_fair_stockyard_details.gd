@@ -57,7 +57,7 @@ func _grain(f: Transform3D) -> void:
 			box(tank, Vector3(0, .5 + rung * .56, -2.48), Vector3(.8, .085, .11), IRON)
 		beam(tank, Vector3(0, 4.83, 2.26), Vector3(-side * .5, 4.83, 2.56), .18, POST)
 	box(f, Vector3(0, 4.83, 2.58), Vector3(5.6, 1.16, .16), BLUE)
-	label(f, Vector3(0, 4.83, 2.68), "TEXAS   •   GRAIN", Vector2(5.25, .92))
+	label(f, Vector3(0, 4.83, 2.68), "텍사스   •   곡물", Vector2(5.25, .92))
 
 
 func _pump(f: Transform3D) -> void:
@@ -116,7 +116,7 @@ func _pen(f: Transform3D, color: Color) -> void:
 		box(f, Vector3(0, y, -5), Vector3(14, .24, .19), PINE)
 	block(f, Vector3(0, 1.2, -5), Vector3(14, 2.4, .28))
 	box(f, Vector3(0, 1.79, -4.78), Vector3(5.9, 1.11, .2), color)
-	label(f, Vector3(0, 1.79, -4.66), "STOCK SHOW", Vector2(5.55, .86))
+	label(f, Vector3(0, 1.79, -4.66), "가축 박람회", Vector2(5.55, .86))
 	_bunting(f, 7, 4.14, -5, color)
 	_trough(f.translated_local(Vector3(3.3, 0, -2.5)))
 	_stack(f.translated_local(Vector3(-3.6, 0, -2.5)), 2)

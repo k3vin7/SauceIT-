@@ -1,5 +1,7 @@
 extends Node3D
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const HUMAN_CAST := preload("res://scripts/tomatina_human_cast.gd")
 const HUMANS := preload("res://scripts/human_models.gd")
 const REFUGE := preload("res://scripts/tomatina_refuge.gd")
@@ -524,9 +526,9 @@ func prompt(index: int, peer: int) -> String:
 	var person := people[index].person
 	var lost = world.get("_lost_items")
 	if lost != null and is_instance_valid(lost) and lost.wants_return(index, peer):
-		return "%s · 물건 돌려주기 (%d개)" % [person.name, TomatinaLostItems.count(lost.carried_by(peer))]
+		return L10n.t("%s · 물건 돌려주기 (%d개)") % [L10n.t(person.name), TomatinaLostItems.count(lost.carried_by(peer))]
 	var more: bool = _active == index and _page + 1 < person.lines.size()
-	return "%s · %s" % [person.name, "이어서 듣기" if more else "말 걸기"]
+	return "%s · %s" % [L10n.t(person.name), L10n.t("이어서 듣기") if more else L10n.t("말 걸기")]
 
 
 # Give a single contextual reply before the regular pages. Quest and gift
@@ -553,7 +555,7 @@ func _event_line(survivor: Survivor) -> String:
 		2:
 			line = "아까까지만 해도 광장에서 춤을 췄는데… 지금은 종소리만 들려요. 여기서 보급하고 가요."
 			if rescued > 0:
-				line = "시장 쪽에서 연락이 왔어요. 자네들이 구한 %d명이 무사하대요!" % rescued
+				line = L10n.t("시장 쪽에서 연락이 왔어요. 자네들이 구한 %d명이 무사하대요!") % rescued
 	if not line.is_empty():
 		_heard_events[key] = true
 	return line
@@ -575,11 +577,11 @@ func talk(index: int) -> bool:
 	var cue: int
 	if reacts:
 		var reaction: Array = SAUCE_REACTIONS[survivor.person.name]
-		_line.text = reaction[1]
+		_line.text = L10n.t(reaction[1])
 		cue = reaction[0]
 	else:
 		var event := _event_line(survivor) if _page == 0 else ""
-		_line.text = survivor.person.lines[_page] if event.is_empty() else event
+		_line.text = L10n.t(survivor.person.lines[_page]) if event.is_empty() else L10n.t(event)
 		cue = survivor.person.voice[_page]
 		if not event.is_empty():
 			_page = -1
@@ -608,6 +610,7 @@ func say(index: int, text: String, cue: int, room_wide := false) -> void:
 	_room_wide = survivor.room_index if room_wide else -1
 	_page = -1
 	_speaker.text = survivor.person.name
+	text = L10n.t(text)
 	_line.text = text
 	_pending_thanks = false
 	_thanks.hide()
@@ -676,7 +679,7 @@ func show_gift(index: int, count: int) -> void:
 	claimed_rooms |= 1 << people[index].room_index
 	if index != _active:
 		return
-	_thanks.text = "%s  +%s" % [people[index].person.thanks, LuxuryItems.money_text(count)]
+	_thanks.text = "%s  +%s" % [L10n.t(people[index].person.thanks), LuxuryItems.money_text(count)]
 	_thanks.show()
 	_seconds = maxf(_seconds, 5.5)
 	_pending_thanks = true

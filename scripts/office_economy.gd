@@ -102,6 +102,26 @@ static func spend(state: Dictionary, text: String, price: int) -> bool:
 	return true
 
 
+## Saved and replicated ledgers contain the original Korean memo. Only known
+## memo forms are localized. Keep the stored text and any custom entry intact.
+static func ledger_caption(memo: String) -> String:
+	const Language := preload("res://scripts/i18n/language.gd")
+	if Language.current == Language.DEFAULT:
+		return memo
+	for stage_id in StageRegistry.available_ids():
+		if memo == "%s 수당" % StageRegistry.short_name(stage_id):
+			var stage := Language.t(StageRegistry.display_name(stage_id)).get_slice(" · ", 1)
+			return Language.t("%s 수당") % stage
+	for template: String in ["파츠 해금 · %s", "%s 구입", "%s 처분(트럭)", "%s 판매"]:
+		var prefix := template.get_slice("%s", 0)
+		var suffix := template.get_slice("%s", 1)
+		if memo.begins_with(prefix) and memo.ends_with(suffix):
+			var item := memo.trim_prefix(prefix).trim_suffix(suffix)
+			if Language.Messages.ROWS.has(item):
+				return Language.t(template) % Language.t(item)
+	return Language.t(memo)
+
+
 static func case_free(state: Dictionary) -> int:
 	var free := 0
 	for record in state.case:

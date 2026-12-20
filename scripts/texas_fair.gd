@@ -1,5 +1,24 @@
 extends Node3D
 
+const L10n := preload("res://scripts/i18n/language.gd")
+const FittedLabel := preload("res://scripts/i18n/fitted_label_3d.gd")
+
+## Names in the baked vendor resource are asset identifiers. Translate the captions only.
+const MENU_CAPTIONS := {
+	"HOT DOGS": "핫도그",
+	"GARDEN SALAD": "가든 샐러드",
+	"KETTLE POPCORN": "솥 팝콘",
+	"CINNAMON CHURROS": "시나몬 추로스",
+	"FAIR BURGERS": "박람회 버거",
+	"PIZZA SLICES": "조각 피자",
+	"FRIED OREOS": "오레오 튀김",
+	"FRIED PICKLES": "피클 튀김",
+	"PICKLE ICE CREAM": "피클 아이스크림",
+	"COLD BEER": "시원한 맥주",
+	"CORNY DOGS": "콘도그",
+	"FUNNEL CAKES": "퍼널 케이크",
+}
+
 const ART_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair.glb"
 const DRESSING_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Dressing.glb"
 const SIDE_SPACES_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_SideSpaces.glb"
@@ -183,14 +202,14 @@ func build() -> void:
 	for entry in TARGETS:
 		points.push_back(_marker(entry[0]).global_position)
 	_entrance_spawn = _marker("EntranceSpawn").global_position
-	_add_sign("STATE FAIR OF TEXAS", _marker("GateSign").global_position, 1.85)
-	_add_sign("FAIR FOOD", _marker("FoodRowSign").global_position, 0.69)
-	_add_sign("STATE FAIR OF TEXAS", _marker("FairEntranceSign").global_position, 0.69)
-	_add_sign("SHELTER", _marker("HubSign").global_position, 1.55)
-	_add_sign("COTTON BOWL", _marker("StadiumSign").global_position, 2.05, -27.6)
-	_stadium_vendor_signs.append(_add_sign("HOT DOGS", _marker("HotDogSign").global_position, 0.64))
-	_stadium_vendor_signs.append(_add_sign("COLD BEER", _marker("BeerSign").global_position, 0.48))
-	_add_sign("LIVESTOCK", _marker("LivestockSign").global_position, 0.78)
+	_add_sign("텍사스 주 박람회", _marker("GateSign").global_position, 1.85)
+	_add_sign("박람회 먹거리", _marker("FoodRowSign").global_position, 0.69)
+	_add_sign("텍사스 주 박람회", _marker("FairEntranceSign").global_position, 0.69)
+	_add_sign("대피소", _marker("HubSign").global_position, 1.55)
+	_add_sign("코튼 볼", _marker("StadiumSign").global_position, 2.05, -27.6)
+	_stadium_vendor_signs.append(_add_sign("핫도그", _marker("HotDogSign").global_position, 0.64))
+	_stadium_vendor_signs.append(_add_sign("시원한 맥주", _marker("BeerSign").global_position, 0.48))
+	_add_sign("가축관", _marker("LivestockSign").global_position, 0.78)
 	_build_gate()
 	_refuge_interior = FAIR_REFUGE.new()
 	_refuge_interior.name = "CentralRefugeInterior"
@@ -225,6 +244,8 @@ func build() -> void:
 		_update_shortcuts()
 		_build_boundary()
 	_prompt = _add_sign("", Vector3.ZERO, 0.34)
+	_prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prompt.width = 1024
 	_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_prompt.no_depth_test = true
 	_prompt.hide()
@@ -497,6 +518,8 @@ func _build_sector_entries() -> void:
 		var inward := SECTORS.inside(active_sector, id)
 		var at := to_global(SECTORS.door(active_sector, id) + inward * .72 + Vector3.UP * 4.25)
 		var label := _add_sign(SECTORS.NAMES[id], at, .62, rad_to_deg(atan2(inward.x, inward.z)))
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.width = 1120
 		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		label.reparent(_sector_entries)
 		_portal_labels.append(label)
@@ -514,7 +537,7 @@ func _refresh_sector_lock() -> void:
 	lock.process_mode = Node.PROCESS_MODE_DISABLED if unlocked else Node.PROCESS_MODE_INHERIT
 	if active_sector != 0 or _portal_labels.size() != 4:
 		return
-	_portal_labels[3].text = SECTORS.NAMES[4] + ("" if unlocked else "\n잠김 · 1~3구역 완료 보고 필요")
+	_portal_labels[3].text = L10n.t(SECTORS.NAMES[4]) + ("" if unlocked else L10n.t("\n잠김 · 1~3구역 완료 보고 필요"))
 	_portal_labels[3].modulate = Color("#e5edba") if unlocked else Color("#ffbf99")
 
 
@@ -649,8 +672,12 @@ func _build_authored_surfaces() -> void:
 			"spawn_window": to_global(at) - facing * (.20 if truck else .43)
 				+ Vector3.UP * (-.05 if truck else .18),
 		})
-		var sign := _add_sign(menu_names[int(vendors[offset + 6])], to_global(sign_at),
-			vendors[offset + 10], rad_to_deg(yaw))
+		var menu := menu_names[int(vendors[offset + 6])]
+		# The three vendor_sign boards in Stage3_TexasFair_build.py are 6.62 m,
+		# at least 5.45 m and 2.65 m wide. Keep a margin inside their trim.
+		var board_width := 6.35 if truck else (5.15 if kiosk else 2.40)
+		var sign := _add_sign(MENU_CAPTIONS.get(menu, menu), to_global(sign_at),
+			vendors[offset + 10], rad_to_deg(yaw), Vector2(board_width, .57))
 		sign.visibility_range_end = 74.0
 		_vendor_labels.append(sign)
 
@@ -886,8 +913,10 @@ func _marker(marker_name: String) -> Node3D:
 	return node
 
 
-func _add_sign(text: String, at: Vector3, height: float, heading := 0.0) -> Label3D:
-	var sign := Label3D.new()
+func _add_sign(text: String, at: Vector3, height: float, heading := 0.0, area := Vector2.ZERO) -> Label3D:
+	var sign: Label3D = Label3D.new() if area == Vector2.ZERO else FittedLabel.new()
+	if sign is FittedLabel:
+		sign.area = area
 	sign.text = text
 	sign.font_size = 64
 	sign.outline_size = 7
@@ -983,6 +1012,16 @@ func target_available(index: int) -> bool:
 	return index != EXTRACTION or missions == ALL_MISSIONS
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_refresh_sector_lock()
+
+
+static func _interact_text(source: String) -> String:
+	var key := preload("res://scripts/game_options.gd").key_label("interact")
+	return L10n.t(source).replace("[E]", "[%s]" % key)
+
+
 func update_prompt(at: Vector3, enabled: bool, co_op := false, confirmed := false) -> void:
 	var index := near_target(at) if enabled else -1
 	var door := sector_door_near(at) if enabled and index < 0 else -1
@@ -996,20 +1035,20 @@ func update_prompt(at: Vector3, enabled: bool, co_op := false, confirmed := fals
 		elif confirmed:
 			_prompt.text = "이동 확인 완료 · 팀원 확인 대기 중"
 		elif co_op:
-			_prompt.text = "[E]  이동 확인 · 팀원 모두 이곳에서 확인"
+			_prompt.text = _interact_text("[E]  이동 확인 · 팀원 모두 이곳에서 확인")
 		else:
-			_prompt.text = "[E]  " + SECTORS.NAMES[door]
+			_prompt.text = _interact_text("[E]  ") + L10n.t(SECTORS.NAMES[door])
 		_prompt.global_position = SECTORS.door(active_sector, door) + Vector3.UP * 2.0
 	elif shop:
-		_prompt.text = "[E]  소스 파츠 바꾸기"
+		_prompt.text = _interact_text("[E]  소스 파츠 바꾸기")
 		_prompt.global_position = to_global(FAIR_REFUGE.SHOP_FRONT + Vector3.UP * .92)
 	elif index >= 0:
-		_prompt.text = "[E]  %s" % TARGETS[index][1]
+		_prompt.text = _interact_text("[E]  %s") % L10n.t(TARGETS[index][1])
 		if index == HUB_SUPPLY and pending_mission >= 0:
-			_prompt.text = "[E]  미션 완료 보고"
+			_prompt.text = _interact_text("[E]  미션 완료 보고")
 		_prompt.global_position = points[index] + Vector3.UP * 0.85
 	elif survivor >= 0:
-		_prompt.text = "[E]  대화 · %s" % FAIR_REFUGE.PEOPLE[survivor][0]
+		_prompt.text = _interact_text("[E]  대화 · %s") % L10n.t(FAIR_REFUGE.PEOPLE[survivor][0])
 		_prompt.global_position = to_global(FAIR_REFUGE.PEOPLE[survivor][3] + Vector3.UP * 2.65)
 
 
@@ -1080,20 +1119,20 @@ func _update_gate() -> void:
 func objective_text() -> String:
 	if missions == ALL_MISSIONS:
 		if stream_sectors and active_sector == 0:
-			return "중앙 대피소\n4구역 · 코튼 볼 출입구 개방"
-		return "코튼 볼 서비스 게이트 개방\n경기장 안쪽으로 이동해 구조 요청"
+			return L10n.t("중앙 대피소\n4구역 · 코튼 볼 출입구 개방")
+		return L10n.t("코튼 볼 서비스 게이트 개방\n경기장 안쪽으로 이동해 구조 요청")
 	if pending_mission >= 0:
-		return "%s 완료\n생존 팀원 전원 중앙 대피소 복귀\n보급대에서 [E] 보고" % TARGETS[pending_mission][1]
+		return _interact_text("%s 완료\n생존 팀원 전원 중앙 대피소 복귀\n보급대에서 [E] 보고") % L10n.t(TARGETS[pending_mission][1])
 	if stream_sectors and active_sector > 0:
 		var mission := active_sector - 1
-		var task: String = TARGETS[mission][1] if (missions & (1 << mission)) == 0 else "완료 · 중앙 대피소로 돌아가기"
-		return SECTORS.NAMES[active_sector] + "\n" + task
+		var task: String = L10n.t(TARGETS[mission][1]) if (missions & (1 << mission)) == 0 else L10n.t("완료 · 중앙 대피소로 돌아가기")
+		return L10n.t(SECTORS.NAMES[active_sector]) + "\n" + task
 	var open := PackedStringArray()
 	if (missions & 1) == 0:
-		open.append("서쪽 · 급수 설비")
+		open.append(L10n.t("서쪽 · 급수 설비"))
 	if (missions & 2) == 0:
-		open.append("북쪽 · 발전기")
+		open.append(L10n.t("북쪽 · 발전기"))
 	if (missions & 4) == 0:
-		open.append("동쪽 · 휴대 무전기")
-	var hub := "중앙 대피소" if stream_sectors else "빅 텍스 광장 · 중앙 대피소"
+		open.append(L10n.t("동쪽 · 휴대 무전기"))
+	var hub := L10n.t("중앙 대피소") if stream_sectors else L10n.t("빅 텍스 광장 · 중앙 대피소")
 	return hub + "\n" + "\n".join(open)

@@ -7,7 +7,7 @@ var _page := -1
 var _complete_frame := -1
 var _requested := false
 var _wait_for_party := false
-var _prompt := ""
+var _action := ""
 
 
 func _ready() -> void:
@@ -25,7 +25,7 @@ func present(page: int, action := "다음", wait_for_party := false) -> void:
 	_complete_frame = -1
 	_requested = false
 	_wait_for_party = wait_for_party
-	_prompt = "Space / E · " + action
+	_action = action
 	hide()
 	set_process_input(true)
 
@@ -41,7 +41,7 @@ func can_advance() -> bool:
 
 func place_below(panel: Control) -> void:
 	visible = can_advance() and (not _requested or _wait_for_party)
-	text = "팀원 입력 대기 중" if _requested else _prompt
+	text = "팀원 입력 대기 중" if _requested else tr("Space / E · %s") % tr(_action)
 	size = Vector2(panel.size.x, 25.0)
 	position = panel.position + Vector2(0.0, panel.size.y + 5.0)
 

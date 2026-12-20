@@ -1,6 +1,8 @@
 class_name SauceDebug
 extends RefCounted
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## 디버그 모드: 개발하면서 쓰는 지름길을 한곳에 모은 것. 옵션 창의 "디버그" 분류로 나온다.
 ##
 ##   * 개발용 실행에서만 보인다(`available`). 출시용으로 내보낸 빌드에는 분류 자체가 없다.
@@ -49,7 +51,6 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 	page.add_child(HSeparator.new())
 	var money := Button.new()
 	money.name = "DebugMoney"
-	money.text = "팀 돈 +%d  (사무실에서)" % MONEY_STEP
 	money.custom_minimum_size.y = 40.0
 	page.add_child(money)
 	page.add_child(UI.eyebrow("내 플레이어  (스테이지에서)"))
@@ -100,6 +101,7 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 		part_buttons.push_back(choice)
 
 	var refresh := func() -> void:
+		money.text = L10n.t("팀 돈 +%d  (사무실에서)") % MONEY_STEP
 		var guest: bool = session.is_online() and not session.is_server()
 		var active: bool = session.debug_active()
 		var current_space: Node = app.get("current_space")
@@ -121,7 +123,7 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 		elif not active:
 			status.text = "꺼져 있습니다."
 		elif in_office:
-			status.text = "켜짐 · 팀 돈 %d" % session.team_money
+			status.text = L10n.t("켜짐 · 팀 돈 %d") % session.team_money
 		elif in_stage:
 			status.text = "켜짐 · 스테이지"
 		else:
@@ -143,7 +145,11 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 	# 방장이 켜고 끄는 것, 돈이 바뀌는 것을 따라간다. 창이 닫히면 끊는다.
 	session.debug_mode_changed.connect(refresh)
 	session.roster_changed.connect(refresh)
+	var preview: Signal = app.get("save_store").game_options.language_previewed
+	preview.connect(refresh)
 	page.tree_exiting.connect(func() -> void:
+		if preview.is_connected(refresh):
+			preview.disconnect(refresh)
 		if session.debug_mode_changed.is_connected(refresh):
 			session.debug_mode_changed.disconnect(refresh)
 		if session.roster_changed.is_connected(refresh):

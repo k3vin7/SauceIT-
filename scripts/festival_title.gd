@@ -58,6 +58,11 @@ func _process(delta: float) -> void:
 	time += minf(delta, 0.08) * motion
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED:
+		queue_redraw()
+
+
 func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0, size / FRAME)
 	draw_texture(ART, Vector2.ZERO)
@@ -131,9 +136,12 @@ func _doctor() -> void:
 	draw_polyline(bubble, INK, 8, true)
 	var face := get_theme_default_font()
 	for i in 2:
-		var line := "난 핫도그가" if i == 0 else "아닐세!!"
+		var line := tr("난 핫도그가" if i == 0 else "아닐세!!")
 		var points := 34 if i == 0 else 43
 		var width := face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+		if width > 202.:
+			points = floori(points * 202. / width)
+			width = face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
 		var at := Vector2(-width * 0.5, -7 if i == 0 else 40)
 		var tint := INK if i == 0 else Color("ba1a27")
 		draw_string_outline(face, at, line, HORIZONTAL_ALIGNMENT_LEFT, -1, points, 3, tint)

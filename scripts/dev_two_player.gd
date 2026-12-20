@@ -1,5 +1,7 @@
 extends Node
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## Both ends of a LAN session, side by side, driven by one person.
 ##
 ## A real session needs two machines, which makes the things that actually go
@@ -43,8 +45,8 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _status == null:
 		return
-	_status.text = "Tab / 1 / 2: 조종 전환   |   호스트: %s   |   손님: %s" % [
-		_worlds[0]._net.status(), _worlds[1]._net.status()]
+	_status.text = L10n.t("Tab / 1 / 2: 조종 전환   |   호스트: %s   |   손님: %s") % [
+		_worlds[0]._net.display_status(), _worlds[1]._net.display_status()]
 
 
 ## Only the side being driven hears anything. The other has its keys held at
@@ -82,8 +84,8 @@ func _set_active(index: int) -> void:
 		_labels[i].add_theme_color_override("font_color",
 			ACTIVE_LABEL if i == index else IDLE_LABEL)
 		_labels[i].text = "%s%s" % [
-			"호스트 (A)" if i == 0 else "손님 (B)",
-			"  ◀ 조종 중" if i == index else ""]
+			L10n.t("호스트 (A)") if i == 0 else L10n.t("손님 (B)"),
+			L10n.t("  ◀ 조종 중") if i == index else ""]
 
 
 func _ensure_actions() -> void:

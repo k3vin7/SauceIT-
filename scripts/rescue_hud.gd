@@ -1,6 +1,8 @@
 class_name RescueHud
 extends Control
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## What a downed player and the player about to pick them up are told.
 ##
 ## Before this, going down on the Tomatina stage put nothing on the screen at
@@ -70,34 +72,34 @@ func _draw() -> void:
 
 func _draw_downed(state: Dictionary) -> void:
 	var centre := frame.get_center()
-	_text(Vector2(centre.x, centre.y - 70.0), "쓰러졌다", BANNER_SIZE, DOWN)
+	_text(Vector2(centre.x, centre.y - 70.0), L10n.t("쓰러졌다"), BANNER_SIZE, DOWN)
 	var line := ""
 	var fraction := 0.0
 	var colour := WAIT
 	if state.get("rescue_progress", -1.0) >= 0.0:
-		line = "구조 중…"
+		line = L10n.t("구조 중…")
 		fraction = float(state["rescue_progress"])
 		colour = RESCUE
 	elif state.get("standing_teammate", false):
-		line = "구조 대기 %d초" % ceili(float(state.get("left", 0.0)))
+		line = L10n.t("구조 대기 %d초") % ceili(float(state.get("left", 0.0)))
 		fraction = float(state.get("left", 0.0)) / maxf(float(state.get("window", 1.0)), 0.001)
 	else:
-		line = "팀 전원 쓰러짐 · 체크포인트로 복귀"
+		line = L10n.t("팀 전원 쓰러짐 · 체크포인트로 복귀")
 		fraction = 0.0
 		colour = DOWN
 	_text(Vector2(centre.x, centre.y - 28.0), line, LINE_SIZE, colour)
 	var bar := Rect2(Vector2(centre.x - BAR.x * 0.5, centre.y - 10.0), BAR)
 	_bar(bar, fraction, colour)
 	if state.get("crawling", false):
-		_text(Vector2(centre.x, centre.y + 32.0), "WASD · 팀원 쪽으로 기어가기", LINE_SIZE, WAIT)
+		_text(Vector2(centre.x, centre.y + 32.0), L10n.t("WASD · 팀원 쪽으로 기어가기"), LINE_SIZE, WAIT)
 	var distance: float = state.get("nearest_teammate", INF)
 	if is_finite(distance):
-		_text(Vector2(centre.x, centre.y + 61.0), "가장 가까운 팀원 · %.0fm" % distance, TAG_SIZE, WAIT)
+		_text(Vector2(centre.x, centre.y + 61.0), L10n.t("가장 가까운 팀원 · %.0fm") % distance, TAG_SIZE, WAIT)
 	if state.get("can_return", false):
 		# "E - Physical" is what InputEvent.as_text() gives a physical binding;
 		# the legend's own label is the bare key.
 		var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
-		_text(Vector2(centre.x, centre.y + 91.0), "[%s] 체크포인트로 복귀" % key, LINE_SIZE, RESCUE)
+		_text(Vector2(centre.x, centre.y + 91.0), L10n.t("[%s] 체크포인트로 복귀") % key, LINE_SIZE, RESCUE)
 
 
 func _draw_standing(state: Dictionary) -> void:
@@ -118,7 +120,7 @@ func _draw_standing(state: Dictionary) -> void:
 			var seconds := ceili(float(entry["left"]) - world.TOMATINA_RESCUE_TIME)
 			if seconds <= 0:
 				continue
-			var tag := "P%d · %.0fm · %d초" % [entry.seat, camera.global_position.distance_to(at), seconds]
+			var tag := L10n.t("P%d · %.0fm · %d초") % [entry.seat, camera.global_position.distance_to(at), seconds]
 			const Art := preload("res://scripts/hud_art.gd")
 			var text_width := ceilf(ThemeDB.fallback_font.get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,TAG_SIZE).x)
 			var strip := Rect2(screen - Vector2((text_width + 44)*0.5,38), Vector2(text_width + 44,29))
@@ -132,7 +134,7 @@ func _draw_standing(state: Dictionary) -> void:
 	var rescue := float(state.get("rescue_progress", -1.0))
 	var loot := float(state.get("loot_progress", -1.0))
 	if rescue >= 0.0 or loot >= 0.0:
-		var label := "구조 중 · 가만히" if rescue >= 0.0 else "시체 수색 중…"
+		var label := L10n.t("구조 중 · 가만히") if rescue >= 0.0 else L10n.t("시체 수색 중…")
 		var tint := RESCUE if rescue >= 0.0 else WAIT
 		if world.map_kind == world.MapKind.TOMATINA and not world.practice_range:
 			var meter := ActionPrompt.draw(self, frame, ActionPrompt.LIFT, label, "", 144.0)
@@ -144,9 +146,9 @@ func _draw_standing(state: Dictionary) -> void:
 	elif state.get("in_reach", false):
 		var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
 		if world.map_kind == world.MapKind.TOMATINA and not world.practice_range:
-			ActionPrompt.draw(self, frame, ActionPrompt.LIFT, "구조 · 1초간 사격·이동 금지", key)
+			ActionPrompt.draw(self, frame, ActionPrompt.LIFT, L10n.t("구조 · 1초간 사격·이동 금지"), key)
 		else:
-			_text(Vector2(centre.x, centre.y + 70.0), "[%s] 구조 (1초, 사격·이동 금지)" % key, LINE_SIZE, RESCUE)
+			_text(Vector2(centre.x, centre.y + 70.0), L10n.t("[%s] 구조 (1초, 사격·이동 금지)") % key, LINE_SIZE, RESCUE)
 
 
 func _text(at: Vector2, text: String, size: int, colour: Color) -> void:

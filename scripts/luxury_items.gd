@@ -1,6 +1,8 @@
 class_name LuxuryItems
 extends RefCounted
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## 시체에서 나오는 명품과 이네스의 물건(2026-12-06, `reports/luxury_economy_plan_2026_12_06.md`).
 ##
 ## 지닌물건 칸에 들어가는 번호(`MayoPrototype.item_slots`)와 진열장 기록(`OfficeEconomy`)이 같은
@@ -85,11 +87,11 @@ static func tag_text(record: Dictionary) -> String:
 	var kind := int(record.get("kind", 0))
 	match int(record.get("state", 0)):
 		2:
-			return "%s\n%s %s" % [name_of(kind), "진품" if bool(record.get("genuine", false)) else "가품",
+			return "%s\n%s %s" % [L10n.t(name_of(kind)), L10n.t("진품") if bool(record.get("genuine", false)) else L10n.t("가품"),
 				money_text(int(record.get("value", 0)))]
 		1:
-			return "%s\n%s · ???" % [name_of(kind), "진품" if bool(record.get("genuine", false)) else "가품"]
-	return "%s\n???" % name_of(kind)
+			return "%s\n%s · ???" % [L10n.t(name_of(kind)), L10n.t("진품") if bool(record.get("genuine", false)) else L10n.t("가품")]
+	return "%s\n???" % L10n.t(name_of(kind))
 
 
 ## 돈을 "$1,234"로 적는다. 음수는 "-$1,234".

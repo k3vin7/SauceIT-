@@ -35,6 +35,19 @@ signal character_requested
 
 const CharacterSelectScript := preload("res://scripts/character_select.gd")
 const ROOM_SCENE := preload("res://maps/command_runtime.scn")
+const FittedLabel := preload("res://scripts/i18n/fitted_label_3d.gd")
+## Printable areas inside the physical screens and plates in maps/command.tscn.
+const SIGN_AREAS := {
+	"Decor/Sideboard/StorageTerminal/Label": Vector2(.73, .19),
+	"Decor/Sideboard/StorageTerminal/Hint": Vector2(.73, .12),
+	"Annex/Hub/BaySign": Vector2(2.70, .57),
+	"Annex/Hub/RangeSign": Vector2(2.70, .57),
+	"Annex/Hub/ShowerSign": Vector2(2.10, .57),
+	"Annex/ShootingRange/RackSign": Vector2(2.50, .47),
+	"Annex/ShootingRange/PartsSign": Vector2(2.50, .47),
+	"Annex/ShootingRange/FiringLineLabel": Vector2(2.90, .47),
+}
+const RECORD_AREA := Vector2(1.72, .62)
 const OfficeMirror := preload("res://scripts/office_mirror.gd")
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
 const DoctorVoice := DoctorDialogue.VoiceCue
@@ -265,6 +278,17 @@ var _map_roster: Label
 var _map_reason: Label
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_fit_room_signs()
+		if session == null:
+			return
+		if is_instance_valid(_wall_view):
+			_wall_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		_refresh_panel(session.seat_assignments())
+		_refresh_case()
+
+
 func _ready() -> void:
 	walk_speed = OFFICE_WALK_SPEED
 	run_speed = OFFICE_RUN_SPEED
@@ -332,7 +356,7 @@ func _physics_process(delta: float) -> void:
 		elif target == Target.STORAGE:
 			_prompt.text = "꾸미기 창고 열기"
 		elif target == Target.PIECE:
-			_prompt.text = "%s 옮기기" % OfficeDecor.name_of(_aimed_piece)
+			_prompt.text = L10n.t("%s 옮기기") % L10n.t(OfficeDecor.name_of(_aimed_piece))
 	if target != Target.NONE and Input.is_action_just_pressed("interact") \
 			and Time.get_ticks_msec() >= _interact_block_until:
 		if target == Target.MAP:
@@ -540,6 +564,7 @@ func open_bench() -> void:
 	for part in range(1, Parts.CATALOG.size()):
 		var choice := Button.new()
 		choice.custom_minimum_size.y = 62.0
+		choice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		choice.focus_mode = Control.FOCUS_NONE
 		choice.pressed.connect(unlock_part.bind(part))
@@ -594,9 +619,9 @@ func _refresh_bench() -> void:
 		var owned: bool = Parts.is_unlocked(session.team_parts, part)
 		var choice := _bench_buttons[index]
 		choice.disabled = owned or session.team_money < price
-		var state := "해금됨" if owned else ("해금  %s" % LuxuryItems.money_text(price) \
-			if session.team_money >= price else "%s · 잔액 부족" % LuxuryItems.money_text(price))
-		choice.text = "%s  ·  %s\n%s" % [entry[0], state, String(entry[1]).get_slice("\n", 0)]
+		var state := L10n.t("해금됨") if owned else (L10n.t("해금  %s") % LuxuryItems.money_text(price) \
+			if session.team_money >= price else L10n.t("%s · 잔액 부족") % LuxuryItems.money_text(price))
+		choice.text = "%s  ·  %s\n%s" % [L10n.t(entry[0]), state, L10n.t(entry[1]).get_slice("\n", 0)]
 		if owned:
 			choice.add_theme_color_override("font_disabled_color", UI.MINT)
 		else:
@@ -732,7 +757,7 @@ func _update_departure(delta: float) -> void:
 	var message := ""
 	if total > 0 and standing == total and dressed:
 		depart_countdown = maxf(depart_countdown - delta, 0.0)
-		message = "출발까지 %d" % ceili(depart_countdown) if depart_countdown > 0.0 else "출발!"
+		message = L10n.t("출발까지 %d") % ceili(depart_countdown) if depart_countdown > 0.0 else "출발!"
 		if depart_countdown <= 0.0 and not _depart_fired:
 			_depart_fired = true
 			request_start()
@@ -740,7 +765,7 @@ func _update_departure(delta: float) -> void:
 		depart_countdown = DEPART_COUNTDOWN
 		_depart_fired = false
 		if standing > 0 and standing < total:
-			message = "트럭 탑승 %d / %d — 모두 타면 출발합니다" % [standing, total]
+			message = L10n.t("트럭 탑승 %d / %d — 모두 타면 출발합니다") % [standing, total]
 		elif standing > 0:
 			message = "아직 캐릭터를 고르는 팀원이 있습니다"
 	if _depart_hud != null:
@@ -748,9 +773,9 @@ func _update_departure(delta: float) -> void:
 		_depart_hud.visible = message != "" and not is_map_open()
 	if _depart_sign != null:
 		if total > 0 and standing == total and dressed:
-			_depart_sign.text = "출발 %d" % ceili(depart_countdown)
+			_depart_sign.text = L10n.t("출발 %d") % ceili(depart_countdown)
 		else:
-			_depart_sign.text = "출발 %d/%d" % [standing, total] if standing > 0 else "출발"
+			_depart_sign.text = L10n.t("출발 %d/%d") % [standing, total] if standing > 0 else "출발"
 
 
 ## 가까이에서 바라보고 있는 것. 테스트도 이걸로 묻는다.
@@ -1212,10 +1237,18 @@ func _seat_pose(seat: int) -> Dictionary:
 	return _spawns[seat % _spawns.size()]
 
 
+func _fit_room_signs() -> void:
+	for path: String in SIGN_AREAS:
+		var sign := _room.get_node_or_null(path) as Label3D
+		if sign != null:
+			FittedLabel.fit_within(sign, SIGN_AREAS[path])
+
+
 func _build_truck() -> void:
 	_room = ROOM_SCENE.instantiate() as Node3D
 	_room.name = "Room"
 	add_child(_room)
+	_fit_room_signs()
 	var screen := _room.get_node_or_null("MapScreen/Screen") as MeshInstance3D
 	if screen != null:
 		_screen_position = screen.global_position
@@ -1359,12 +1392,13 @@ func _refresh_panel(assignments: Dictionary) -> void:
 	refresh_control_labels()
 	if _info_label != null:
 		var stage := session.selected_stage
-		_stage_badge.text = StageRegistry.display_name(stage).get_slice(" · ", 0)
-		_destination.text = StageRegistry.short_name(stage)
+		var destination := L10n.t(StageRegistry.display_name(stage))
+		_stage_badge.text = destination.get_slice(" · ", 0)
+		_destination.text = destination.get_slice(" · ", 1)
 		_mode.text = "혼자하기"
 		if session.is_online():
 			_mode.text = "같이하기 · 방장" if session.is_server() else "같이하기 · 참가자"
-		_members.text = "참가자  %d / %d" % [assignments.size(), MayoNet.MAX_CLIENTS + 1]
+		_members.text = L10n.t("참가자  %d / %d") % [assignments.size(), MayoNet.MAX_CLIENTS + 1]
 		_info_label.text = _roster_text(assignments, false)
 		_connection.visible = session.is_online() and session.is_server()
 		if _connection.visible:
@@ -1442,8 +1476,8 @@ func _fill_locker(column: VBoxContainer) -> void:
 			tab.add_theme_color_override("font_disabled_color", UI.GOLD)
 		tab.pressed.connect(_show_locker_slot.bind(str(entry[0])))
 		tabs.add_child(tab)
-	column.add_child(_panel_label("%s 산 것은 팀 모두가 쓸 수 있고, 값은 통장에서 나갑니다. " % tab_entry[4]
-		+ "입은 모습은 샤워실 거울에서 확인하세요.", 14, UI.MUTED))
+	column.add_child(_panel_label(L10n.t("%s 산 것은 팀 모두가 쓸 수 있고, 값은 통장에서 나갑니다. ") % L10n.t(tab_entry[4])
+		+ L10n.t("입은 모습은 샤워실 거울에서 확인하세요."), 14, UI.MUTED))
 	var grid := GridContainer.new()
 	grid.name = {"hat": "Hats", "hands": "Gloves", "feet": "Shoes"}[_locker_slot]
 	grid.columns = 2
@@ -1496,10 +1530,10 @@ func _cosmetic_button(slot: String, id: String, character: int) -> Button:
 	elif price <= 0:
 		state = "도전과제 보상"
 	elif session.team_money >= price:
-		state = "사기  %s" % LuxuryItems.money_text(price)
+		state = L10n.t("사기  %s") % LuxuryItems.money_text(price)
 	else:
-		state = "%s · 잔액 부족" % LuxuryItems.money_text(price)
-	button.text = "%s  ·  %s" % [label, state]
+		state = L10n.t("%s · 잔액 부족") % LuxuryItems.money_text(price)
+	button.text = "%s  ·  %s" % [L10n.t(label), L10n.t(state)]
 	button.disabled = worn or character < 0 or (not owned and (price <= 0 or session.team_money < price))
 	if worn:
 		button.add_theme_color_override("font_disabled_color", UI.MINT)
@@ -1698,8 +1732,8 @@ func _fill_storage(column: VBoxContainer) -> void:
 	var state: Dictionary = session.team
 	column.add_child(UI.eyebrow("꾸미기 창고", UI.MINT))
 	column.add_child(_panel_label("사무실 꾸미기", 30, UI.CREAM))
-	column.add_child(_panel_label(("고른 물건은 바라보는 바닥에 나타나요. %s 놓기 · 휠이나 Q 돌리기 · Esc 그만두기. "
-		+ "바닥의 0.5 m 칸에 맞춰 놓이고, 놓인 꾸미기는 다가가서 %s로 다시 들 수 있어요.") % [
+	column.add_child(_panel_label((L10n.t("고른 물건은 바라보는 바닥에 나타나요. %s 놓기 · 휠이나 Q 돌리기 · Esc 그만두기. ")
+		+ L10n.t("바닥의 0.5 m 칸에 맞춰 놓이고, 놓인 꾸미기는 다가가서 %s로 다시 들 수 있어요.")) % [
 		Controls.key_label("interact", "E"), Controls.key_label("interact", "E")], 14, UI.MUTED))
 	_storage_scroll = ScrollContainer.new()
 	_storage_scroll.name = "StorageScroll"
@@ -1717,39 +1751,39 @@ func _fill_storage(column: VBoxContainer) -> void:
 		list.add_child(_panel_label("비어 있어요. 도전과제 보상과 산 꾸미기가 여기에 들어와요.", 14, UI.MUTED))
 	var stored_grid := _storage_grid(list, "Stored")
 	for id in stored:
-		stored_grid.add_child(_storage_button("Take_" + id, "%s  ·  꺼내 놓기" % OfficeDecor.name_of(id),
+		stored_grid.add_child(_storage_button("Take_" + id, L10n.t("%s  ·  꺼내 놓기") % L10n.t(OfficeDecor.name_of(id)),
 			start_carry.bind(id)))
 	var placed := OfficeDecor.placed_items(state)
 	if not placed.is_empty():
 		list.add_child(UI.eyebrow("놓인 꾸미기", UI.GOLD))
 		var placed_grid := _storage_grid(list, "Placed")
 		for id in placed:
-			placed_grid.add_child(_storage_button("Move_" + id, "%s  ·  옮기기" % OfficeDecor.name_of(id),
+			placed_grid.add_child(_storage_button("Move_" + id, L10n.t("%s  ·  옮기기") % L10n.t(OfficeDecor.name_of(id)),
 				start_carry.bind(id)))
-			placed_grid.add_child(_storage_button("Store_" + id, "%s  ·  창고에 넣기" % OfficeDecor.name_of(id),
+			placed_grid.add_child(_storage_button("Store_" + id, L10n.t("%s  ·  창고에 넣기") % L10n.t(OfficeDecor.name_of(id)),
 				_store_piece.bind(id)))
 	list.add_child(UI.eyebrow("기본 가구", UI.GOLD))
 	var furniture_grid := _storage_grid(list, "Furniture")
 	for id in OfficeDecor.furniture_ids():
 		furniture_grid.add_child(_storage_button("Move_" + id.replace("/", "_"),
-			"%s  ·  옮기기" % OfficeDecor.name_of(id), start_carry.bind(id)))
+			L10n.t("%s  ·  옮기기") % L10n.t(OfficeDecor.name_of(id)), start_carry.bind(id)))
 	list.add_child(UI.eyebrow("꾸미기 가게", UI.GOLD))
 	list.add_child(_panel_label("정가예요. 값은 통장에서 나가고, 산 꾸미기는 창고에 들어가요.", 14, UI.MUTED))
 	var shop_grid := _storage_grid(list, "Shop")
 	var owned := PackedStringArray(state.get("owned", PackedStringArray()))
 	for id in OfficeDecor.shop_ids():
 		var price := OfficeDecor.price_of(id)
-		var text := "%s  ·  사기  %s" % [OfficeDecor.name_of(id), LuxuryItems.money_text(price)]
+		var text := L10n.t("%s  ·  사기  %s") % [L10n.t(OfficeDecor.name_of(id)), LuxuryItems.money_text(price)]
 		if owned.has(id):
-			text = "%s  ·  가지고 있음" % OfficeDecor.name_of(id)
+			text = L10n.t("%s  ·  가지고 있음") % L10n.t(OfficeDecor.name_of(id))
 		elif session.team_money < price:
-			text = "%s  ·  %s · 잔액 부족" % [OfficeDecor.name_of(id), LuxuryItems.money_text(price)]
+			text = L10n.t("%s  ·  %s · 잔액 부족") % [L10n.t(OfficeDecor.name_of(id)), LuxuryItems.money_text(price)]
 		var buy := _storage_button("Buy_" + id, text, _buy_decor.bind(id))
 		buy.disabled = owned.has(id) or session.team_money < price
 		shop_grid.add_child(buy)
 	for id in OfficeDecor.reward_ids():
 		if not owned.has(id):
-			var reward := _storage_button("Reward_" + id, "%s  ·  도전과제 보상" % OfficeDecor.name_of(id), Callable())
+			var reward := _storage_button("Reward_" + id, L10n.t("%s  ·  도전과제 보상") % L10n.t(OfficeDecor.name_of(id)), Callable())
 			reward.disabled = true
 			shop_grid.add_child(reward)
 	var reset := Button.new()
@@ -1953,7 +1987,7 @@ func _update_carry() -> void:
 		_prompt.bottom_centered = false
 		_prompt.camera = _view_camera()
 		_prompt.anchor = place.origin + Vector3.UP * (OfficeDecor.height_of(_carry_id) + 0.35)
-		_prompt.text = "%s 놓기 · 휠/Q 돌리기 · Esc 그만두기" % OfficeDecor.name_of(_carry_id) \
+		_prompt.text = L10n.t("%s 놓기 · 휠/Q 돌리기 · Esc 그만두기") % L10n.t(OfficeDecor.name_of(_carry_id)) \
 			if _carry_reason.is_empty() else _carry_reason
 
 
@@ -2018,20 +2052,31 @@ func open_achievements() -> void:
 
 
 func _fill_achievements(column: VBoxContainer) -> void:
+	var previous := column.get_node_or_null("AchievementScroll") as ScrollContainer
+	var keep := previous.scroll_vertical if previous else 0
 	for child in column.get_children():
 		column.remove_child(child)
 		child.queue_free()
 	var team: Dictionary = session.team
 	var achieved: PackedStringArray = team.get("achievements", PackedStringArray())
 	column.add_child(UI.eyebrow("기록판", UI.MINT))
-	column.add_child(_panel_label("도전과제 %d / %d" % [achieved.size(), TeamAchievements.LIST.size()], 30, UI.CREAM))
+	column.add_child(_panel_label(L10n.t("도전과제 %d / %d") % [achieved.size(), TeamAchievements.LIST.size()], 30, UI.CREAM))
+	var scroll := ScrollContainer.new()
+	scroll.name = "AchievementScroll"
+	scroll.custom_minimum_size.y = clampf(get_viewport().get_visible_rect().size.y - 260, 300, 570)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	column.add_child(scroll)
+	var entries := VBoxContainer.new()
+	entries.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	entries.add_theme_constant_override("separation", 10)
+	scroll.add_child(entries)
 	for entry in TeamAchievements.LIST:
 		var id: String = entry[0]
 		var done := achieved.has(id)
 		var row := VBoxContainer.new()
 		row.name = "Achievement_%s" % id
 		row.add_theme_constant_override("separation", 2)
-		column.add_child(row)
+		entries.add_child(row)
 		var head := HBoxContainer.new()
 		row.add_child(head)
 		var title := _panel_label(str(entry[1]), 20, UI.GOLD if done else UI.CREAM)
@@ -2049,14 +2094,15 @@ func _fill_achievements(column: VBoxContainer) -> void:
 			bar.show_percentage = false
 			bar.custom_minimum_size.y = 8.0
 			row.add_child(bar)
-		var reward := "보상  %s · %s" % [entry[4], "받음" if done else "아직"]
+		var reward := L10n.t("보상  %s · %s") % [L10n.t(entry[4]), L10n.t("받음") if done else L10n.t("아직")]
 		row.add_child(_panel_label(reward, 14, UI.GOLD if done else UI.MUTED))
 	var clears: Array[String] = []
 	for stage_id in StageRegistry.available_ids():
-		clears.push_back("%s %d회" % [StageRegistry.short_name(stage_id),
+		clears.push_back(L10n.t("%s %d회") % [L10n.t(StageRegistry.display_name(stage_id)).get_slice(" · ", 1),
 			int((team.get("clears", {}) as Dictionary).get(stage_id, 0))])
-	column.add_child(_panel_label("완료한 축제  " + " · ".join(clears), 15, UI.MUTED))
+	column.add_child(_panel_label(L10n.t("완료한 축제  ") + " · ".join(clears), 15, UI.MUTED))
 	_panel_close_button(column)
+	scroll.set_deferred("scroll_vertical", keep)
 
 
 ## 물건을 팔아 도전과제를 이뤘다(`AppRoot`이 `MayoNet.achievements_earned`를 넘겨준다).
@@ -2064,7 +2110,7 @@ func _fill_achievements(column: VBoxContainer) -> void:
 func announce_achievements(ids: PackedStringArray) -> void:
 	var lines: Array[String] = []
 	for id in ids:
-		lines.push_back("%s\n%s" % [TeamAchievements.earned_line(id), TeamAchievements.reward_place_of(id)])
+		lines.push_back("%s\n%s" % [TeamAchievements.earned_line(id), L10n.t(TeamAchievements.reward_place_of(id))])
 	if lines.is_empty():
 		return
 	show_notice("\n".join(lines), ACHIEVEMENT_NOTICE_SECONDS)
@@ -2233,8 +2279,8 @@ func _fill_case_panel(column: VBoxContainer) -> void:
 	var team: Dictionary = session.team
 	column.add_child(UI.eyebrow("감정 · 판매", UI.GOLD))
 	column.add_child(_panel_label("진열장", 30, UI.CREAM))
-	column.add_child(_panel_label(("물건을 고르면 물질전송기에 올립니다. 처음 올린 것은 %d초 동안 감정하고, "
-		+ "감정한 것은 바로 팔지 고릅니다. 판 돈은 통장에 들어갑니다.  빈칸 %d / %d")
+	column.add_child(_panel_label((L10n.t("물건을 고르면 물질전송기에 올립니다. 처음 올린 것은 %d초 동안 감정하고, ")
+		+ L10n.t("감정한 것은 바로 팔지 고릅니다. 판 돈은 통장에 들어갑니다.  빈칸 %d / %d"))
 		% [int(session.APPRAISAL_SECONDS), OfficeEconomy.case_free(team), OfficeEconomy.CASE_SIZE], 15, UI.MUTED))
 	var busy: bool = session.appraisal_index >= 0
 	if busy:
@@ -2250,7 +2296,7 @@ func _fill_case_panel(column: VBoxContainer) -> void:
 		pick.name = "Slot%d" % index
 		pick.custom_minimum_size = Vector2(136.0, 84.0)
 		pick.focus_mode = Control.FOCUS_NONE
-		pick.text = "%d\n%s" % [index + 1, LuxuryItems.tag_text(record) if not record.is_empty() else "빈칸"]
+		pick.text = "%d\n%s" % [index + 1, LuxuryItems.tag_text(record) if not record.is_empty() else L10n.t("빈칸")]
 		pick.disabled = record.is_empty() or busy
 		pick.pressed.connect(_send_to_transmitter.bind(index))
 		grid.add_child(pick)
@@ -2276,11 +2322,11 @@ func open_appraisal_choice() -> void:
 	column.add_child(UI.eyebrow("물질전송기", UI.MINT))
 	column.add_child(_panel_label("감정 결과", 30, UI.CREAM))
 	column.add_child(_panel_label(LuxuryItems.name_of(int(record.kind)), 24, UI.CREAM))
-	column.add_child(_panel_label(("진품 · %s" if genuine else "가품 · %s") % price, 26,
+	column.add_child(_panel_label((L10n.t("진품 · %s") if genuine else L10n.t("가품 · %s")) % price, 26,
 		UI.GOLD if genuine else UI.MUTED))
 	var sell := Button.new()
 	sell.name = "Sell"
-	sell.text = "팔기 · 통장에 %s 입금" % price
+	sell.text = L10n.t("팔기 · 통장에 %s 입금") % price
 	sell.focus_mode = Control.FOCUS_NONE
 	sell.custom_minimum_size.y = 52.0
 	UI.primary(sell)
@@ -2315,7 +2361,7 @@ func open_bankbook() -> void:
 	_bank_last = 0
 	for line: Dictionary in shown:
 		var amount := int(line.get("amount", 0))
-		var row := _bank_row(str(int(line.get("n", 0))), str(line.get("text", "")),
+		var row := _bank_row(str(int(line.get("n", 0))), OfficeEconomy.ledger_caption(str(line.get("text", ""))),
 			("+" if amount >= 0 else "") + LuxuryItems.money_text(amount),
 			LuxuryItems.money_text(int(line.get("balance", 0))), PAPER_BLUE if amount >= 0 else PAPER_RED, 16)
 		column.add_child(row)
@@ -2325,7 +2371,7 @@ func open_bankbook() -> void:
 			_bank_rows.push_back(row)
 	if shown.is_empty():
 		column.add_child(_panel_label("아직 찍힌 줄이 없습니다.", 16, PAPER_INK.lightened(0.35)))
-	var balance := _panel_label("잔액  %s" % LuxuryItems.money_text(session.team_money), 28, PAPER_INK)
+	var balance := _panel_label(L10n.t("잔액  %s") % LuxuryItems.money_text(session.team_money), 28, PAPER_INK)
 	balance.name = "Balance"
 	balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	column.add_child(balance)
@@ -2350,7 +2396,11 @@ func _bank_row(number: String, text: String, amount: String, balance: String, ti
 		label.horizontal_alignment = cell[2]
 		label.clip_text = true
 		label.add_theme_color_override("font_color", cell[3])
-		label.add_theme_font_size_override("font_size", size)
+		var points := size
+		var font := label.get_theme_default_font()
+		while points > 11 and font.get_string_size(L10n.t(cell[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > cell[1]:
+			points -= 1
+		label.add_theme_font_size_override("font_size", points)
 		row.add_child(label)
 	return row
 
@@ -2387,6 +2437,7 @@ func _refresh_progress() -> void:
 	var records := _room.get_node_or_null("RecordBoard/Records") as Label3D
 	if records != null:
 		records.text = achievement_board_text(session.team)
+		FittedLabel.fit_within(records, RECORD_AREA)
 	var title := _room.get_node_or_null("RecordBoard/Title") as Label3D
 	if title != null:
 		title.text = "도전과제"
@@ -2398,13 +2449,13 @@ static func achievement_board_text(state: Dictionary) -> String:
 	for entry in TeamAchievements.LIST:
 		var id: String = entry[0]
 		if (state.get("achievements", PackedStringArray()) as PackedStringArray).has(id):
-			lines.push_back("달성  %s · %s" % [entry[1], entry[4]])
+			lines.push_back(L10n.t("달성  %s · %s") % [L10n.t(entry[1]), L10n.t(entry[4])])
 		else:
 			var at := TeamAchievements.progress(state, id)
-			lines.push_back("%d/%d  %s" % [at.x, at.y, entry[1]])
+			lines.push_back("%d/%d  %s" % [at.x, at.y, L10n.t(entry[1])])
 	var clears: Array[String] = []
 	for stage_id in StageRegistry.available_ids():
-		clears.push_back("%s %d회" % [StageRegistry.short_name(stage_id),
+		clears.push_back(L10n.t("%s %d회") % [L10n.t(StageRegistry.display_name(stage_id)).get_slice(" · ", 1),
 			int((state.get("clears", {}) as Dictionary).get(stage_id, 0))])
 	lines.push_back("")
 	lines.push_back(" · ".join(clears))
@@ -2420,20 +2471,20 @@ func _on_status(_message: String) -> void:
 func _roster_text(assignments: Dictionary, include_count := true) -> String:
 	var lines: Array[String] = []
 	if include_count:
-		lines.push_back("참가자 %d / %d" % [assignments.size(), MayoNet.MAX_CLIENTS + 1])
+		lines.push_back(L10n.t("참가자 %d / %d") % [assignments.size(), MayoNet.MAX_CLIENTS + 1])
 	var ids: Array = assignments.keys()
 	ids.sort_custom(func(a, b): return int(assignments[a]) < int(assignments[b]))
 	for peer_id in ids:
 		var who := "P%d" % int(peer_id)
 		if int(peer_id) == 1:
-			who += " (방장)"
+			who += L10n.t(" (방장)")
 		if int(peer_id) == _local_id():
-			who += " · 나"
+			who += L10n.t(" · 나")
 		lines.push_back("%s — %s" % [who,
-			CharacterSelectScript.NAMES[session.character_of(int(peer_id))]
-			if session.has_character(int(peer_id)) else "캐릭터 고르는 중"])
+			L10n.t(CharacterSelectScript.NAMES[session.character_of(int(peer_id))])
+			if session.has_character(int(peer_id)) else L10n.t("캐릭터 고르는 중")])
 	if _can_add_bots() and practice_bot_count > 0:
-		lines.push_back("연습 봇 %d명 · 출발 시 합류" % practice_bot_count)
+		lines.push_back(L10n.t("연습 봇 %d명 · 출발 시 합류") % practice_bot_count)
 	return "\n".join(lines)
 
 
@@ -2501,7 +2552,7 @@ func _build_map_panel() -> void:
 	var bot_group := ButtonGroup.new()
 	for count in range(MayoNet.MAX_CLIENTS + 1):
 		var button := Button.new()
-		button.text = "%d명" % count
+		button.text = L10n.t("%d명") % count
 		button.toggle_mode = true
 		button.button_group = bot_group
 		button.custom_minimum_size.y = 42.0
@@ -2624,7 +2675,8 @@ class PromptChip extends Control:
 			return
 		var zoom := 1.35 if bottom_centered else 2.0
 		var font := ThemeDB.fallback_font
-		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(17 * zoom)).x
+		var caption := tr(text)
+		var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(17 * zoom)).x
 		var key_text := Controls.key_label("interact", "E")
 		var key_width := maxf(25 * zoom, font.get_string_size(key_text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(15 * zoom)).x + 8 * zoom)
@@ -2645,5 +2697,5 @@ class PromptChip extends Control:
 			draw_style_box(_key_box, key)
 			draw_string(font, key.position + Vector2(0.0, 17.0 * zoom), key_text,
 				HORIZONTAL_ALIGNMENT_CENTER, key.size.x, roundi(15 * zoom), UI.CREAM)
-		draw_string(font, corner + Vector2(lead, 25.0 * zoom), text,
+		draw_string(font, corner + Vector2(lead, 25.0 * zoom), caption,
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, roundi(17 * zoom), UI.CREAM)

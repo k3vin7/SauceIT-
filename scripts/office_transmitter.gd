@@ -1,6 +1,8 @@
 class_name OfficeTransmitter
 extends Node3D
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## 사무실 물질전송기의 연출(2026-12-06, `reports/luxury_economy_plan_2026_12_06.md`).
 ##
 ## 진열장에서 물건이 날아와 판에 앉고, 감정하는 동안 빛줄기 속에서 조각으로 흩어졌다 다시
@@ -18,6 +20,8 @@ var _item: Node3D
 var _clock := 0.0
 var _duration := 0.0
 var _revealed := false
+var _result_title := ""
+var _result_price := ""
 var _fly_from := Vector3.ZERO
 var _leaving := 0.0
 var _leave_to := Vector3.INF
@@ -25,6 +29,11 @@ var _beam: MeshInstance3D
 var _beam_light: StandardMaterial3D
 var _bits: Array[MeshInstance3D] = []
 var _result: Label3D
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and _revealed and is_instance_valid(_result):
+		_result.text = L10n.t(_result_title) % _result_price
 
 
 func _ready() -> void:
@@ -99,8 +108,9 @@ func reveal(record: Dictionary) -> void:
 		return
 	_revealed = true
 	var genuine := bool(record.get("genuine", false))
-	var value := LuxuryItems.money_text(int(record.get("value", 0)))
-	_result.text = "진품!\n%s" % value if genuine else "가품\n%s" % value
+	_result_title = "진품!\n%s" if genuine else "가품\n%s"
+	_result_price = LuxuryItems.money_text(int(record.get("value", 0)))
+	_result.text = L10n.t(_result_title) % _result_price
 	_result.modulate = Color(1.0, 0.85, 0.35) if genuine else Color(0.78, 0.84, 0.92)
 	_result.show()
 

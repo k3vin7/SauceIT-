@@ -15,7 +15,7 @@ func build(world: Node3D) -> void:
 	var gate := GATE.instantiate() as Node3D
 	add_child(gate)
 	gate.position = TomatinaMap.entrance_position()
-	var sign := WorldSign.mount(gate, "LA TOMATINA", Vector3(0, 6.13, 1.207),
+	var sign := WorldSign.mount(gate, "라 토마티나", Vector3(0, 6.13, 1.207),
 		Vector2(6.48, 1.04), Color("fff0ce"))
 	sign.name = "FestivalGateLettering"
 	truck = BONGO.instantiate() as Node3D

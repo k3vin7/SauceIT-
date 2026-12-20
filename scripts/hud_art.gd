@@ -142,8 +142,10 @@ static func mission(card: PanelContainer) -> void:
 	signboard(card, Rect2(r.position + Vector2(1,4), r.size), INK, 7)
 	signboard(card, r, PAPER, 7, 3)
 	signboard(card, Rect2(-3,-2,174,29), RED, 8, 3)
-	lettering(card, "LA TOMATINA", Vector2(13,20), 18, Color("9b2617"), -1, HORIZONTAL_ALIGNMENT_LEFT, 0)
-	lettering(card, "LA TOMATINA", Vector2(13,18), 18, PAPER, -1, HORIZONTAL_ALIGNMENT_LEFT, 0)
-	lettering(card, "LA TOMATINA", Vector2(14,18), 18, PAPER, -1, HORIZONTAL_ALIGNMENT_LEFT, 0)
+	var title := card.tr("라 토마티나")
+	var px := mini(18, floori(18.0 * 126.0 / maxf(1, ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x)))
+	lettering(card, title, Vector2(13,20), px, Color("9b2617"), -1, HORIZONTAL_ALIGNMENT_LEFT, 0)
+	lettering(card, title, Vector2(13,18), px, PAPER, -1, HORIZONTAL_ALIGNMENT_LEFT, 0)
+	lettering(card, title, Vector2(14,18), px, PAPER, -1, HORIZONTAL_ALIGNMENT_LEFT, 0)
 	for i in 3:
 		signboard(card, Rect2(145 + 7*i,4,6,15), SUN, 4, 0)

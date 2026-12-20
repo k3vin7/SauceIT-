@@ -88,7 +88,7 @@ func _nameplate(f: Transform3D) -> void:
 	box(f, Vector3(0, 1.56, 7.17), Vector3(5.66, 1.12, .56), BARK)
 	box(f, Vector3(0, 1.56, 7.47), Vector3(5.55, 1.02, .10), BRASS)
 	box(f, Vector3(0, 1.56, 7.53), Vector3(5.39, .87, .05), NAVY)
-	label(f, Vector3(0, 1.56, 7.58), "B I G   T E X", Vector2(3.35, 1.03), PORCELAIN)
+	label(f, Vector3(0, 1.56, 7.58), "빅 텍스", Vector2(3.35, 1.03), PORCELAIN)
 	for x: float in [-2.18, 2.18]:
 		_star(f, Vector3(x, 1.56, 7.58), .32, BRASS)
 

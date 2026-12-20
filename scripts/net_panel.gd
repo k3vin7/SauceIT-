@@ -1,5 +1,7 @@
 extends Control
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const UI := preload("res://scripts/sauce_ui.gd")
 
 ## The whole of the connection UI: host, or type an address and join. No lobby,
@@ -181,15 +183,20 @@ func _on_status_changed(_message: String) -> void:
 	_refresh()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_refresh()
+
+
 func _refresh() -> void:
 	if _status_label == null:
 		return
-	_status_label.text = _net.status() if _net != null else "offline"
+	_status_label.text = _net.display_status() if _net != null else L10n.t("오프라인")
 	# Being made to wait is the one thing the panel says in its own words: it is
 	# an instruction to the player, not a report of what the session is doing.
 	var waiting: int = 0 if _net == null else _net.blocked_seconds()
 	if waiting > 0:
-		_status_label.text = "잠시 후 다시 시도하세요 (%d초)" % waiting
+		_status_label.text = L10n.t("잠시 후 다시 시도하세요 (%d초)") % waiting
 	var online: bool = _net != null and _net.is_online()
 	_host_button.disabled = online
 	_join_button.disabled = online

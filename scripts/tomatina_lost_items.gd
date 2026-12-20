@@ -1,6 +1,8 @@
 class_name TomatinaLostItems
 extends Node3D
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 ## Stage 2, second leg: Inés, sat in the market refuge at the end of the second
 ## leg, lost her wallet, her bag and her key necklace on the way there. She asks the
 ## party as soon as one of them comes into her refuge, and only then can the
@@ -219,7 +221,7 @@ func item_in_reach(player: MayoPlayer) -> int:
 
 
 func prompt(index: int) -> String:
-	return "이네스의 %s 줍기" % ITEMS[index]
+	return L10n.t("이네스의 %s 줍기") % L10n.t(ITEMS[index])
 
 
 ## " · 이네스의 물건 1/3" for the mission card: once asked, until all three are back.
@@ -227,7 +229,7 @@ func objective_suffix() -> String:
 	if not is_enabled() or not state_asked or returned == ALL:
 		return ""
 	var held := in_hand() & ~returned
-	var status := "\n이네스의 물건 %d/3 · 반환 %d" % [count(in_hand()), count(returned)]
+	var status := L10n.t("\n이네스의 물건 %d/3 · 반환 %d") % [count(in_hand()), count(returned)]
 	for shooter in world._shooters.values():
 		var carried := carried_by(shooter.peer_id) & held
 		if carried:
@@ -235,11 +237,11 @@ func objective_suffix() -> String:
 			var names := PackedStringArray()
 			for index in ITEMS.size():
 				if carried & (1 << index):
-					names.append(ITEMS[index])
+					names.append(L10n.t(ITEMS[index]))
 			status += "·".join(names)
 	var ground := count((pending() & ~held) | (dropped & ~picked))
 	if ground > 0:
-		status += "  바닥 %d" % ground
+		status += L10n.t("  바닥 %d") % ground
 	return status
 
 
@@ -250,15 +252,15 @@ func return_line(given: int) -> String:
 	var after := count(returned | given)
 	if after == ITEMS.size():
 		if before == 0:
-			return "어머, 셋 다 찾아왔네요? 관리자는 안 불러도 되겠어요. 이건 수고비예요."
-		return "나머지도 찾아왔어요? 이번엔 관리자를 칭찬하라고 부를게요. 받아요."
+			return L10n.t("어머, 셋 다 찾아왔네요? 관리자는 안 불러도 되겠어요. 이건 수고비예요.")
+		return L10n.t("나머지도 찾아왔어요? 이번엔 관리자를 칭찬하라고 부를게요. 받아요.")
 	var names: Array[String] = []
 	for index in ITEMS.size():
 		if (returned | given) & (1 << index):
-			names.push_back(ITEMS[index])
+			names.push_back(L10n.t(ITEMS[index]))
 	if after == 1:
-		return "%s만요? 나머지는 아직 토마토가 들고 다니나 보죠. 그래도 이건 받아요." % names[0]
-	return "%s %s! 하나 남았네요. 그건 토마토한테 이름표 붙여서 찾을게요." % [with_and(names[0]), names[1]]
+		return L10n.t("%s만요? 나머지는 아직 토마토가 들고 다니나 보죠. 그래도 이건 받아요.") % names[0]
+	return L10n.t("%s %s! 하나 남았네요. 그건 토마토한테 이름표 붙여서 찾을게요.") % [with_and(names[0]) if L10n.current == "ko" else names[0], names[1]]
 
 
 ## "지갑이랑", "열쇠목걸이랑": the joining particle a word takes after its last syllable.
@@ -412,7 +414,7 @@ func receive(cue: int, value: float, at := Vector3.ZERO) -> void:
 			if found == ALL and returned != ALL:
 				_say(FOUND_ALL_LINE)
 			else:
-				_say(["%s 찾았군! 이네스 씨에게 가져다주게. (%d/%d)" % [ITEMS[index], count(found), ITEMS.size()],
+				_say([L10n.t("%s 찾았군! 이네스 씨에게 가져다주게. (%d/%d)") % [L10n.t(ITEMS[index]), count(found), ITEMS.size()],
 					DoctorDialogue.VoiceCue.AFFIRM])
 		DROP_CUE:
 			var index := int(value)
@@ -423,7 +425,7 @@ func receive(cue: int, value: float, at := Vector3.ZERO) -> void:
 			state_asked = true
 			_pops[index] = 0.0
 			_refresh_views()
-			_say(["이네스 씨 %s일세! 토마토가 떨어뜨렸군. 어서 줍게." % ITEMS[index], DoctorDialogue.VoiceCue.STARTLED])
+			_say([L10n.t("이네스 씨 %s일세! 토마토가 떨어뜨렸군. 어서 줍게.") % L10n.t(ITEMS[index]), DoctorDialogue.VoiceCue.STARTLED])
 		RETURN_CUE:
 			var packed := int(value)
 			var now := packed % 8
@@ -436,7 +438,7 @@ func receive(cue: int, value: float, at := Vector3.ZERO) -> void:
 			if is_instance_valid(survivors):
 				var at_owner: Vector3 = survivors.people[owner_index].talk_point()
 				world._sauce_parts.note_burst(at_owner)
-				survivors.show_thanks(owner_index, "물건을 돌려줬어요  +%s" % LuxuryItems.money_text(coins))
+				survivors.show_thanks(owner_index, L10n.t("물건을 돌려줬어요  +%s") % LuxuryItems.money_text(coins))
 	world._update_stage_objective()
 
 

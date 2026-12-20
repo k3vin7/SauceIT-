@@ -1,5 +1,7 @@
 extends Node3D
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const StreamVisualScript := preload("res://scripts/stream_visual.gd")
 const FloorScript := preload("res://scripts/floor_contamination.gd")
 const PlayerScript := preload("res://scripts/player_controller.gd")
@@ -4306,6 +4308,7 @@ func _build_refuge_shop_panel() -> void:
 	for part in SauceParts.CATALOG.size():
 		var choice := Button.new()
 		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		choice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		choice.pressed.connect(_request_sauce_part.bind(part))
 		options.add_child(choice)
 		_refuge_shop_buttons.append(choice)
@@ -4340,8 +4343,6 @@ func _try_open_refuge_shop() -> bool:
 			return false
 	_cancel_local_tomato_charge()
 	_refuge_shop_room = room
-	_refuge_shop_title.text = "중앙 대피소 작업대" if is_instance_valid(_texas_fair) \
-		else "%s 상점" % TomatinaMap.safe_room_names()[room]
 	_refresh_refuge_shop()
 	_refuge_shop.show()
 	_local.player.frozen = true
@@ -4558,13 +4559,13 @@ func range_picks(shooter: Shooter) -> Array:
 			continue
 		var held := shooter.sauce_kind == STATION_SAUCES[sauce]
 		out.append(["range_sauce", sauce, spot,
-			"%s 다시 채우기" % SAUCE_NAMES[sauce] if held else "%s 받기" % SAUCE_NAMES[sauce]])
+			L10n.t("%s 다시 채우기") % L10n.t(SAUCE_NAMES[sauce]) if held else L10n.t("%s 받기") % L10n.t(SAUCE_NAMES[sauce])])
 	out.append_array(sauce_part_picks(shooter))
 	# 토마토 상자: 지닌물건에 빈 칸이 있는 동안 얼마든지 집는다.
 	var crate := PracticeRange.TOMATO_SPOT
 	if Vector2(crate.x - at.x, crate.z - at.z).length() <= PracticeRange.PICK_REACH \
 			and item_slots(shooter.peer_id).find(0, 1) >= 0:
-		out.append(["range_tomato", 0, crate, "토마토 집기"])
+		out.append(["range_tomato", 0, crate, L10n.t("토마토 집기")])
 	return out
 
 
@@ -4581,7 +4582,7 @@ func sauce_part_picks(shooter: Shooter) -> Array:
 			var spot: Vector3 = rack.get_child(part).global_position
 			if Vector2(spot.x - player_at.x, spot.z - player_at.z).length_squared() <= PracticeRange.PICK_REACH ** 2 \
 					and absf(spot.y - player_at.y) < 1.5:
-				out.append(["range_part", part, spot, "%s 끼우기" % SauceParts.CATALOG[part][0]])
+				out.append(["range_part", part, spot, L10n.t("%s 끼우기") % L10n.t(SauceParts.CATALOG[part][0])])
 	return out
 
 
@@ -4778,12 +4779,19 @@ func _fit_shop_list() -> void:
 	_shop_list.custom_minimum_size = Vector2(minf(760.0, bounds.x - 120.0), clampf(bounds.y - 284.0, 130.0, 565.0))
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready() and _refuge_shop_room >= 0:
+		_refresh_refuge_shop()
+
+
 func _refresh_refuge_shop() -> void:
 	if _refuge_shop_room < 0 or _local == null:
 		return
-	_shop_close.text = "닫기  [%s / Esc]" % preload("res://scripts/game_options.gd").key_label("interact", "E")
+	_refuge_shop_title.text = "중앙 대피소 작업대" if is_instance_valid(_texas_fair) \
+		else L10n.t("%s 상점") % L10n.t(TomatinaMap.safe_room_names()[_refuge_shop_room])
+	_shop_close.text = L10n.t("닫기  [%s / Esc]") % preload("res://scripts/game_options.gd").key_label("interact", "E")
 	_fit_shop_list()
-	_refuge_shop_wallet.text = "보유 현금  %s   ·   현재 장착  %s" % [LuxuryItems.money_text(_local.coins), SauceParts.CATALOG[_local.sauce_part][0]]
+	_refuge_shop_wallet.text = L10n.t("보유 현금  %s   ·   현재 장착  %s") % [LuxuryItems.money_text(_local.coins), L10n.t(SauceParts.CATALOG[_local.sauce_part][0])]
 	for part in SauceParts.CATALOG.size():
 		var entry: Array = SauceParts.CATALOG[part]
 		var choice := _refuge_shop_buttons[part]
@@ -4798,14 +4806,14 @@ func _refresh_refuge_shop() -> void:
 		else:
 			choice.remove_theme_stylebox_override("disabled")
 			choice.remove_theme_color_override("font_disabled_color")
-		var action := "장착 중" if equipped else ("장착" if owned else LuxuryItems.money_text(int(entry[3])))
+		var action := L10n.t("장착 중") if equipped else (L10n.t("장착") if owned else LuxuryItems.money_text(int(entry[3])))
 		if locked:
-			action = "잠김 · 사무실 작업대에서 해금"
+			action = L10n.t("잠김 · 사무실 작업대에서 해금")
 		var compare := ""
 		if SauceParts.PROJECTILES.has(part):
 			var stats: Dictionary = SauceParts.PROJECTILES[part]
-			compare = "  ·  1발 %d%% 소모  ·  재사용 %.2f초" % [roundi(stats.cost * 100), stats.cooldown]
-		choice.text = "%s  ·  %s%s\n%s" % [entry[0], action, compare, entry[1]]
+			compare = L10n.t("  ·  1발 %d%% 소모  ·  재사용 %.2f초") % [roundi(stats.cost * 100), stats.cooldown]
+		choice.text = "%s  ·  %s%s\n%s" % [L10n.t(entry[0]), action, compare, L10n.t(entry[1])]
 
 
 func _request_sauce_part(part: int) -> void:
@@ -8916,8 +8924,8 @@ func truck_prompt() -> String:
 		if not TomatinaMap.in_rect(_fire_truck_zone, shooter.player.global_position):
 			missing.append("P%d" % (shooter.spawn_slot + 1))
 	if not missing.is_empty():
-		return "소방차 집결 %d/%d · %s 대기" % [total - missing.size(), total, ", ".join(missing)]
-	return "구조대에 현장 인계"
+		return L10n.t("소방차 집결 %d/%d · %s 대기") % [total - missing.size(), total, ", ".join(missing)]
+	return L10n.t("구조대에 현장 인계")
 
 
 func _party_at_fire_truck() -> bool:
@@ -9076,9 +9084,9 @@ func _tomatina_refuge_status() -> String:
 		if TomatinaMap.safe_room_at(StreetMap.cell_at(shooter.player.global_position)) == room:
 			present += 1
 	if present == standing and room <= _tomatina_checkpoint:
-		var next := ["시장 골목", "축제 본부", "교회 광장"]
-		return "%s · 체크포인트 확보  /  다음 · %s" % [TomatinaMap.safe_room_names()[room], next[room]]
-	return "%s · 집결 %d/%d" % [TomatinaMap.safe_room_names()[room], present, standing]
+		var next := [L10n.t("시장 골목"), L10n.t("축제 본부"), L10n.t("교회 광장")]
+		return L10n.t("%s · 체크포인트 확보  /  다음 · %s") % [L10n.t(TomatinaMap.safe_room_names()[room]), next[room]]
+	return L10n.t("%s · 집결 %d/%d") % [L10n.t(TomatinaMap.safe_room_names()[room]), present, standing]
 
 
 func _tomatina_action_hint() -> String:
@@ -9094,18 +9102,18 @@ func _tomatina_action_hint() -> String:
 	var key := "[%s] " % preload("res://scripts/game_options.gd").key_label("interact", "E")
 	var at := _local.player.global_position
 	if is_instance_valid(_press_king) and not _press_king.is_alive() and is_instance_valid(_truck_arrival) and _truck_arrival.in_reach(_local.player) and TomatinaMap.in_rect(_fire_truck_zone,at):
-		return key + "구조대에 맡기고 출발" if _party_at_fire_truck() else "생존 팀원이 소방차에 모이면 출발할 수 있어요"
+		return key + L10n.t("구조대에 맡기고 출발") if _party_at_fire_truck() else L10n.t("생존 팀원이 소방차에 모이면 출발할 수 있어요")
 	if not _horde_spawned and TomatinaMap.in_rect(_siren_zone, at):
-		return key + "발전기 켜기"
+		return key + L10n.t("발전기 켜기")
 	if _hose_slot_of(_local.peer_id) >= 0:
-		return key + "호스 끄기"
+		return key + L10n.t("호스 끄기")
 	var slot := _hose_slot(at)
 	if slot >= 0 and _hose_ready() and not _hose_users.has(slot):
-		return key + "물 호스 사용"
+		return key + L10n.t("물 호스 사용")
 	if _refuge_shower_in_reach(at) >= 0:
-		return key + "몸에 묻은 토마토 자국 씻기"
+		return key + L10n.t("몸에 묻은 토마토 자국 씻기")
 	if _refuge_shop_room < 0 and _refuge_shop_in_reach(at) >= 0:
-		return key + "상점 열기"
+		return key + L10n.t("상점 열기")
 	return ""
 
 
@@ -9123,9 +9131,9 @@ func _update_stage_objective(alive := -1) -> void:
 	if map_kind == MapKind.TOMATINA:
 		var objective := ""
 		if not _horde_spawned:
-			objective = "교회 광장으로 이동"
+			objective = L10n.t("교회 광장으로 이동")
 			if _local != null and TomatinaMap.in_rect(_plaza_rect, _local.player.global_position):
-				objective = "발전기를 켜세요"
+				objective = L10n.t("발전기를 켜세요")
 			elif is_instance_valid(_rubble_gate) and _rubble_gate.is_active():
 				objective = _rubble_gate.objective_text()
 			if is_instance_valid(_lost_items):
@@ -9133,43 +9141,43 @@ func _update_stage_objective(alive := -1) -> void:
 			if is_instance_valid(_truck_rescue):
 				objective += _truck_rescue.objective_suffix().replace("\n", "\n◇  ")
 		elif _finale_elapsed < FINALE_DURATION:
-			objective = "광장 방어 %d초" % ceili(FINALE_DURATION - _finale_elapsed)
+			objective = L10n.t("광장 방어 %d초") % ceili(FINALE_DURATION - _finale_elapsed)
 			var on_hose := _local != null and _hose_slot_of(_local.peer_id) >= 0
 			var flank := _hose_wave_pending > 0 and _flank_left > 0
 			if not _hose_ready():
-				objective += "  ·  소화전 급수 %d초" % _hose_wait_seconds()
+				objective += L10n.t("  ·  소화전 급수 %d초") % _hose_wait_seconds()
 			elif on_hose:
-				objective += "  ·  정면 돌진 차단" if _finale_elapsed >= FINALE_WAVES[2] else "  ·  호스로 치즈 절단"
+				objective += L10n.t("  ·  정면 돌진 차단") if _finale_elapsed >= FINALE_WAVES[2] else L10n.t("  ·  호스로 치즈 절단")
 			elif not _hose_users.is_empty():
-				objective += "  ·  호스 엄호"
+				objective += L10n.t("  ·  호스 엄호")
 			else:
-				objective += "  ·  호스 사용 가능"
+				objective += L10n.t("  ·  호스 사용 가능")
 			if _hose_wave_pending > 0:
-				objective += "\n측면 %d마리" % _hose_wave_pending
+				objective += L10n.t("\n측면 %d마리") % _hose_wave_pending
 			if (flank or (_hose_wave_pending == 0 and _approach_left > 0)) and _local != null:
 				var toward := _local.player.to_local(_flank_at if flank else _approach_at)
-				var direction := ["정면", "오른쪽", "뒤쪽", "왼쪽"][posmod(roundi(atan2(toward.x, -toward.z) / (PI * 0.5)), 4)] as String
-				objective += ("  ·  " if _hose_wave_pending > 0 else "\n") + direction + " 접근"
+				var direction := [L10n.t("정면"), L10n.t("오른쪽"), L10n.t("뒤쪽"), L10n.t("왼쪽")][posmod(roundi(atan2(toward.x, -toward.z) / (PI * 0.5)), 4)] as String
+				objective += ("  ·  " if _hose_wave_pending > 0 else "\n") + direction + L10n.t(" 접근")
 		elif not is_instance_valid(_press_king):
 			var pending := _horde_pending + _hose_wave_pending
-			objective = "광장 방어 · 남은 적 %d" % maxi(0, _finale_remaining - pending) if _finale_remaining > 0 else "광장 방어 · 종소리가 들린다"
+			objective = L10n.t("광장 방어 · 남은 적 %d") % maxi(0, _finale_remaining - pending) if _finale_remaining > 0 else L10n.t("광장 방어 · 종소리가 들린다")
 			if pending > 0:
-				objective += " · 접근 중 %d" % pending
+				objective += L10n.t(" · 접근 중 %d") % pending
 			elif _last_guard.is_finite() and _local != null:
 				var offset := _local.player.to_local(_last_guard)
-				var bearing := ["정면", "오른쪽", "뒤쪽", "왼쪽"][posmod(roundi(atan2(offset.x, -offset.z) / (PI * 0.5)), 4)] as String
+				var bearing := [L10n.t("정면"), L10n.t("오른쪽"), L10n.t("뒤쪽"), L10n.t("왼쪽")][posmod(roundi(atan2(offset.x, -offset.z) / (PI * 0.5)), 4)] as String
 				objective += " · %s %dm" % [bearing, roundi(offset.length())]
 		elif _press_king.is_alive():
-			var armor := "갑옷 · 호스를 맞혀 세척"
+			var armor := L10n.t("갑옷 · 호스를 맞혀 세척")
 			if _press_king.armor_broken:
-				armor = "갑옷 파괴 · 드러난 속살 조준"
+				armor = L10n.t("갑옷 파괴 · 드러난 속살 조준")
 			elif _press_king.exposed_left > 0.0:
-				armor = "속살 노출 %d초 · 소스 분사" % ceili(_press_king.exposed_left)
+				armor = L10n.t("속살 노출 %d초 · 소스 분사") % ceili(_press_king.exposed_left)
 			elif _press_king.wash_progress() > 0.0:
-				armor = "갑옷 세척 %d%%" % floori(_press_king.wash_progress() * 100.0)
-			objective = "토마토 압착왕  %d%%  |  %s" % [ceili(_press_king.health_fraction() * 100.0), armor]
+				armor = L10n.t("갑옷 세척 %d%%") % floori(_press_king.wash_progress() * 100.0)
+			objective = L10n.t("토마토 압착왕  %d%%  |  %s") % [ceili(_press_king.health_fraction() * 100.0), armor]
 		else:
-			objective = "소방차가 외벽을 뚫고 진입합니다"
+			objective = L10n.t("소방차가 외벽을 뚫고 진입합니다")
 			if is_instance_valid(_truck_arrival) and _truck_arrival.arrived:
 				objective = truck_prompt()
 				if _party_at_fire_truck():
@@ -9195,7 +9203,7 @@ func _update_stage_objective(alive := -1) -> void:
 		for enemy in _enemies:
 			if is_instance_valid(enemy) and enemy.is_alive():
 				alive += 1
-	_stage_objective.text = "목표 · 남은 적 %d명 처치" % alive
+	_stage_objective.text = L10n.t("목표 · 남은 적 %d명 처치") % alive
 
 
 ## One caption, to everybody. Only the line's index travels: the text itself is a
@@ -9846,10 +9854,15 @@ func _clear_respawn_visor(shooter: Shooter) -> void:
 	shooter.player.slip_grace = 1.2
 
 
-func resident_rescue_summary() -> String:
+func resident_rescue_counts() -> Array:
 	if not is_instance_valid(_truck_rescue) or _truck_rescue.vans.is_empty():
-		return ""
-	return "주민 구조 %d/%d" % [_truck_rescue.rescued_count(), _truck_rescue.vans.size()]
+		return []
+	return [_truck_rescue.rescued_count(), _truck_rescue.vans.size()]
+
+
+func resident_rescue_summary() -> String:
+	var counts := resident_rescue_counts()
+	return "" if counts.is_empty() else L10n.t("주민 구조 %d/%d") % counts
 
 
 func mission_report() -> Dictionary:
@@ -13335,12 +13348,12 @@ func texas_fair_loot_hint() -> String:
 	var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
 	var floor_item := _fair_floor_item_target(true)
 	if floor_item >= 0:
-		return "[%s] %s 줍기" % [key, LuxuryItems.name_of(_floor_items.kind_of(floor_item))]
+		return L10n.t("[%s] %s 줍기") % [key, L10n.t(LuxuryItems.name_of(_floor_items.kind_of(floor_item)))]
 	var at := _local.player.global_position
 	if _wants_station_refill() or _texas_fair.near_target(at) >= 0:
 		return ""
 	if _texas_fair_search_target() >= 0:
-		return "[%s] 시체 수색 · %d초간 누르기" % [key, TomatinaVictims.LOOT_TIME]
+		return L10n.t("[%s] 시체 수색 · %d초간 누르기") % [key, TomatinaVictims.LOOT_TIME]
 	var full_item := _fair_floor_item_target(false)
 	if full_item >= 0 and _texas_fair.sector_door_near(at) < 0:
 		return "[%s] %s" % [key, preload("res://scripts/tomatina_play_support.gd").FULL_SLOTS
@@ -13411,11 +13424,11 @@ func receive_body_search_result(code: int) -> void:
 		return
 	if is_instance_valid(play_support):
 		play_support.play_chime(play_support.Chime.RARE)
-	var found := LuxuryItems.name_of(absi(code))
+	var found := L10n.t(LuxuryItems.name_of(absi(code)))
 	if code > 0:
-		_health_hud.notify_action("%s 발견! · 빈 칸에 넣었어요" % found, UI.GOLD)
+		_health_hud.notify_action(L10n.t("%s 발견! · 빈 칸에 넣었어요") % found, UI.GOLD)
 	else:
-		_health_hud.notify_action("%s 발견! · 칸이 꽉 차 옆에 두었어요" % found, UI.GOLD)
+		_health_hud.notify_action(L10n.t("%s 발견! · 칸이 꽉 차 옆에 두었어요") % found, UI.GOLD)
 
 
 ## How many hose reels this map has, and where each one stands. Tomatina's ring
@@ -14789,11 +14802,11 @@ func _update_hose_visuals(delta: float) -> void:
 			if stand.get("paint") != null:
 				stand["paint"].collision_layer = CORPSE_LAYER if shooter == null else 0
 			var label: Label3D = stand["label"]
-			var text := "소화전 · 호스" if plaza_briefing_active() else "발전기를 켜세요"
+			var text := "소화전 · 호스" if plaza_briefing_active() else L10n.t("발전기를 켜세요")
 			if ready:
 				text = "사용 중" if shooter != null else "호스 사용 가능"
 			elif wait > 0:
-				text = "급수 준비 · %d초" % wait
+				text = L10n.t("급수 준비 · %d초") % wait
 			if label.text != text:
 				label.text = text
 				label.modulate = Color("8bdff4") if ready else Color("ddd6ba")

@@ -1,6 +1,8 @@
 class_name HealthHud
 extends Control
 
+const L10n := preload("res://scripts/i18n/language.gd")
+
 const Art := preload("res://scripts/hud_art.gd")
 const ActionPrompt := preload("res://scripts/hud_action_prompt.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
@@ -243,7 +245,7 @@ func _draw_coin_effects() -> void:
 	var fade := clampf(_rich_left / 0.5, 0.0, 1.0)
 	var pop := 1.0 + 0.35 * clampf(1.0 - age / 0.25, 0.0, 1.0)
 	var font := ThemeDB.fallback_font
-	var title := "대박! +%s" % LuxuryItems.money_text(_rich_gain)
+	var title := L10n.t("대박! +%s") % LuxuryItems.money_text(_rich_gain)
 	var size_px := roundi(46.0 * pop)
 	var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size_px).x
 	var where := Vector2(frame.get_center().x - width * 0.5, frame.position.y + frame.size.y * 0.3)
@@ -307,7 +309,7 @@ func _draw() -> void:
 	_draw_slots(at_bar)
 	_draw_prompt(counter)
 	_draw_interaction()
-	var controls := "1–5 장비 선택 · F4 조작표"
+	var controls := L10n.t("1–5 장비 선택 · F4 조작표")
 	var regular_keys: bool = _festival() and not world.local_holds_item() and not world.local_holds_tomato()
 	if world.map_kind == world.MapKind.TOMATINA:
 		var options := preload("res://scripts/game_options.gd")
@@ -316,45 +318,49 @@ func _draw() -> void:
 		if regular_keys:
 			_draw_key_hints([wipe, shove, "F4"])
 		else:
-			controls = "%s 고글 닦기 · %s 밀치기 · F4 조작표" % [wipe, shove]
+			controls = L10n.t("%s 고글 닦기 · %s 밀치기 · F4 조작표") % [wipe, shove]
 	if world.local_holds_item():
 		var held: int = world.item_slots(world._local.peer_id)[world.selected_item_slot(world._local.peer_id)]
-		controls = "%s   ·   좌클릭: 발밑에 내려놓기   ·   1: 소스통" % LuxuryItems.name_of(held)
+		controls = L10n.t("%s   ·   좌클릭: 발밑에 내려놓기   ·   1: 소스통") % L10n.t(LuxuryItems.name_of(held))
 	if world.local_holds_tomato():
-		controls = "좌클릭 꾹: 힘 모으기 · 놓기: 던지기   /   우클릭: 먹기"
+		controls = L10n.t("좌클릭 꾹: 힘 모으기 · 놓기: 던지기   /   우클릭: 먹기")
 		if world._tomato_charge_started.has(world._local.peer_id):
 			var charge: float = world.tomato_charge_fraction(world._local.peer_id)
 			var meter := Rect2(frame.get_center() + Vector2(-60.0, 36.0), Vector2(120.0, 7.0))
 			_draw_bar(meter, charge, UI.GOLD, UI.ACCENT, 1.0)
 	if at_bar:
-		controls = "1–3 소스 선택 · 마우스 휠 장비 선택 · F4 조작표"
+		controls = L10n.t("1–3 소스 선택 · 마우스 휠 장비 선택 · F4 조작표")
 	if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
 		_draw_coin_effects()
 	if regular_keys:
 		return
+	var line_width := minf(frame.size.x - 24, maxf(430, ThemeDB.fallback_font.get_string_size(
+		controls, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 12))
 	if _festival():
-		Art.lettering(self, controls, Vector2(frame.get_center().x - 215, frame.end.y - 14), 14, Art.PAPER, 430, HORIZONTAL_ALIGNMENT_CENTER)
+		Art.lettering(self, controls, Vector2(frame.get_center().x - line_width * 0.5, frame.end.y - 14), 14, Art.PAPER, line_width, HORIZONTAL_ALIGNMENT_CENTER)
 		return
-	var footer := Rect2(frame.get_center().x - 210.0, frame.end.y - 30.0, 420.0, 22.0)
+	var footer := Rect2(frame.get_center().x - line_width * 0.5, frame.end.y - 30.0, line_width, 22.0)
 	draw_style_box(_slot_idle, footer)
 	draw_string(ThemeDB.fallback_font, footer.position + Vector2(0.0, 16.0), controls,
 		HORIZONTAL_ALIGNMENT_CENTER, footer.size.x, 14, UI.CREAM)
 
 
 func _draw_key_hints(keys: Array) -> void:
-	const ACTIONS := ["고글 닦기", "밀치기", "조작표"]
+	var actions := [L10n.t("고글 닦기"), L10n.t("밀치기"), L10n.t("조작표")]
 	var font := ThemeDB.fallback_font
 	var total := 0.0
 	var widths := Vector3.ZERO
+	var gaps := Vector3.ZERO
 	for i in 3:
 		widths[i] = maxf(22, ceilf(font.get_string_size(keys[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 11)
-		total += widths[i] + (65 if i == 0 else 48)
-	var at := Vector2(roundf(frame.get_center().x - (total + 18) * 0.5), frame.end.y - 29)
+		gaps[i] = ceilf(font.get_string_size(actions[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x) + 17
+		total += widths[i] + gaps[i]
+	var at := Vector2(roundf(frame.get_center().x - (total - 11) * 0.5), frame.end.y - 29)
 	for i in 3:
 		Art.signboard(self, Rect2(at, Vector2(widths[i], 20)), Art.PAPER, 2)
 		Art.lettering(self, keys[i], at + Vector2(0,15), 13, Art.INK, widths[i], HORIZONTAL_ALIGNMENT_CENTER, 0)
-		Art.lettering(self, ACTIONS[i], at + Vector2(widths[i] + 6,15), 14, Art.PAPER)
-		at.x += widths[i] + (74 if i == 0 else 57)
+		Art.lettering(self, actions[i], at + Vector2(widths[i] + 6,15), 14, Art.PAPER)
+		at.x += widths[i] + gaps[i]
 
 
 func _draw_team() -> void:
@@ -375,50 +381,52 @@ func _draw_team() -> void:
 		var own: bool = shooter == world._local
 		var hp: float = shooter.player.health_fraction()
 		var down: bool = shooter.player.state == MayoPlayer.State.DEAD
-		var status := "체력 %d" % ceili(shooter.player.health)
+		var status := L10n.t("체력 %d") % ceili(shooter.player.health)
 		var tint := Color("ff9884") if hp < LOW_AT else UI.CREAM
-		var info := "케찹 %d%%" % roundi(shooter.sauce * 100)
+		var info := L10n.t("케찹 %d%%") % roundi(shooter.sauce * 100)
 		var accent := Art.SUN if shooter.sauce < 0.25 else Art.PAPER
 		if down:
 			var remaining: float = maxf(0.0, world.TOMATINA_RESCUE_WINDOW - world.TOMATINA_RESCUE_TIME - shooter.player.state_time())
 			var left := ceili(remaining)
 			hp = remaining / (world.TOMATINA_RESCUE_WINDOW - world.TOMATINA_RESCUE_TIME)
-			status = "구조 필요" if world.is_tomatina_rescuable(shooter.player) else "복귀 대기"
-			info = "%d초" % left if left > 0 else ""
+			status = L10n.t("구조 필요") if world.is_tomatina_rescuable(shooter.player) else L10n.t("복귀 대기")
+			info = L10n.t("%d초") % left if left > 0 else ""
 			for attempt in world._rescue_attempts.values():
 				if attempt.peer == shooter.peer_id:
-					status = "구조 중"
+					status = L10n.t("구조 중")
 					info = ""
 					hp = 1.0 - clampf(float(attempt.left) / world.TOMATINA_RESCUE_TIME, 0.0, 1.0)
 			tint = PLAYER_LOW
 			accent = PLAYER_LOW
 		elif shooter.player.cheese_snag_left > 0.0:
-			status = "치즈에 붙잡힘"
+			status = L10n.t("치즈에 붙잡힘")
 			tint = UI.GOLD
 		elif world._hose_slot_of(shooter.peer_id) >= 0:
-			info = "호스 사용 중"
+			info = L10n.t("호스 사용 중")
 			accent = Art.BLUE
 		elif is_instance_valid(world._truck_arrival) and world._truck_arrival.arrived:
-			info = "집결 완료" if TomatinaMap.in_rect(world._fire_truck_zone, shooter.player.global_position) else "이동 중"
-			accent = UI.MINT if info == "집결 완료" else UI.GOLD
+			info = L10n.t("집결 완료") if TomatinaMap.in_rect(world._fire_truck_zone, shooter.player.global_position) else L10n.t("이동 중")
+			accent = UI.MINT if info == L10n.t("집결 완료") else UI.GOLD
 		elif world._local != null:
 			var room := TomatinaMap.safe_room_at(StreetMap.cell_at(world._local.player.global_position))
 			if room >= 0 and room == TomatinaMap.safe_room_at(StreetMap.cell_at(shooter.player.global_position)):
-				status = "집결 · %d" % ceili(shooter.player.health)
+				status = L10n.t("집결 · %d") % ceili(shooter.player.health)
 				tint = UI.MINT
 		var tag := Art.RED if down else (Art.SUN if own else Art.BLUE)
-		Art.signboard(self, Rect2(at + Vector2(9,2),Vector2(222,32)), Art.PLATE, 5)
+		var text_width := maxf(169, ceilf(font.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			+ font.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 10)
+		Art.signboard(self, Rect2(at + Vector2(9,2),Vector2(text_width + 53,32)), Art.PLATE, 5)
 		Art.signboard(self, Rect2(at,Vector2(43,34)), tag, 5, 3)
 		Art.lettering(self, "P%d" % (shooter.spawn_slot + 1), at + Vector2(1,23), 17,
 			Art.PAPER if down else Art.INK, 40, HORIZONTAL_ALIGNMENT_CENTER, 0)
-		draw_string(font, at + Vector2(49, 18), status, HORIZONTAL_ALIGNMENT_LEFT, 96, 13, Art.SUN if down else tint)
-		draw_string(font, at + Vector2(139, 18), info, HORIZONTAL_ALIGNMENT_RIGHT, 79, 13, Art.SUN if down else accent)
-		var bar := Rect2(at + Vector2(48,23), Vector2(169,5))
+		draw_string(font, at + Vector2(49, 18), status, HORIZONTAL_ALIGNMENT_LEFT, text_width, 13, Art.SUN if down else tint)
+		draw_string(font, at + Vector2(49, 18), info, HORIZONTAL_ALIGNMENT_RIGHT, text_width, 13, Art.SUN if down else accent)
+		var bar := Rect2(at + Vector2(48,23), Vector2(text_width,5))
 		draw_rect(bar, Color("694b46"))
 		bar.size.x *= clampf(hp,0,1)
 		draw_rect(bar, Art.SUN if down else (Art.RED if hp < LOW_AT else Art.LIME))
 	if practice:
-		draw_string(font, Vector2(panel.position.x + 12, panel.end.y - 10), "F6 내 자동조작 %s" % ("ON" if world.get_meta("bot_autoplay", false) else "OFF"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.MUTED)
+		draw_string(font, Vector2(panel.position.x + 12, panel.end.y - 10), L10n.t("F6 내 자동조작 %s") % L10n.t("켜짐" if world.get_meta("bot_autoplay", false) else "꺼짐"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.MUTED)
 
 
 func _draw_slots(at_bar := false) -> void:
@@ -481,10 +489,10 @@ func _draw_case_room(at: Vector2) -> void:
 	if _festival():
 		Art.signboard(self,Rect2(at - Vector2(12,-2),Vector2(164,42 if carried > 0 else 24)),Art.PLATE)
 	var font := ThemeDB.fallback_font
-	draw_string(font, at + Vector2(0.0, 20.0), "진열장 빈칸 %d" % free, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12,
+	draw_string(font, at + Vector2(0.0, 20.0), L10n.t("진열장 빈칸 %d") % free, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12,
 		UI.CREAM if carried <= free else UI.GOLD)
 	if carried > 0:
-		var line := "팀이 든 물건 %d" % carried if carried <= free else "넘침 %d · 트럭에서 정리" % (carried - free)
+		var line := L10n.t("팀이 든 물건 %d") % carried if carried <= free else L10n.t("넘침 %d · 트럭에서 정리") % (carried - free)
 		draw_string(font, at + Vector2(0.0, 37.0), line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11,
 			UI.MUTED if carried <= free else UI.ACCENT)
 
@@ -566,7 +574,7 @@ func _draw_player() -> void:
 	var part: int = world._local.sauce_part
 	var level: float = world.local_sauce()
 	var cannon := part == Parts.Part.CANNON
-	var sauce_text := "%d / 4발" % floori(level * 4.0) if cannon else "%d%%" % roundi(level * 100.0)
+	var sauce_text := L10n.t("%d / 4발") % floori(level * 4.0) if cannon else "%d%%" % roundi(level * 100.0)
 	var markers: Array = [0.25, 0.5, 0.75] if cannon else [world.get("burst_midpoint")]
 	var layout := status_layout()
 	var health: Rect2 = layout.health
@@ -583,7 +591,7 @@ func _draw_player() -> void:
 	Art.lettering(self, "/ %d" % ceili(player.max_health), health.position + Vector2(25 + digits, 26), 16, Color("efcfa9"))
 	Art.lettering(self, sauce_text, tank.position + Vector2(18, 26), 20 if cannon else 24,
 		Art.SUN if level < 0.25 else Art.PAPER)
-	Art.lettering(self, Parts.CATALOG[part][0], tank.position + Vector2(0, 25), 15, Art.SUN,
+	Art.lettering(self, L10n.t(Parts.CATALOG[part][0]), tank.position + Vector2(0, 25), 15, Art.SUN,
 		tank.size.x - 16, HORIZONTAL_ALIGNMENT_RIGHT)
 	Art.portrait(self, layout.face, world._local.character_index, fraction < LOW_AT, STATUS_PORTRAIT_ZOOM)
 	Art.bottle(self, layout.bottle, STATUS_BOTTLE_SCALE, _sauce_index())
@@ -598,12 +606,14 @@ func _draw_player() -> void:
 		Art.lettering(self,cash,coin + Vector2(37 - cash_width,6),cash_px,Art.SUN)
 	var status := _bottle_status()
 	if not status.is_empty():
-		var notice := Rect2(frame.get_center().x - HUD_WIDTH * 0.5, frame.end.y - NOTICE_LIFT, HUD_WIDTH, 25.0)
+		var width := minf(frame.size.x - 24, maxf(HUD_WIDTH,
+			font.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 22))
+		var notice := Rect2(frame.get_center().x - width * 0.5, frame.end.y - NOTICE_LIFT, width, 25.0)
 		if _festival():
 			Art.signboard(self, notice, Art.INK)
 		else:
 			draw_style_box(_plate, notice)
-		var color := UI.ACCENT if status.begins_with("소스 부족") else UI.GOLD
+		var color := UI.ACCENT if status.begins_with(L10n.t("소스 부족")) else UI.GOLD
 		draw_string(font, notice.position + Vector2(0.0, 17.0), status,
 			HORIZONTAL_ALIGNMENT_CENTER, notice.size.x, 14, color)
 	# The shake gauge: a strip under the tank, filling while the bottle is
@@ -614,19 +624,19 @@ func _draw_player() -> void:
 		var strip := Rect2(tank.position + Vector2(0.0, tank.size.y + 3.0), Vector2(tank.size.x, 4.0))
 		var fill := charge.x
 		var tint := UI.MINT
-		var note := "강화 게이지 %d%%" % roundi(charge.x * 100.0)
+		var note := L10n.t("강화 게이지 %d%%") % roundi(charge.x * 100.0)
 		if charge.z > 0.0:
 			# The boosted shot is going out now, at the strength it was spent at.
 			fill = charge.z
 			tint = UI.GOLD
-			note = "강화 분사 %d%%" % roundi(charge.z * 100.0)
+			note = L10n.t("강화 분사 %d%%") % roundi(charge.z * 100.0)
 		elif world._local.bottle_shake_input > 0.0:
-			note = "흔드는 중 %d%%" % roundi(charge.x * 100.0)
+			note = L10n.t("흔드는 중 %d%%") % roundi(charge.x * 100.0)
 		elif charge.y > 0.0:
-			note = "강화 유지 %.1f초" % charge.y
+			note = L10n.t("강화 유지 %.1f초") % charge.y
 		else:
 			tint = UI.MUTED
-			note = "강화 감소 중 %d%%" % roundi(charge.x * 100.0)
+			note = L10n.t("강화 감소 중 %d%%") % roundi(charge.x * 100.0)
 		draw_rect(strip, BACKING, true)
 		draw_rect(Rect2(strip.position, Vector2(strip.size.x * clampf(fill, 0.0, 1.0), strip.size.y)), tint, true)
 		Art.lettering(self, note, Vector2(health.position.x + 8.0, plate.position.y - 6.0), 14, tint)
@@ -660,22 +670,22 @@ func _bottle_status() -> String:
 		return ""
 	const CLOGGED := "노즐 막힘 · 우클릭을 누른 채 마우스 흔들기"
 	if shooter.nozzle == world.Nozzle.CAUGHT:
-		return CLOGGED
+		return L10n.t(CLOGGED)
 	if world._tutorial != null and world._tutorial.clogs():
 		# 흔들기 수업: 흔들 때까지 막혀 있으므로 쏘지 않는 동안에도 알려 준다.
-		return "" if shooter.bottle_boosting or shooter.bottle_charge >= world.BOTTLE_UNCLOG_SHARE else CLOGGED
+		return "" if shooter.bottle_boosting or shooter.bottle_charge >= world.BOTTLE_UNCLOG_SHARE else L10n.t(CLOGGED)
 	var part: int = shooter.sauce_part
 	if Parts.PROJECTILES.has(part):
 		if shooter.sauce < Parts.PROJECTILES[part].cost and shooter.part_shots_left == 0:
-			return "소스 부족 · 보급 지점에서 충전"
+			return L10n.t("소스 부족 · 보급 지점에서 충전")
 		return ""
 	var stage: int = world.sauce_stage_of(shooter.sauce)
 	if stage == world.SauceStage.EMPTY and shooter.nozzle != world.Nozzle.STREAM:
-		return "소스 부족 · 보급 지점에서 충전"
+		return L10n.t("소스 부족 · 보급 지점에서 충전")
 	if shooter.firing and shooter.fire_cooldown > 0.0 and world._burst_spent(shooter):
-		return "압력 회복 중"
+		return L10n.t("압력 회복 중")
 	if stage == world.SauceStage.SPLUTTERING:
-		return "소스 잔량 낮음 · 보급 지점에서 충전"
+		return L10n.t("소스 잔량 낮음 · 보급 지점에서 충전")
 	return ""
 
 
@@ -696,11 +706,13 @@ func _draw_held_hose(slot: int) -> void:
 	var limit: float = world._hose_tether()
 	var left := clampf(limit - position3.distance_to(world.hose_reel(slot)), 0.0, limit)
 	var tint := UI.GOLD if left < 1.0 else Color("8ee9ff")
-	var meter := ActionPrompt.draw(self, frame, ACTION_LIFT, "호스 놓기", key_label, 170.0)
+	var slack := L10n.t("여유 %.1fm") % left
+	var width := maxf(81, ceilf(ThemeDB.fallback_font.get_string_size(slack, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x))
+	var meter := ActionPrompt.draw(self, frame, ACTION_LIFT, L10n.t("호스 놓기"), key_label, 89 + width)
 	var rail := Rect2(meter.position + Vector2(12, 15), Vector2(74, 5))
 	draw_rect(rail, Color("3c4e58"))
 	draw_rect(Rect2(rail.position, Vector2(rail.size.x * left / limit, 5)), tint)
-	draw_string(ThemeDB.fallback_font, meter.position + Vector2(89, 22), "여유 %.1fm" % left, HORIZONTAL_ALIGNMENT_RIGHT, 81, 14, tint)
+	draw_string(ThemeDB.fallback_font, meter.position + Vector2(89, 22), slack, HORIZONTAL_ALIGNMENT_RIGHT, width, 14, tint)
 
 
 ## 토마티나는 투영 좌표로 대상이 화면에 보이는지만 판단한다. 안내 위치는 장비 칸 위로 고정한다.
@@ -778,14 +790,14 @@ func _draw_enemies() -> void:
 					card.position.x = maxf(card.position.x,world._objective_card.position.x + world._objective_card.size.x + 12)
 				Art.signboard(self,card,Art.PLATE,7,3)
 				draw_string(ThemeDB.fallback_font, card.position + Vector2(12.0, 21.0),
-					"토마토 압착왕", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, UI.CREAM)
+					L10n.t("토마토 압착왕"), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, UI.CREAM)
 				var meter := Rect2(card.position + Vector2(12.0, 32.0), Vector2(292.0, 9.0))
 				var phase := UI.MINT if boss.exposed_left > 0.0 or boss.armor_broken else UI.ACCENT
-				var armor := "세척 %d%%" % floori(boss.wash_progress() * 100.0)
+				var armor := L10n.t("세척 %d%%") % floori(boss.wash_progress() * 100.0)
 				if boss.armor_broken:
-					armor = "갑옷 파괴"
+					armor = L10n.t("갑옷 파괴")
 				elif boss.exposed_left > 0.0:
-					armor = "노출 %.1f초" % boss.exposed_left
+					armor = L10n.t("노출 %.1f초") % boss.exposed_left
 					if boss.exposed_left < 2.0:
 						phase = UI.GOLD
 				draw_string(ThemeDB.fallback_font, card.position + Vector2(156, 21), armor, HORIZONTAL_ALIGNMENT_RIGHT, 148, 14, phase)
@@ -823,11 +835,11 @@ func _draw_prompt(counter: Dictionary) -> void:
 		var choice: bool = counter.get("choice", false)
 		if not choice and picking_up:
 			return
-		var message := "현재 소스 보충    ·    " if not picking_up else ""
+		var message := L10n.t("현재 소스 보충    ·    ") if not picking_up else ""
 		if choice:
-			message += "[1] 마요네즈    [2] 머스타드    [3] 케찹"
+			message += L10n.t("[1] 마요네즈    [2] 머스타드    [3] 케찹")
 		else:
-			message = "%s 충전" % world.SAUCE_NAMES[counter.sauce]
+			message = L10n.t("%s 충전") % L10n.t(world.SAUCE_NAMES[counter.sauce])
 		ActionPrompt.draw(self, frame, ACTION_LIFT + 43.0 if picking_up else ACTION_LIFT,
 			message, "" if picking_up else key)
 		return
@@ -840,10 +852,10 @@ func _draw_prompt(counter: Dictionary) -> void:
 	# One line: a station hands out one sauce, and E takes it.
 	var first_sauce: int = clampi(world.local_station_sauce(), 0, PROMPT_LINES.size() - 1)
 	var bind := preload("res://scripts/game_options.gd").key_label("interact", "E")
-	var lines := PackedStringArray([PROMPT_LINES[first_sauce].replace("[E]", "[%s]" % bind)])
+	var lines := PackedStringArray([L10n.t(PROMPT_LINES[first_sauce]).replace("[E]", "[%s]" % bind)])
 	for index in lines.size():
 		if not world.can_select_refill_sauce(first_sauce + index):
-			lines[index] += "  ·  보급 불가"
+			lines[index] += L10n.t("  ·  보급 불가")
 	var widest := 0.0
 	for line in lines:
 		widest = maxf(widest,
@@ -967,7 +979,7 @@ func _draw_pickup_hint() -> void:
 	if not is_instance_valid(_pickup_target) or not _pickup_target.visible:
 		if _festival() and _searched and _search_position.is_finite() and not camera.is_position_behind(_search_position) \
 				and frame.has_point(camera.unproject_position(_search_position)):
-			ActionPrompt.draw(self, frame, ACTION_LIFT, "수색 완료")
+			ActionPrompt.draw(self, frame, ACTION_LIFT, L10n.t("수색 완료"))
 		return
 	var chosen := _pickup_target.global_position
 	if player.global_position.distance_squared_to(chosen) > 6.25 or camera.is_position_behind(chosen):
@@ -978,9 +990,9 @@ func _draw_pickup_hint() -> void:
 	if not frame.has_point(point):
 		return
 	var bind := preload("res://scripts/game_options.gd").key_label("interact", "E")
-	var text := "토마토 줍기 · 회복 +%d" % int(world.healing_tomato_amount)
+	var text := L10n.t("토마토 줍기 · 회복 +%d") % int(world.healing_tomato_amount)
 	if world.item_slots(world._local.peer_id).find(0, 1) < 0:
-		text = "인벤토리가 가득 찼어요"
+		text = L10n.t("인벤토리가 가득 찼어요")
 		bind = ""
 	if _festival():
 		ActionPrompt.draw(self, frame, ACTION_LIFT, text, bind)
@@ -1091,7 +1103,7 @@ func _draw_context_extras() -> void:
 		y = minf(y, frame.end.y - ACTION_LIFT - ActionPrompt.HEIGHT - 35.0 * feedback_rows.size() - 4.0)
 	for row in feedback_rows:
 		var alpha := minf(row.left * 2.5, 1.0)
-		var text: String = row.text
+		var text := L10n.t(row.text)
 		if row.count > 1:
 			text += " ×%d" % row.count
 		var width := minf(520.0, ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 28.0)
