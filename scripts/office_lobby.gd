@@ -57,9 +57,8 @@ const SPAWNS := [
 	{"position": Vector3(-2.7, 0.0, 6.4), "yaw": 0.0},
 	{"position": Vector3(2.7, 0.0, 6.4), "yaw": 0.0},
 ]
-const MAP_SIZE := Vector2(540.0, 330.0)
-## 지도에서 사무실이 있는 곳(지도 크기에 대한 비율).
-const OFFICE_PIN := Vector2(0.12, 0.2)
+const MapCanvas := preload("res://scripts/office_festival_map.gd")
+const MAP_SIZE := Vector2(768, 320)
 
 enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER, CASE, TRANSMITTER, SAFE, RECORDS,
 	STORAGE, PIECE }
@@ -251,7 +250,8 @@ var _mode: Label
 var _members: Label
 var _connection: Label
 var _prompt: PromptChip
-var _screen_map: ShaderMaterial
+var _wall_view: SubViewport
+var _wall_map: MapCanvas
 var _map_layer: CanvasLayer
 var _map_bots: HBoxContainer
 var _map_bot_buttons: Array[Button] = []
@@ -1221,11 +1221,7 @@ func _build_truck() -> void:
 		_screen_position = screen.global_position
 		var bounds := screen.get_aabb().size
 		_spans[Target.MAP] = [screen.global_basis.x.normalized(), bounds.x * .5]
-		# 같은 프로세스의 다른 로비와 목적지 표시를 공유하지 않는다.
-		_screen_map = screen.get_active_material(0).duplicate() as ShaderMaterial
-		_screen_map.set_shader_parameter("screen_size", Vector2(bounds.x, bounds.y))
-		_screen_map.set_shader_parameter("office", OFFICE_PIN)
-		screen.material_override = _screen_map
+		_mount_wall_map(screen)
 	var spawn_root := _room.get_node_or_null("Spawns")
 	if spawn_root != null:
 		var spawns: Array = []
@@ -2441,6 +2437,25 @@ func _roster_text(assignments: Dictionary, include_count := true) -> String:
 	return "\n".join(lines)
 
 
+## 목적지가 바뀔 때만 한 번 그린다. 다른 로비와 화면이나 입력을 공유하지 않는다.
+func _mount_wall_map(screen: MeshInstance3D) -> void:
+	_wall_view = SubViewport.new()
+	_wall_view.name = "FestivalWallMap"
+	_wall_view.disable_3d = true
+	_wall_view.gui_disable_input = true
+	_wall_view.size = Vector2i(MapCanvas.CHART.get_size())
+	_wall_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(_wall_view)
+	_wall_map = MapCanvas.new()
+	_wall_map.size = _wall_view.size
+	_wall_view.add_child(_wall_map)
+	var material := screen.get_active_material(0).duplicate() as ShaderMaterial
+	var bounds := screen.get_aabb().size
+	material.set_shader_parameter("screen_size", Vector2(bounds.x, bounds.y))
+	material.set_shader_parameter("chart", _wall_view.get_texture())
+	screen.material_override = material
+
+
 func _build_map_panel() -> void:
 	_map_layer = CanvasLayer.new()
 	_map_layer.name = "FestivalMapUI"
@@ -2462,17 +2477,24 @@ func _build_map_panel() -> void:
 	column.add_theme_constant_override("separation", 10)
 	margin.add_child(column)
 	var host := session.is_server()
-	column.add_child(UI.eyebrow("출격 브리핑"))
+	# 토마티나의 연습 봇 설정이 나타나도 지도와 클릭 위치는 고정한다.
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	var titles := VBoxContainer.new()
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(titles)
+	titles.add_child(UI.eyebrow("출격 브리핑"))
 	var heading := Label.new()
 	heading.text = "축제 지도"
 	heading.add_theme_font_size_override("font_size", 30)
-	column.add_child(heading)
+	titles.add_child(heading)
 	_map_subtitle = Label.new()
 	_map_subtitle.add_theme_color_override("font_color", UI.MUTED)
-	column.add_child(_map_subtitle)
+	titles.add_child(_map_subtitle)
 	_map_bots = HBoxContainer.new()
+	_map_bots.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_map_bots.add_theme_constant_override("separation", 10)
-	column.add_child(_map_bots)
+	header.add_child(_map_bots)
 	var bot_label := UI.eyebrow("연습 봇")
 	bot_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_map_bots.add_child(bot_label)
@@ -2492,17 +2514,12 @@ func _build_map_panel() -> void:
 	column.add_child(body)
 	_map_canvas = MapCanvas.new()
 	_map_canvas.custom_minimum_size = MAP_SIZE
-	_map_canvas.office = OFFICE_PIN
+	_map_canvas.size = MAP_SIZE
+	_map_canvas.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	body.add_child(_map_canvas)
 	for stage_id in StageRegistry.available_ids():
-		var pin := Button.new()
-		pin.text = "● %s" % StageRegistry.place(stage_id)
-		pin.toggle_mode = true
-		pin.focus_mode = Control.FOCUS_NONE
-		pin.disabled = not host
+		var pin := _map_canvas.add_pin_button(stage_id, host)
 		pin.pressed.connect(pick_stage.bind(stage_id))
-		_map_canvas.add_child(pin)
-		pin.position = StageRegistry.map_pin(stage_id) * MAP_SIZE - Vector2(18.0, 20.0)
 		_map_pins[stage_id] = pin
 	var detail := VBoxContainer.new()
 	detail.custom_minimum_size = Vector2(300.0, 0.0)
@@ -2518,6 +2535,7 @@ func _build_map_panel() -> void:
 	detail.add_child(_map_place)
 	_map_blurb = Label.new()
 	_map_blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_map_blurb.add_theme_font_size_override("font_size", 16)
 	_map_blurb.add_theme_color_override("font_color", UI.MUTED)
 	detail.add_child(_map_blurb)
 	detail.add_child(HSeparator.new())
@@ -2539,9 +2557,11 @@ func _build_map_panel() -> void:
 
 
 func _refresh_map() -> void:
-	if _screen_map != null and session != null:
-		_screen_map.set_shader_parameter("destination", StageRegistry.map_pin(session.selected_stage))
-	if not is_map_open() or session == null:
+	if session == null:
+		return
+	if _wall_map != null and _wall_map.set_destination(session.selected_stage):
+		_wall_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if not is_map_open():
 		return
 	_map_bots.visible = _can_add_bots()
 	for count in _map_bot_buttons.size():
@@ -2552,8 +2572,7 @@ func _refresh_map() -> void:
 	var stage_id := session.selected_stage
 	for id in _map_pins:
 		(_map_pins[id] as Button).set_pressed_no_signal(id == stage_id)
-	_map_canvas.destination = StageRegistry.map_pin(stage_id)
-	_map_canvas.queue_redraw()
+	_map_canvas.set_destination(stage_id)
 	_map_title.text = StageRegistry.display_name(stage_id)
 	_map_place.text = StageRegistry.place(stage_id)
 	_map_blurb.text = StageRegistry.blurb(stage_id)
@@ -2580,40 +2599,6 @@ func _ensure_interact_action() -> void:
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_E
 	InputMap.action_add_event("interact", key)
-
-
-## 지도 그림: 바다, 땅덩이 몇 개, 그리고 사무실에서 목적지까지의 점선.
-class MapCanvas extends Control:
-	var office := Vector2(0.12, 0.2)
-	var destination := Vector2(0.5, 0.5)
-
-	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color("16323f"))
-		for blob in [[Vector2(0.26, 0.5), 0.2, Color("3d6b52")],
-				[Vector2(0.66, 0.4), 0.24, Color("46745a")],
-				[Vector2(0.86, 0.78), 0.12, Color("3d6b52")],
-				[Vector2(0.12, 0.2), 0.1, Color("46745a")]]:
-			var outline := PackedVector2Array()
-			for index in 28:
-				var angle := TAU * float(index) / 28.0
-				var reach: float = blob[1] * (1.0 + 0.16 * sin(angle * 3.0 + blob[0].x * 9.0)
-					+ 0.09 * cos(angle * 5.0))
-				outline.append((blob[0] as Vector2) * size
-					+ Vector2(cos(angle) * 1.25, sin(angle)) * reach * size.y)
-			draw_colored_polygon(outline, blob[2])
-		for line in 5:
-			var x := size.x * float(line + 1) / 6.0
-			draw_line(Vector2(x, 0.0), Vector2(x, size.y), Color(1.0, 1.0, 1.0, 0.05), 1.0)
-		for line in 3:
-			var y := size.y * float(line + 1) / 4.0
-			draw_line(Vector2(0.0, y), Vector2(size.x, y), Color(1.0, 1.0, 1.0, 0.05), 1.0)
-		var from := office * size
-		var to := destination * size
-		draw_dashed_line(from, to, Color("fff2dd"), 2.0, 9.0)
-		draw_circle(from, 6.0, Color("f5cc77"))
-		draw_string(ThemeDB.fallback_font, from + Vector2(10.0, 5.0), "사무실",
-			HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, Color("fff2dd"))
-		draw_rect(Rect2(Vector2.ZERO, size), Color("43545b"), false, 2.0)
 
 
 ## 물건 옆에 띄우되, 화면보다 넓어질 수 있는 지도는 아래쪽에 작게 고정한다.

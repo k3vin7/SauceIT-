@@ -102,6 +102,25 @@ func _run() -> void:
 		quit(1)
 
 
+func _check_map_pins(office: OfficeLobby) -> void:
+	var chart := office._map_canvas
+	var bounds := Rect2(Vector2.ZERO, chart.size)
+	var buttons: Array[Rect2] = []
+	var selected := office.session.selected_stage
+	_check(chart.selected == selected and office._wall_map.selected == selected,
+		"Wall and briefing disagree with the selected destination")
+	for id in StageRegistry.available_ids():
+		var button := office._map_pins[id] as Button
+		var hit := button.get_rect()
+		_check(bounds.encloses(hit) and hit.has_point(StageRegistry.map_pin(id) * chart.size),
+			"Map hit target misses its pin or extends off the chart: " + id)
+		for other in buttons:
+			_check(not other.intersects(hit), "Overlapping map hit targets: " + id)
+		buttons.append(hit)
+		_check(button.button_pressed == (id == selected) and button.disabled == (not office.session.is_server()),
+			"Map selection or authority differs from the session: " + id)
+
+
 func _solo() -> void:
 	var app := _make_app("SoloView")
 	await process_frame
@@ -129,7 +148,10 @@ func _solo() -> void:
 	_check(app.session.selected_stage == SauceApp.DEFAULT_STAGE, "a new room has no default festival")
 	office.open_map()
 	_check(office.is_map_open(), "the office map did not open")
-	office.pick_stage("stage_1")
+	for id in ["stage_3", "stage_2", "stage_1"]:
+		office._map_pins[id].pressed.emit()
+		_check(app.session.selected_stage == id, "Map pin did not select " + id)
+		_check_map_pins(office)
 	_check(app.session.selected_stage == "stage_1", "the solo host could not pick a festival")
 	_check(office._map_pins["stage_1"].button_pressed and app.session.can_start_stage(),
 		"the map does not show the pick or will not start")
@@ -254,6 +276,8 @@ func _party() -> void:
 	_check(await _until(func(): return guest.session.selected_stage == "stage_1"),
 		"the guest was not told the festival")
 	_check(guest_office._map_pins["stage_1"].button_pressed, "the guest's map did not follow the host's pick")
+	_check_map_pins(host_office)
+	_check_map_pins(guest_office)
 	_check(host.session.can_start_stage(), "a dressed party cannot start")
 
 	# --- 출발: 연출, 방장만 건너뛰기, 인원 고정 --------------------------------
