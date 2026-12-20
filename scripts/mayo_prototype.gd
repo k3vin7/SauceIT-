@@ -2998,8 +2998,6 @@ func _refresh_enemy_visual_distances(delta: float) -> void:
 	var light := get_node_or_null("KeyLight") as DirectionalLight3D
 	if map_kind == MapKind.TOMATINA and not practice_range:
 		_update_plaza_view(light)
-	if fair and light != null and not light.shadow_enabled:
-		return
 	var roster_size := _texas_encounters.active_enemies.size() if fair else _enemies.size()
 	if camera == null or roster_size == 0:
 		return
@@ -3013,6 +3011,9 @@ func _refresh_enemy_visual_distances(delta: float) -> void:
 	# and has no sun of its own.
 	var shadow_distance := 42.0 if light == null \
 		else minf(light.directional_shadow_max_distance * 0.6, 42.0)
+	# Distance also controls remote motion updates, even with shadows off.
+	if fair and light != null and not light.shadow_enabled:
+		shadow_distance = 0.
 	for update in count:
 		_enemy_visual_lod_cursor %= roster_size
 		var index := _texas_encounters.active_enemies[_enemy_visual_lod_cursor] if fair else _enemy_visual_lod_cursor
@@ -3829,11 +3830,11 @@ func create_avatar(peer_id: int, slot: int, is_local: bool) -> Shooter:
 		_build_shooter_visuals(shooter)
 	# Anyone but the player at this keyboard is driven by the packets they send.
 	shooter.player.use_injected_input = not is_local
-	# A client simulates no bodies at all, its own included: every one of them
-	# is placed by the server. Set here rather than at each call site so no
-	# ordering of the join messages can leave a body simulating itself.
+	# Guests predict only the body they control. Hits, knockdowns and the
+	# other players' positions still come from the host.
 	shooter.player.authority = _is_authority()
-	shooter.player.predict_local = is_local and not shooter.player.authority and map_kind == MapKind.TOMATINA
+	shooter.player.predict_local = is_local and not shooter.player.authority \
+		and (map_kind == MapKind.TOMATINA or (map_kind == MapKind.TEXAS_FAIR and _stage_input_enabled))
 	shooter.player.recovery_protection = map_kind == MapKind.TOMATINA
 	if is_local:
 		_adopt_local(shooter)
@@ -5003,6 +5004,12 @@ func set_gameplay_input_enabled(enabled: bool) -> void:
 	_input_enabled = enabled and _menu_input_enabled and not tomatina_supply_intro_active()
 	set_physics_process(enabled)
 	if _local != null:
+		if map_kind == MapKind.TEXAS_FAIR and not _local.player.authority:
+			# The world stops submitting input behind a district loading screen.
+			# Don't replay unsubmitted movement when the guest regains control.
+			_local.player.predict_local = enabled
+			if not enabled:
+				_local.player.discard_prediction()
 		_local.player.frozen = not _input_enabled
 		if not _input_enabled:
 			_local.firing = false
@@ -7485,6 +7492,8 @@ func retire_tomatina_enemy(index: int) -> void:
 	enemy.health = 0.0
 	if is_instance_valid(_texas_encounters):
 		_texas_encounters.hide_enemy(enemy, index, false)
+		if _is_authority() and is_instance_valid(_net):
+			_net.retire_fair_enemy(index)
 	else:
 		enemy.vanish()
 
@@ -9968,13 +9977,22 @@ func fill_enemy_state(data: PackedFloat32Array, start: int, count: int) -> void:
 		data[offset + 6] = enemy.max_health
 
 
-func apply_enemy_state(data: PackedFloat32Array, interpolate := false, start := 0) -> void:
+func apply_enemy_state(data: PackedFloat32Array, interpolate := false, start := 0, indexed := false) -> void:
 	if start < 0:
 		return
-	var end := mini(_enemies.size(), start + data.size() / ENEMY_STATE_STRIDE)
 	var fair := is_instance_valid(_texas_encounters)
-	for index in range(start, end):
-		var at := (index - start) * ENEMY_STATE_STRIDE
+	var stride := ENEMY_STATE_STRIDE + int(indexed)
+	if indexed and (not fair or data.size() % stride != 0):
+		return
+	for row in range(data.size() / stride):
+		var at := row * stride
+		var index := start + row
+		if indexed:
+			index = int(data[at])
+			at += 1
+		# Unreliable movement may beat the reliable vendor spawn.
+		if index < 0 or index >= _enemies.size():
+			continue
 		var enemy := _enemies[index]
 		if fair and enemy.vanished:
 			continue
@@ -11595,19 +11613,34 @@ func grid_snapshot() -> Array:
 ## Only the surfaces that have sauce on them, as [index, cells] with the index
 ## `apply_grid_snapshot_part` takes. The office has hundreds of surfaces and a
 ## newcomer needs the handful that are marked, not a message for each clean one.
-func painted_grid_snapshot() -> Array:
+func painted_grid_snapshot(include_clean_floor := false) -> Array:
 	var snapshot: Array = []
-	if _floor.grid.painted_count > 0:
+	# A fully washed fairground must replace the stains seeded on the guest.
+	if include_clean_floor or _floor.grid.painted_count > 0:
 		snapshot.push_back([0, _floor.snapshot_cells()])
 	for wall_index in _walls.size():
 		var wall := _walls[wall_index]
+		if not is_instance_valid(wall) or wall.painted_cell_count() == 0:
+			continue
 		for face in FACES_PER_WALL:
 			var address := wall_index * FACES_PER_WALL + face + 1
-			if is_instance_valid(wall) and wall.painted_face_cell_count(face) > 0:
+			if wall.painted_face_cell_count(face) > 0:
 				snapshot.push_back([address, wall.snapshot_cells(face)])
-			elif not is_instance_valid(wall) and _fair_guest_paint.has(address):
-				snapshot.push_back([address, _fair_guest_paint[address]])
+	for address in _fair_guest_paint:
+		snapshot.push_back([address, _fair_guest_paint[address]])
 	return snapshot
+
+
+func clear_fair_wall_paint() -> void:
+	# A direct join can reuse a world that has already been played offline.
+	# Empty faces are omitted from the incoming snapshot.
+	_fair_guest_paint.clear()
+	for wall in _walls:
+		if not is_instance_valid(wall) or wall.painted_cell_count() == 0:
+			continue
+		for face in FACES_PER_WALL:
+			if wall.painted_face_cell_count(face) > 0:
+				wall.restore_cells(face, PackedByteArray())
 
 
 ## The pieces arrive one message each, in the order `grid_snapshot` produced
@@ -15692,9 +15725,8 @@ func receive_fair_sector_finish(ticket: int, loaded: bool) -> void:
 		_texas_encounters.refresh_sector()
 		for shooter: Shooter in _shooters.values():
 			var player := shooter.player
-			player.global_position = FairSectors.arrival(target, previous, shooter.spawn_slot)
-			player.velocity = Vector3.ZERO
-			player.reset_physics_interpolation()
+			# Discard pending corrections and movement from the previous district.
+			player.teleport_to(FairSectors.arrival(target, previous, shooter.spawn_slot))
 			var inward := FairSectors.inside(target, previous)
 			shooter.aim_yaw = atan2(-inward.x, -inward.z)
 			shooter.aim_pitch = 0.0

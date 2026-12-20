@@ -591,6 +591,96 @@ func _check_station_healing(guest_id: int, guest: MayoPlayer) -> void:
 	guest.global_position = previous
 
 
+func _check_guest_movement(guest: MayoPlayer) -> void:
+	var local: MayoPlayer = client_world._local.player
+	_check(local.predict_local and not local.authority and not guest.predict_local
+		and not client_world._shooters[1].player.predict_local, "Only the guest's own body should predict")
+	client_world.debug_input_override = true
+	await _until(func(): return local._last_ack > 0 and local.is_on_floor(), 120)
+	# Withhold the host's replies for a few inputs. A snapshot-driven client
+	# would remain fixed here even while the host was moving its body.
+	server_world.set_physics_process(false)
+	await _wait(3)
+	var initial := local.global_position
+	var ack := local._last_ack
+	client_world.debug_input_move = Vector2.RIGHT
+	await _wait(8)
+	client_world.debug_input_move = Vector2.ZERO
+	_check(local._last_ack == ack and local.global_position.x > initial.x + .1,
+		"Guest movement waited for the next host snapshot")
+	var moved := local.prediction_sequence
+	server_world.set_physics_process(true)
+	_check(await _until(func(): return local._last_ack > moved and guest.velocity.is_zero_approx() \
+		and local.global_position.distance_to(guest.global_position) < .1, 180),
+		"Guest did not reconcile after host snapshots resumed")
+	client_world.debug_input_override = false
+	local.use_injected_input = false
+
+
+func _check_fair_snapshot_rows() -> void:
+	var codec := MayoNet.new()
+	codec.bind(server_world)
+	var active: Array[int] = server_world._texas_encounters.active_enemies
+	var stride: int = server_world.ENEMY_STATE_STRIDE + 1
+	var full := codec._collect_fair_enemy_state(true)
+	_check(active.size() < server_world.enemy_count() and full.size() == active.size() * stride,
+		"Snapshot should cover only loaded fair enemies")
+	for row in active.size():
+		_check(int(full[row * stride]) == active[row], "Snapshot renumbered an enemy")
+	# Drain the repeat of the initial pose, then choose a tick without a refresh.
+	codec._collect_fair_enemy_state(false)
+	for tick in MayoNet.ENEMY_SNAPSHOT_REFRESH_PERIOD:
+		if active.all(func(i): return (tick + 1 + i) % MayoNet.ENEMY_SNAPSHOT_REFRESH_PERIOD != 0):
+			codec._enemy_snapshot_number = tick
+			break
+	var id := active.back() as int
+	var enemy: MayoEnemy = server_world.enemy_at(id)
+	var original := enemy.facing_yaw
+	enemy.facing_yaw += .2
+	var change := codec._collect_fair_enemy_state(false)
+	_check(change.size() == stride and int(change[0]) == id
+		and change.slice(1) == server_world.enemy_state(id, 1), "One turn should send exactly one enemy")
+	var repeat := codec._collect_fair_enemy_state(false)
+	_check(repeat.slice(-stride) == change, "Lost final enemy pose could not be recovered")
+	enemy.facing_yaw = original
+	codec.free()
+
+
+func _check_prop_replication() -> void:
+	var at := Vector3(-24., 1.08, 105.35)
+	var ray := PhysicsRayQueryParameters3D.create(at + Vector3.BACK * .6,
+		at + Vector3.FORWARD * .15, server_world.GAMEPLAY_RAY_MASK)
+	var hit: Dictionary = server_world.cast_sauce_ray(server_world.get_world_3d().direct_space_state, ray)
+	var host: Fair.PropPaint = server_world._texas_fair._prop_paint[0]
+	var guest: Fair.PropPaint = client_world._texas_fair._prop_paint[0]
+	if hit.get("collider") != host:
+		_check(false, "Workbench did not intercept the host's sauce")
+		return
+	server_world._record_splat(host, hit.position, hit.normal, server_world._local, false,
+		ContaminationGrid.KIND_KETCHUP)
+	var cells := host.snapshot_cells(4)
+	_check(not cells.is_empty() and await _until(func(): return guest.snapshot_cells(4) == cells, 240),
+		"Workbench stain did not arrive on the guest")
+	# Fire from the guest's bottle at the neighbouring panel using the real
+	# input packet, stream trajectory, host collision and splat broadcast.
+	var remote: MayoPlayer = server_world._shooters[client_world._local.peer_id].player
+	var local: MayoPlayer = client_world._local.player
+	var origin := Vector3(-22., 1.28, 108.5)
+	remote.teleport_to(origin)
+	local.teleport_to(origin)
+	client_world.debug_set_input(Vector2.ZERO, false, false)
+	await _wait(6)
+	client_world.debug_aim_at(Vector3(-22., 1.84, 105.22))
+	client_world.debug_input_firing = true
+	var initial := host.painted_face_cell_count(4)
+	var landed := await _until(func(): return host.painted_face_cell_count(4) > initial, 90)
+	client_world.debug_clear_input_override()
+	_check(landed, "Guest firing failed to paint the workbench panel on the host")
+	await _wait(45)
+	_check(await _until(func(): return host.snapshot_cells(4) == guest.snapshot_cells(4) \
+		and guest._dirty.is_empty(), 180), "The guest's bottle left different stains on the two peers")
+
+
 func _exercise_network() -> void:
 	server_world = _make_world("ServerView", "World")
 	client_world = _make_world("ClientView", "World")
@@ -602,15 +692,28 @@ func _exercise_network() -> void:
 	for i in different.size():
 		different[i] = (different[i] + 1) % 3
 	client_world.apply_fair_refill_offers(different)
+	var host_props: Fair.PropPaint = server_world._texas_fair._prop_paint[0]
+	var guest_props: Fair.PropPaint = client_world._texas_fair._prop_paint[0]
+	server_world._fair_sector_ticket = 2 # Host has already been out and back.
+	host_props.paint_mayo(Vector3(19., .905, 107.2), Vector3.UP, ContaminationGrid.KIND_MUSTARD)
+	guest_props.paint_mayo(Vector3(-24., 1.08, 105.35), Vector3.BACK)
+	var authored := host_props.snapshot_cells(2)
+	_check(not authored.is_empty() and not guest_props.snapshot_cells(4).is_empty(), "Bad pre-join marks")
 	_check(server_world._net.host(SECTOR_PORT, true), "Could not start fair host")
 	_check(client_world._net.join("127.0.0.1", SECTOR_PORT), "Could not start fair guest")
 	if not await _until(func(): return server_world._shooters.size() == 2 and client_world._shooters.size() == 2 \
 			and client_world._net.debug_state_packets > 0, 720):
 		_check(false, "Peers did not join")
 		return
+	_check(await _until(func(): return guest_props.snapshot_cells(2) == authored, 480)
+		and guest_props.snapshot_cells(4).is_empty(), "Host history did not replace offline prop paint")
+	_check(client_world._fair_sector_ticket == 2, "Guest missed the returning party's district ticket")
 	var guest_id: int = client_world._local.peer_id
 	var host: MayoPlayer = server_world._shooters[1].player
 	var guest: MayoPlayer = server_world._shooters[guest_id].player
+	await _check_guest_movement(guest)
+	_check_fair_snapshot_rows()
+	await _check_prop_replication()
 	host.set_physics_process(false)
 	guest.set_physics_process(false)
 	_check(not offers.is_empty() and client_world.fair_refill_offers() == offers,
@@ -662,6 +765,10 @@ func _exercise_network() -> void:
 		client_world._texas_fair.active_sector, client_world._fair_pending_sector])
 	if not arrived:
 		return
+	_check_fair_snapshot_rows()
+	_check(client_world._local.player.predict_local
+		and client_world._local.player.render_position().distance_to(guest.global_position) < 1.,
+		"Door transition retained movement from the previous district")
 	await _check_station_healing(guest_id, guest)
 	var client_gate := client_world._texas_fair.get_node("MissionShortcuts/PowerGate/Shutter") as Node3D
 	_check(client_gate.is_visible_in_tree(), "Guest entered the stockyard with an open shortcut")
@@ -683,6 +790,9 @@ func _exercise_network() -> void:
 		and client_world._fair_pending_sector < 0, 480), "Client-requested return did not synchronize")
 	_check(server_world.fair_refill_offers() == offers and client_world.fair_refill_offers() == offers,
 		"Returning to the shelter changed the offers")
+	var shelf: PackedByteArray = server_world._texas_fair._prop_paint[0].snapshot_cells(4)
+	_check(not shelf.is_empty() and client_world._texas_fair._prop_paint[0].snapshot_cells(4) == shelf,
+		"Changing districts lost the shared prop stain")
 	server_world._net.set_debug_mode(true)
 	if not await _until(func(): return client_world._net.debug_active(), 240):
 		_check(false, "The guest did not receive debug access")

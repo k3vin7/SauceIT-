@@ -215,10 +215,14 @@ func teleport_to(at: Vector3) -> void:
 	_render_from = at
 	_render_to = at
 	_network_previous_position = at
+	discard_prediction()
+	velocity = Vector3.ZERO
+
+
+func discard_prediction() -> void:
 	_prediction_error = Vector3.ZERO
 	_prediction_history.clear()
 	_pending_reconciliation.clear()
-	velocity = Vector3.ZERO
 
 
 ## Back on their feet and out of whatever they were in the middle of.
@@ -701,7 +705,10 @@ func apply_network_state(new_position: Vector3, yaw: float, new_velocity: Vector
 		mustard_slow = slow
 		cheese_snag_left = snag
 		in_mustard = field_slow
-		_prediction_history = _prediction_history.filter(func(entry): return entry.sequence > acknowledged)
+		# Sequence numbers are appended in order. Usually just one input was
+		# acknowledged, so don't copy the entire outstanding queue each tick.
+		while not _prediction_history.is_empty() and _prediction_history[0].sequence <= acknowledged:
+			_prediction_history.pop_front()
 		if state == State.NORMAL and not was_dead and rendered.distance_to(new_position) < 8.0:
 			var injected := use_injected_input
 			var saved_move := input_move

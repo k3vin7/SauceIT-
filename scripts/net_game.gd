@@ -12,7 +12,7 @@ const SauceParts := preload("res://scripts/sauce_parts.gd")
 ##   * Movement is the server's. Clients send keys and aim and nothing else;
 ##     the server runs both bodies and sends back where they ended up, along
 ##     with the fall state and its timer, so a fall plays out identically on
-##     both screens. Tomatina predicts the local player's movement and replays
+##     both screens. Tomatina and Texas Fair predict local movement and replay
 ##     unacknowledged inputs after server correction. Other maps keep snapshot
 ##     movement. Aim is always immediate; damage and kills remain authoritative.
 ##   * The mid-air strand is not synchronised at all. Every peer simulates
@@ -130,11 +130,14 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## 62: Tomatina fittings and Texas Fair streets change the ordered paint surfaces.
 ## 63: fair counter offers are synced before play and paint targets include sauce bars.
 ## 64: grunts that are never overripe are summoned as their own kind (`MayoTutorial.KIND_FRESH_GRUNT`).
-const PROTOCOL_VERSION := 64
+## 65: five standing chili dogs precede Texas Fair vendor reinforcements in the replicated roster.
+## 66: expanded fair roster, indexed updates and reliable retirement of fair enemies.
+const PROTOCOL_VERSION := 66
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
 const ENEMY_SNAPSHOT_BATCH_SIZE := 36
+const FAIR_SNAPSHOT_BATCH_SIZE := 32
 const WORLD_SNAPSHOT_TICKS := 3
 const ENEMY_SNAPSHOT_NEAR_DISTANCE := 42.0
 const ENEMY_SNAPSHOT_FAR_PERIOD := 5
@@ -153,6 +156,8 @@ var _floor_items_refresh_at := 0.0
 var _enemy_snapshots_by_peer := {}
 var _enemy_snapshot_batches: Dictionary[int, PackedFloat32Array] = {}
 var _enemy_snapshot_scratch := PackedFloat32Array()
+var _fair_repeat: Dictionary[int, bool] = {}
+var _fair_snapshot_ticket := -1
 const AUTH_VERSION_PREFIX := "mayo-version:"
 ## How often one address is worth answering. A blocked address can reconnect as
 ## fast as its machine allows, and an answer to each would be a packet out for
@@ -362,6 +367,8 @@ func bind(new_world: Node) -> void:
 	if world != new_world:
 		_enemy_snapshots_by_peer.clear()
 		_enemy_snapshot_batches.clear()
+		_fair_repeat.clear()
+		_fair_snapshot_ticket = -1
 		_enemy_snapshot_number = 0
 		_world_snapshot_phase = 0
 		_clear_stage_input()
@@ -1685,25 +1692,21 @@ func _finish_late_join(id: int) -> void:
 	_apply_state.rpc_id(id, ids, state)
 	for spawn in world.tutorial_spawned():
 		_add_tutorial_enemy.rpc_id(id, spawn[0], spawn[1])
-	var snapshot: Array = world.grid_snapshot()
-	for index in snapshot.size():
-		var cells: PackedByteArray = snapshot[index]
-		if cells.is_empty():
-			continue
-		var packed := cells.compress(FileAccess.COMPRESSION_ZSTD)
-		_load_grid.rpc_id(id, index, packed, cells.size())
+	_send_grid_snapshot(id)
 	for peer_id in world.shooter_ids():
 		_load_body_grid.rpc_id(id, peer_id, world.body_snapshot(peer_id))
 		_load_visor_grid.rpc_id(id, peer_id, world.visor_snapshot(peer_id))
 	_apply_sauce_shop_state.rpc_id(id, world.sauce_shop_state(), world._sauce_parts.coin_state())
-	for start in range(0, world.enemy_count(), ENEMY_SNAPSHOT_BATCH_SIZE):
-		_apply_enemy_state.rpc_id(id, world.enemy_state(start, ENEMY_SNAPSHOT_BATCH_SIZE), start, false)
+	if selected_stage != "stage_3":
+		for start in range(0, world.enemy_count(), ENEMY_SNAPSHOT_BATCH_SIZE):
+			_apply_enemy_state.rpc_id(id, world.enemy_state(start, ENEMY_SNAPSHOT_BATCH_SIZE), start, false)
 	_apply_tomatina_status.rpc_id(id, world.tomatina_status(), world.cheese_thread_state())
 	for prop: Array in world.tomatina_prop_break_state():
 		_apply_tomatina_prop_break.rpc_id(id, _transition_id, prop[0], prop[1], prop[2], prop[3], false)
 	if selected_stage == "stage_3":
-		_sync_fair_offers.rpc_id(id, _transition_id, world.fair_refill_offers())
+		_sync_fair_offers.rpc_id(id, _transition_id, world.fair_refill_offers(), world._fair_sector_ticket)
 		_apply_texas_fair_state.rpc_id(id, _transition_id, world.texas_fair_state())
+		_send_active_fair_hazards(id)
 	_complete_late_snapshot.rpc_id(id, _transition_id)
 	_broadcast_lobby()
 
@@ -2152,7 +2155,7 @@ func _on_peer_connected(id: int) -> void:
 	# have thrown it away.
 	_join_session.rpc_id(id, id, slot)
 	if is_instance_valid(world.get("_texas_fair")):
-		_sync_fair_offers.rpc_id(id, _transition_id, world.fair_refill_offers())
+		_sync_fair_offers.rpc_id(id, _transition_id, world.fair_refill_offers(), world._fair_sector_ticket)
 	for existing_id in world.shooter_ids():
 		if existing_id != id:
 			_spawn_avatar.rpc_id(id, existing_id, _slots.get(existing_id, 0))
@@ -2161,16 +2164,12 @@ func _on_peer_connected(id: int) -> void:
 		_apply_sauce_shop_state.rpc_id(id, world.sauce_shop_state(), world._sauce_parts.coin_state())
 		for prop: Array in world.tomatina_prop_break_state():
 			_apply_tomatina_prop_break.rpc_id(id, _transition_id, prop[0], prop[1], prop[2], prop[3], false)
-	var snapshot: Array = world.grid_snapshot()
-	for index in snapshot.size():
-		var cells: PackedByteArray = snapshot[index]
-		if cells.is_empty():
-			continue
-		var packed := cells.compress(FileAccess.COMPRESSION_ZSTD)
-		if not packed.is_empty() and packed.size() < cells.size():
-			_load_grid.rpc_id(id, index, packed, cells.size())
-		else:
-			_load_grid.rpc_id(id, index, cells, 0)
+	# The paint history can span many reliable packets. Establish the roster
+	# first so movement, retirements and hazards have valid targets immediately.
+	for spawn in world.tutorial_spawned():
+		_add_tutorial_enemy.rpc_id(id, spawn[0], spawn[1])
+	_send_active_fair_hazards(id)
+	_send_grid_snapshot(id)
 	# Bodies too: whoever is already in the session may already be covered.
 	for existing_id in world.shooter_ids():
 		var body: PackedByteArray = world.body_snapshot(existing_id)
@@ -2179,11 +2178,6 @@ func _on_peer_connected(id: int) -> void:
 		var visor: PackedByteArray = world.visor_snapshot(existing_id)
 		if not visor.is_empty():
 			_load_visor_grid.rpc_id(id, existing_id, visor)
-	# The tutorial, if one is running: every body it has placed, in the order it
-	# placed them, and then where the sequence has got to. Bodies before stage,
-	# because the stage names them by index.
-	for spawn in world.tutorial_spawned():
-		_add_tutorial_enemy.rpc_id(id, spawn[0], spawn[1])
 	var tutorial = world.tutorial()
 	if tutorial != null:
 		send_tutorial_state(id, tutorial.state())
@@ -2497,7 +2491,7 @@ func _try_authorize_play() -> void:
 	session_phase = SessionPhase.STAGE
 	if _online:
 		if selected_stage == "stage_3" and world != null:
-			_sync_fair_offers.rpc(_transition_id, world.fair_refill_offers())
+			_sync_fair_offers.rpc(_transition_id, world.fair_refill_offers(), world._fair_sector_ticket)
 		_authorize_play.rpc(_transition_id)
 	play_authorized.emit(_transition_id)
 	_set_status("stage started")
@@ -2692,8 +2686,10 @@ func end_of_frame(splats: PackedInt32Array) -> void:
 			_motion_sent = motion
 			_motion_refresh_at = now + MOTION_REFRESH_SECONDS
 	# Keep each unreliable datagram under the ENet MTU even during a horde.
-	if (stage_two or stage_three) and world.is_inside_tree():
-		_send_enemy_snapshots(peer_ids, stage_two)
+	if stage_three and is_instance_valid(world._texas_encounters):
+		_send_fair_enemy_snapshots(guests, snapshot_peers_changed)
+	elif stage_two and world.is_inside_tree():
+		_send_enemy_snapshots(peer_ids, true)
 	else:
 		for start in range(0, world.enemy_count(), ENEMY_SNAPSHOT_BATCH_SIZE):
 			var enemies: PackedFloat32Array = world.enemy_state(start, ENEMY_SNAPSHOT_BATCH_SIZE)
@@ -2716,6 +2712,40 @@ func _reset_inventory_and_motion() -> void:
 	_healing_refresh_at = 0.0
 	_floor_items_sent.clear()
 	_floor_items_refresh_at = 0.0
+
+
+## The whole party travels together. Sample the loaded district once for all
+## guests, retaining the original roster IDs even when a vendor adds a body.
+func _collect_fair_enemy_state(force: bool) -> PackedFloat32Array:
+	_enemy_snapshot_number += 1
+	var data := PackedFloat32Array()
+	for index: int in world._texas_encounters.active_enemies:
+		world.fill_enemy_state(_enemy_snapshot_scratch, index, 1)
+		var previous: PackedFloat32Array = _enemy_snapshot_batches.get(index, PackedFloat32Array())
+		if previous != _enemy_snapshot_scratch:
+			# Swap buffers so a moving enemy doesn't allocate another row each tick.
+			_enemy_snapshot_batches[index] = _enemy_snapshot_scratch
+			_enemy_snapshot_scratch = previous
+			_fair_repeat[index] = true
+		elif not _fair_repeat.erase(index) and not force \
+				and (_enemy_snapshot_number + index) % ENEMY_SNAPSHOT_REFRESH_PERIOD != 0:
+			continue
+		# Repeat a final resting pose once. Stagger refreshes to recover any
+		# further losses, including a pose that arrived before its spawn RPC.
+		data.append(index)
+		data.append_array(_enemy_snapshot_batches[index])
+	return data
+
+
+func _send_fair_enemy_snapshots(guests: int, peers_changed: bool) -> void:
+	var ticket: int = world._fair_sector_ticket
+	var data := _collect_fair_enemy_state(peers_changed or ticket != _fair_snapshot_ticket)
+	_fair_snapshot_ticket = ticket
+	var batch: int = FAIR_SNAPSHOT_BATCH_SIZE * (world.ENEMY_STATE_STRIDE + 1)
+	for start in range(0, data.size(), batch):
+		var packet := data if data.size() <= batch else data.slice(start, start + batch)
+		_apply_fair_enemy_state.rpc(_transition_id, ticket, packet)
+		state_bytes_sent += (packet.size() * 4 + 8) * guests
 
 
 func _send_enemy_snapshots(peer_ids: PackedInt32Array, smooth: bool) -> void:
@@ -3388,6 +3418,31 @@ func _apply_enemy_state(data: PackedFloat32Array, start: int, smooth: bool) -> v
 		world.apply_enemy_state(data, smooth, start)
 
 
+# Keep enemy batches independent of the more frequent player corrections.
+@rpc("authority", "call_remote", "unreliable_ordered", 2)
+func _apply_fair_enemy_state(transition: int, ticket: int, data: PackedFloat32Array) -> void:
+	if _world_ready() and transition == _transition_id and is_instance_valid(world._texas_encounters) \
+			and ticket == world._fair_sector_ticket:
+		world.apply_enemy_state(data, true, 0, true)
+
+
+func retire_fair_enemy(index: int) -> void:
+	if _online and is_server():
+		_retire_fair_enemies.rpc(_transition_id, PackedInt32Array([index]))
+
+
+# A retirement has no burst cue. Send it in order with spawns, even when
+# the party changes districts before the next movement snapshot.
+@rpc("authority", "call_remote", "reliable")
+func _retire_fair_enemies(transition: int, indices: PackedInt32Array) -> void:
+	if not _world_ready() or transition != _transition_id or not is_instance_valid(world._texas_encounters):
+		return
+	for index in indices:
+		var enemy: MayoEnemy = world.enemy_at(index)
+		if enemy != null and not enemy.vanished:
+			world.retire_tomatina_enemy(index)
+
+
 # Keep the small objective/jet snapshot ordered independently of the large enemy batches.
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
 func _apply_tomatina_status(status: PackedFloat64Array, threads: PackedFloat32Array) -> void:
@@ -3608,8 +3663,31 @@ func _despawn_avatar(id: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _join_session(id: int, slot: int) -> void:
 	_slots[id] = slot
+	if is_instance_valid(world.get("_texas_fair")):
+		world.clear_fair_wall_paint()
 	world.reset_for_join()
 	world.claim_avatar(id, slot)
+
+
+func _send_grid_snapshot(id: int) -> void:
+	if is_instance_valid(world.get("_texas_fair")):
+		# The fair has tens of thousands of clean faces. Keep the original
+		# addresses without allocating a byte array for every one of them.
+		for entry: Array in world.painted_grid_snapshot(true):
+			_send_grid_part(id, entry[0], entry[1])
+		return
+	var snapshot: Array = world.grid_snapshot()
+	for index in snapshot.size():
+		if not snapshot[index].is_empty():
+			_send_grid_part(id, index, snapshot[index])
+
+
+func _send_grid_part(id: int, index: int, cells: PackedByteArray) -> void:
+	var packed := cells.compress(FileAccess.COMPRESSION_ZSTD)
+	if not packed.is_empty() and packed.size() < cells.size():
+		_load_grid.rpc_id(id, index, packed, cells.size())
+	else:
+		_load_grid.rpc_id(id, index, cells, 0)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -3696,6 +3774,28 @@ func broadcast_shove_clearance(peer: int, indices: PackedInt32Array) -> void:
 func _apply_shove_clearance(peer: int, indices: PackedInt32Array) -> void:
 	if _world_ready():
 		world.apply_shove_clearance(peer, indices)
+
+
+func _send_active_fair_hazards(id: int) -> void:
+	if not is_instance_valid(world._texas_encounters):
+		return
+	var encounters = world._texas_encounters
+	# Joining peers replay the append-only roster first. Hide old kills
+	# silently and send every active pose on the next snapshot.
+	var gone := PackedInt32Array()
+	for index in world.enemy_count():
+		if world.enemy_at(index).vanished:
+			gone.append(index)
+	if not gone.is_empty():
+		_retire_fair_enemies.rpc_id(id, _transition_id, gone)
+	_fair_snapshot_ticket = -1
+	for shot in encounters.chili_shots:
+		_show_combat_warning.rpc_id(id, shot.origin, shot.landing, shot.age, encounters.CHILI_CUE)
+	for field in encounters.popcorn.values():
+		var params := Vector3(field.source_id, field.global_rotation.y, field.sector)
+		_show_combat_warning.rpc_id(id, field.global_position, params, field.age, encounters.POP_START)
+		_show_combat_warning.rpc_id(id, field.global_position, encounters.popcorn_state(field),
+			field.limit, encounters.POP_STATE)
 
 
 func broadcast_combat_warning(at: Vector3, direction: Vector3, duration: float, cue: int) -> void:
@@ -3801,8 +3901,11 @@ func _finish_fair_sector(transition: int, ticket: int, loaded: bool) -> void:
 # Reliable channel 0 orders this before play authorization, or before
 # snapshot completion for a late guest. _world_ready() excludes LOADING.
 @rpc("authority", "call_remote", "reliable")
-func _sync_fair_offers(transition: int, offers: PackedByteArray) -> void:
+func _sync_fair_offers(transition: int, offers: PackedByteArray, ticket: int) -> void:
 	if transition == _transition_id and world != null:
+		# A returning party can be in the hub with a nonzero door ticket.
+		# Align a new guest before accepting district-specific enemy updates.
+		world._fair_sector_ticket = ticket
 		world.apply_fair_refill_offers(offers)
 
 
