@@ -481,6 +481,39 @@ def hose_splash_loop(seconds=3.0, seed=63):
     return sfx.make_loop(x, xf)
 
 
+def chili_sizzle(seed=731):
+    """One hot puddle, from impact through its three-second lifetime."""
+    rng = rng_of(seed)
+    n = n_of(3.0)
+    t = t_of(n)
+    # A wet 'ch' opens quickly into escaping steam, then cools and darkens.
+    heat = 1.0 + 1.15 * np.exp(-t / 0.19) - 0.2 * t
+    flutter = sfx.smooth_random(n, rng, 7, 0.74, 1.0) * sfx.smooth_random(n, rng, 56, 0.7, 1.0)
+    center = 4200 - 2450 * np.exp(-t / 0.023) - 430 * t
+    hiss = sfx.svf(sfx.colored(n, rng, -1.5), center * sfx.smooth_random(n, rng, 4, 0.9, 1.1), 0.88)
+    out = hiss / np.std(hiss) * heat * flutter * 0.15
+    place(out, sfx.thud(350, 0.033, 0.22, rng, tone=0.15), 0.0, 0.24)
+
+    # Fat spits in tiny, uneven clusters above the hiss. A much larger bubble
+    # breaking through the sauce sends up a second little spray of steam.
+    ticks = sfx.crackle(n, rng, 420, 1800, 8700, ping_q=3.4, amp_spread=2.0)
+    out += sfx.soft_clip(ticks * 0.24) * heat * sfx.smooth_random(n, rng, 17, 0.12, 0.55)
+    with sfx.own_bubbles(seed + 1):
+        out += sfx.bubbles_field(n, rng, 145, 390, 2200, xi=0.28, damp_scale=1.7,
+                                 rough=0.38, pinch=0.11) * 0.2
+        at = 0.012
+        while at < 2.83:
+            gain = rng.uniform(0.25, 0.58)
+            pop = sfx.bubble(rng.uniform(145, 390), xi=0.48, damp_scale=1.65, rough=0.58, pinch=0.21)
+            place(out, pop, at, gain)
+            spray = sfx.bp(sfx.white(n_of(0.115), rng), 1800, 9500)
+            spray *= sfx.env_ad(len(spray), 0.0006, rng.uniform(0.007, 0.021))
+            place(out, spray, at + 0.006, gain * 0.62)
+            at += rng.uniform(0.07, 0.26)
+    out = sfx.room(sfx.bp(out, 85, 9900), size=0.23, decay=0.16, mix=0.09, seed=seed + 2)[:n]
+    return sfx.fade(out, 0.002, 0.32)
+
+
 # ------------------------------------------------------------------ cheese
 def stretch_squeak(rng, length, f_from, f_to, level=1.0):
     n = n_of(length)
@@ -908,6 +941,7 @@ SOUNDS = {
     "combat/hose_close": (hose_close, -16.0),
     "combat/hose_jet_loop": (hose_jet_loop, -17.0),
     "combat/hose_splash_loop": (hose_splash_loop, -16.0),
+    "combat/chili_sizzle": (chili_sizzle, -17.0),
     "combat/cheese_cast": (cheese_cast, -16.5),
     "combat/cheese_snag": (cheese_snag, -16.0),
     "combat/breakout_breach": (breakout_breach, -13.5),
