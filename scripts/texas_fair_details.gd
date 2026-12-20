@@ -42,7 +42,8 @@ func _ready() -> void:
 		view.visibility_range_end = 220
 		view.visibility_range_end_margin = 10
 		add_child(view)
-	_tiles.clear()
+	if not get_parent().has_meta(&"bake_prop_paint"):
+		_tiles.clear()
 
 
 func _build() -> void:
@@ -68,6 +69,8 @@ func register_surfaces(fair: Node3D) -> void:
 		target.size = data[1]
 		fair._register_paint_target(self, target, true)
 		target.set_meta(&"fair_sector", sector)
+		if data.size() > 2:
+			target.set_meta(&"sauce_pass_through", true)
 
 
 # Extra food stalls have no encounter windows. Register their actual shelf
@@ -100,7 +103,9 @@ func box(frame: Transform3D, at: Vector3, size: Vector3, tint: Color, solid := f
 
 
 func block(frame: Transform3D, at: Vector3, size: Vector3, rotation := Vector3.ZERO) -> void:
-	_blocks.append([frame * Transform3D(Basis.from_euler(rotation), at), size])
+	# This is a movement hull around a group of parts. Spray can pass
+	# between chair legs, wheels, etc. and land on the drawn parts.
+	_blocks.append([frame * Transform3D(Basis.from_euler(rotation), at), size, true])
 
 
 func cylinder(frame: Transform3D, at: Vector3, radius: float, height: float, tint: Color,

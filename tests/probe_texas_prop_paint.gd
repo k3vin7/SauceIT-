@@ -1,0 +1,138 @@
+extends SceneTree
+
+## Real spray casts against the authored props. Use their placements rather
+## than the baked triangles so stale or shifted paint surfaces fail here.
+const Fair := preload("res://scripts/texas_fair.gd")
+const Layer := preload("res://scripts/texas_prop_paint.gd")
+var world
+var fair: Fair
+var failed := false
+var marks := 0
+var contacts := []
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		failed = true
+		push_error(message)
+
+
+func _run() -> void:
+	world = load("res://stage_3_texas_fair.tscn").instantiate()
+	world.muted = true
+	root.add_child(world)
+	fair = world._texas_fair
+	world.set_physics_process(false)
+	world._local.player.set_physics_process(false)
+	var hub := PackedByteArray()
+	for sector in [0, 1, 2, 3, 4, 0]:
+		if sector != fair.active_sector:
+			fair.change_sector(sector, await fair.prepare_sector(sector))
+		await physics_frame
+		await physics_frame
+		for item in fair._prop_paint:
+			_check((item._collision.shape != null) == (item.sector == sector)
+				and item.collision_layer == 2 and item.collision_mask == 0, "Unloaded or solid spray collider")
+		var district = fair._details.get_child(sector)
+		var layer := fair._prop_paint[sector]
+		contacts.clear()
+		if sector == 0 and not hub.is_empty():
+			_check(hub == layer.snapshot_cells(4), "Shelter mark changed when returning")
+			var before := layer.cells_md5()
+			_check(layer.restore_cells(4, PackedByteArray()) and layer.painted_face_cell_count(4) == 0,
+				"Could not clear prior shelter marks")
+			_check(layer.cells_md5() != before, "Cleared shelter marks missing from paint hash")
+			_check(layer.restore_cells(4, hub) and layer.snapshot_cells(4) == hub and layer.cells_md5() == before,
+				"Could not restore shelter marks")
+			break
+		match sector:
+			0:
+				_mark("Workbench", Vector3(-24, 1.08, 105.35), Vector3.BACK)
+				_mark("Cot blanket", Vector3(19, .905, 107.2), Vector3.UP)
+				var seat: Transform3D = district.pose(district.benches[0])
+				_mark("Slatted seat", seat * Vector3(-.7, .625, .11), Vector3.UP)
+				_mark("Cup on bench", seat * Vector3(.7, .901, .11), Vector3.UP)
+				var gap := _cast(seat * Vector3(.5, .29, .6), seat * Vector3(.5, .29, -.6))
+				_check(gap.is_empty(), "Spray hit the empty space below a bench")
+				hub = layer.snapshot_cells(4)
+				_check(not hub.is_empty(), "Missing workbench snapshot")
+			1:
+				var table: Transform3D = district.pose(district.umbrellas[0])
+				_mark("Market box", table * Vector3(.87, 1.41, 0), Vector3.UP)
+				_mark("Drink rim", table * Vector3(-1, 1.19, .43), table.basis.z)
+			2:
+				var tractor: Transform3D = district.pose(district.tractors[0])
+				_mark("Tractor hub", tractor * Vector3(1.92, 1.29, -1.38), tractor.basis.x)
+				_mark("Engine grille", tractor * Vector3(0, 1.8, 2.815), tractor.basis.z)
+			3:
+				var picnic: Transform3D = district.pose(district.parasols[0])
+				_mark("Picnic table", picnic * Vector3(.56, 1.05, 0), Vector3.UP)
+				_mark("Parasol pole", picnic * Vector3(0, 1.91, .087), picnic.basis.z)
+			4:
+				var grill: Transform3D = district.pose(district.cookouts[0])
+				_mark("Smoker shelf", grill * Vector3(-1.1, 1.135, 1.15), Vector3.UP)
+				_mark("Exhaust pipe", grill * Vector3(-2.7, 2.7, -.21), grill.basis.z)
+		await process_frame
+		for frame in contacts.size() + 1:
+			var previous := layer._views.size()
+			await process_frame
+			_check(layer._views.size() - previous <= Layer.NEW_MESHES_PER_FRAME, "Unbounded prop mesh uploads")
+			if layer._dirty.is_empty():
+				break
+		_check(not layer._views.is_empty() and layer._dirty.is_empty(), "No visible marks in district %d" % sector)
+		for view in layer._views.values():
+			_check(view.visible and view.mesh.get_surface_count() == 1,
+				"Missing clipped surface at %s" % view.position)
+		for contact: Array in contacts:
+			var view: MeshInstance3D = layer._views[contact[0]]
+			var point: Vector3 = view.to_local(contact[1])
+			var normal: Vector3 = contact[2]
+			var faces := view.mesh.get_faces()
+			var found := false
+			for i in range(0, faces.size(), 3):
+				if Geometry3D.segment_intersects_triangle(point + normal * .012, point - normal * .002,
+						faces[i], faces[i+1], faces[i+2]) != null:
+					found = true
+					break
+			_check(found, "The mark is not on the visible face of %s" % contact[3])
+	if not failed:
+		print("TEXAS_PROP_PAINT_OK marks=", marks)
+	quit(1 if failed else 0)
+
+
+func _cast(a: Vector3, b: Vector3) -> Dictionary:
+	var query := PhysicsRayQueryParameters3D.create(a, b, world.GAMEPLAY_RAY_MASK)
+	return world.cast_sauce_ray(world.get_world_3d().direct_space_state, query)
+
+
+func _mark(label: String, at: Vector3, normal: Vector3) -> void:
+	var hit := _cast(at + normal * .52, at - normal * .04)
+	var layer := fair._prop_paint[fair.active_sector]
+	if hit.get("collider") != layer or at.distance_to(hit.position) > .035:
+		_check(false, "%s missed %s, hit %s" % [label, at, hit])
+		return
+	var before := layer.painted_cell_count()
+	world._pending_splats.clear()
+	world._record_splat(layer, hit.position, hit.normal, world._local, false, ContaminationGrid.KIND_KETCHUP)
+	var packet: PackedInt32Array = world._pending_splats
+	if packet.size() != 4 or layer.painted_cell_count() <= before:
+		_check(false, "%s did not paint a replicated cell" % label)
+		return
+	var face: int = packet[1] % world.FACES_PER_WALL
+	var original := layer.snapshot_cells(face)
+	var mirror := Layer.new()
+	mirror.cell_size = layer.cell_size
+	mirror.brush_radius = layer.brush_radius
+	mirror.paint_mayo_cell(face, Vector2i(packet[2], packet[3]), ContaminationGrid.KIND_KETCHUP,
+		packet[0] >> world.SPLAT_BRUSH_SHIFT)
+	var key: Vector4i = mirror._patches.keys()[0]
+	contacts.append([key, hit.position, hit.normal, label])
+	_check(layer._patches.has(key) and layer._patches[key].snapshot() == mirror._patches[key].snapshot(),
+		"%s did not replay at the same depth" % label)
+	_check(not original.is_empty(), "%s could not be serialized" % label)
+	mirror.free()
+	marks += 1

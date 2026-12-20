@@ -1741,9 +1741,12 @@ func _ready() -> void:
 	_floor.configure(grid_cell_size, contamination_brush_radius)
 	if is_instance_valid(_texas_fair):
 		await _texas_fair.seed_floor_stains(_floor)
-	for wall in _walls:
+	for index in _walls.size():
+		var wall := _walls[index]
 		if is_instance_valid(wall):
 			wall.configure(grid_cell_size, contamination_brush_radius)
+			if map_kind == MapKind.TEXAS_FAIR:
+				_wall_indices[wall.get_instance_id()] = index
 	_update_camera()
 	if embedded:
 		set_embedded_active(false)
@@ -15532,6 +15535,7 @@ func _attach_fair_guests() -> void:
 		var index := _fair_guest_wall_start + slot
 		var body := _victims.add_fair_guest(view, shapes, slot)
 		_walls[index] = body
+		_wall_indices[body.get_instance_id()] = index
 		for face in FACES_PER_WALL:
 			var address := index * FACES_PER_WALL + face + 1
 			if _fair_guest_paint.has(address):

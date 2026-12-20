@@ -104,6 +104,8 @@ func register_surfaces(fair: Node3D) -> void:
 		target.rotation.y = box[2]
 		fair._register_paint_target(self, target, true)
 		target.set_meta(&"fair_sector", sector)
+		if box.size() > 3:
+			target.set_meta(&"sauce_pass_through", true)
 
 
 func _pave(surface: SurfaceTool, path: PackedVector2Array, width: float, height: float, service: bool) -> void:
@@ -191,7 +193,7 @@ func _fence(a: Vector2, b: Vector2) -> void:
 	for i in range(0, count, 4):
 		var n := mini(4, count - i)
 		_solids.append([start + step * (i + .5 * n) + Vector3.UP * 1.56,
-			Vector3(span * n + .02, 3.12, .32), yaw])
+			Vector3(span * n + .02, 3.12, .32), yaw, true])
 
 
 func _board(at: Vector3, yaw: float, title: String) -> void:
@@ -230,7 +232,7 @@ func _bench(at: Vector3, yaw: float) -> void:
 	for i in 4:
 		_part(at + frame.z * (i - 1.5) * .22 + Vector3.UP * .58,
 			Vector3(4.1, .13, .20), yaw, Color("94552e"))
-	_solids.append([at + Vector3.UP * .35, Vector3(4.1, .64, .89), yaw])
+	_solids.append([at + Vector3.UP * .35, Vector3(4.1, .64, .89), yaw, true])
 	_part(at - frame.z * .42 + Vector3.UP * .97, Vector3(4.1, .76, .15), yaw, Color("86502e"), true)
 
 

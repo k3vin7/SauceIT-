@@ -7,6 +7,8 @@ const AFTERMATH_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Af
 const MIDWAY_FESTIVAL_PATH := "res://assets/props/Stage3_TexasFair/MidwayFestival/Stage3_MidwayFestival.glb"
 const PAINT_DATA_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_paint.tres"
 const FAIR_PAINT_MESH := preload("res://scripts/texas_fair_paint_mesh.gd")
+const PropPaint := preload("res://scripts/texas_prop_paint.gd")
+const PropFaces := preload("res://scripts/texas_prop_faces.gd")
 const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
 const GROUND_COLORS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_color.png")
 const GROUND_WEIGHTS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_weights.png")
@@ -56,6 +58,9 @@ const TARGETS := [
 
 var art: Node3D
 var paint_targets: Array[ContaminableObject] = []
+var _sector_paint: Array[Array] = []
+var _prop_paint: Array[PropPaint] = []
+var _next_prop_faces: PropFaces
 var refill_stations: Array[Dictionary] = []
 var _floor_splats: PackedFloat32Array
 var paint_cell_size := 0.05
@@ -103,6 +108,8 @@ func prepare_art() -> void:
 	# throughout headless tests. Let it create them on the main thread.
 	if DisplayServer.get_name() == "headless":
 		return
+	if not has_meta(&"bake_prop_paint"):
+		_next_prop_faces = await _load_district_resource(PropFaces.PATH % 0) as PropFaces
 	var paths := [SHARED_MAP, SECTORS.asset(0)]
 	if stream_sectors:
 		paths.append(OVERVIEW_PATH)
@@ -197,9 +204,13 @@ func build() -> void:
 	for gate in _shortcuts.get_children():
 		gate.register_surfaces(self)
 	_details = FAIRGROUNDS.instantiate()
+	if has_meta(&"bake_prop_paint"):
+		_details.set_meta(&"bake_prop_paint", true)
 	add_child(_details)
 	for district in _details.get_children():
 		district.register_surfaces(self)
+	if not has_meta(&"bake_prop_paint"):
+		_register_prop_paint()
 	# One roll per counter for the whole visit. Sector filtering keeps
 	# references to these dictionaries, including after a shutter breaks.
 	var rng := RandomNumberGenerator.new()
@@ -208,6 +219,7 @@ func build() -> void:
 		if not station.get("choice", false):
 			station["sauce"] = rng.randi_range(0, MISSION_ROUTES.FLAVOURS.size() - 1)
 	if stream_sectors:
+		_index_sector_paint()
 		_activate_sector()
 	else:
 		_update_shortcuts()
@@ -264,6 +276,10 @@ func _setup_mesh(piece: MeshInstance3D) -> void:
 	var collider := piece.get_child(0) as StaticBody3D
 	if piece.name.begins_with("Walk_"):
 		collider.add_to_group("mayo_floor")
+	else:
+		# Keep conservative movement hulls out of spray casts. The painted
+		# geometry follows the visible props including their openings.
+		collider.set_meta(&"sauce_pass_through", true)
 	piece.visible = false
 
 
@@ -318,20 +334,28 @@ func _attach_overview(packed: PackedScene) -> void:
 
 
 func prepare_sector(sector: int) -> PackedScene:
-	var path := SECTORS.asset(sector)
+	if not _prop_paint.is_empty():
+		_next_prop_faces = await _load_district_resource(PropFaces.PATH % sector) as PropFaces
+		if not _next_prop_faces:
+			return null
+	return await _load_district_resource(SECTORS.asset(sector)) as PackedScene
+
+
+func _load_district_resource(path: String) -> Resource:
 	if DisplayServer.get_name() == "headless" or ResourceLoader.has_cached(path):
-		return load(path) as PackedScene
-	var result := ResourceLoader.load_threaded_request(path, "PackedScene")
+		return load(path)
+	var result := ResourceLoader.load_threaded_request(path)
 	if result != OK and result != ERR_BUSY:
 		return null
 	var status := ResourceLoader.load_threaded_get_status(path)
 	while status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await get_tree().process_frame
 		status = ResourceLoader.load_threaded_get_status(path)
-	return ResourceLoader.load_threaded_get(path) as PackedScene if status == ResourceLoader.THREAD_LOAD_LOADED else null
+	return ResourceLoader.load_threaded_get(path) if status == ResourceLoader.THREAD_LOAD_LOADED else null
 
 
 func change_sector(sector: int, packed: PackedScene) -> void:
+	var previous := active_sector
 	_sector_art.free()
 	_sector_entries.free()
 	if is_instance_valid(_livestock):
@@ -342,7 +366,7 @@ func change_sector(sector: int, packed: PackedScene) -> void:
 	_attach_sector(packed)
 	for piece: MeshInstance3D in _sector_art.find_children("*", "MeshInstance3D", true, false):
 		_setup_mesh(piece)
-	_activate_sector()
+	_activate_sector(previous)
 
 
 func _build_livestock() -> void:
@@ -352,7 +376,49 @@ func _build_livestock() -> void:
 	add_child(_livestock)
 
 
-func _activate_sector() -> void:
+func _register_prop_paint() -> void:
+	# One persistent address per district, independent of visit order. Keep
+	# the masks on return journeys but release the previous collision data.
+	for sector in SECTORS.NAMES.size():
+		var layer := PropPaint.new()
+		layer.sector = sector
+		_register_paint_target(self, layer, false)
+		layer.set_meta(&"fair_sector", sector)
+		layer.name = "PropPaint%d" % sector
+		_prop_paint.append(layer)
+		if sector == active_sector and _next_prop_faces:
+			layer.activate(_next_prop_faces)
+			_next_prop_faces = null
+		elif not stream_sectors or sector == active_sector:
+			layer.activate(load(PropFaces.PATH % sector))
+	_refuge_interior.get_node("ShelterFurniture").set_meta(&"sauce_pass_through", true)
+
+
+func _index_sector_paint() -> void:
+	# Streets, shortcuts and props assign their final sector after registering.
+	# Keep paint_targets in network order and only switch the two districts
+	# involved in a crossing. The stadium gate controls its own children.
+	for sector in SECTORS.NAMES.size():
+		_sector_paint.append([])
+	for target in paint_targets:
+		if target.get_parent() == _gate:
+			continue
+		var sector := int(target.get_meta(&"fair_sector"))
+		_sector_paint[sector].append(target)
+		if sector != active_sector:
+			_set_scene_piece_active(target, false)
+
+
+func _activate_sector(previous := -1) -> void:
+	if previous >= 0 and previous != active_sector:
+		if not _prop_paint.is_empty():
+			_prop_paint[previous].activate(null)
+			_prop_paint[active_sector].activate(_next_prop_faces)
+			_next_prop_faces = null
+		for target: ContaminableObject in _sector_paint[previous]:
+			_set_scene_piece_active(target, false)
+		for target: ContaminableObject in _sector_paint[active_sector]:
+			_set_scene_piece_active(target, true)
 	for district in _details.get_children():
 		_set_scene_piece_active(district, active_sector == district.sector)
 	for street in _streets.get_children():
@@ -362,11 +428,6 @@ func _activate_sector() -> void:
 	_set_scene_piece_active(_refuge_interior, active_sector == 0)
 	for sector in _overview_districts.size():
 		_overview_districts[sector].visible = sector != active_sector
-	for target in paint_targets:
-		var sector := int(target.get_meta(&"fair_sector"))
-		if target.get_parent() == _gate:
-			continue
-		_set_scene_piece_active(target, sector == active_sector)
 	for stand: Node3D in _stands.get_children():
 		_set_scene_piece_active(stand, SECTORS.at_position(stand.position) == active_sector)
 	for label in _vendor_labels:
@@ -403,6 +464,7 @@ func sector_door_near(at: Vector3) -> int:
 func _build_refuge_doors() -> void:
 	_refuge_doors = StaticBody3D.new()
 	_refuge_doors.name = "RefugeDoors"
+	_refuge_doors.set_meta(&"sauce_pass_through", true)
 	add_child(_refuge_doors)
 	var wall_color := Color("#a89472")
 	var rear := SECTORS.REAR_WALL_Z
@@ -423,6 +485,7 @@ func _build_refuge_doors() -> void:
 			lock.name = "FinalSectorLock"
 			frame.add_child(lock)
 			_box(lock, Vector3(0, 1.52, 0), Vector3(3.58, 3.04, 1.12), Color("#5d443e"))
+			_add_paint_target(lock, Vector3(0, 1.52, 0), Vector3(3.58, 3.04, 1.12), 0., false)
 
 
 func _build_sector_entries() -> void:
@@ -448,6 +511,7 @@ func _refresh_sector_lock() -> void:
 	var unlocked := missions == ALL_MISSIONS
 	var lock := _refuge_doors.find_child("FinalSectorLock", true, false) as Node3D
 	lock.visible = not unlocked
+	lock.process_mode = Node.PROCESS_MODE_DISABLED if unlocked else Node.PROCESS_MODE_INHERIT
 	if active_sector != 0 or _portal_labels.size() != 4:
 		return
 	_portal_labels[3].text = SECTORS.NAMES[4] + ("" if unlocked else "\n잠김 · 1~3구역 완료 보고 필요")

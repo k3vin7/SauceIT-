@@ -22,6 +22,12 @@ func _run() -> void:
 		for group in fair._details.get_children():
 			var active: bool = group.sector == sector
 			_check(group.visible == active and group.can_process() == active, str(group.name))
+		for target in fair.paint_targets:
+			if target.get_parent() != fair._gate:
+				var active: bool = target.get_meta(&"fair_sector") == sector
+				if target.visible != active or target.can_process() != active:
+					_check(false, "Paint target in wrong sector: %s" % target.get_path())
+					break
 		_verify(fair, sector)
 	fair.queue_free()
 	await process_frame

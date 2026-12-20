@@ -126,7 +126,10 @@ func build(fair) -> void:
 			add_child(light)
 
 	_build_common_area(fair, furniture)
-	_batch_furniture(furniture)
+	# The headless renderer discards MultiMesh instance transforms. Let the
+	# paint baker read the original boxes before they become render batches.
+	if not fair.has_meta(&"bake_prop_paint"):
+		_batch_furniture(furniture)
 	for index in PEOPLE.size():
 		var entry: Array = PEOPLE[index]
 		var guest := HUMANS.make(entry[1], entry[2])
