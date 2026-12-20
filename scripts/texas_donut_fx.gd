@@ -7,9 +7,6 @@ const PALETTES := [
 	[Color("763d2c"), Color("351b26"), Color("ffe4ad"), Color("b36a45"), Color("fff3d9")],
 	[Color("ffac35"), Color("ab2618"), Color("ffdb70"), Color("ed5715"), Color("ffecbb")],
 ]
-var _flavour := 0
-
-var _host: Node3D
 var _piece: MeshInstance3D
 var _ink: ShaderMaterial
 var _center: Vector3
@@ -17,20 +14,41 @@ var _spin := 0.0
 var _pressure := 0.0
 var _left := 0.0
 var _duration := 0.0
-var _dust := 0.0
+var _trail: CPUParticles3D
 var _idle_time := 0.0
 
 
-func setup(piece: MeshInstance3D, host: Node3D, flavour := 0) -> void:
-	_flavour = flavour
+func setup(piece: MeshInstance3D, flavour := 0) -> void:
 	_piece = piece
-	_host = host
 	_center = piece.mesh.get_aabb().get_center()
 	piece.extra_cull_margin = .5
 	_ink = ShaderMaterial.new()
 	_ink.shader = INK
 	_ink.set_shader_parameter("vertex_pigment", true)
 	piece.set_surface_override_material(0, _ink)
+	if DisplayServer.get_name() != "headless":
+		# One reusable world-space trail. Keep it off the spinning mesh.
+		_trail = CPUParticles3D.new()
+		_trail.emitting = false
+		_trail.amount = 21
+		_trail.lifetime = .24
+		_trail.local_coords = false
+		_trail.position = Vector3.UP * .09
+		_trail.direction = Vector3(0, .7, 1).normalized()
+		_trail.spread = 37.
+		_trail.initial_velocity_min = 1.6
+		_trail.initial_velocity_max = 3.
+		_trail.gravity = Vector3.DOWN * 19.
+		_trail.scale_amount_min = .016
+		_trail.scale_amount_max = .053
+		var palette := Gradient.new()
+		palette.colors = PackedColorArray(PALETTES[flavour])
+		palette.offsets = PackedFloat32Array([0., .32, .55, .78, .93])
+		palette.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+		_trail.color_initial_ramp = palette
+		_trail.mesh = _drop_mesh()
+		_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		piece.get_parent().add_child(_trail)
 
 
 func wind_up(duration: float) -> void:
@@ -62,7 +80,7 @@ func roll(step: Vector3, delta: float) -> void:
 		angle += TAU * 2.0 * t*t
 		squash -= .16 * weight
 		lean = weight * (.23 + .11*sin(6.*TAU*t))
-		yaw = -.94 * (1.0-t) ** 2
+		yaw = -.94 * smoothstep(0., .15, t) * (1.0-t) ** 2
 		heat = t * (.60 + .35*sin(t*TAU*4.))
 	elif travel < .001:
 		_idle_time = fmod(_idle_time + delta, 1.5)
@@ -76,20 +94,12 @@ func roll(step: Vector3, delta: float) -> void:
 			* Basis.from_scale(Vector3(stretch, squash, stretch)) * Basis(Vector3.LEFT, angle)
 	var pivot := Vector3.UP * (_center.y * squash)
 	_piece.transform = Transform3D(basis, pivot - basis * _center)
-	if DisplayServer.get_name() == "headless":
-		return
-	if travel > delta * 9. or (_left > 0. and _left < _duration * .67):
-		_dust -= delta
-		if _dust <= 0.:
-			_dust = .045
-			var parent := _piece.get_parent_node_3d()
-			var trail := parent.global_basis.z
-			_spray(_host,
-				parent.global_position + Vector3.UP*.09, trail, 4, .24, 0., _flavour)
+	if _trail:
+		_trail.emitting = travel > delta * 9. or (_left > 0. and _left < _duration * .67)
 
 
 static func burst(parent: Node3D, at: Vector3, radius: float, center_height: float, flavour: int) -> void:
-	_spray(parent, at, Vector3.ZERO, 56, .67, center_height, flavour)
+	_spray(parent, at, 56, .67, center_height, flavour)
 	_crumble(parent, at, center_height, flavour)
 	var ripple := MeshInstance3D.new()
 	var torus := TorusMesh.new()
@@ -178,7 +188,7 @@ static func _crumble(parent: Node3D, at: Vector3, center_height: float, flavour:
 	tween.tween_callback(chunks.queue_free)
 
 
-static func _spray(parent: Node, at: Vector3, trail: Vector3, count: int, lifetime: float, center_height: float, flavour: int) -> void:
+static func _drop_mesh() -> SphereMesh:
 	if _drop == null:
 		_drop = SphereMesh.new()
 		_drop.radius = 1.
@@ -189,17 +199,20 @@ static func _spray(parent: Node, at: Vector3, trail: Vector3, count: int, lifeti
 		mat.vertex_color_use_as_albedo = true
 		mat.roughness = .51
 		_drop.material = mat
+	return _drop
+
+
+static func _spray(parent: Node, at: Vector3, count: int, lifetime: float, center_height: float, flavour: int) -> void:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_colors = true
-	batch.mesh = _drop
+	batch.mesh = _drop_mesh()
 	batch.instance_count = count
 	var splash := MultiMeshInstance3D.new()
 	splash.multimesh = batch
 	splash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(splash)
 	splash.global_position = at
-	var popping := trail == Vector3.ZERO
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(at)
 	var speeds := PackedVector3Array()
@@ -207,14 +220,14 @@ static func _spray(parent: Node, at: Vector3, trail: Vector3, count: int, lifeti
 	for i in count:
 		var v := Vector3.FORWARD.rotated(Vector3.UP, 2.4*i) * rng.randf_range(1.6,6.7)
 		v.y = rng.randf_range(.5,8.5)
-		speeds.append(v if popping else v*.24 + trail*2.1)
-		scales.append(rng.randf_range(.024,.094) if popping else rng.randf_range(.016,.053))
+		speeds.append(v)
+		scales.append(rng.randf_range(.024,.094))
 		batch.set_instance_color(i,PALETTES[flavour][i%3 if i%4 else i%5])
 	var animate := func(t: float) -> void:
 		for i in count:
 			var v := speeds[i]
 			var p := v*t - Vector3.UP * 10.*t*t
-			p.y = maxf(.10-center_height if popping else -.065,p.y)
+			p.y = maxf(.10-center_height,p.y)
 			var s := scales[i]*(1.-smoothstep(lifetime*.4, lifetime,t))
 			var basis := Basis.looking_at(v.normalized(),Vector3.UP)
 			basis = basis * Basis(Vector3.RIGHT, t*6.) * Basis.from_scale(Vector3(s,s,s*(2.-t)))
