@@ -6,6 +6,8 @@ uniform vec2 mask_uv_offset = vec2(0.0);
 uniform vec2 mask_uv_scale = vec2(1.0);
 uniform vec4 clean_color : source_color;
 uniform float slippery_depth = 256.0;
+uniform vec4 mayo_second_coat : source_color = vec4(0.895, 0.795, 0.605, 1.0);
+uniform vec4 mayo_slick_pool : source_color = vec4(0.78, 0.585, 0.375, 1.0);
 uniform float clean_roughness = 0.92;
 uniform bool paint_only = false;
 uniform sampler2D contour_texture : filter_linear, repeat_disable, hint_default_black;
@@ -25,6 +27,30 @@ varying vec3 surface_position;
 #include "res://scripts/sauce_toon.gdshaderinc"
 #include "res://scripts/body_sauce_mask.gdshaderinc"
 #include "res://scripts/ketchup_surface.gdshaderinc"
+
+// Decode before filtering. A heavy splash in a neighbouring cell must not
+// turn a single coat into a hazard, even at a mixed-sauce edge.
+vec3 floor_mayo(vec2 plan, vec2 at, vec4 samples, vec4 weight, out float slick) {
+	vec4 mayo = 1.0 - step(vec4(0.5), mod(samples, 4.0));
+	vec4 depth = floor(samples * 0.25) * mayo;
+	vec4 wet = step(vec4(slippery_depth), depth);
+	vec4 buildup = clamp((depth - 1.0) / max(slippery_depth - 2.0, 1.0), 0.0, 1.0);
+	float coat = dot(weight, buildup);
+	float pool = dot(weight, wet);
+	// Use the nearest of the same four samples for the actual slip cue.
+	ivec2 side = ivec2(step(vec2(0.5), fract(at - 0.5)));
+	slick = wet[side.x + 2 * side.y];
+	vec3 cream = mix(mayo_splat_color.rgb, mayo_second_coat.rgb, coat);
+	cream = mix(cream, mayo_slick_pool.rgb, smoothstep(0.18, 0.82, pool));
+	if (slick > 0.0) {
+		// Broad broken reflections stay on the ground as the camera moves.
+		vec2 streak = vec2(plan.x + plan.y * 0.46, plan.y - plan.x * 0.28);
+		float shine = ketchup_noise(streak * vec2(3.2, 10.0));
+		float glint = smoothstep(0.75, 0.84, shine) * smoothstep(0.48, 0.92, pool);
+		cream = mix(cream, mayo_splat_color.rgb, glint * 0.92);
+	}
+	return cream;
+}
 
 void vertex() {
 	// Clean floor batches tag each tile in UV2. Collapse the covered triangles
@@ -89,9 +115,18 @@ void fragment() {
 	ROUGHNESS = clean_roughness;
 	if (painted) {
 		ivec2 size = textureSize(mask_texture, 0);
-		vec3 sauces = sauce_mask_blend(mask_texture, mask_uv * vec2(size), size);
+		vec2 at = mask_uv * vec2(size);
+		vec4 samples, weight;
+		vec3 sauces = sauce_mask_blend(mask_texture, at, size, samples, weight);
+		float slick = 0.0;
+		vec3 cream = vec3(0.0);
+		if (sauces.x > 0.0 && slippery_depth < 64.0) {
+			cream = sauces.x * floor_mayo(pavement_position, at, samples, weight, slick);
+			sauces.x = 0.0;
+		}
 		vec3 paste = sauce_splat_albedo(stain_position, fill, coverage, sauces,
 			paved ? 0.57 : KETCHUP_COATING_GAIN, paved ? 0.76 : 1.0);
+		paste += cream * (paved ? 0.76 : 1.0);
 		if (sauces.y > 0.0 && dot(VERTEX, VERTEX) < 2304.0) {
 			float grain = sauce_mustard_grain(grains * 0.52, grain_footprint * 0.52);
 			float seeds = smoothstep(0.52, 0.89, grain);
@@ -103,17 +138,8 @@ void fragment() {
 		}
 		ROUGHNESS = mix(clean_roughness, ketchup_roughness(fill), fill);
 		SPECULAR = mix(0.5, paved ? 0.29 : KETCHUP_COATING_SPECULAR, fill);
-		// Use the exact packed game cell. A thin cosmetic smear stays matte.
-		if (sauces.x > 0.0 && slippery_depth < 64.0) {
-			ivec2 cell = clamp(ivec2(mask_uv * vec2(size)), ivec2(0), size - ivec2(1));
-			float level = sauce_mask_byte(mask_texture, cell);
-			if (mod(level, 4.0) == 0.0 && floor(level * 0.25) >= slippery_depth) {
-				float slick = fill * sauces.x;
-				ROUGHNESS = mix(ROUGHNESS, 0.13, slick);
-				SPECULAR = mix(SPECULAR, 0.86, slick);
-				ALBEDO = mix(ALBEDO, vec3(1.0, 0.95, 0.77), slick * 0.28);
-			}
-		}
+		ROUGHNESS = mix(ROUGHNESS, 0.13, fill * slick);
+		SPECULAR = mix(SPECULAR, 0.86, fill * slick);
 	}
 	METALLIC = 0.0;
 }

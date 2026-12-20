@@ -28,7 +28,33 @@ func _check(condition: bool, message: String) -> void:
 		failures.push_back(message)
 
 
+func _check_floor_materials() -> void:
+	for sparse in [false, true]:
+		var patch := FloorContamination.new()
+		patch.grid.sparse = sparse
+		patch.batch_clean_tiles = true
+		patch.paint_only = sparse
+		patch.build_collision = false
+		patch.slip_thickness = 4
+		root.add_child(patch)
+		# A washed sparse tile releases its material. Repainting must also
+		# bind the actual gameplay threshold on the replacement.
+		for cycle in 2:
+			for layer in range(1, patch.slip_thickness + 1):
+				patch.paint_mayo(Vector3.ZERO)
+				patch.grid.upload_if_dirty()
+				var tile := patch.grid.tile_material(0)
+				_check(tile != null and tile.get_shader_parameter("slippery_depth") == float(patch.slip_thickness),
+					"Missing floor slip cue on sparse=%s cycle=%s" % [sparse, cycle])
+				_check(patch.is_slippery_at(Vector3.ZERO) == (layer >= patch.slip_thickness),
+					"Slip cue and gameplay threshold disagree on layer %d" % layer)
+			patch.grid.clear()
+			patch.grid.upload_if_dirty()
+		patch.free()
+
+
 func _run() -> void:
+	_check_floor_materials()
 	var scene = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame

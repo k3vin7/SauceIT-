@@ -448,7 +448,7 @@ func _update_sparse_tile(index: int, has_paint: bool) -> void:
 		quad.mesh = patch
 		quad.position = Vector3(region.get_center().x, 0.0, region.get_center().y)
 	quad.material_override = grid.tile_material(index)
-	quad.material_override.set_shader_parameter("paint_only", true)
+	_configure_floor_tile(quad.material_override)
 	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if sparse_tile_draw_distance > 0.0 and quad.mesh != null:
 		quad.visibility_range_end = sparse_tile_draw_distance + quad.get_aabb().size.length() * 0.5
@@ -522,18 +522,16 @@ static func terrain_tile(region: Rect2, has_relief: bool, origin: Vector3,
 	return mesh
 
 
-func _push_shader_values() -> void:
-	if grid.sparse:
-		return
-	for index in grid.tile_count():
-		var tile := grid.tile_material(index)
-		if pavement_mask != null:
-			tile.set_shader_parameter("paved", true)
-			tile.set_shader_parameter("pavement_mask", pavement_mask)
-			tile.set_shader_parameter("pavement_origin", pavement_bounds.position)
-			tile.set_shader_parameter("pavement_size", pavement_bounds.size)
-		tile.set_shader_parameter("paint_only", paint_only)
-		tile.set_shader_parameter("slippery_depth", float(slip_thickness))
+## Sparse tiles are created on the first splat and recreated after a wash.
+## Both floor types must use the same layer count as is_slippery_at().
+func _configure_floor_tile(tile: ShaderMaterial) -> void:
+	if pavement_mask != null:
+		tile.set_shader_parameter("paved", true)
+		tile.set_shader_parameter("pavement_mask", pavement_mask)
+		tile.set_shader_parameter("pavement_origin", pavement_bounds.position)
+		tile.set_shader_parameter("pavement_size", pavement_bounds.size)
+	tile.set_shader_parameter("paint_only", paint_only)
+	tile.set_shader_parameter("slippery_depth", float(slip_thickness))
 
 
 func _rebuild_grid() -> void:
@@ -541,5 +539,7 @@ func _rebuild_grid() -> void:
 	grid.configure(floor_size, cell_size, clean_color, tile_cells)
 	# The grid keeps the count of cells past it, so it has to know where it is.
 	grid.deep_threshold = slip_thickness
-	_push_shader_values()
+	if not grid.sparse:
+		for index in grid.tile_count():
+			_configure_floor_tile(grid.tile_material(index))
 	set_festival_before_attack(_festival_before_attack)

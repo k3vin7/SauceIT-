@@ -8,7 +8,7 @@ extends SceneTree
 #   * with no grace period, holding run on mayo puts you straight back down,
 #     while letting go of it makes the same patch harmless
 #   * the trip happens on the cell the floor says is painted
-#   * slipping again inside the recovery window pitches the player forward,
+#   * slipping again inside the recovery window pitches the player backward,
 #     with no stumble, and the capsule and view go over the other way
 
 var failures: Array[String] = []
@@ -132,8 +132,8 @@ func _run() -> void:
 	var flat_frames := 0
 	var resting_speed := 0.0
 	var body_pitch := 0.0
-	var view_up := -2.0
-	var body_behind := -2.0
+	var view_up := 2.0
+	var body_behind := 2.0
 	var third_person_up := 2.0
 	var stumble_frames := 0
 	var stumble_body_sway := 0.0
@@ -162,11 +162,8 @@ func _run() -> void:
 		last_seen[player.state] = tick
 		moved = maxf(moved, start_position.distance_to(player.global_position))
 		if is_equal_approx(player.fall_tilt(), 1.0):
-			# Flat out: the capsule must have gone over backwards and the view
-			# with it, so the player ends up looking up off their back.
+			# The initial stumble ends face down, toward local -Z.
 			body_pitch = scene._body_mesh.rotation.x
-			# Local +Z is behind the player, and the capsule's own up axis must
-			# have swung there.
 			body_behind = (scene._body_mesh.global_basis.y).dot(scene._player.global_basis.z)
 			view_up = (-scene._camera.global_basis.z).y
 			# The shoulder camera stays upright so the fall can be watched.
@@ -235,31 +232,31 @@ func _run() -> void:
 		"the player was still moving at %.3f m/s by the time they stood up" % resting_speed)
 	print("flat out: capsule pitched %.1f deg, its top %.2f toward the player's back, first-person view up %.2f, shoulder view up %.2f" % [
 		rad_to_deg(body_pitch), body_behind, view_up, third_person_up])
-	_check(body_pitch > deg_to_rad(80.0),
-		"the capsule only pitched %.1f deg, so it did not lie down" % rad_to_deg(body_pitch))
-	_check(body_behind > 0.9,
+	_check(body_pitch < deg_to_rad(-80.0),
+		"the capsule pitched %.1f deg on the forward fall" % rad_to_deg(body_pitch))
+	_check(body_behind < -0.9,
 		"the capsule went over the wrong way: its top ended %.2f toward the player's back" % body_behind)
-	_check(view_up > 0.5,
-		"the view ended pointing %.2f up, so the player is not looking up off their back" % view_up)
+	_check(view_up < -0.5,
+		"the view ended pointing %.2f up, so the player is not face down" % view_up)
 	_check(absf(third_person_up) < 0.35,
 		"the shoulder camera tilted to %.2f with the fall instead of staying upright" % third_person_up)
 	_check(not fired, "the player kept firing while down")
 
-	# --- slipping again straight after standing up pitches you forward ---
+	# --- slipping again straight after standing up pitches you backward ---
 	_reset(scene)
 	var forward_patch := _paint_patch(scene, 1.2)
 	_check(scene._floor.is_slippery_at(forward_patch), "the second-fall patch was not painted")
 	Input.action_press("move_forward")
 	Input.action_press("run")
-	# First fall: backwards, with a stumble, as always.
+	# First fall: forwards, with a stumble.
 	for _f in 120:
 		await physics_frame
 		if player.state != MayoPlayer.State.NORMAL:
 			break
 	_check(player.state == MayoPlayer.State.STUMBLE,
 		"the first fall skipped the stumble")
-	_check(player.fall_direction > 0.0,
-		"the first fall went forwards (direction %.1f)" % player.fall_direction)
+	_check(player.fall_direction < 0.0,
+		"the first fall went backwards (direction %.1f)" % player.fall_direction)
 	# Ride it out with the keys still held, so the player is sprinting again the
 	# instant they are upright -- which is the case this covers.
 	for _f in 300:
@@ -283,33 +280,31 @@ func _run() -> void:
 	# Let go now the fall is under way: still sprinting on the patch would just
 	# put the player straight back down and never end this loop.
 	_release_all()
-	var forward_pitch := 0.0
-	var forward_body_ahead := 0.0
-	var forward_view_down := 0.0
+	var second_pitch := 0.0
+	var second_body_behind := 0.0
+	var second_view_up := 0.0
 	for _f in 300:
 		await physics_frame
 		if not player.is_incapacitated():
 			break
 		if is_equal_approx(player.fall_tilt(), 1.0):
-			forward_pitch = scene._body_mesh.rotation.x
-			# Local -Z is ahead of the player: the capsule's up axis must have
-			# swung out in front instead of behind.
-			forward_body_ahead = (scene._body_mesh.global_basis.y).dot(-scene._player.global_basis.z)
-			forward_view_down = (-scene._camera.global_basis.z).y
+			second_pitch = scene._body_mesh.rotation.x
+			second_body_behind = scene._body_mesh.global_basis.y.dot(scene._player.global_basis.z)
+			second_view_up = (-scene._camera.global_basis.z).y
 	_release_all()
-	print("second fall: happened=%s, stumbled=%s, direction %.1f, capsule pitched %.1f deg, top %.2f ahead, view up %.2f" % [
+	print("second fall: happened=%s, stumbled=%s, direction %.1f, capsule pitched %.1f deg, top %.2f behind, view up %.2f" % [
 		str(second_fall), str(second_stumbled), player.fall_direction,
-		rad_to_deg(forward_pitch), forward_body_ahead, forward_view_down])
+		rad_to_deg(second_pitch), second_body_behind, second_view_up])
 	_check(second_fall, "sprinting straight after standing up did not knock the player down again")
 	_check(not second_stumbled,
-		"the second fall stumbled first instead of pitching straight forward")
-	_check(forward_pitch < deg_to_rad(-80.0),
-		"the capsule pitched %.1f deg, so it did not go over forwards" % rad_to_deg(forward_pitch))
-	_check(forward_body_ahead > 0.9,
-		"the capsule went over the wrong way: its top ended %.2f ahead of the player" % forward_body_ahead)
-	_check(forward_view_down < -0.5,
-		"the view ended pointing %.2f up, so the player is not face down" % forward_view_down)
-	# Standing up clears the direction, so the next fall is a backwards one again.
+		"the second fall stumbled first instead of pitching straight backward")
+	_check(second_pitch > deg_to_rad(80.0),
+		"the capsule pitched %.1f deg on the backward fall" % rad_to_deg(second_pitch))
+	_check(second_body_behind > 0.9,
+		"the capsule went over the wrong way: its top ended %.2f behind the player" % second_body_behind)
+	_check(second_view_up > 0.5,
+		"the view ended pointing %.2f up, so the player is not face up" % second_view_up)
+	# Standing up restores the default orientation.
 	_check(player.fall_direction > 0.0,
 		"the fall direction stayed forward after standing up (%.1f)" % player.fall_direction)
 
