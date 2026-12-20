@@ -86,6 +86,8 @@ func _run() -> void:
 	_rules()
 	await _solo()
 	await _party()
+	# Let the dummy audio driver release the title playback before shutdown.
+	await create_timer(0.15).timeout
 	if failures.is_empty():
 		print("SAUCE_TRUCK_OVERFLOW_OK")
 		quit(0)
@@ -344,6 +346,7 @@ func _party() -> void:
 
 func _dispose(app: SauceApp) -> void:
 	app._show_title()
+	app._title_music.stop()
 	await process_frame
 	DirAccess.remove_absolute(app.save_path_override)
 	app.get_parent().queue_free()

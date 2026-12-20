@@ -93,6 +93,8 @@ func _press(parent: Node, caption: String) -> void:
 func _run() -> void:
 	await _solo()
 	await _party()
+	# Wait for title playback to leave the dummy audio driver's queue.
+	await create_timer(0.15).timeout
 	if failures.is_empty():
 		print("SAUCE_OFFICE_FLOW_OK")
 		quit(0)
@@ -362,4 +364,5 @@ func _party() -> void:
 		"the host closing the room did not send the guest to the title")
 	await process_frame
 	for app in [host, guest, late]:
+		app._title_music.stop()
 		DirAccess.remove_absolute(app.save_path_override)

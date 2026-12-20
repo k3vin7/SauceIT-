@@ -1,0 +1,249 @@
+extends SceneTree
+
+## Check the live Controls at 125% UI scale, including text assembled by scripts.
+const Language := preload("res://scripts/i18n/language.gd")
+const DISPLAY := Vector2i(1536, 864)
+var failures := {}
+var korean := RegEx.new()
+var checked := 0
+var views := 0
+var app: SauceApp
+
+
+class RefugeShop extends "res://scripts/mayo_prototype.gd":
+	# Real shop controls and item state, no simulation or player input.
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_DISABLED
+		_local = Shooter.new()
+		_local.coins = 1100
+		_texas_fair = TexasFair.new()
+		_hud_layer = CanvasLayer.new()
+		add_child(_hud_layer)
+		_build_refuge_shop_panel()
+		_refuge_shop_room = 1
+		_refresh_refuge_shop()
+		_refuge_shop.show()
+
+
+func _initialize() -> void:
+	MayoTutorial.disabled = true
+	korean.compile("[가-힣ㄱ-ㅎㅏ-ㅣ]")
+	call_deferred("_run")
+
+
+func _check(ok: bool, text: String) -> void:
+	if not ok:
+		failures[Language.current + " " + text] = true
+
+
+func _check_text(node: Node, raw: String, context: String) -> void:
+	if raw.is_empty():
+		return
+	checked += 1
+	if Language.current == "ko" or node.name == "Language":
+		return
+	var caption := raw if node.auto_translate_mode == Node.AUTO_TRANSLATE_MODE_DISABLED else node.tr(raw)
+	_check(korean.search(caption) == null, "%s %s untranslated %s" % [context, node.name, caption.left(120)])
+
+
+func _read(layer: Node, context: String) -> void:
+	if not is_instance_valid(layer):
+		_check(false, context + " failed to open")
+		return
+	views += 1
+	var bounds := Rect2(Vector2.ZERO, DISPLAY).grow(1.0)
+	for node: Control in layer.find_children("*", "Control", true, false):
+		if not node.is_visible_in_tree() or node.is_queued_for_deletion():
+			continue
+		if node is PanelContainer and (node.get_parent() is CenterContainer or node.name in ["ResultPanel", "OverflowPanel"]):
+			_check(bounds.encloses(node.get_global_rect()), context + " offscreen panel " + str(node.get_global_rect()))
+		if node is Label or node is Button or node is LineEdit:
+			_check_text(node, node.text, context)
+		if node is OptionButton and node.name != "Language":
+			for index in node.item_count:
+				_check_text(node, node.get_item_text(index), context)
+		if node is LineEdit:
+			_check_text(node, node.placeholder_text, context)
+		if node is TabContainer and node.tabs_visible:
+			for index in node.get_tab_count():
+				_check_text(node, node.get_tab_title(index), context)
+		if node is ScrollContainer and node.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED:
+			for child in node.get_children():
+				if child is Control and child.visible:
+					_check(child.size.x <= node.size.x + 1, "%s clipped scroll content %.0f/%.0f" % [
+						context, child.size.x, node.size.x])
+		_check_text(node, node.tooltip_text, context)
+		_check_text(node, node.accessibility_name, context)
+
+
+func _settle() -> void:
+	await process_frame
+	await process_frame
+
+
+func _check_results() -> void:
+	var stage := StageRegistry.display_name("stage_3")
+	var report := {"seconds": 581, "players": [{"seat": 0, "kills": 61}, {"seat": 1, "rescues": 3}]}
+	var reward := {"saved": true, "tomatoes": 27, "items": 4, "overflow": 2, "achievements": ["sorry_ines"]}
+	for code in Language.NAMES:
+		Language.apply(code)
+		app._show_loading(Language.t("%s 로딩 중…\n모든 참가자를 기다립니다.") % Language.t(stage))
+		await _settle()
+		_read(app._loading_layer, "loading")
+		app._on_result_ready({"players": 2, "stage": stage, "residents": [3, 4],
+			"statistics": report, "reward": reward})
+		app._result_reveal_tween.kill()
+		var tabs := app._result_layer.find_children("*", "TabContainer", true, false)[0] as TabContainer
+		for tab in tabs.get_tab_count():
+			app._reveal_stat(tabs, tab)
+			await _settle()
+			_read(app._result_layer, "result " + str(tab))
+		app._finish_stat_reveal()
+		await _settle()
+		_read(app._result_layer, "result vote")
+		var net := app.session
+		for i in 14:
+			var kind := LuxuryItems.LUXURY[i % 6] if i < 11 else LuxuryItems.INES[i - 11]
+			net.overflow_cards.append({"kind": kind, "genuine": i % 2 == 0, "state": i % 3,
+				"value": 2200, "new": i >= 10})
+		net.overflow_left = 30
+		net.overflow_stage = 1
+		net.overflow_send = 4
+		app._on_overflow_changed()
+		await _settle()
+		_read(app._result_layer, "truck vote")
+		net.overflow_stage = 2
+		net.overflow_sent = PackedInt32Array([0, 2, 10, 13])
+		app._on_overflow_changed()
+		await _settle()
+		_read(app._result_layer, "truck result")
+		net.overflow_stage = 0
+		net.overflow_cards.clear()
+		net.overflow_sent.clear()
+		app._clear_all_ui()
+		await _settle()
+
+
+func _check_shop(view: SubViewport) -> void:
+	var shop := RefugeShop.new()
+	view.add_child(shop)
+	for code in Language.NAMES:
+		Language.apply(code)
+		await _settle()
+		_read(shop._refuge_shop, "shop")
+		var buttons := shop._refuge_shop_buttons
+		for i in buttons.size():
+			var part: Array = shop.SauceParts.CATALOG[i]
+			var button := buttons[i]
+			_check(button.visible and button.text.contains(Language.t(part[0]))
+				and button.text.contains(Language.t(part[1])), "incomplete equipment " + part[0])
+			_check(button.size.y >= button.get_combined_minimum_size().y, "short equipment row " + part[0])
+		var scroll := shop._shop_list
+		scroll.scroll_vertical = ceili(scroll.get_v_scroll_bar().max_value)
+		await _settle()
+		_check(scroll.get_global_rect().grow(1).encloses(buttons.back().get_global_rect()), "last equipment inaccessible")
+		scroll.scroll_vertical = 0
+	shop._texas_fair.free()
+	shop.queue_free()
+	await _settle()
+
+
+func _run() -> void:
+	var file := "res://tmp/locale_ui_%d.cfg" % Time.get_ticks_usec()
+	var view := SubViewport.new()
+	view.size = DISPLAY
+	view.own_world_3d = true
+	root.add_child(view)
+	app = (load("res://app.tscn") as PackedScene).instantiate() as SauceApp
+	app.save_path_override = file
+	view.add_child(app)
+	await _settle()
+	app._open_options()
+	var picker := app._options_layer.find_child("Language", true, false) as OptionButton
+	var tabs := app._options_layer.find_child("OptionPages", true, false) as TabContainer
+	for i in picker.item_count:
+		picker.select(i)
+		picker.item_selected.emit(i)
+		for page in tabs.get_tab_count():
+			tabs.current_tab = page
+			await _settle()
+			_read(app._options_layer, "settings %d" % page)
+		_read(app._title_layer, "title")
+	app._close_options()
+	await _settle()
+	for code in Language.NAMES:
+		Language.apply(code)
+		app._open_party_panel()
+		await _settle()
+		_read(app._party_layer, "party")
+		app._close_party_panel()
+		await _settle()
+	app._start_solo()
+	await _settle()
+	var office := app.current_space as OfficeLobby
+	if office == null or not is_instance_valid(app._character_layer):
+		push_error("Office or character picker missing")
+		quit(1)
+		return
+	for code in Language.NAMES:
+		Language.apply(code)
+		await _settle()
+		_read(app._character_layer, "characters")
+	app._character_layer.call("_select", 2)
+	app._character_layer.call("_confirm_pick")
+	await _settle()
+	app._open_options_from_game()
+	picker = app._options_layer.find_child("Language", true, false)
+	for i in picker.item_count:
+		picker.select(i)
+		picker.item_selected.emit(i)
+		await _settle()
+		_read(app._options_layer, "settings from pause")
+	app._close_options()
+	await _settle()
+	for code in Language.NAMES:
+		Language.apply(code)
+		await _settle()
+		for label: Label3D in office._room.find_children("*", "Label3D", true, false):
+			_check_text(label, label.text, "office sign")
+		var boards := OfficeLobby.SIGN_AREAS.duplicate()
+		boards["RecordBoard/Records"] = OfficeLobby.RECORD_AREA
+		for path: String in boards:
+			var sign := office._room.get_node_or_null(path) as Label3D
+			_check(sign != null, "missing sign " + path)
+			if sign != null:
+				var size := sign.get_aabb().size
+				_check(size.x > 0 and size.x <= boards[path].x + .01 and size.y > 0 and size.y <= boards[path].y + .01,
+					"sign outside its board %s %s" % [path, size])
+		app._open_pause()
+		await _settle()
+		_read(app._pause_layer, "pause")
+		app._close_pause()
+		office.open_map()
+		for stage in StageRegistry.available_ids():
+			office._map_pins[stage].pressed.emit()
+			await _settle()
+			_read(office._map_layer, "map " + stage)
+		office.close_map()
+		office.open_bench()
+		await _settle()
+		_read(office._bench_layer, "bench")
+		office.close_bench()
+		for panel in ["locker", "storage", "achievements", "case_panel", "bankbook"]:
+			office.call("open_" + panel)
+			await _settle()
+			_read(office._panel_layer, panel)
+			office.close_panel()
+		await _settle()
+		print("UI ", code, " · ", views, " views · ", failures.size(), " issues")
+	await _check_shop(view)
+	await _check_results()
+	Language.apply("ko")
+	view.queue_free()
+	await _settle()
+	if FileAccess.file_exists(file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	for problem in failures.keys().slice(0, 28):
+		push_error(problem)
+	print("LOCALIZATION_UI ", views, " views · ", checked, " fields · ", failures.size(), " issues")
+	quit(0 if failures.is_empty() else 1)
