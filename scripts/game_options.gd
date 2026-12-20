@@ -55,9 +55,10 @@ func write_config(config: ConfigFile) -> void:
 		config.set_value("keys", key, bindings[key])
 
 func apply_window(window: Window) -> void:
-	window.mode = [Window.MODE_WINDOWED, Window.MODE_EXCLUSIVE_FULLSCREEN, Window.MODE_MAXIMIZED][int(settings.window_mode)]
-	if int(settings.window_mode) == 0:
-		window.size = RESOLUTIONS[int(settings.resolution)]
+	if not window.unfocusable:
+		window.mode = [Window.MODE_WINDOWED, Window.MODE_EXCLUSIVE_FULLSCREEN, Window.MODE_MAXIMIZED][int(settings.window_mode)]
+		if int(settings.window_mode) == 0:
+			window.size = RESOLUTIONS[int(settings.resolution)]
 	Engine.max_fps = FRAME_LIMITS[int(settings.frame_limit)]
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync

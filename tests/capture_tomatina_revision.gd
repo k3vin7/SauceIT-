@@ -22,7 +22,8 @@ func run() -> void:
 	scene.set_physics_process(false)
 	for candidate in scene._enemies:
 		candidate.set_process(false)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if not root.unfocusable:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for index in 3:
 		await process_frame
 	await RenderingServer.frame_post_draw

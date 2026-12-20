@@ -14,6 +14,13 @@ const SHADE := Color(0.04, 0.065, 0.08, 0.79)
 static var _theme: Theme
 
 
+static func set_mouse_captured(captured: bool) -> void:
+	# Automated captures must neither grab the cursor nor release another game's lock.
+	if DisplayServer.get_name() == "headless" or DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS):
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE
+
+
 static func box(color: Color, border := Color.TRANSPARENT, radius := 10, padding := 0.0) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color

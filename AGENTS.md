@@ -1,5 +1,12 @@
 # Sauce IT! 작업 지침
 
+## 작업 중 화면과 입력 보호
+
+- 자동 검증, 미리보기와 하위 작업 중에도 사용 중인 게임의 포커스와 마우스 잠금을 지킨다. 사용자가 직접 볼 창을 요청한 경우에만 사용자 화면에 GUI를 띄운다. 숨김, 최소화, 화면 밖 배치만으로 실행하지 않는다. 다른 앱을 활성화하거나 키보드, 마우스, 커서 잠금, 디스플레이 설정을 조작하지 않는다.
+- 로직 검증은 `./tools/Invoke-GodotCheck.ps1 -Script res://tests/검사파일.gd`로 실행하고 구문만 확인할 때는 `-CheckOnly`를 추가한다. 도구를 통하지 않는 자동 실행은 Godot `--headless`와 아래 오디오 지침을 따르고 Blender는 `--background`로 실행한다.
+- 실제 그래픽 확인과 영상 캡처는 같은 도구의 `-Render`를 사용한다. 사용자는 비대화형 Windows 윈도우 스테이션에 분리한 데스크톱에서의 렌더링을 허용했다. 도구가 일반판 엔진을 직접 실행하며 사용자의 데스크톱으로 전환하지 않는다. 격리 실패 시 일반 창으로 재시도하지 않고 헤드리스로 가능한 확인만 진행한다.
+- 렌더 검증 스크립트는 `SceneTree`의 `_initialize()`에서 시작하고 커서를 직접 조작하지 않는다. 예시는 `./tools/Invoke-GodotCheck.ps1 -Render -Script res://tests/probe_isolated_render.gd`다. 추가 인수는 `-ScriptArgs`, 영상의 고정 시간 간격은 `-FixedFps`로 지정한다. 기존 성능 테스트 승인 규칙은 유지한다.
+
 ## L4D2 참조 자료 (2026-11-19)
 
 - L4D2/Left 4 Dead 2/레포데2/레프트4데드/AI Director를 참고하는 요청은 먼저 Codex 로컬 보관소 `C:/Users/FORYOUCOM/.codex/reference_data/SauceIt_3D/l4d2_reference/README.md`를 읽고 관련 증거와 하위 보고서를 확인한다. 이 자료는 Godot 프로젝트에 포함하지 않는다. 설치 파일 삭제 후 재참조하기 위한 지속 자료이며, 파일 관찰·정적 분석 추론·우리 게임 적용 제안·실행 미확인을 구분한다.

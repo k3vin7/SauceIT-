@@ -27,8 +27,6 @@ func shot(label: String) -> void:
 
 
 func step() -> void:
-	# 찍는 동안 이 컴퓨터를 쓰는 사람의 마우스를 붙잡지 않는다.
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	await super.step()
 	if world == null:
 		return
@@ -90,7 +88,6 @@ func _stage_seconds() -> float:
 
 func _run() -> void:
 	await fresh()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var near := func(gap: float) -> bool:
 		var enemy := nearest_enemy()
 		return enemy != null and flat(enemy.global_position) < gap

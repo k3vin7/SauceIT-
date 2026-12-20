@@ -1426,8 +1426,7 @@ func _labeled(text_value: String, control: Control) -> VBoxContainer:
 
 
 func _set_mouse_visible(visible: bool) -> void:
-	if DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if visible else Input.MOUSE_MODE_CAPTURED
+	UI.set_mouse_captured(not visible)
 
 
 func _restore_mouse_for_flow() -> void:

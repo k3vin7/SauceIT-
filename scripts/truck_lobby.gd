@@ -383,10 +383,7 @@ func _apply_local_look() -> void:
 
 
 func _apply_mouse_mode() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE \
-		if (input_locked or _cursor_free) else Input.MOUSE_MODE_CAPTURED
+	UI.set_mouse_captured(not (input_locked or _cursor_free))
 
 
 func _build_truck() -> void:

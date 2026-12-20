@@ -20,7 +20,8 @@ func run() -> void:
 	for index in 4:
 		await process_frame
 	scene.debug_clear_enemies()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if not root.unfocusable:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var only = OS.get_cmdline_user_args()
 	var targets := [
 		["frontage_upper", Vector3(-9.0, 5.3, 592.6)],

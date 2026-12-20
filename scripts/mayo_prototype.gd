@@ -3590,9 +3590,7 @@ func _apply_mute() -> void:
 
 
 func _capture_mouse() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	UI.set_mouse_captured(true)
 
 
 func _build_world() -> void:
@@ -4342,8 +4340,7 @@ func _try_open_refuge_shop() -> bool:
 	_local.player.frozen = true
 	_local.firing = false
 	_local.fire_hold = 0.0
-	if DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	UI.set_mouse_captured(false)
 	return true
 
 
@@ -4352,8 +4349,8 @@ func _close_refuge_shop() -> void:
 	_refuge_shop.hide()
 	_local.player.frozen = not _input_enabled
 	_tomato_fire_block = Input.is_action_pressed("fire_mayo")
-	if _input_enabled and DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if _input_enabled:
+		_capture_mouse()
 
 
 # -- 사격 연습장 (`practice_range`) ---------------------------------------------
@@ -4967,9 +4964,7 @@ func set_network_panel_open(open: bool) -> void:
 		and not tomatina_supply_intro_active()
 	if open:
 		_cancel_local_tomato_charge()
-	if DisplayServer.get_name() == "headless":
-		return
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _input_enabled else Input.MOUSE_MODE_VISIBLE
+	UI.set_mouse_captured(_input_enabled)
 
 
 func set_menu_input_enabled(enabled: bool) -> void:
@@ -4987,8 +4982,7 @@ func set_menu_input_enabled(enabled: bool) -> void:
 			_local.player.input_run = false
 			_local.player.input_jump = false
 			_local.bottle_shake_input = 0.0
-	if DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _input_enabled else Input.MOUSE_MODE_VISIBLE
+	UI.set_mouse_captured(_input_enabled)
 
 
 func set_gameplay_input_enabled(enabled: bool) -> void:
@@ -5006,8 +5000,7 @@ func set_gameplay_input_enabled(enabled: bool) -> void:
 		_local.player.frozen = not _input_enabled
 		if not _input_enabled:
 			_local.firing = false
-	if DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _input_enabled else Input.MOUSE_MODE_VISIBLE
+	UI.set_mouse_captured(_input_enabled)
 
 
 func gameplay_input_enabled() -> bool:

@@ -21,7 +21,7 @@ var _pitch := 0.0
 func _ready() -> void:
 	set_physics_process(false)
 	set_process_unhandled_input(false)
-	if get_tree().current_scene != self:
+	if get_tree().current_scene != self or get_tree().root.unfocusable:
 		return
 	_spawn_walker()
 	set_physics_process(true)
