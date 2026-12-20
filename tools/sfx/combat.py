@@ -275,6 +275,101 @@ def spawn_pop(seed=54):
     return sfx.fade(out, 0.002, 0.04)
 
 
+def poplote_pull(seed=526):
+    """Packed earth gives way, the root pops free, then dirt patters down."""
+    rng = rng_of(seed)
+    out = np.zeros(n_of(0.64))
+    # The bottom of the cob clears the ground about halfway through the 0.32 s rise.
+    release = 0.148
+    n = n_of(release)
+    u = t_of(n) / release
+    grit = sfx.crackle(n, rng, 790, 410, 5100, ping_q=3.0)
+    tear = sfx.bp(sfx.colored(n, rng, -3), 130, 2400)
+    place(out, (0.164 * grit + 0.67 * tear) * (0.24 + 0.76 * u), 0.)
+    place(out, whoosh(rng, release, 155, 920, 3.9, -2.4, .84), 0., 1.6)
+    for at in (.018, .048, .084, .109, .124):
+        place(out, sfx.thud(520, .009, .048, rng, .18), at, rng.uniform(.22, .45))
+        place(out, sfx.click(1.7, rng, 600, 4900), at, .45)
+
+    # A rounded, upward-bending cork pop with a short hollow low resonance.
+    t = t_of(n_of(.145))
+    freq = 162 + 301 * (1 - np.exp(-t / .014)) ** 1.65
+    phase = 2 * np.pi * np.cumsum(freq) / SR
+    pop = np.sin(phase) + .33 * np.sin(phase * 1.96) * np.exp(-t / .024)
+    place(out, pop * sfx.env_ad(len(t), .0015, .026), release, 2.08)
+    place(out, sfx.thump(202, 87, .038, .18, .014), release, 1.46)
+    place(out, sfx.click(2., rng, 420, 6700), release, .92)
+    place(out, sfx.modal([390, 735, 1340], [.018, .011, .005], [.6, .29, .18], .12, rng), release)
+
+    # A soft landing under the loose earth, well before the first popcorn fires.
+    place(out, whoosh(rng, .21, 1900, 420, .85, -1.5, .2), release, .41)
+    place(out, sfx.thud(195, .029, .19, rng, .3), .316, .54)
+    for at in sorted(rng.uniform(.23, .54, 23)):
+        gain = rng.uniform(.09, .4) * (1. - at / .61)
+        place(out, sfx.thud(rng.uniform(400, 1150), .008, .05, rng, .08), at, gain)
+        place(out, sfx.click(2.5, rng, 750, 5400), at, gain)
+    x = sfx.room(sfx.hp(out, 55), size=.24, decay=.16, mix=.075, seed=seed)[:len(out)]
+    return sfx.fade(x, .002, .05)
+
+
+def popcorn(hits, seed):
+    """Hot kernels snapping open, followed by steam and light flakes."""
+    rng = rng_of(seed)
+    t = t_of(n_of(.095))
+    out = np.zeros(n_of(hits[-1][0] + .11))
+    # Soft, papery hiss between nearby bursts.
+    paper = sfx.bp(sfx.colored(len(out), rng, -2), 2700, 11000)
+    out += paper * sfx.env_ad(len(out), .005, .026, hold=hits[-1][0]) * .04
+    for at, size, strength in hits:
+        # Sudden asymmetric pressure pulse through the split hull.
+        w = t / (.00086 * size)
+        snap = (1. - 2. * w ** 2) * np.exp(-w ** 2)
+        hit = sfx.hp(snap, 95) * .9
+        air = (t / (.0029 * size)) ** 2
+        hit += .86 * (1. - 2. * air) * np.exp(-air)
+        # Ragged midrange and brief, overlapping reflections from the expanding flake.
+        puff = sfx.bp(rng.standard_normal(len(t)), 215, 1520 / size)
+        hit += puff / np.std(puff) * sfx.env_ad(len(t), .0003, .0036 * size) * .37
+        body = sfx.thud(430 / size, .0054, .064, rng, .0)
+        place(hit, body, .0006, .54)
+        # A second burst of air escapes as the flake unfolds.
+        place(hit, sfx.thud(870 / size, .004, .04, rng, .0), rng.uniform(.006, .016), .22)
+        steam = sfx.bp(sfx.colored(len(t), rng, -1), 1300, 10600)
+        hit += steam * sfx.env_ad(len(t), .00012, .008 * size) * .177
+        for delay in (0., rng.uniform(.0004, .0014), rng.uniform(.002, .004)):
+            place(hit, sfx.click(.64, rng, 1100, 10500), delay, .40)
+        for delay in rng.uniform(.004, .043, 10):
+            place(hit, sfx.click(rng.uniform(.4, 1.8), rng, 2100, 9900), delay, .29 * np.exp(-delay / .028))
+        # Clusters of tiny, inharmonic resonances in the opening hull.
+        hull = sfx.modal([1260, 2180, 2520, 3060], [.005, .002, .003, .0025],
+                         [.26, .12, .20, .14], .034, rng, .11)
+        place(hit, hull, .0003)
+        place(hit, hull, rng.uniform(.003, .009), .46)
+        hit = np.tanh(hit * .85)
+        place(out, hit, at, strength)
+        place(out, hit, at + rng.uniform(.012, .023), strength * .07)
+    tail = sfx.room(sfx.hp(out, 78), size=.4, decay=.13, mix=.13, seed=seed)
+    return sfx.fade(tail[:len(out)], .0002, .016)
+
+
+def corn_rustle(seed=143):
+    rng = rng_of(seed)
+    out = np.zeros(n_of(.107))
+    for at in [0., .018, .025, .059]:
+        place(out, sfx.thud(2450, .003, .032, rng, .0), at, .42 * np.exp(-at / .051))
+        place(out, sfx.click(2., rng, 3100, 9800), at, .46 * np.exp(-at / .051))
+    return sfx.fade(sfx.hp(out, 980), .0003, .006)
+
+
+# (seconds, size, strength) within each four-frame throw.
+POPCORN_TAKES = [
+    [(.003, 1.05, 1.), (.026, .71, .28), (.081, .93, .83), (.108, 1.2, .29)],
+    [(.006, .82, .4), (.051, 1.16, 1.), (.074, .77, .25), (.118, .87, .68)],
+    [(.002, .85, .28), (.023, 1.18, .89), (.07, 1., .45), (.116, 1.09, 1.)],
+    [(.004, 1., .87), (.042, .78, .26), (.059, 1.03, 1.), (.112, .76, .29)],
+]
+
+
 def shove(seed=55):
     """Shoving a few tomato bodies out of the way: soft wet shoulder-blows."""
     rng = rng_of(seed)
@@ -932,6 +1027,13 @@ SOUNDS = {
     "sauce/mortar": (mortar, -14.5),
     "combat/overripe_fuse": (overripe_fuse, -15.0),
     "combat/spawn_pop": (spawn_pop, -16.0),
+    "combat/poplote_pull": (poplote_pull, -15.5),
+    "combat/popcorn_shake": (lambda: popcorn(POPCORN_TAKES[0], 527), -17.0),
+    "combat/popcorn_return": (lambda: popcorn(POPCORN_TAKES[1], 528), -17.0),
+    "combat/popcorn_scatter": (lambda: popcorn(POPCORN_TAKES[2], 529), -17.0),
+    "combat/popcorn_flurry": (lambda: popcorn(POPCORN_TAKES[3], 530), -17.0),
+    "combat/popcorn_kernel": (lambda: popcorn([(.003, 1.02, 1.)], 531), -17.0),
+    "combat/popcorn_rustle": (corn_rustle, -20.0),
     "combat/shove": (shove, -15.0),
     "combat/revive_grab": (revive_grab, -17.0),
     "combat/brute_windup": (brute_windup, -15.0),
