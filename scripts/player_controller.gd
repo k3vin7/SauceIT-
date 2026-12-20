@@ -327,6 +327,26 @@ func apply_charge_impact(direction: Vector3, push_speed: float, lift_speed: floa
 		return
 	if state == State.DEAD or _charge_knockdown:
 		return
+	_start_launch(direction, push_speed, lift_speed, confusion_seconds)
+
+
+## A landing can trigger the next mine before _advance_fall clears the knockdown.
+## On the launch tick the feet still touch the floor, so reject overlapping mines.
+func try_floor_launch(origin: Vector3, push_speed: float, lift_speed: float) -> bool:
+	if state == State.DEAD or not is_on_floor():
+		return false
+	if _charge_knockdown and not _pending_enemy_impact.is_zero_approx():
+		return false
+	var away := global_position - origin
+	away.y = 0.0
+	if away.length_squared() < 0.0001:
+		away = global_basis.z
+	_start_launch(away.normalized(), push_speed, lift_speed, 0.0)
+	return true
+
+
+func _start_launch(direction: Vector3, push_speed: float, lift_speed: float,
+		confusion_seconds: float) -> void:
 	# Replace the current run momentum so the hit carries the player away
 	# from the brute even when they were sprinting into it.
 	velocity = Vector3.ZERO

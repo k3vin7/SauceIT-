@@ -1,12 +1,50 @@
 extends RefCounted
 
-# Original donut placements only, in deterministic sector and network order.
+# Keep the original donuts first in the replicated roster.
 const STANDING := [
 	[Vector2(-3.30, 164.99)],
 	[Vector2(-164.99, 132.36), Vector2(-271, 59)],
 	[Vector2(-89, -18), Vector2(-150, -133)],
 	[Vector2(96, 133), Vector2(235, 205), Vector2(272, 86)],
 	[Vector2(151, -22), Vector2(284, -102), Vector2(501.29, -291.96)],
+]
+
+# Along the main walkways, outside the shelter and travel portals.
+const BURGERS := [
+	[Vector2(-4, 215), Vector2(-15, 179)],
+	[Vector2(-101.45, 145.13), Vector2(-210, 126), Vector2(-284, -7)],
+	[Vector2(-49, 24), Vector2(-155, -70), Vector2(-178, -174)],
+	[Vector2(125, 184), Vector2(187, 246), Vector2(291, 179)],
+	[Vector2(116, 7), Vector2(220, -60), Vector2(320, -150), Vector2(497.20, -282.40)],
+]
+
+# One ranged guard on each approach, clear of the portals and refill counters.
+const CHILI_DOGS := [
+	[Vector2(4, 257)],
+	[Vector2(-183, 141)],
+	[Vector2(-127, -92)],
+	[Vector2(179, 229)],
+	[Vector2(251, -85)],
+]
+
+# The first tip is four metres past the entrance arch. The side missions
+# each have a separate ambush on the return shortcut after the shutter.
+const POPLOTES := [
+	[Vector2(0, 295), Vector2(-1, 266), Vector2(0, 232), Vector2(13, 192)],
+	[Vector2(-118, 130), Vector2(-187, 135), Vector2(-241, 98), Vector2(-158, 66)],
+	[Vector2(-70, 11), Vector2(-115, -64), Vector2(-166, -155), Vector2(-119, -108)],
+	[Vector2(111, 141), Vector2(197, 226), Vector2(253, 172.5), Vector2(218, 65)],
+	[Vector2(83, 23), Vector2(185, -42), Vector2(303, -125), Vector2(337, -182)],
+]
+
+# Closer-range guards on the bends and opposite sides of the lanes. Each
+# district gets a second roll flavour alongside its regular vendor waves.
+const STREET_MIX := [
+	{ "burger": Vector2(-5, 282), "roll": Vector2(7, 245), "chili": Vector2(9, 158) },
+	{ "burger": Vector2(-139, 139), "roll": Vector2(-221, 4), "chili": Vector2(-266, 42) },
+	{ "burger": Vector2(-145, -168), "roll": Vector2(-119, -148), "chili": Vector2(-83, -9) },
+	{ "burger": Vector2(205, 225), "roll": Vector2(267, 138), "chili": Vector2(151, 65) },
+	{ "burger": Vector2(133, -10), "roll": Vector2(267, -92), "chili": Vector2(483, -283) },
 ]
 
 # Service-side locations and yaw, grouped by the three original sauce rotations.

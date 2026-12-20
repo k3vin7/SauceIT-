@@ -529,6 +529,9 @@ enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA, TEXAS_FAIR }
 const TexasFair := preload("res://scripts/texas_fair.gd")
 const TexasFairEncounters := preload("res://scripts/texas_fair_encounters.gd")
 const FairSectors := preload("res://scripts/texas_fair_sectors.gd")
+const POPCORN_DAMAGE := 12.0
+const POPCORN_PUSH_SPEED := 14.0
+const POPCORN_LIFT_SPEED := 9.0
 @export var stream_texas_fair_sectors := false
 var _fair_guest_wall_start := 0
 var _fair_guest_paint: Dictionary[int, PackedByteArray] = {}
@@ -9581,7 +9584,8 @@ func _advance_enemies(delta: float) -> void:
 				enemy.in_mustard = _floor.is_slowing_at(at)
 		elif is_instance_valid(_texas_encounters):
 			chasing = _texas_encounters.targets_for(enemy, targets)
-			if chasing.is_empty() and enemy.is_alive() and enemy.has_meta(&"fair_standing"):
+			if chasing.is_empty() and enemy.is_alive() and enemy.has_meta(&"fair_standing") \
+					and not (enemy is TexasFairEncounters.PopLote and enemy.is_shaking()):
 				# Distant guards keep their authored positions and don't run physics.
 				continue
 			enemy.in_mustard = _floor.is_slowing_at(enemy.global_position)
@@ -9748,6 +9752,17 @@ func _update_tomatina_checkpoint(players: Array) -> void:
 	for player: MayoPlayer in players:
 		if player.state != MayoPlayer.State.DEAD:
 			player.heal_to_full()
+
+
+## Only consume the mine if the victim can actually launch. Health and the
+## resulting fall travel together in the normal player state packet.
+func hit_popcorn_mine(victim: MayoPlayer, origin: Vector3) -> bool:
+	if not _is_authority() or is_cinematic_active() or practice_range:
+		return false
+	if not victim.try_floor_launch(origin, POPCORN_PUSH_SPEED, POPCORN_LIFT_SPEED):
+		return false
+	_damage_player(victim, POPCORN_DAMAGE)
+	return true
 
 
 ## The authority runs the death clock. Tomatina allows teammate rescues
@@ -9996,6 +10011,9 @@ func apply_enemy_state(data: PackedFloat32Array, interpolate := false, start := 
 func set_enemy_authority(authority: bool) -> void:
 	for enemy in _enemies:
 		enemy.authority = authority
+		if is_instance_valid(_texas_encounters):
+			enemy.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON if authority else Node.PHYSICS_INTERPOLATION_MODE_OFF
+			enemy.reset_physics_interpolation()
 
 
 ## The yellow arrow off the sketch, flat on the ground in the start plaza,
@@ -12984,13 +13002,11 @@ func _note_lost_item_kill(index: int) -> void:
 
 
 func _advance_healing_tomatoes(delta: float) -> void:
+	# Only Tomatina defeats enqueue drops. Held and thrown items still update everywhere.
 	var deaths: Array
 	if map_kind == MapKind.TOMATINA:
 		deaths = _pending_healing_deaths.keys()
 		deaths.sort()
-	elif map_kind != MapKind.TUTORIAL_RECTANGLE:
-		# 토마토는 토마티나에서 처음 설명한다. 튜토리얼의 몸은 떨어뜨리지 않는다.
-		deaths = range(_enemies.size())
 	for index in deaths:
 		var enemy := _enemies[index]
 		if _overripe_bursts.has(enemy):

@@ -135,6 +135,7 @@ const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
 const ENEMY_SNAPSHOT_BATCH_SIZE := 36
+const WORLD_SNAPSHOT_TICKS := 3
 const ENEMY_SNAPSHOT_NEAR_DISTANCE := 42.0
 const ENEMY_SNAPSHOT_FAR_PERIOD := 5
 const ENEMY_SNAPSHOT_REFRESH_PERIOD := 20
@@ -2665,7 +2666,7 @@ func end_of_frame(splats: PackedInt32Array) -> void:
 	var stage_two: bool = world.map_kind == world.MapKind.TOMATINA
 	var stage_three: bool = world.map_kind == world.MapKind.TEXAS_FAIR
 	# Give the per-tick player pose and recoil room ahead of world snapshots.
-	_world_snapshot_phase = (_world_snapshot_phase + 1) % 3
+	_world_snapshot_phase = (_world_snapshot_phase + 1) % WORLD_SNAPSHOT_TICKS
 	if _world_snapshot_phase != 0:
 		return
 	var now := _now()

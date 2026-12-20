@@ -2276,14 +2276,18 @@ func update_visual_distance(distance_squared: float, grunt_shadow_distance: floa
 		_tomatina_rig.set_shadow(distance_squared <= grunt_shadow_distance * grunt_shadow_distance)
 
 
+func _interpolate_remote_position(delta: float) -> void:
+	if global_position.distance_squared_to(_remote_position) < 0.000001:
+		global_position = _remote_position
+		_remote_position = Vector3.INF
+	else:
+		global_position = global_position.lerp(_remote_position, minf(delta * 24.0, 1.0))
+
+
 func _process(delta: float) -> void:
 	if not authority:
 		if _remote_position != Vector3.INF:
-			if global_position.distance_squared_to(_remote_position) < 0.000001:
-				global_position = _remote_position
-				_remote_position = Vector3.INF
-			else:
-				global_position = global_position.lerp(_remote_position, minf(delta * 24.0, 1.0))
+			_interpolate_remote_position(delta)
 		_update_escape_clearance(delta)
 		_update_enemy_frame_processing()
 	if not near_visuals and _sight_ring == null:

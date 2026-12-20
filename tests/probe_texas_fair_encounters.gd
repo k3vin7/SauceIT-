@@ -17,6 +17,7 @@ func run() -> void:
 	var world = load("res://stage_3_texas_fair.tscn").instantiate()
 	world.stream_texas_fair_sectors = false
 	world.muted = true
+	world.healing_tomato_chance = 1.0
 	root.add_child(world)
 	await physics_frame
 	await physics_frame
@@ -32,6 +33,8 @@ func run() -> void:
 	var initial: int = world.enemy_count()
 	for slot in Encounters.R.DONUT:
 		for source in [0, 1, Encounters.VENDOR_BASE + 1]:
+			if slot == Encounters.R.POPLOTE and source == 0:
+				continue
 			var kind: int = Encounters.FIRST_KIND + source * Encounters.KIND_STRIDE + slot
 			ok = check(world.tutorial_spawn_enemy(kind, Vector3.ZERO) == -1, "Retired spawn accepted %d" % kind) and ok
 	ok = check(world.enemy_count() == initial and world.tutorial_spawned().is_empty(),
@@ -63,8 +66,13 @@ func run() -> void:
 			"Sauce did not stick to %s" % enemy.name) and ok
 	var donut_ok := await check_donut(world, encounters, player)
 	ok = donut_ok and ok
+	ok = await check_burger(world, encounters, player) and ok
+	ok = await check_chili(world, encounters, player) and ok
 	var defeats_ok := await check_defeats(world, encounters, roster_indices)
 	ok = defeats_ok and ok
+	world._advance_healing_tomatoes(.01)
+	ok = check(world.healing_tomato_state().is_empty(),
+		"Texas Fair defeats dropped a healing tomato") and ok
 	ok = check(fair.missions == 0 and fair.pending_mission == -1, "Combat changed mission progress") and ok
 	fair.apply_state(fair.ALL_MISSIONS, 0)
 	world.set_gameplay_input_enabled(true)
@@ -79,6 +87,93 @@ func run() -> void:
 	print("Texas Fair encounter smoke test: ", "PASS" if ok else "FAIL")
 	world.free()
 	quit(0 if ok else 1)
+
+
+func check_chili(world, encounters, player: MayoPlayer) -> bool:
+	var ground: Vector3 = encounters._surface_at(Vector3(0, .04, 241)) + Vector3.UP * .02
+	var ok := true
+	for scenario in ["cancel", "near", "far"]:
+		var index: int = world.tutorial_spawn_enemy(Encounters.FIRST_KIND + Encounters.R.CHILI, ground)
+		var dog := world.enemy_at(index) as Encounters.Enemy
+		dog.attack_permission = Callable()
+		player.health = 100.
+		player.damage_grace = 0.
+		player.global_position = ground + Vector3.UP * MayoPlayer.CAPSULE_HEIGHT * .5 + Vector3.BACK * 16.1
+		await physics_frame
+		dog.advance(1./60., [player])
+		ok = check(dog._preparing <= 0. and encounters._hazards.is_empty(), "Chili fired beyond 16 m") and ok
+		# Measure after the first chase tick. The far shot must start without closing to 9.2 m.
+		var aim_z := dog.global_position.z + (15.95 if scenario == "far" else 8.)
+		player.global_position.z = aim_z
+		await physics_frame
+		dog.advance(1./60., [player])
+		ok = check(dog._chili.current_animation == &"ChiliLob" and dog._preparing > 6.,
+			"Chili did not wind up: " + scenario) and ok
+		if scenario == "cancel":
+			dog.take_sauce_hit(Vector3.INF, dog.health)
+		player.global_position.x += 3.
+		encounters._clock += Encounters.Enemy.CHILI_RELEASE - .01
+		encounters._advance_hazards()
+		ok = check(encounters.chili_shots.is_empty(), "Early chili launch") and ok
+		encounters._clock += .02
+		encounters._advance_hazards()
+		if scenario == "cancel":
+			ok = check(encounters.chili_shots.is_empty(), "Dead chili dog fired") and ok
+			continue
+		if not check(encounters.chili_shots.size() == 1, "Missing chili projectile: " + scenario):
+			return false
+		var shot := encounters.chili_shots[0] as Encounters.Chili
+		ok = check(absf(shot.landing.x - ground.x) < .01 and absf(shot.landing.z - aim_z) < .01
+			and shot.origin.y > 2.2 and dog._drive_remaining == 0., "Chili aim changed: " + scenario) and ok
+		dog.advance(.1, [player])
+		ok = check(encounters._hazards.is_empty(), "Fired while empty") and ok
+		dog.take_sauce_hit(Vector3.INF, dog.health)
+		shot.advance(shot.flight + .01)
+		ok = check(player.health == 100., "Dodge did not clear the splash") and ok
+		player.global_position.x -= 3.
+		shot.advance(Encounters.Chili.INTERVAL)
+		ok = check(player.health == 100. - Encounters.Chili.DAMAGE, "No damage on entering chili") and ok
+		player.damage_grace = 0.
+		shot.advance(Encounters.Chili.INTERVAL)
+		ok = check(player.health == 100. - 2. * Encounters.Chili.DAMAGE, "Missing second puddle tick") and ok
+		shot.advance(Encounters.Chili.LIFETIME)
+		ok = check(encounters.chili_shots.is_empty(), "Puddle did not expire") and ok
+		await process_frame
+	return ok
+
+
+func check_burger(world, encounters, player: MayoPlayer) -> bool:
+	var ground: Vector3 = encounters._surface_at(Vector3(0, .04, 241)) + Vector3.UP * .02
+	var ok := true
+	for dodge in [false, true]:
+		var index: int = world.tutorial_spawn_enemy(Encounters.FIRST_KIND + Encounters.R.BURGER, ground)
+		var burger := world.enemy_at(index) as Encounters.Enemy
+		burger.attack_permission = Callable()
+		player.global_position = ground + Vector3.UP * MayoPlayer.CAPSULE_HEIGHT * .5 + Vector3.BACK * 4.
+		player.health = 100.
+		player.damage_grace = 0.
+		await physics_frame
+		burger.advance(1./60., [player])
+		ok = check(burger._preparing > 0., "Burger did not telegraph") and ok
+		if dodge:
+			player.global_position.x += 4.
+		var rushed := false
+		for tick in 83:
+			await physics_frame
+			encounters._clock += 1./60.
+			encounters._advance_hazards()
+			burger.advance(1./60., [player])
+			rushed = rushed or burger._burger.current_animation == &"SnapRush"
+		print("Burger dodge ", dodge, " health ", player.health, " at ", burger.global_position)
+		ok = check(rushed and burger.is_alive() and burger._drive_remaining <= 0.,
+			"Burger failed to finish rush alive") and ok
+		ok = check(is_equal_approx(player.health, 100. if dodge else 100. - Encounters.BURGER_DAMAGE),
+			"Burger bite or dodge") and ok
+		burger.take_sauce_hit(Vector3.INF, burger.health)
+		await process_frame
+		await process_frame
+		ok = check(burger.vanished, "Burger could not be defeated") and ok
+	return ok
 
 
 func check_donut(world, encounters, player: MayoPlayer) -> bool:
@@ -160,6 +255,17 @@ func check_donut(world, encounters, player: MayoPlayer) -> bool:
 			replica.apply_network_state(enemy.global_position, 0., 32., Encounters.Enemy.DONUT_POSE_STRIDE * 1024.)
 			ok = check(replica._piece.mesh == enemy._piece.mesh and is_equal_approx(replica.height, enemy.height) and is_equal_approx(
 				replica._donut._ink.get_shader_parameter("pressure"), 1.), "Late snapshot lost blister pressure") and ok
+			var origin := replica.global_position
+			var spin := replica._donut._spin
+			replica.apply_network_state(origin + Vector3.RIGHT * .84, 0., 32., 0., 32., true)
+			ok = check(replica.global_position == origin and replica._donut._spin == spin,
+				"Donut jumped on packet arrival") and ok
+			for step in 3:
+				replica._process(1./60.)
+				var travel := .28 * (step + 1)
+				ok = check(absf(replica.global_position.x - origin.x - travel) < .0001 and
+					absf(replica._donut._spin - travel / Encounters.Enemy.DonutFX.RADIUS) < .0001,
+					"Remote donut motion did not match its roll") and ok
 			replica.queue_free()
 		if scenario == "hit":
 			ok = check(last_pressure > .5 and enemy.global_position.z < seat.z + 12.,
@@ -270,12 +376,14 @@ func check_routes(fair, encounters, player: MayoPlayer) -> bool:
 				ok = check(encounters._queued.is_empty(), "Closed stadium route pulled a pack") and ok
 				fair.missions = fair.ALL_MISSIONS
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
-			if encounters._queued.size() == 1:
+			if encounters._queued.size() == (2 if i % 2 == 0 else 1):
 				full_packs += 1
+			var expected_slot: int = Encounters.ROUTES[route][1]
 			for order: Dictionary in encounters._queued:
 				var slot: int = (order.kind - Encounters.FIRST_KIND) % Encounters.KIND_STRIDE
-				ok = check(slot == Encounters.ROUTES[route][1] and Encounters.is_fair_kind(order.kind),
+				ok = check(slot == expected_slot and Encounters.is_fair_kind(order.kind),
 					"Unexpected route variant") and ok
+				expected_slot = Encounters.R.BURGER
 				var index := int((int(order.kind) - Encounters.FIRST_KIND) / Encounters.KIND_STRIDE) \
 					- 1 - Encounters.VENDOR_BASE
 				ok = check(index >= 0 and index < encounters._vendor_spawns.size(),
@@ -286,7 +394,7 @@ func check_routes(fair, encounters, player: MayoPlayer) -> bool:
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 			ok = check(encounters._queued.is_empty(), "Revisiting the same route duplicated a pack") and ok
 		print("Texas Fair route ", route, " full packs ", full_packs, "/", anchors.size())
-		ok = check(full_packs >= anchors.size() - 1, "Too many clipped packs in route %d" % route) and ok
+		ok = check(full_packs == anchors.size(), "Missing route spawn in route %d" % route) and ok
 	ok = check(fair.target_available(fair.EXTRACTION) and fair.objective_text().contains("구조 요청"),
 		"The stadium still requires an enemy after all reports") and ok
 	fair.missions = 0
@@ -301,12 +409,25 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 	var expected := 0
 	for route: Array in Encounters.MissionRoutes.STANDING:
 		expected += route.size()
+	for route: Array in Encounters.MissionRoutes.BURGERS:
+		expected += route.size()
+	for route: Array in Encounters.MissionRoutes.CHILI_DOGS:
+		expected += route.size()
+	for route: Array in Encounters.MissionRoutes.POPLOTES:
+		expected += route.size()
+	expected += Encounters.MissionRoutes.STREET_MIX.size() * 3
+	var corn_sectors: Array[int] = []
+	var chili_sectors: Array[int] = []
+	var burgers := [0,0,0]
 	var standing := 0
 	var donuts := [0, 0, 0]
 	for enemy: MayoEnemy in world._enemies:
 		if enemy.has_meta(&"fair_standing") and enemy.is_alive() and enemy.visible:
 			standing += 1
 			var fair_enemy := enemy as Encounters.Enemy
+			if fair_enemy is Encounters.PopLote:
+				corn_sectors.append(enemy.get_meta(&"fair_sector"))
+				ok = check(enemy.get_node("Body").disabled, "Buried cob blocking players") and ok
 			if fair_enemy.role == Encounters.R.DONUT:
 				var flavour := fair_enemy.donut_flavour
 				donuts[flavour] += 1
@@ -314,11 +435,32 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 				ok = check(mesh.resource_path.get_file() == Encounters.DONUT_MODELS[flavour] + ".res"
 					and mesh.get_surface_count() == 1 and is_equal_approx(fair_enemy.height, 1.19108)
 					and is_equal_approx(fair_enemy.max_health, 32.), "Unexpected donut mesh or stats") and ok
+			if fair_enemy.role == Encounters.R.CHILI:
+				chili_sectors.append(enemy.get_meta(&"fair_sector"))
+				ok = check(fair_enemy._chili.current_animation == &"Waddle"
+					and fair_enemy._chili.has_animation(&"ChiliLob"), "Chili rig missing") and ok
+			if fair_enemy.role == Encounters.R.BURGER:
+				var variant := Encounters.BURGER_MODELS.find(String(fair_enemy._burger.get_parent().name))
+				ok = check(variant >= 0 and fair_enemy._burger.has_animation(&"SnapRush")
+					and fair_enemy._burger.current_animation == &"Flutter", "Burger rig missing") and ok
+				burgers[variant] += 1
+			if fair_enemy.role in [Encounters.R.BURGER, Encounters.R.CHILI]:
+				var ray := PhysicsRayQueryParameters3D.create(fair_enemy.home + Vector3.UP,
+					fair_enemy.home + Vector3.DOWN, 1, [enemy.get_rid()])
+				var floor_hit := enemy.get_world_3d().direct_space_state.intersect_ray(ray)
+				ok = check(not floor_hit.is_empty() and floor_hit.collider.is_in_group("mayo_floor")
+					and not enemy.test_move(enemy.global_transform, Vector3.UP * .01, null, .001, true),
+					"Blocked guard at %s" % fair_enemy.home) and ok
 			ok = check(not fair.contains_refuge_player(enemy.global_position), "Standing enemy in refuge") and ok
 			ok = check(fair.GARDEN_FENCE.contains(enemy.get_meta(&"fair_sector"), fair.to_local(enemy.global_position)),
 				"Standing enemy outside district at %s" % enemy.global_position) and ok
 	print("Standing donut variants ", donuts)
-	ok = check(donuts == [4, 5, 2], "Unexpected standing donut count") and ok
+	print("Standing burger variants ", burgers)
+	ok = check(burgers == [7, 7, 6], "Unexpected burger roster") and ok
+	for sector in Encounters.ROUTES.size():
+		ok = check(chili_sectors.count(sector) == 2, "Chili mix missing in %d" % sector) and ok
+		ok = check(corn_sectors.count(sector) == 4, "Missing ambush in %d" % sector) and ok
+	ok = check(donuts == [5, 7, 4], "Unexpected standing donut count") and ok
 	ok = check(standing == expected and world.tutorial_spawned().is_empty(),
 		"Route enemies were not present before ambush activation") and ok
 	var route_refills := 0

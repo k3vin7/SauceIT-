@@ -29,11 +29,30 @@ func _run() -> void:
 					_check(false, "Paint target in wrong sector: %s" % target.get_path())
 					break
 		_verify(fair, sector)
+		_check_ambush_sites(fair, sector)
 	fair.queue_free()
 	await process_frame
 	if not failed:
 		print("TEXAS_FAIR_DETAILS_OK")
 	quit(1 if failed else 0)
+
+
+func _check_ambush_sites(fair: Fair, sector: int) -> void:
+	var space := fair.get_world_3d().direct_space_state
+	# Each throw footprint must fit for every facing, including the back lane.
+	var field := CylinderShape3D.new()
+	field.radius = 3.
+	field.height = 2.6
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.collision_mask = 1 | StageBoundary.GUARD_MASK
+	query.shape = field
+	for point: Vector2 in Fair.MISSION_ROUTES.POPLOTES[sector]:
+		var at := fair.to_global(Vector3(point.x, 0., point.y))
+		var floor_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP, at + Vector3.DOWN, 1))
+		_check(not floor_hit.is_empty() and floor_hit.collider.is_in_group("mayo_floor")
+			and absf(floor_hit.position.y - at.y) < .1, "Bad PopLote floor at %s" % point)
+		query.transform.origin = at + Vector3.UP * 1.5
+		_check(space.intersect_shape(query, 1).is_empty(), "Blocked popcorn scatter at %s" % point)
 
 
 func _verify(fair: Fair, sector: int) -> void:
@@ -57,7 +76,10 @@ func _verify(fair: Fair, sector: int) -> void:
 	var protected := PackedVector3Array()
 	for guest in fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false):
 		protected.append(guest.global_transform * guest.get_aabb().get_center())
-	for point in Fair.MISSION_ROUTES.STANDING[sector]:
+	var guards: Array = Fair.MISSION_ROUTES.STANDING[sector] + Fair.MISSION_ROUTES.BURGERS[sector]
+	guards.append_array(Fair.MISSION_ROUTES.CHILI_DOGS[sector])
+	guards.append_array(Fair.MISSION_ROUTES.STREET_MIX[sector].values())
+	for point in guards:
 		protected.append(Vector3(point.x, 1, point.y))
 	var probe := BoxShape3D.new()
 	query.shape = probe

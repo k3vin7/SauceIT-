@@ -38,6 +38,13 @@ func _run() -> void:
 	var base_count := 0
 	for route: Array in Encounters.MissionRoutes.STANDING:
 		base_count += route.size()
+	for route: Array in Encounters.MissionRoutes.BURGERS:
+		base_count += route.size()
+	for route: Array in Encounters.MissionRoutes.CHILI_DOGS:
+		base_count += route.size()
+	for route: Array in Encounters.MissionRoutes.POPLOTES:
+		base_count += route.size()
+	base_count += Encounters.MissionRoutes.STREET_MIX.size() * 3
 	_check(server_world._enemies.size() >= base_count and client_world._enemies.size() >= base_count,
 		"Standing enemy roster missing after co-op join")
 	for i in mini(base_count, mini(server_world._enemies.size(), client_world._enemies.size())):
@@ -55,14 +62,19 @@ func _run() -> void:
 	encounters._clock = 3.0
 	encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 	var start: int = server_world._enemies.size()
-	_check(encounters._queued.size() == 1, "Expected one court donut")
+	_check(encounters._queued.size() == 2, "Expected a court donut and burger")
 	encounters.advance(2.4, [player])
 	var mirrored := await _until(func() -> bool:
-		return client_world._enemies.size() > start, 360)
-	_check(mirrored, "Court donut did not reach the client")
+		return client_world._enemies.size() >= start + 2, 360)
+	_check(mirrored, "Court pair did not reach the client")
 	if mirrored:
-		var host := server_world._enemies[start] as Encounters.Enemy
-		var remote := client_world._enemies[start] as Encounters.Enemy
+		var burger := client_world._enemies[start] as Encounters.Enemy
+		var host_burger := server_world._enemies[start] as Encounters.Enemy
+		_check(burger.role == Encounters.R.BURGER and not burger.authority and
+			burger._burger.get_parent().name == host_burger._burger.get_parent().name,
+			"Wrong burger variant or authority")
+		var host := server_world._enemies[start + 1] as Encounters.Enemy
+		var remote := client_world._enemies[start + 1] as Encounters.Enemy
 		_check(remote.role == Encounters.R.DONUT and not remote.authority
 			and remote.donut_flavour == host.donut_flavour, "Wrong donut variant or authority")
 		var vendor: int = host.get_meta(&"fair_spawn_vendor", -1)
