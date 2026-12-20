@@ -170,9 +170,19 @@ vec3 blended_floor(vec2 plan, vec2 ground_uv, vec2 footprint, float pixel_width,
 	if (dot(court, court) < 32.0 * 32.0) {
 		return plaza_floor(plan, court, footprint, pixel_width);
 	}
-	// Turf is cut at the same half-coverage contour as the raised curb.
-	// Only the transitions between hard materials use the irregular blend.
-	if (texture(ground_weights, ground_uv).b >= 0.5) {
+	// Soften grid steps only beside the curbs. Keep a crisp cut between
+	// turf and brick under the beveled edge of the smoothed blocks.
+	vec4 mask = texture(ground_weights, ground_uv);
+	float grass = mask.b;
+	if (mask.a < 0.72) {
+		vec2 tap = vec2(0.8) / GROUND_SIZE;
+		vec2 across = vec2(tap.x, -tap.y);
+		grass = (grass + texture(ground_weights, ground_uv + tap).b
+			+ texture(ground_weights, ground_uv - tap).b
+			+ texture(ground_weights, ground_uv + across).b
+			+ texture(ground_weights, ground_uv - across).b) * 0.2;
+	}
+	if (grass >= 0.5) {
 		vec3 turf = surface_type == 8 ? local_paint : base_paint(display_palette(vec3(159, 157, 93) / 255.0));
 		return woodland_floor(turf, plan) * painted_floor_shade(plan, pixel_width);
 	}

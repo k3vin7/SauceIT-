@@ -8,12 +8,16 @@ const TITLES := ["BIG TEX   /   대피소", "ESPLANADE   /   급수장", "LIVEST
 const BRASS := Color("efb957")
 const IVORY := Color("f0dab2")
 const IRON := Color("394548")
+const CLAY := Color("be8d68")
+const RIM := Color("a05f47")
 
 @export_range(0, 3) var sector := 0
 ## Zero keeps the outbound lane clear without covering the existing plaza floor.
 @export var road_width := 9.0
 @export var outbound: PackedVector2Array
 @export var shortcut: PackedVector2Array
+## Brick junctions stored as x, z, radius in metres.
+@export var landings: PackedVector3Array
 ## Start/end pairs in the XZ plane. Fences meet the gate wings, leaving
 ## the movable shutter as the only solid across the shortcut.
 @export var fences: PackedVector2Array
@@ -41,6 +45,8 @@ func _ready() -> void:
 		_pave(surface, outbound, road_width, .102, false)
 	if not shortcut.is_empty():
 		_pave(surface, shortcut, 6.6, .112, true)
+	for landing in landings:
+		_junction(surface, Vector2(landing.x, landing.y), landing.z)
 	var finish := StandardMaterial3D.new()
 	finish.vertex_color_use_as_albedo = true
 	finish.roughness = .92
@@ -105,8 +111,8 @@ func _pave(surface: SurfaceTool, path: PackedVector2Array, width: float, height:
 	var half_width := width * .5
 	var offsets := [-half_width, .36 - half_width, .52 - half_width,
 		half_width - .52, half_width - .36, half_width]
-	var border := _tint if service else Color("a05f47")
-	var base := Color("918f83") if service else Color("be8d68")
+	var border := _tint if service else RIM
+	var base := Color("918f83") if service else CLAY
 	var palette := [border, BRASS if service else IVORY, base, BRASS if service else IVORY, border]
 	var last: PackedVector3Array
 	for i in path.size():
@@ -127,6 +133,31 @@ func _pave(surface: SurfaceTool, path: PackedVector2Array, width: float, height:
 					surface.add_vertex(p)
 			_floor.append_array(PackedVector3Array([last[0], row[0], row[-1], last[0], row[-1], last[-1]]))
 		last = row
+
+
+## End both sets of stripes at a common brick landing. The paint receiver
+## follows the same outer fan, without duplicating the decorative courses.
+func _junction(surface: SurfaceTool, at: Vector2, radius: float) -> void:
+	const SIDES := 48
+	const COURSES := [CLAY, IVORY, RIM]
+	var radii := [0.0, radius - .52, radius - .36, radius]
+	var center := Vector3(at.x, .122, at.y)
+	surface.set_normal(Vector3.UP)
+	for i in SIDES:
+		var a := Vector3.RIGHT.rotated(Vector3.UP, TAU * i / SIDES)
+		var b := Vector3.RIGHT.rotated(Vector3.UP, TAU * ((i + 1) % SIDES) / SIDES)
+		for j in COURSES.size():
+			var inner: float = radii[j]
+			var outer: float = radii[j + 1]
+			surface.set_color(Color(COURSES[j], 13.0 / 255.0))
+			surface.add_vertex(center + a * inner)
+			surface.add_vertex(center + b * outer)
+			surface.add_vertex(center + a * outer)
+			if j > 0:
+				surface.add_vertex(center + a * inner)
+				surface.add_vertex(center + b * inner)
+				surface.add_vertex(center + b * outer)
+		_floor.append_array(PackedVector3Array([center, center + b * radius, center + a * radius]))
 
 
 func _part(at: Vector3, size: Vector3, yaw: float, tint: Color, solid := false) -> void:

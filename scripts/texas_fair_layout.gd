@@ -14,17 +14,37 @@ const FREIGHT := {
 	Vector2(728, 323): Vector3(-422, 0, -135),
 }
 
-# All district loads use the same authored service_roads.tscn. Keep
-# coordinates only, so the nodes can be released with their world.
-static var _lanes: Array[PackedVector2Array] = []
+# Group nearby segments once for trees, curbs, and meadow sites. Store
+# endpoint pairs only, so no scene nodes survive a map change.
+const LANE_CELL := 24.
+const LANE_MARGIN := 18.
+static var _lane_cells: Dictionary[Vector2i, PackedVector2Array] = {}
+static var _segments := PackedVector2Array()
 
 
 static func read_streets(streets: Node3D) -> void:
-	_lanes.clear()
+	_lane_cells.clear()
+	_segments.clear()
 	for street in streets.get_children():
-		_lanes.append(street.outbound)
-		if not street.shortcut.is_empty():
-			_lanes.append(street.shortcut)
+		for path: PackedVector2Array in [street.outbound, street.shortcut]:
+			for i in range(1, path.size()):
+				var a := path[i - 1]
+				var b := path[i]
+				_segments.append(a)
+				_segments.append(b)
+				var low := _lane_cell(a.min(b) - Vector2.ONE * LANE_MARGIN)
+				var high := _lane_cell(a.max(b) + Vector2.ONE * LANE_MARGIN)
+				for x in range(low.x, high.x + 1):
+					for z in range(low.y, high.y + 1):
+						var cell := Vector2i(x, z)
+						if not _lane_cells.has(cell):
+							_lane_cells[cell] = PackedVector2Array()
+						_lane_cells[cell].append(a)
+						_lane_cells[cell].append(b)
+
+
+static func _lane_cell(point: Vector2) -> Vector2i:
+	return Vector2i(floori(point.x / LANE_CELL), floori(point.y / LANE_CELL))
 
 
 static func shift(at: Vector3) -> Vector3:
@@ -63,9 +83,14 @@ static func removed(at: Vector3) -> bool:
 
 static func in_lane(at: Vector3, margin := 9.0) -> bool:
 	var point := Vector2(at.x, at.z)
-	for path in _lanes:
-		for i in range(1, path.size()):
-			var nearest := Geometry2D.get_closest_point_to_segment(point, path[i - 1], path[i])
-			if point.distance_squared_to(nearest) < margin * margin:
-				return true
+	var segments := _segments
+	if margin <= LANE_MARGIN:
+		var cell := _lane_cell(point)
+		if not _lane_cells.has(cell):
+			return false
+		segments = _lane_cells[cell]
+	for i in range(0, segments.size(), 2):
+		var nearest := Geometry2D.get_closest_point_to_segment(point, segments[i], segments[i + 1])
+		if point.distance_squared_to(nearest) < margin * margin:
+			return true
 	return false

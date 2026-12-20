@@ -5,6 +5,8 @@ const Woodland := preload("res://scripts/texas_fair_woodland.gd")
 const FENCE := preload("res://scripts/texas_fair_garden_fence.gd")
 const CURB_PATHS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_curbs.tres")
 const BLOCK_LENGTH := 1.18
+const MAX_CORRECTION := .48 # Stay within half a cell of the one-metre turf mask.
+const STRAIGHT_RUN := 8.0
 const PROFILE := [Vector2(-.34, -.16), Vector2(-.34, -.025), Vector2(-.145, .14),
 	Vector2(.145, .14), Vector2(.34, -.025), Vector2(.34, -.16)]
 
@@ -47,7 +49,9 @@ func build(parent: Node3D, sector: int) -> void:
 static func _planting_paths() -> Array[PackedVector3Array]:
 	var paths: Array[PackedVector3Array] = []
 	var lane_tiles := {}
-	for line: PackedVector3Array in CURB_PATHS.get_meta("paths"):
+	for outline: PackedVector3Array in CURB_PATHS.get_meta("paths"):
+		var line := _smooth_outline(outline)
+		var first := paths.size()
 		var path := PackedVector3Array()
 		var shift := Vector3.INF
 		for i in range(line.size() - 1):
@@ -70,8 +74,76 @@ static func _planting_paths() -> Array[PackedVector3Array]:
 					path.append(point + shift)
 		if not path.is_empty():
 			path.append(line[-1] + shift)
+			# A road cut can split a ring across its arbitrary first vertex.
+			# Rejoin only the coincident ends so they share a single miter.
+			if paths.size() > first and path[-1] == paths[first][0]:
+				path.append_array(paths[first].slice(1))
+				paths[first] = path
+				continue
 			paths.append(path)
+	_join_midway_entry(paths)
 	return paths
+
+
+## The retained plaza entrance cuts the translated Midway turf at x=110.
+## Follow that cut between the two exposed ends, never across a lane.
+static func _join_midway_entry(paths: Array[PackedVector3Array]) -> void:
+	const ENTRY_X := 110.0
+	for start in paths.size():
+		var b := paths[start][0]
+		if absf(b.x - ENTRY_X) > BLOCK_LENGTH * .5 or b.z <= 65 or b.z >= 205:
+			continue
+		if b == paths[start][-1]:
+			continue
+		for end in paths.size():
+			var a := paths[end][-1]
+			if start == end or a == paths[end][0] or absf(a.x - ENTRY_X) > BLOCK_LENGTH * .5:
+				continue
+			if a.distance_to(b) > BLOCK_LENGTH * 2 or Layout.in_lane(a.lerp(b, .5)):
+				continue
+			paths[end][-1].x = ENTRY_X
+			paths[start][0].x = ENTRY_X
+			paths[end].append_array(paths[start])
+			paths.remove_at(start)
+			return
+
+
+## Relax bends from tracing a diagonal through the turf grid. Project onto
+## the nearby chord so unequal block lengths don't pull the ends along it.
+## Do this before lane clearance, sector clipping and collision generation.
+static func _smooth_outline(outline: PackedVector3Array) -> PackedVector3Array:
+	var last := outline.size() - 1
+	var closed := outline[0] == outline[last]
+	var pinned := PackedByteArray()
+	pinned.resize(outline.size())
+	# Preserve long runs and the legs of square corners fitted around props.
+	# Mark these on the source so later passes can't erode a fixed corner.
+	for i in range(0 if closed else 1, last):
+		var prev := i - 1 if i > 0 else last - 1
+		var incoming := outline[i] - outline[prev]
+		var outgoing := outline[i + 1] - outline[i]
+		if incoming.dot(outgoing) <= 0.0:
+			pinned[prev] = 1
+			pinned[i] = 1
+			pinned[0 if closed and i + 1 == last else i + 1] = 1
+		elif maxf(incoming.length(), outgoing.length()) >= STRAIGHT_RUN:
+			pinned[i] = 1
+	var line := outline
+	for pass_index in 4:
+		var result := line.duplicate()
+		for i in range(0 if closed else 1, last):
+			if pinned[i]:
+				continue
+			var prev := i - 1 if i > 0 else last - 1
+			var before := line[i] + (line[prev] - line[i]).limit_length(3.0)
+			var after := line[i] + (line[i + 1] - line[i]).limit_length(3.0)
+			var on_chord := Geometry3D.get_closest_point_to_segment(line[i], before, after)
+			var offset := line[i].lerp(on_chord, .55) - outline[i]
+			result[i] = outline[i] + offset.limit_length(MAX_CORRECTION)
+		if closed:
+			result[last] = result[0]
+		line = result
+	return line
 
 
 static func _generate(sector: int, paths: Array[PackedVector3Array]) -> SectorCurbs:

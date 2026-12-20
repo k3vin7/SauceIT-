@@ -75,6 +75,7 @@ func _exercise_quests() -> void:
 		await _check_garden_fence(world)
 		if sector == 3:
 			_check_midway_festival(fair, true)
+			_check_midway_curb(fair)
 		var mission := sector - 1
 		_check(fair.target_available(mission), "Mission unavailable in sector %d" % sector)
 		_check(fair.art.find_children("FairGuest_*", "MeshInstance3D").size() < fair.guest_slots,
@@ -293,6 +294,21 @@ func _check_entrance_curb(fair: Fair) -> void:
 		_check(hit.get("collider") == curbs.get_child(0) and hit.position.y >= .12,
 			"Curb collision did not cover the visible top at Z = %s" % z)
 	_check(curbs.get_aabb().end.z < 348.0, "Entrance curbs continued past the new fence")
+
+
+func _check_midway_curb(fair: Fair) -> void:
+	var body := fair._sector_entries.get_node("PlantingCurbs").get_child(0)
+	var space := fair.get_world_3d().direct_space_state
+	# Sample the diagonal beside the striped stand, then the seam between
+	# the original entrance and the translated district beside the lamp.
+	var samples := PackedVector3Array([Vector3(110, .3, 129), Vector3(110, .3, 130)])
+	for i in 17:
+		samples.append(Vector3(100 + i * .5, .3, 126.75 + i * .1875))
+	for at in samples:
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+			at, at - Vector3.UP * .3, GardenFence.ACTOR_MASK))
+		_check(hit.get("collider") == body and hit.position.y >= .12,
+			"Midway curb stepped away from its continuous top at %s" % at)
 
 
 func _check_garden_fence(world) -> void:
