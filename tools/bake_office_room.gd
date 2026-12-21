@@ -5,7 +5,7 @@ extends SceneTree
 const SOURCE := "res://maps/command.tscn"
 const DESTINATION := "res://maps/command_runtime.scn"
 const KEEP_PATHS := ["MapScreen/Screen", "Locker/Body",
-	"ShowerBooth/Curtain", "ShowerBooth/ShowerHead"]
+	"ShowerBooth/Curtain", "ShowerBooth/CurtainRail", "ShowerBooth/ShowerHead", "ShowerBooth/Valve"]
 ## The baked room carries a list of its boxes under this metadata key, for the
 ## firing range to lay sauce on (`PracticeRange.walls`): [transform, size, solid,
 ## follow] per box. `solid` is whether a body is stopped by it. `follow` is the
@@ -147,7 +147,34 @@ func _sauce_boxes(office: Node3D) -> Array:
 				entry.append(Transform3D.IDENTITY)
 			var local := (entry[0] as Transform3D).affine_inverse() * place
 			entry.append(local * shape.bake_static_mesh().get_faces())
+	for node: MeshInstance3D in office.find_children("*", "MeshInstance3D", true, false):
+		var cell_size := float(node.get_meta(&"paint_cell_size", 0.0))
+		if cell_size > 0.0 and node.is_visible_in_tree():
+			_add_mesh_paint(boxes, node, office.global_transform.affine_inverse(), cell_size)
 	return boxes
+
+
+## A single render batch can contain many unrelated fittings. Partition it at
+## bake time so paint stays near the impact, even on parallel walls. Only a
+## cell hit by sauce needs to allocate its paint grids in the running office.
+func _add_mesh_paint(boxes: Array, node: MeshInstance3D, to_room: Transform3D, cell_size: float) -> void:
+	var points := (to_room * node.global_transform) * node.mesh.get_faces()
+	var cells: Dictionary[Vector3i, PackedVector3Array] = {}
+	for i in range(0, points.size(), 3):
+		var centre := (points[i] + points[i + 1] + points[i + 2]) / 3.0
+		var key := Vector3i((centre / cell_size).floor())
+		if not cells.has(key):
+			cells[key] = PackedVector3Array()
+		cells[key].append(points[i])
+		cells[key].append(points[i + 1])
+		cells[key].append(points[i + 2])
+	for triangles: PackedVector3Array in cells.values():
+		var bounds := AABB(triangles[0], Vector3.ZERO)
+		for point in triangles:
+			bounds = bounds.expand(point)
+		var place := Transform3D(Basis.IDENTITY, bounds.get_center())
+		boxes.append([place, bounds.size.max(Vector3.ONE * 0.01), false, "",
+			Transform3D.IDENTITY, place.inverse() * triangles])
 
 
 func _carrier_of(path: String) -> String:
