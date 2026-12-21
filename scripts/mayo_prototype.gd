@@ -1,6 +1,10 @@
 extends Node3D
 
 const L10n := preload("res://scripts/i18n/language.gd")
+const Drink := preload("res://scripts/office_drink.gd")
+signal drink_used(slot: int, code: int, action: int)
+var _drink_sips: Dictionary = {}
+var office_balance := 0
 
 const StreamVisualScript := preload("res://scripts/stream_visual.gd")
 const FloorScript := preload("res://scripts/floor_contamination.gd")
@@ -162,6 +166,8 @@ const MULTIMESH_STRIDE := 16
 const MULTIMESH_COLOR_OFFSET := 12
 const SPLAT_SAUCE_SHIFT := 8
 const SPLAT_BRUSH_SHIFT := SPLAT_SAUCE_SHIFT + ContaminationGrid.KIND_BITS
+## Drink stamps only. Leave all ordinary sauce and brush packets unchanged.
+const SPLAT_DRINK_SHIFT := 20
 const SPLAT_SURFACE_MASK := 0xFF
 const FACES_PER_WALL := 6
 
@@ -220,6 +226,8 @@ const Jab := preload("res://scripts/player_jab.gd")
 ## them. Only the strand's landings are authoritative, and only on the server.
 class Shooter:
 	var jab := Jab.new()
+	var throwing_drink := false
+	var drink_raise := 0.0
 	var peer_id := 1
 	var debug_player_options := 0
 	var debug_infinite_sauce: bool:
@@ -3425,6 +3433,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			_request_tomato_action(4 if step < 0 else 5)
 			get_viewport().set_input_as_handled()
 			return
+	if embedded and event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		var drink := local_drink()
+		if drink != 0:
+			var toss: bool = event.button_index == MOUSE_BUTTON_LEFT
+			if toss:
+				_tomato_fire_block = true
+			if event.pressed and _local.player.state == MayoPlayer.State.NORMAL and not _local.player.is_wiping():
+				drink_used.emit(selected_item_slot(_local.peer_id), drink,
+					Drink.Action.THROW if toss else Drink.Action.SIP)
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseButton and local_holds_tomato():
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_tomato_fire_block = true
@@ -3670,7 +3689,11 @@ func _build_world() -> void:
 		_floor.floor_size.x *= 2.0
 		_floor.raised_layer_mesh = _texas_fair.raised_paint_tile
 		_floor.ground_layer_mesh = _texas_fair.ground_paint_tile
-	if map_kind == MapKind.TOMATINA:
+	if practice_range:
+		# Follow the recessed baths with the same paint UVs and collision grid.
+		_floor.terrain_height = PracticeRange.paint_height
+		_floor.ground_layer_mesh = PracticeRange.paint_tile
+	elif map_kind == MapKind.TOMATINA:
 		_floor.clean_color = Color("5c5c5c")
 		_floor.clean_batch_side = 4
 		var ground_regions := TomatinaMap.ground_relief_bounds()
@@ -4080,7 +4103,7 @@ func _free_shooter(shooter: Shooter) -> void:
 	if _healing_tomatoes.has(-peer):
 		_healing_tomatoes[-peer].node.queue_free()
 		_healing_tomatoes.erase(-peer)
-	for book in [_item_slots, _item_selected, _item_throw_time, _tomato_charge_started, _embedded_charge]:
+	for book in [_item_slots, _item_selected, _item_throw_time, _tomato_charge_started, _embedded_charge, _drink_sips]:
 		book.erase(peer)
 	for node in [shooter.player, shooter.air_visual,
 			shooter.landing_visual, shooter.shadow_visual, shooter.nozzle_visual]:
@@ -4515,7 +4538,7 @@ func apply_embedded_peer(peer: int, slot: int, data: PackedFloat32Array) -> void
 ## 화면이 보내 준다(`_share_player_stains`).
 func _apply_embedded_held(id: int, shooter: Shooter, code: int, charge: float, throw_left: float) -> void:
 	var slots := item_slots(id)
-	var holds := code == 1 or LuxuryItems.is_item(code)
+	var holds := code == 1 or LuxuryItems.is_item(code) or Drink.is_drink(code)
 	if slots[1] != (code if holds else 0):
 		slots[1] = code if holds else 0
 	_item_selected[id] = 1 if holds or code == -1 else 0
@@ -4537,7 +4560,21 @@ func embedded_followers() -> Array:
 	return _embedded_followers
 
 
-## 팀원 `peer`가 사무실을 떠났다(또는 소식이 끊겼다).
+## 사무실 위치 갱신이 늦어져도 마지막 입력으로 계속 쏘지 않게 한다.
+func idle_embedded_peer(peer: int) -> void:
+	var id := EMBEDDED_PEER_BASE + peer
+	var shooter: Shooter = _shooters.get(id)
+	if shooter == null:
+		return
+	shooter.firing = false
+	shooter.bottle_shake_input = 0.0
+	shooter.player.velocity = Vector3.ZERO
+	var hose := _hose_slot_of(id)
+	if hose >= 0:
+		_close_fire_hose(hose, shooter)
+
+
+## 팀원 `peer`가 사무실을 떠났다.
 func remove_embedded_peer(peer: int) -> void:
 	remove_avatar(EMBEDDED_PEER_BASE + peer)
 
@@ -10988,6 +11025,9 @@ func apply_splats(data: PackedInt32Array) -> void:
 		var kind := code & SPLAT_SURFACE_MASK
 		var sauce := (code >> SPLAT_SAUCE_SHIFT) & ContaminationGrid.KIND_MASK
 		var brush := code >> SPLAT_BRUSH_SHIFT
+		if sauce == ContaminationGrid.KIND_DRINK:
+			sauce += (code >> SPLAT_DRINK_SHIFT) & 3
+			brush = (code & ((1 << SPLAT_DRINK_SHIFT) - 1)) >> SPLAT_BRUSH_SHIFT
 		var target := data[index + 1]
 		var cell := Vector2i(data[index + 2], data[index + 3])
 		index += 4
@@ -11284,6 +11324,9 @@ func _stain_body_with_sauce(enemy: MayoEnemy, from: Vector3, sauce: int) -> void
 
 ## The surface, sauce and brush share one word in the four-int splat.
 func _splat_code(surface: int, sauce: int, brush := ContaminationGrid.BRUSH_POOL) -> int:
+	if sauce >= ContaminationGrid.KIND_DRINK and sauce <= ContaminationGrid.KIND_LAST_DRINK:
+		return surface | (ContaminationGrid.KIND_DRINK << SPLAT_SAUCE_SHIFT) \
+			| (brush << SPLAT_BRUSH_SHIFT) | ((sauce - ContaminationGrid.KIND_DRINK) << SPLAT_DRINK_SHIFT)
 	return surface | (sauce << SPLAT_SAUCE_SHIFT) | (brush << SPLAT_BRUSH_SHIFT)
 
 
@@ -13450,6 +13493,8 @@ func _hose_tether() -> float:
 
 
 func _hose_slot(at: Vector3) -> int:
+	if practice_range and not PracticeRange.HUB.has_point(Vector2(at.x, at.z)):
+		return -1
 	for index in hose_count():
 		if hose_reel(index).distance_squared_to(at) <= 8.0:
 			return index
@@ -14320,6 +14365,8 @@ func _build_hose_stand(slot: int, at: Vector3) -> void:
 	_hose_part(stand, cap, brass, Vector3(0.0, 1.12, 0.0))
 	var hose_label: Label3D
 	if practice_range:
+		# The hub reel moved to the opposite wall. Keep the nozzle on the aisle side.
+		stand.rotation.y = PI
 		hose_label = Label3D.new()
 		hose_label.position = Vector3.UP * 1.6
 		hose_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -16219,6 +16266,7 @@ func tomato_action(peer: int, action: int) -> void:
 		node.hide()
 		slots[selected_item_slot(peer)] = 0
 		_item_throw_time[peer] = 0.3
+		shooter.throwing_drink = false
 		_record_motion_event(peer, 2, player.global_position)
 		# Lock aim and power on input. Flight starts when the wrist comes forward.
 		_thrown_tomatoes[_next_thrown_tomato] = {"node":node,"velocity":direction * lerpf(8.0, 25.0, charge) + Vector3.UP * lerpf(1.0, 3.0, charge),"owner":peer,"age":-TOMATO_HAND_RELEASE}
@@ -16634,6 +16682,55 @@ func local_holds_item() -> bool:
 	return slot > 0 and LuxuryItems.is_item(int(item_slots(_local.peer_id)[slot]))
 
 
+func local_drink() -> int:
+	if not embedded or _local == null or _hose_slot_of(_local.peer_id) >= 0:
+		return 0
+	var code := int(item_slots(_local.peer_id)[selected_item_slot(_local.peer_id)])
+	return code if Drink.is_drink(code) else 0
+
+
+func play_drink_action(id: int, slot: int, value: int, action: int) -> void:
+	var shooter: Shooter = _shooters[id]
+	shooter.drink_raise = Drink.RAISE_TIME if action == Drink.Action.BUY else 0.0
+	if action == Drink.Action.SIP:
+		# Keep the model in the hand through the final sip, even though the
+		# confirmed inventory entry is already empty.
+		_drink_sips[id] = {"slot": slot if id == 1 else 1, "code": value, "left": Drink.SIP_TIME}
+	else:
+		_drink_sips.erase(id)
+		if action == Drink.Action.THROW:
+			_item_throw_time[id] = .3
+			shooter.throwing_drink = true
+
+
+func _drink_pose(shooter: Shooter, in_view: bool) -> Transform3D:
+	var pose := _item_drawn_in_hand(shooter, 0.0, 1.0) if in_view else \
+		_display_shift(shooter) * _body_hold(shooter, 0.0, 1.0)
+	var sip: Dictionary = _drink_sips.get(shooter.peer_id, {})
+	var lift := 0.0
+	if not sip.is_empty():
+		var p := 1.0 - float(sip.left) / Drink.SIP_TIME
+		lift = smoothstep(0.0, .40, p) * (1.0 - smoothstep(.62, 1.0, p))
+	if in_view:
+		pose.origin = _camera.to_global(Vector3(.46,-.299,-.98).lerp(Vector3(.113,-.263,-.61), lift))
+	elif lift > 0.0 and is_instance_valid(shooter.procedural_motion):
+		var motion = shooter.procedural_motion
+		var skeleton: Skeleton3D = motion.get_skeleton()
+		if is_instance_valid(skeleton) and motion.bones.has("Oral"):
+			var lip := skeleton.to_global(skeleton.get_bone_global_pose(motion.bones.Oral).origin)
+			pose.origin = pose.origin.lerp(lip + pose.basis * Vector3(.05,-.095,-.29), lift)
+	if shooter.drink_raise > 0.0:
+		# Lift the purchase from below and settle it in the palm. Keep the
+		# mirror/third-person hand within reach of the character's shoulder.
+		var p := 1.0 - shooter.drink_raise / Drink.RAISE_TIME
+		var low := 1.0 - smoothstep(0.0, .82, p)
+		var settle := sin(PI * smoothstep(.47, 1.0, p))
+		pose.origin += pose.basis * Vector3(-.14 * low, .034 * settle - (.61 if in_view else .28) * low, -.13 * low)
+		pose.basis *= Basis(Vector3.BACK, .28 * low - .05 * settle)
+	pose.basis *= Basis(Vector3.RIGHT, lerpf(.04, 1.08 if in_view else 1.29, lift)) * Basis(Vector3.UP, -.26)
+	return pose
+
+
 ## 왼손이 내밀고 있는 것: 물건 칸을 고르고 있으면 그 물건의 모형, 아니면 토마토.
 func held_object(peer: int) -> Node3D:
 	var view = _held_item_views.get(peer)
@@ -16652,22 +16749,40 @@ var _held_item_views: Dictionary = {}
 
 
 func _update_held_item_view(peer: int, shooter: Shooter) -> void:
+	if shooter.drink_raise > 0.0:
+		shooter.drink_raise = maxf(0.0, shooter.drink_raise - get_process_delta_time())
 	var slot := selected_item_slot(peer)
 	var code := int(item_slots(peer)[slot]) if slot > 0 else 0
 	var view = _held_item_views.get(peer)
-	if not LuxuryItems.is_item(code) or shooter.player.state == MayoPlayer.State.DEAD:
+	if _drink_sips.has(peer):
+		var sip: Dictionary = _drink_sips[peer]
+		sip.left -= get_process_delta_time()
+		if sip.left <= 0.0 or slot != sip.slot or (code != 0 and not Drink.is_drink(code)):
+			_drink_sips.erase(peer)
+		else:
+			code = sip.code
+	var drink := embedded and Drink.is_drink(code)
+	var remaining := 0
+	if drink:
+		remaining = Drink.sips(code) - (1 if _drink_sips.has(peer) else 0)
+		code = Drink.code(Drink.flavor(code))
+	if (not drink and not LuxuryItems.is_item(code)) or shooter.player.state == MayoPlayer.State.DEAD \
+			or (drink and _hose_slot_of(peer) >= 0):
 		if is_instance_valid(view):
 			view.hide()
 		return
 	if not is_instance_valid(view) or int(view.get_meta("kind", 0)) != code:
 		if is_instance_valid(view):
 			view.queue_free()
-		view = LuxuryItemViews.build(code)
+		view = Drink.model(Drink.flavor(code)) if drink else LuxuryItemViews.build(code)
 		view.set_meta("kind", code)
 		add_child(view)
 		_held_item_views[peer] = view
+	if drink:
+		Drink.set_remaining(view, remaining)
 	view.show()
-	(view as Node3D).global_transform = _item_drawn_in_hand(shooter, 0.0, .8)
+	(view as Node3D).global_transform = _drink_pose(shooter, _holds_in_view(shooter)) if drink else \
+		_item_drawn_in_hand(shooter, 0.0, .8)
 
 
 ## The same target drives the visible item and the hand solver. Keep it
@@ -16712,7 +16827,7 @@ func body_hold_point(shooter: Shooter, drawn: Vector3) -> Vector3:
 ## 몸이 든 것. 사무실에서 1인칭인 내 몸은 거울에만 비치는 사본(`_mirror_items`)을 든다.
 func held_object_on_body(peer: int) -> Node3D:
 	# During release the mirror still draws the fruit, but the wrist drives it.
-	if item_slots(peer)[selected_item_slot(peer)] == 0:
+	if item_slots(peer)[selected_item_slot(peer)] == 0 and not _drink_sips.has(peer):
 		return null
 	var copy = _mirror_items.get(peer)
 	if is_instance_valid(copy) and copy.visible:
@@ -16756,6 +16871,9 @@ func _update_mirror_item(peer: int, shooter: Shooter) -> void:
 		_set_item_layers(copy, 1 << (preload("res://scripts/office_mirror.gd").AVATAR_LAYER - 1))
 		_mirror_items[peer] = copy
 	copy.show()
+	if source.has_meta(&"drink"):
+		copy.global_transform = _drink_pose(shooter, false)
+		return
 	var view = _held_item_views.get(peer)
 	var tomato: bool = not (is_instance_valid(view) and view == source)
 	copy.global_transform = _display_shift(shooter) * _body_hold(shooter,
@@ -16885,10 +17003,12 @@ func _update_item_views() -> void:
 			node = _healing_tomatoes[-peer].node
 		var throw_left: float = maxf(0.0, float(_item_throw_time.get(peer,0.0)) - get_process_delta_time())
 		_item_throw_time[peer] = throw_left
+		if throw_left <= 0.0:
+			shooter.throwing_drink = false
 		if node == null:
 			continue
 		var elapsed := .30 - throw_left
-		var swinging: bool = alive and selected > 0 and item_slots(peer)[selected] == 0 \
+		var swinging: bool = alive and not shooter.throwing_drink and selected > 0 and item_slots(peer)[selected] == 0 \
 			and elapsed < TOMATO_HAND_RELEASE and is_instance_valid(shooter.procedural_motion)
 		node.visible = equipped or swinging
 		if swinging:

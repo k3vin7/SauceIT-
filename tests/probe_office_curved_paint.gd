@@ -59,6 +59,17 @@ func run() -> void:
 	mark(pot + Vector3.FORWARD, pot)
 	mark(pot + Vector3(0,.85,-1), pot + Vector3(0,.85,0))
 	check(ray_hit(pot + Vector3(.31,0,.6), pot + Vector3(.31,0,.26)).is_empty(), "Pot box corner")
+	# The bathhouse fittings render as one mesh. Aim at the red stool, its
+	# basin and the hot bath rail through the invisible walking hull.
+	var fittings: Node3D = room.get_node("Annex/ShowerRoom/Bathhouse")
+	for local in [Vector3(3.55, .30, 2.16), Vector3(4.36, .56, 1.825),
+			Vector3(-.68, 1.5, -.658)]:
+		var point := fittings.to_global(local)
+		mark(point + Vector3.UP, point)
+	for basin in ["Hot", "Cold"]:
+		var stream := fittings.get_node(basin + "/Cascade") as MeshInstance3D
+		var lip := stream.to_global(Vector3(0, .196, -.15))
+		mark(lip + Vector3.UP, lip)
 	# 잭오랜턴은 부품을 처음 치수로 두고 통째로 키운다(`OfficeDecor._lantern`). 자리는 처음 치수로 적고 그 배율을 곱한다.
 	var size: float = (prop.find_child("Lantern", true, false) as Node3D).scale.x
 	mark(lantern + Vector3(0,.24,-1) * size, lantern + Vector3(0,.24,0) * size)

@@ -2,6 +2,7 @@ class_name HealthHud
 extends Control
 
 const L10n := preload("res://scripts/i18n/language.gd")
+const Drink := preload("res://scripts/office_drink.gd")
 
 const Art := preload("res://scripts/hud_art.gd")
 const ActionPrompt := preload("res://scripts/hud_action_prompt.gd")
@@ -126,6 +127,8 @@ func _ready() -> void:
 func shown_coins() -> int:
 	if world == null or world._local == null:
 		return 0
+	if world.embedded:
+		return world.office_balance
 	return maxi(int(world._local.coins) - _coin_pending, 0)
 
 
@@ -310,7 +313,8 @@ func _draw() -> void:
 	_draw_prompt(counter)
 	_draw_interaction()
 	var controls := L10n.t("1–5 장비 선택 · F4 조작표")
-	var regular_keys: bool = _festival() and not world.local_holds_item() and not world.local_holds_tomato()
+	var drink: int = world.local_drink()
+	var regular_keys: bool = _festival() and drink == 0 and not world.local_holds_item() and not world.local_holds_tomato()
 	if world.map_kind == world.MapKind.TOMATINA:
 		var options := preload("res://scripts/game_options.gd")
 		var wipe := options.key_label("wipe_screen", "R")
@@ -330,6 +334,8 @@ func _draw() -> void:
 			_draw_bar(meter, charge, UI.GOLD, UI.ACCENT, 1.0)
 	if at_bar:
 		controls = L10n.t("1–3 소스 선택 · 마우스 휠 장비 선택 · F4 조작표")
+	if drink != 0:
+		controls = Drink.controls(drink)
 	if world.map_kind == world.MapKind.TOMATINA or world.map_kind == world.MapKind.TEXAS_FAIR:
 		_draw_coin_effects()
 	if regular_keys:
@@ -463,6 +469,8 @@ func _draw_slots(at_bar := false) -> void:
 			Art.bottle(self, rect.get_center() + Vector2(4,2), 0.81, _sauce_index())
 		elif slots[slot] == 1:
 			_draw_tomato_icon(rect.get_center() + Vector2(5.0, 2.0))
+		elif Drink.is_drink(int(slots[slot])):
+			Drink.draw_icon(self, rect.get_center() + Vector2(0.0, 1.0), int(slots[slot]))
 		elif LuxuryItems.is_item(int(slots[slot])):
 			_draw_item_icon(rect.get_center() + Vector2(5.0, 2.0), int(slots[slot]))
 		elif festival:

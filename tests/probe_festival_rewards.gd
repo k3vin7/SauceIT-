@@ -312,6 +312,13 @@ func _party() -> void:
 	_check(await _until(func(): return host_office._curtain.transform.is_equal_approx(host_office._curtain_closed)) \
 		and host_office._shower_water.emitting and guest_office._shower_water.emitting,
 		"the curtain did not close or the water did not run")
+	var curtain := host_office._curtain
+	var cloth := curtain.global_transform * curtain.get_aabb()
+	var wall := host_office._room.get_node("ShowerBooth/FrontWall") as MeshInstance3D
+	var jamb := wall.global_transform * wall.get_aabb()
+	_check(absf(cloth.end.z - jamb.position.z) < .005
+		and host_office._target_position(OfficeLobby.Target.CURTAIN).is_equal_approx(cloth.get_center()),
+		"the curtain or its interaction point did not follow the wider doorway")
 	guest_office.toggle_prop(OfficeLobby.PROP_SHOWER)
 	_check(await _until(func(): return not host_office._shower_water.emitting), "the shower could not be turned off")
 	print("party: workbench charges the bankbook, shared shower OK")

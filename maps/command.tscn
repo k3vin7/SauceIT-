@@ -6,6 +6,17 @@
 [ext_resource type="Script" path="res://scripts/office_mirror.gd" id="4_mirror"]
 [ext_resource type="Shader" path="res://assets/cartoon/office_festival_map.gdshader" id="5_map"]
 [ext_resource type="Texture2D" path="res://assets/cartoon/office_festival_map.svg" id="6_chart"]
+[ext_resource type="PackedScene" path="res://assets/props/Office_Bathhouse/Office_Bathhouse.glb" id="7_sauna"]
+[ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/ceramic.gdshader" id="8_tiles"]
+[ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/fittings.gdshader" id="9_fittings"]
+[ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/spring_water.gdshader" id="10_water"]
+[ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/steam.gdshader" id="11_steam"]
+[ext_resource type="Texture2D" path="res://assets/props/Office_Bathhouse/Dawn.svg" id="12_dawn"]
+[ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/curtain.gdshader" id="13_curtain"]
+[ext_resource type="PackedScene" path="res://assets/props/Office_Vending/Office_Vending.glb" id="14_vending"]
+
+[sub_resource type="BoxShape3D" id="Vending_Solid"]
+size = Vector3(2.13, 3.05, 1.42)
 
 [sub_resource type="QuadMesh" id="Mesh_mirror"]
 size = Vector2(1.8, 1.1)
@@ -35,12 +46,105 @@ shader_parameter/pattern_size = 0.45
 shader = ExtResource("2_toon")
 shader_parameter/albedo = Color(0.72549, 0.670588, 0.572549, 1)
 
-[sub_resource type="ShaderMaterial" id="Mat_tile"]
+[sub_resource type="ShaderMaterial" id="Bath_Wall"]
+shader = ExtResource("8_tiles")
+shader_parameter/finish = 0
+
+[sub_resource type="ShaderMaterial" id="Bath_Floor"]
+shader = ExtResource("8_tiles")
+shader_parameter/finish = 1
+
+[sub_resource type="ShaderMaterial" id="Bath_Jade"]
+shader = ExtResource("8_tiles")
+shader_parameter/finish = 2
+
+[sub_resource type="ShaderMaterial" id="Bath_Blue"]
+shader = ExtResource("8_tiles")
+shader_parameter/finish = 3
+
+[sub_resource type="ShaderMaterial" id="Bath_Stone"]
+shader = ExtResource("8_tiles")
+shader_parameter/finish = 4
+
+[sub_resource type="ShaderMaterial" id="Bath_Landscape"]
+shader = ExtResource("8_tiles")
+shader_parameter/finish = 5
+shader_parameter/panorama = ExtResource("12_dawn")
+
+[sub_resource type="ShaderMaterial" id="Bath_Fittings"]
+shader = ExtResource("9_fittings")
+
+[sub_resource type="ShaderMaterial" id="Bath_Steam"]
+shader = ExtResource("11_steam")
+
+[sub_resource type="ShaderMaterial" id="Bath_Curtain"]
+shader = ExtResource("13_curtain")
+
+[sub_resource type="ShaderMaterial" id="Bath_Gold"]
 shader = ExtResource("2_toon")
-shader_parameter/albedo = Color(0.827451, 0.901961, 0.909804, 1)
-shader_parameter/pattern_color = Color(0.615686, 0.737255, 0.764706, 1)
-shader_parameter/pattern = 3
-shader_parameter/pattern_size = 0.3
+shader_parameter/albedo = Color(0.956, 0.73, 0.36, 1)
+shader_parameter/glow = 0.15
+
+[sub_resource type="ShaderMaterial" id="Bath_Green"]
+shader = ExtResource("2_toon")
+shader_parameter/albedo = Color(0.105, 0.373, 0.339, 1)
+shader_parameter/glow = 0.15
+
+[sub_resource type="ShaderMaterial" id="Bath_Cream"]
+shader = ExtResource("2_toon")
+shader_parameter/albedo = Color(1, 0.92, 0.75, 1)
+shader_parameter/glow = 0.15
+
+[sub_resource type="ShaderMaterial" id="Bath_HotPool"]
+shader = ExtResource("10_water")
+shader_parameter/cold = false
+shader_parameter/waterfall = false
+
+[sub_resource type="ShaderMaterial" id="Bath_HotStream"]
+shader = ExtResource("10_water")
+shader_parameter/cold = false
+shader_parameter/waterfall = true
+
+[sub_resource type="ShaderMaterial" id="Bath_ColdPool"]
+shader = ExtResource("10_water")
+shader_parameter/cold = true
+shader_parameter/waterfall = false
+
+[sub_resource type="ShaderMaterial" id="Bath_ColdStream"]
+shader = ExtResource("10_water")
+shader_parameter/cold = true
+shader_parameter/waterfall = true
+
+[sub_resource type="QuadMesh" id="Bath_Dawn"]
+size = Vector2(6, 2.182)
+
+[sub_resource type="QuadMesh" id="Bath_SteamPlane"]
+size = Vector2(3.023, 1.357)
+
+[sub_resource type="QuadMesh" id="Bath_Spill"]
+size = Vector2(0.694, 0.551)
+
+[sub_resource type="PlaneMesh" id="Bath_Hot"]
+size = Vector2(3.264, 6.56)
+subdivide_width = 26
+subdivide_depth = 54
+
+[sub_resource type="ConvexPolygonShape3D" id="Bath_HotSlope"]
+points = PackedVector3Array(-0.9, -0.44, 0.9, -0.9, 0, 0.9, -0.9, 0.84, -0.49, -0.9, 0.84, -0.83, -0.9, -0.4, -2.963, -0.9, -0.44, -2.963, 0.9, -0.44, 0.9, 0.9, 0, 0.9, 0.9, 0.84, -0.49, 0.9, 0.84, -0.83, 0.9, -0.4, -2.963, 0.9, -0.44, -2.963)
+
+[sub_resource type="PlaneMesh" id="Bath_Cold"]
+size = Vector2(2.48, 6.56)
+subdivide_width = 20
+subdivide_depth = 54
+
+[sub_resource type="ConvexPolygonShape3D" id="Bath_ColdSlope"]
+points = PackedVector3Array(-0.85, -0.44, 0.9, -0.85, 0, 0.9, -0.85, 0.84, -0.49, -0.85, 0.84, -0.83, -0.85, -0.4, -2.963, -0.85, -0.44, -2.963, 0.85, -0.44, 0.9, 0.85, 0, 0.9, 0.85, 0.84, -0.49, 0.85, 0.84, -0.83, 0.85, -0.4, -2.963, 0.85, -0.44, -2.963)
+
+[sub_resource type="BoxShape3D" id="Bath_Rail"]
+size = Vector3(0.08, 0.86, 1.61)
+
+[sub_resource type="BoxShape3D" id="Bath_Stool"]
+size = Vector3(0.466, 0.379, 0.466)
 
 [sub_resource type="ShaderMaterial" id="Mat_wood_dark"]
 shader = ExtResource("2_toon")
@@ -1354,66 +1458,76 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.3, 0, 18.4)
 [node name="Tray" type="CSGBox3D" parent="ShowerBooth"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.04, 0)
 size = Vector3(2.9, 0.08, 2.7)
-material = SubResource("Mat_tile")
+material = SubResource("Bath_Floor")
 
 [node name="Curb" type="CSGBox3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.08, -0.7)
-size = Vector3(0.12, 0.16, 1.4)
-material = SubResource("Mat_white")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.055, -0.3)
+size = Vector3(0.12, 0.11, 2.2)
+material = SubResource("Bath_Cream")
 
 [node name="SideWall" type="CSGBox3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, -1.4)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.61, -1.4)
 use_collision = true
-size = Vector3(3, 2.6, 0.15)
-material = SubResource("Mat_tile")
+size = Vector3(3, 3.22, 0.15)
+material = SubResource("Bath_Wall")
 
 [node name="FrontWall" type="CSGBox3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1.3, 0.7)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1.61, 1.1)
 use_collision = true
-size = Vector3(0.15, 2.6, 1.4)
-material = SubResource("Mat_tile")
+size = Vector3(0.15, 3.22, 0.6)
+material = SubResource("Bath_Wall")
 
 [node name="TileBack" type="CSGBox3D" parent="ShowerBooth"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 1.3, 0)
 size = Vector3(0.04, 2.6, 2.8)
-material = SubResource("Mat_tile")
+material = SubResource("Bath_Wall")
 
 [node name="TileEnd" type="CSGBox3D" parent="ShowerBooth"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, 1.4)
 size = Vector3(3, 2.6, 0.04)
-material = SubResource("Mat_tile")
+material = SubResource("Bath_Wall")
 
 [node name="SideWallCap" type="CSGBox3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.63, -1.4)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.25, -1.4)
 size = Vector3(3.1, 0.06, 0.22)
 material = SubResource("Mat_teal")
 
 [node name="FrontWallCap" type="CSGBox3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 2.63, 0.7)
-size = Vector3(0.22, 0.06, 1.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 3.25, 1.1)
+size = Vector3(0.22, 0.06, 0.7)
 material = SubResource("Mat_teal")
 
 [node name="Pipe" type="CSGBox3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.4, 1.4, 0)
-size = Vector3(0.08, 2.6, 0.08)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.3, 1.7925, 0)
+size = Vector3(0.08, 3.385, 0.08)
 material = SubResource("Mat_metal")
 
+[node name="PipeBracketLow" type="CSGBox3D" parent="ShowerBooth"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.372, 0.4, 0)
+size = Vector3(0.228, 0.076, 0.118)
+material = SubResource("Mat_metal_dark")
+
+[node name="PipeBracketHigh" type="CSGBox3D" parent="ShowerBooth"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.372, 2.48, 0)
+size = Vector3(0.228, 0.076, 0.118)
+material = SubResource("Mat_metal_dark")
+
 [node name="PipeArm" type="CSGBox3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 2.66, 0)
-size = Vector3(0.45, 0.07, 0.07)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.94, 3.525, 0)
+size = Vector3(0.8, 0.08, 0.08)
 material = SubResource("Mat_metal")
 
 [node name="ShowerHead" type="CSGCylinder3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 2.6, 0)
-radius = 0.16
-height = 0.06
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.58, 3.45, 0)
+radius = 0.19
+height = 0.08
 sides = 16
 material = SubResource("Mat_metal")
 
 [node name="Valve" type="CSGCylinder3D" parent="ShowerBooth"]
-transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, -1.36, 1.2, 0)
-radius = 0.09
-height = 0.06
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, -1.225, 1.2, 0)
+radius = 0.115
+height = 0.08
 sides = 8
 material = SubResource("Mat_red")
 
@@ -1425,26 +1539,27 @@ sides = 16
 material = SubResource("Mat_metal_dark")
 
 [node name="CurtainRail" type="CSGBox3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 2.3, -0.7)
-size = Vector3(0.05, 0.05, 1.4)
-material = SubResource("Mat_metal")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 3.14, -0.3)
+size = Vector3(0.12, 0.1, 2.2)
+material = SubResource("Bath_Gold")
 
 [node name="Curtain" type="CSGBox3D" parent="ShowerBooth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1.28, -1.1)
-size = Vector3(0.06, 2, 0.6)
-material = SubResource("Mat_teal")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1.675, -1.26)
+size = Vector3(0.06, 2.85, 0.28)
+material = SubResource("Bath_Curtain")
 
 [node name="SignPlate" type="CSGBox3D" parent="ShowerBooth"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, -1.5)
 size = Vector3(1.7, 0.5, 0.04)
-material = SubResource("Mat_plate")
+material = SubResource("Bath_Green")
 
 [node name="Label" type="Label3D" parent="ShowerBooth"]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 2, -1.53)
-pixel_size = 0.012
+pixel_size = 0.0066
 modulate = Color(1, 0.96, 0.86, 1)
 text = "샤워 부스"
-font_size = 30
+font_size = 48
+outline_size = 2
 
 [node name="TrophyShelf" type="Node3D" parent="."]
 transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 12.825, 0, 4.5)
@@ -2387,12 +2502,45 @@ material = SubResource("Mat_sign_green")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.76, 0.19)
 pixel_size = 0.012
 modulate = Color(1, 0.96, 0.86, 1)
-text = "탑승장 · 샤워실 · 사격장"
+text = "탑승장 · 목욕탕 · 사격장"
 font_size = 34
 
 [node name="Annex" type="Node3D" parent="."]
 
 [node name="Hub" type="Node3D" parent="Annex"]
+
+[node name="Vending" type="Node3D" parent="Annex/Hub"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -4.19, 0, 18.62)
+
+[node name="Cabinet" parent="Annex/Hub/Vending" instance=ExtResource("14_vending")]
+
+[node name="Office_Vending" parent="Annex/Hub/Vending/Cabinet" index="0"]
+cast_shadow = 0
+material_override = SubResource("Bath_Fittings")
+metadata/paint_cell_size = 1.18
+
+[node name="Solid" type="StaticBody3D" parent="Annex/Hub/Vending"]
+metadata/sauce_pass_through = true
+
+[node name="Shape" type="CollisionShape3D" parent="Annex/Hub/Vending/Solid"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.525, 0.15)
+shape = SubResource("Vending_Solid")
+
+[node name="Label" type="Label3D" parent="Annex/Hub/Vending"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.376, 2.77, 0.853)
+pixel_size = 0.00235
+modulate = Color(0.072, 0.225, 0.225, 1)
+text = "우유 자판기"
+font_size = 74
+outline_size = 0
+
+[node name="Price" type="Label3D" parent="Annex/Hub/Vending"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.762, 2.77, 0.853)
+pixel_size = 0.00218
+modulate = Color(0.072, 0.225, 0.225, 1)
+text = "$1"
+font_size = 72
+outline_size = 0
 
 [node name="Floor" type="CSGBox3D" parent="Annex/Hub"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, 15)
@@ -2529,16 +2677,17 @@ text = "사격 연습장"
 font_size = 40
 
 [node name="ShowerSignPlate" type="CSGBox3D" parent="Annex/Hub"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.795, 3.6, 15)
-size = Vector3(0.05, 0.6, 2.2)
-material = SubResource("Mat_plate")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.793, 3.62, 15)
+size = Vector3(0.079, 0.72, 3.07)
+material = SubResource("Mat_wood_dark")
 
 [node name="ShowerSign" type="Label3D" parent="Annex/Hub"]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -4.765, 3.6, 15)
-pixel_size = 0.012
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -4.613, 3.62, 14.659)
+pixel_size = 0.0072
 modulate = Color(1, 0.96, 0.86, 1)
-text = "샤워실"
-font_size = 40
+text = "목욕탕"
+font_size = 68
+outline_size = 3
 
 [node name="GuideLine" type="CSGBox3D" parent="Annex/Hub"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.012, 15)
@@ -2619,93 +2768,133 @@ material = SubResource("Mat_green")
 [node name="ShowerRoom" type="Node3D" parent="Annex"]
 
 [node name="Floor" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, -0.2, 15)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.33, -0.2, 15)
 use_collision = true
-size = Vector3(8, 0.4, 10)
-material = SubResource("Mat_tile")
+size = Vector3(4.66, 0.4, 10)
+material = SubResource("Bath_Floor")
+
+[node name="FloorShower" type="CSGBox3D" parent="Annex/ShowerRoom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.33, -0.2, 18.325)
+use_collision = true
+size = Vector3(3.34, 0.4, 3.35)
+material = SubResource("Bath_Floor")
 
 [node name="OuterWall" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13, 2.5, 15)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13, 2.5, 18.45)
 use_collision = true
-size = Vector3(0.35, 5, 10.35)
+size = Vector3(0.35, 5, 3.45)
 material = SubResource("Mat_wall")
 
+[node name="FloorPools" type="CSGBox3D" parent="Annex/ShowerRoom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.13, -0.6, 13.325)
+use_collision = true
+size = Vector3(6.94, 0.4, 6.65)
+material = SubResource("Bath_Floor")
+
+[node name="PoolEndWall" type="CSGBox3D" parent="Annex/ShowerRoom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16.6, 2.3, 13.45)
+use_collision = true
+size = Vector3(0.35, 5.4, 7.25)
+material = SubResource("Mat_wall")
+
+[node name="PoolColdWall" type="CSGBox3D" parent="Annex/ShowerRoom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.8, 2.5, 10)
+use_collision = true
+size = Vector3(3.6, 5, 0.35)
+material = SubResource("Mat_wall")
+
+[node name="PoolHotWall" type="CSGBox3D" parent="Annex/ShowerRoom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.7125, 2.5, 16.9)
+use_collision = true
+size = Vector3(3.775, 5, 0.35)
+material = SubResource("Mat_wall")
+
+[node name="TileBandHot" type="CSGBox3D" parent="Annex/ShowerRoom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.5875, 2.43, 16.7)
+size = Vector3(3.625, 4.86, 0.05)
+material = SubResource("Bath_Wall")
+
+[node name="TileBandTurn" type="CSGBox3D" parent="Annex/ShowerRoom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.8, 2.43, 16.805)
+size = Vector3(0.05, 4.86, 0.29)
+material = SubResource("Bath_Wall")
+
 [node name="TileBandOuter" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.8, 0.9, 13.2)
-size = Vector3(0.05, 1.8, 6.3)
-material = SubResource("Mat_tile")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16.4, 2.23, 13.444)
+size = Vector3(0.05, 5.26, 6.516)
+material = SubResource("Bath_Wall")
 
 [node name="TileBandFront" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 0.9, 10.2)
-size = Vector3(7.6, 1.8, 0.05)
-material = SubResource("Mat_tile")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.8, 2.43, 10.2)
+size = Vector3(11.2, 4.86, 0.05)
+material = SubResource("Bath_Wall")
 
 [node name="TileBandHubA" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.2, 0.9, 11.75)
-size = Vector3(0.05, 1.8, 3.1)
-material = SubResource("Mat_tile")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.2, 2.43, 11.854)
+size = Vector3(0.05, 4.86, 3.276)
+material = SubResource("Bath_Wall")
 
 [node name="TileBandHubB" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.2, 0.9, 18.25)
-size = Vector3(0.05, 1.8, 3.1)
-material = SubResource("Mat_tile")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.2, 2.43, 18.146)
+size = Vector3(0.05, 4.86, 3.276)
+material = SubResource("Bath_Wall")
 
 [node name="TileBandBack" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.5, 0.9, 19.8)
-size = Vector3(4.6, 1.8, 0.05)
-material = SubResource("Mat_tile")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.5, 2.43, 19.8)
+size = Vector3(4.6, 4.86, 0.05)
+material = SubResource("Bath_Wall")
 
 [node name="BenchSeat" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 0.5, 10.8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.538, 0.445, 17.66)
 use_collision = true
-size = Vector3(3.2, 0.12, 0.9)
-material = SubResource("Mat_wood")
+size = Vector3(0.606, 0.115, 1.97)
+material = SubResource("Mat_wood_dark")
 
 [node name="BenchLegA" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.4, 0.22, 10.8)
-size = Vector3(0.12, 0.44, 0.8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.54, 0.207, 18.45)
+size = Vector3(0.478, 0.415, 0.123)
 material = SubResource("Mat_wood_dark")
 
 [node name="BenchLegB" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.6, 0.22, 10.8)
-size = Vector3(0.12, 0.44, 0.8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.54, 0.207, 16.882)
+size = Vector3(0.478, 0.415, 0.123)
 material = SubResource("Mat_wood_dark")
 
 [node name="HookRail" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 2, 10.22)
-size = Vector3(3.2, 0.1, 0.06)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.304, 2.04, 17.66)
+size = Vector3(0.081, 0.103, 2.09)
 material = SubResource("Mat_wood_dark")
 
 [node name="Towel1" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.2, 1.6, 10.27)
-size = Vector3(0.5, 0.8, 0.06)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.404, 1.627, 18.397)
+size = Vector3(0.052, 0.841, 0.355)
 material = SubResource("Mat_teal")
 
 [node name="Towel2" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9.4, 1.6, 10.27)
-size = Vector3(0.5, 0.8, 0.06)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.404, 1.627, 17.907)
+size = Vector3(0.052, 0.841, 0.355)
 material = SubResource("Mat_white")
 
 [node name="Towel3" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.6, 1.6, 10.27)
-size = Vector3(0.5, 0.8, 0.06)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.404, 1.627, 17.417)
+size = Vector3(0.052, 0.841, 0.355)
 material = SubResource("Mat_yellow")
 
 [node name="Towel4" type="CSGBox3D" parent="Annex/ShowerRoom"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.8, 1.6, 10.27)
-size = Vector3(0.5, 0.8, 0.06)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.404, 1.627, 16.927)
+size = Vector3(0.052, 0.841, 0.355)
 material = SubResource("Mat_red")
 
 [node name="SinkCounter" type="CSGBox3D" parent="Annex/ShowerRoom"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.6, 0.85, 19.45)
 use_collision = true
 size = Vector3(2.4, 0.12, 0.7)
-material = SubResource("Mat_white")
+material = SubResource("Bath_Cream")
 
 [node name="SinkBase" type="CSGBox3D" parent="Annex/ShowerRoom"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.6, 0.4, 19.5)
 size = Vector3(2.2, 0.8, 0.55)
-material = SubResource("Mat_wood_light")
+material = SubResource("Bath_Green")
 
 [node name="SinkBowl" type="CSGBox3D" parent="Annex/ShowerRoom"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.6, 0.915, 19.4)
@@ -2741,29 +2930,397 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 0, 15)
 
 [node name="Light" type="OmniLight3D" parent="Annex/ShowerRoom/Lamp"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.1, 0)
-light_color = Color(1, 0.905882, 0.686275, 1)
-light_energy = 2
-omni_range = 11
+light_color = Color(1, 0.8667, 0.68, 1)
+light_energy = 1.46
+omni_range = 7.1
 
-[node name="Cord" type="CSGBox3D" parent="Annex/ShowerRoom/Lamp"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.85, 0)
-size = Vector3(0.04, 0.45, 0.04)
-material = SubResource("Mat_black")
+[node name="Bathhouse" type="Node3D" parent="Annex/ShowerRoom"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9, 0, 15)
 
-[node name="Shade" type="CSGCylinder3D" parent="Annex/ShowerRoom/Lamp"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.5, 0)
-radius = 0.5
-height = 0.32
-sides = 16
-cone = true
-material = SubResource("Mat_green_dark")
+[node name="Fittings" parent="Annex/ShowerRoom/Bathhouse" instance=ExtResource("7_sauna")]
 
-[node name="Bulb" type="CSGCylinder3D" parent="Annex/ShowerRoom/Lamp"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.36, 0)
-radius = 0.12
-height = 0.1
-sides = 10
-material = SubResource("Mat_bulb")
+[node name="Office_Bathhouse" parent="Annex/ShowerRoom/Bathhouse/Fittings" index="0"]
+cast_shadow = 0
+material_override = SubResource("Bath_Fittings")
+metadata/paint_cell_size = 1.25
+
+[node name="DoorLintel" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.93, 3.794)
+size = Vector3(3.023, 1.86, 0.035)
+material = SubResource("Bath_Wall")
+
+[node name="DadoEnd" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.418, 3.726, -3.79)
+size = Vector3(2.91, 2.251, 0.04)
+material = SubResource("Bath_Wall")
+
+[node name="ShowerUpper" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.797, 3.707, -2.296)
+size = Vector3(0.048, 2.223, 2.966)
+material = SubResource("Bath_Wall")
+
+[node name="ClerestoryBack" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.44, 3.68, -3.733)
+size = Vector3(2.751, 2.033, 0.059)
+material = SubResource("Mat_wood_dark")
+
+[node name="LintelTrim" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.061, 3.703)
+size = Vector3(3.172, 0.135, 0.153)
+material = SubResource("Mat_wood")
+
+[node name="TimberBacking" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.97, 0)
+size = Vector3(9.54, 0.053, 7.54)
+material = SubResource("Mat_wood_dark")
+
+[node name="PoolCeiling" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5375, 4.97, -5.595)
+size = Vector3(6.54, 0.053, 3.67)
+material = SubResource("Mat_wood_dark")
+
+[node name="DawnFrame" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.47, 3.185, -7.324)
+size = Vector3(6.165, 2.333, 0.089)
+material = SubResource("Mat_wood_dark")
+
+[node name="DawnTrim" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.47, 3.185, -7.263)
+size = Vector3(6.075, 2.258, 0.041)
+material = SubResource("Bath_Gold")
+
+[node name="DawnBacking" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.47, 3.185, -7.231)
+size = Vector3(6.005, 2.184, 0.03)
+material = SubResource("Bath_Cream")
+
+[node name="DawnMosaic" type="MeshInstance3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.47, 3.185, -7.211)
+cast_shadow = 0
+mesh = SubResource("Bath_Dawn")
+material_override = SubResource("Bath_Landscape")
+
+[node name="WashStand" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.397, 0.243, 2.391)
+use_collision = true
+size = Vector3(0.723, 0.486, 2.75)
+material = SubResource("Bath_Jade")
+
+[node name="WashShelf" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.38, 0.523, 2.391)
+use_collision = true
+size = Vector3(0.782, 0.074, 2.765)
+material = SubResource("Bath_Cream")
+
+[node name="LeftTiles" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.55, 0.144, -4.102)
+use_collision = true
+size = Vector3(0.274, 1.088, 6.535)
+material = SubResource("Bath_Jade")
+
+[node name="LeftCoping" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.55, 0.764, -4.102)
+use_collision = true
+size = Vector3(0.274, 0.152, 6.535)
+material = SubResource("Bath_Stone")
+
+[node name="MiddleTiles" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.96, 0.144, -4.102)
+use_collision = true
+size = Vector3(0.283, 1.088, 6.535)
+material = SubResource("Bath_Jade")
+
+[node name="MiddleCoping" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.96, 0.764, -4.102)
+use_collision = true
+size = Vector3(0.283, 0.152, 6.535)
+material = SubResource("Bath_Stone")
+
+[node name="RightTiles" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.671, 0.144, -4.102)
+use_collision = true
+size = Vector3(0.209, 1.088, 6.535)
+material = SubResource("Bath_Blue")
+
+[node name="RightCoping" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.671, 0.764, -4.102)
+use_collision = true
+size = Vector3(0.209, 0.152, 6.535)
+material = SubResource("Bath_Stone")
+
+[node name="HotReturnTiles" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.219, 0.144, -0.66)
+use_collision = true
+size = Vector3(0.938, 1.088, 0.34)
+material = SubResource("Bath_Jade")
+
+[node name="HotReturnCoping" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.219, 0.764, -0.66)
+use_collision = true
+size = Vector3(0.938, 0.152, 0.34)
+material = SubResource("Bath_Stone")
+
+[node name="HotFrontTiles" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0.144, -0.66)
+size = Vector3(1.8, 1.088, 0.34)
+material = SubResource("Bath_Jade")
+
+[node name="HotFrontCoping" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0.764, -0.66)
+size = Vector3(1.8, 0.152, 0.34)
+material = SubResource("Bath_Stone")
+
+[node name="HotCornerTiles" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.505, 0.144, -0.66)
+use_collision = true
+size = Vector3(0.91, 1.088, 0.34)
+material = SubResource("Bath_Jade")
+
+[node name="HotCornerCoping" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.505, 0.764, -0.66)
+use_collision = true
+size = Vector3(0.91, 0.152, 0.34)
+material = SubResource("Bath_Stone")
+
+[node name="ColdCornerTiles" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.21, 0.144, -0.66)
+use_collision = true
+size = Vector3(0.5, 1.088, 0.34)
+material = SubResource("Bath_Blue")
+
+[node name="ColdCornerCoping" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.21, 0.764, -0.66)
+use_collision = true
+size = Vector3(0.5, 0.152, 0.34)
+material = SubResource("Bath_Stone")
+
+[node name="ColdFrontTiles" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 0.144, -0.66)
+size = Vector3(1.7, 1.088, 0.34)
+material = SubResource("Bath_Blue")
+
+[node name="ColdFrontCoping" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 0.764, -0.66)
+size = Vector3(1.7, 0.152, 0.34)
+material = SubResource("Bath_Stone")
+
+[node name="ColdReturnTiles" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.466, 0.144, -0.66)
+use_collision = true
+size = Vector3(0.612, 1.088, 0.34)
+material = SubResource("Bath_Blue")
+
+[node name="ColdReturnCoping" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.466, 0.764, -0.66)
+use_collision = true
+size = Vector3(0.612, 0.152, 0.34)
+material = SubResource("Bath_Stone")
+
+[node name="Access" type="StaticBody3D" parent="Annex/ShowerRoom/Bathhouse"]
+metadata/sauce_pass_through = true
+
+[node name="Stool1" type="CollisionShape3D" parent="Annex/ShowerRoom/Bathhouse/Access"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.55, 0.194, 2.16)
+shape = SubResource("Bath_Stool")
+
+[node name="Stool2" type="CollisionShape3D" parent="Annex/ShowerRoom/Bathhouse/Access"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.41, 0.194, 3.196)
+shape = SubResource("Bath_Stool")
+
+[node name="HotRamp" type="CollisionShape3D" parent="Annex/ShowerRoom/Bathhouse/Access"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0, 0)
+shape = SubResource("Bath_HotSlope")
+
+[node name="HotRail" type="CollisionShape3D" parent="Annex/ShowerRoom/Bathhouse/Access"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.68, 1.114, -0.66)
+shape = SubResource("Bath_Rail")
+
+[node name="Hot" type="Node3D" parent="Annex/ShowerRoom/Bathhouse"]
+
+[node name="Entry1" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0.105, 0.4475)
+size = Vector3(1.8, 0.21, 0.375)
+material = SubResource("Bath_Jade")
+
+[node name="Inside1" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, -0.095, -1.7675)
+size = Vector3(1.8, 0.61, 0.375)
+material = SubResource("Bath_Jade")
+
+[node name="InsideLower" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, -0.2, -2.1425)
+size = Vector3(1.8, 0.4, 0.375)
+material = SubResource("Bath_Jade")
+
+[node name="InsideFoot" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, -0.3, -2.5175)
+size = Vector3(1.8, 0.2, 0.375)
+material = SubResource("Bath_Jade")
+
+[node name="Entry2" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0.21, 0.0725)
+size = Vector3(1.8, 0.42, 0.375)
+material = SubResource("Bath_Jade")
+
+[node name="Inside2" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0.01, -1.3925)
+size = Vector3(1.8, 0.82, 0.375)
+material = SubResource("Bath_Jade")
+
+[node name="Entry3" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0.315, -0.3025)
+size = Vector3(1.8, 0.63, 0.375)
+material = SubResource("Bath_Jade")
+
+[node name="Inside3" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0.115, -1.0175)
+size = Vector3(1.8, 1.03, 0.375)
+material = SubResource("Bath_Jade")
+
+[node name="Water" type="MeshInstance3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.201, 0.735, -4.101)
+cast_shadow = 0
+mesh = SubResource("Bath_Hot")
+material_override = SubResource("Bath_HotPool")
+extra_cull_margin = 0.18
+
+[node name="Cascade" type="MeshInstance3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0.984, -6.9)
+cast_shadow = 0
+sorting_offset = 1
+mesh = SubResource("Bath_Spill")
+material_override = SubResource("Bath_HotStream")
+
+[node name="Plaque" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 1.701, -7.319)
+size = Vector3(2.24, 0.552, 0.106)
+material = SubResource("Mat_metal_dark")
+
+[node name="Label" type="Label3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.191, 1.703, -7.188)
+cast_shadow = 0
+pixel_size = 0.00481
+modulate = Color(1, 0.986, 0.913, 1)
+text = "온탕"
+font_size = 64
+outline_size = 2
+
+[node name="Degrees" type="Label3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.778, 1.703, -7.188)
+cast_shadow = 0
+pixel_size = 0.00381
+modulate = Color(1, 0.986, 0.913, 1)
+text = "41°C"
+font_size = 64
+outline_size = 2
+
+[node name="ColdRamp" type="CollisionShape3D" parent="Annex/ShowerRoom/Bathhouse/Access"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 0, 0)
+shape = SubResource("Bath_ColdSlope")
+
+[node name="ColdRail" type="CollisionShape3D" parent="Annex/ShowerRoom/Bathhouse/Access"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.543, 1.114, -0.66)
+shape = SubResource("Bath_Rail")
+
+[node name="Cold" type="Node3D" parent="Annex/ShowerRoom/Bathhouse"]
+
+[node name="Entry1" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 0.105, 0.4475)
+size = Vector3(1.7, 0.21, 0.375)
+material = SubResource("Bath_Blue")
+
+[node name="Inside1" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, -0.095, -1.7675)
+size = Vector3(1.7, 0.61, 0.375)
+material = SubResource("Bath_Blue")
+
+[node name="InsideLower" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, -0.2, -2.1425)
+size = Vector3(1.7, 0.4, 0.375)
+material = SubResource("Bath_Blue")
+
+[node name="InsideFoot" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, -0.3, -2.5175)
+size = Vector3(1.7, 0.2, 0.375)
+material = SubResource("Bath_Blue")
+
+[node name="Entry2" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 0.21, 0.0725)
+size = Vector3(1.7, 0.42, 0.375)
+material = SubResource("Bath_Blue")
+
+[node name="Inside2" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 0.01, -1.3925)
+size = Vector3(1.7, 0.82, 0.375)
+material = SubResource("Bath_Blue")
+
+[node name="Entry3" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 0.315, -0.3025)
+size = Vector3(1.7, 0.63, 0.375)
+material = SubResource("Bath_Blue")
+
+[node name="Inside3" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 0.115, -1.0175)
+size = Vector3(1.7, 1.03, 0.375)
+material = SubResource("Bath_Blue")
+
+[node name="Water" type="MeshInstance3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.34, 0.735, -4.101)
+cast_shadow = 0
+mesh = SubResource("Bath_Cold")
+material_override = SubResource("Bath_ColdPool")
+extra_cull_margin = 0.18
+
+[node name="Cascade" type="MeshInstance3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 0.984, -6.9)
+cast_shadow = 0
+sorting_offset = 1
+mesh = SubResource("Bath_Spill")
+material_override = SubResource("Bath_ColdStream")
+
+[node name="Plaque" type="CSGBox3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.31, 1.701, -7.319)
+size = Vector3(2.24, 0.552, 0.106)
+material = SubResource("Mat_metal_dark")
+
+[node name="Label" type="Label3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.969, 1.703, -7.188)
+cast_shadow = 0
+pixel_size = 0.00481
+modulate = Color(1, 0.986, 0.913, 1)
+text = "냉탕"
+font_size = 64
+outline_size = 2
+
+[node name="Degrees" type="Label3D" parent="Annex/ShowerRoom/Bathhouse/Cold"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.938, 1.703, -7.188)
+cast_shadow = 0
+pixel_size = 0.00381
+modulate = Color(1, 0.986, 0.913, 1)
+text = "18°C"
+font_size = 64
+outline_size = 2
+
+[node name="RisingSteam1" type="MeshInstance3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.197, 1.376, -1.85)
+cast_shadow = 0
+sorting_offset = 2
+mesh = SubResource("Bath_SteamPlane")
+material_override = SubResource("Bath_Steam")
+
+[node name="RisingSteam2" type="MeshInstance3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.197, 1.376, -4.178)
+cast_shadow = 0
+sorting_offset = 2
+mesh = SubResource("Bath_SteamPlane")
+material_override = SubResource("Bath_Steam")
+
+[node name="RisingSteam3" type="MeshInstance3D" parent="Annex/ShowerRoom/Bathhouse/Hot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.197, 1.376, -6.31)
+cast_shadow = 0
+sorting_offset = 2
+mesh = SubResource("Bath_SteamPlane")
+material_override = SubResource("Bath_Steam")
 
 [node name="TruckBay" type="Node3D" parent="Annex"]
 
@@ -3561,3 +4118,6 @@ pixel_size = 0.01
 modulate = Color(1, 0.96, 0.86, 1)
 text = "금고 · 통장"
 font_size = 30
+
+[editable path="Annex/Hub/Vending/Cabinet"]
+[editable path="Annex/ShowerRoom/Bathhouse/Fittings"]

@@ -17,7 +17,7 @@ extends TruckLobby
 ##     옮기고(0.5 m 칸, 90도씩), 꾸미기를 사고, 기본 배치로 되돌린다. 배치는 팀 진행에 남는다.
 ##   * 출발 구역 -- 트럭 짐칸 안이다. 전원이 타면 잠깐 센 뒤 떠난다. 지도에는 출발 버튼이 없다.
 ##     사무실 앞벽의 문을 지나 중앙 홀을 곧장 가로지르면 나오는 트럭 탑승장에 있다.
-##     홀의 왼쪽은 사격 연습장, 오른쪽은 샤워실이다.
+##     홀의 왼쪽은 사격 연습장, 오른쪽은 목욕탕이다.
 ##   * 사격 연습장 -- 사무실은 스테이지 2의 사격 코드를 그대로 돌리는 월드를 품고 있고
 ##     (`PracticeRange`, `MayoPrototype.embedded`), 캐릭터를 고르고 나면 처음부터 그 월드의
 ##     몸으로 걷는다: 병을 들고 사무실 어디서나 뛰고 쏘며, 지도·사물함·슬롯머신·트럭도 그
@@ -40,9 +40,16 @@ const FittedLabel := preload("res://scripts/i18n/fitted_label_3d.gd")
 const SIGN_AREAS := {
 	"Decor/Sideboard/StorageTerminal/Label": Vector2(.73, .19),
 	"Decor/Sideboard/StorageTerminal/Hint": Vector2(.73, .12),
+	"HallDoor/Label": Vector2(4.55, .51),
 	"Annex/Hub/BaySign": Vector2(2.70, .57),
 	"Annex/Hub/RangeSign": Vector2(2.70, .57),
 	"Annex/Hub/ShowerSign": Vector2(2.10, .57),
+	"Annex/Hub/Vending/Label": Vector2(1.13, .27),
+	"ShowerBooth/Label": Vector2(1.58, .432),
+	"Annex/ShowerRoom/Bathhouse/Hot/Label": Vector2(1.06, .426),
+	"Annex/ShowerRoom/Bathhouse/Cold/Label": Vector2(1.06, .426),
+	"Annex/ShowerRoom/Bathhouse/Hot/Degrees": Vector2(.581, .4),
+	"Annex/ShowerRoom/Bathhouse/Cold/Degrees": Vector2(.581, .4),
 	"Annex/ShootingRange/RackSign": Vector2(2.50, .47),
 	"Annex/ShootingRange/PartsSign": Vector2(2.50, .47),
 	"Annex/ShootingRange/FiringLineLabel": Vector2(2.90, .47),
@@ -52,6 +59,7 @@ const OfficeMirror := preload("res://scripts/office_mirror.gd")
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
 const DoctorVoice := DoctorDialogue.VoiceCue
 const WaterSpray := preload("res://scripts/water_spray.gd")
+const BathWater := preload("res://scripts/office_bath_water.gd")
 const SHOWER_WATER := preload("res://assets/cartoon/shower_water.tres")
 
 ## 아래 세 값은 방 씬에 해당 노드가 없을 때만 쓰는 기본값이다.
@@ -74,15 +82,16 @@ const MapCanvas := preload("res://scripts/office_festival_map.gd")
 const MAP_SIZE := Vector2(768, 320)
 
 enum Target { NONE, MAP, LOCKER, DOCTOR, WORKBENCH, CURTAIN, SHOWER, CASE, TRANSMITTER, SAFE, RECORDS,
-	STORAGE, PIECE }
+	STORAGE, PIECE, VENDING }
+
+var vending := preload("res://scripts/office_vending.gd").new()
 
 const Parts := preload("res://scripts/sauce_parts.gd")
 const Controls := preload("res://scripts/game_options.gd")
 ## 사무실 소품의 상태 비트(`MayoNet.office_props`): 샤워 커튼이 닫혔다, 샤워기가 나온다.
 const PROP_CURTAIN := 1
 const PROP_SHOWER := 2
-## 커튼이 열려 있을 때와 닫혔을 때의 폭(레일 길이 방향), 그리고 닫는 데 걸리는 시간.
-const CURTAIN_CLOSED_SPAN := 1.4
+## 커튼을 여닫는 데 걸리는 시간.
 const CURTAIN_TIME := 0.45
 ## 사무실의 물건은 이만큼 다가가야 쓸 수 있다. 사물함 앞에는 벤치가 있어 2 m보다 가까이
 ## 서기 어렵다 -- 거기에 여유를 둔 값이다. 샤워기는 그 아래 이 반경 안에 서야 한다(스테이지의
@@ -215,11 +224,10 @@ var _bench_money: Label
 var _bench_buttons: Array[Button] = []
 ## 작업대 오른쪽의 소스통 꾸미기 칸(`Cosmetics`).
 var _bench_skins: GridContainer
-var _curtain: Node3D
+var _curtain: MeshInstance3D
 var _curtain_open := Transform3D.IDENTITY
 var _curtain_closed := Transform3D.IDENTITY
 var _curtain_tween: Tween
-var _curtain_position := Vector3.INF
 var _shower_position := Vector3.INF
 var _shower_anchor := Vector3.INF
 ## 사격 연습장의 월드(`MayoPrototype`, `embedded`). 사무실과 함께 만들어져 방 안에 서 있다.
@@ -230,7 +238,7 @@ var _in_range := false
 var _range_input_free := true
 ## 팀원(세션 번호)마다 마지막으로 상태를 받은 때(초). 내 연습장 월드에 그 팀원의 몸이 서 있다.
 var _range_peers: Dictionary = {}
-## 이만큼 소식이 없으면 그 몸을 치운다.
+## 이만큼 소식이 없으면 분사를 멈춘다. 자리에 남은 팀원의 몸은 유지한다.
 const RANGE_PEER_TIMEOUT := 1.0
 ## 왼쪽 위의 사무실 안내판. 연습장의 몸으로 걷는 동안에는 그 월드의 HUD가 대신한다.
 var _ui_panel: Control
@@ -248,6 +256,7 @@ var viewmodel_scale := 1.0:
 ## 옆으로 긴 물건: Target -> [길이 방향(월드), 절반 길이(m)].
 var _spans: Dictionary = {}
 var _shower_water: GPUParticles3D
+var _baths: Array[BathWater] = []
 var _doctor_dialogue: DoctorDialogue
 var _doctor_line := ""
 var _doctor_tween: Tween
@@ -326,11 +335,12 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	_update_departure(delta)
 	var target := _target() if not _busy() and not is_carrying() else Target.NONE
+	vending.highlight(target == Target.VENDING)
 	if _prompt != null and not is_carrying():
 		# 지도는 가까이서 중앙이 시야 밖으로 나가도 안내가 보이게 한다.
 		_prompt.visible = target != Target.NONE
 		_prompt.show_key = true
-		_prompt.bottom_centered = target == Target.MAP
+		_prompt.bottom_centered = target == Target.MAP or target == Target.VENDING
 		_prompt.anchor = _shower_anchor if target == Target.SHOWER else _target_position(target)
 		_prompt.camera = _view_camera()
 		if target == Target.MAP:
@@ -355,6 +365,9 @@ func _physics_process(delta: float) -> void:
 			_prompt.text = "도전과제 보기"
 		elif target == Target.STORAGE:
 			_prompt.text = "꾸미기 창고 열기"
+		elif target == Target.VENDING:
+			_prompt.show_key = vending.can_buy()
+			_prompt.text = vending.prompt()
 		elif target == Target.PIECE:
 			_prompt.text = L10n.t("%s 옮기기") % L10n.t(OfficeDecor.name_of(_aimed_piece))
 	if target != Target.NONE and Input.is_action_just_pressed("interact") \
@@ -381,6 +394,8 @@ func _physics_process(delta: float) -> void:
 			open_locker()
 		elif target == Target.STORAGE:
 			open_storage()
+		elif target == Target.VENDING:
+			vending.buy()
 		elif target == Target.PIECE:
 			start_carry(_aimed_piece)
 		else:
@@ -463,31 +478,30 @@ func toggle_prop(bit: int) -> void:
 
 ## 커튼과 샤워기를 찾아 둔다. 커튼은 레일 한쪽에 모여 있다가 닫으면 입구 폭만큼 펴진다.
 func _build_shower() -> void:
-	_curtain = _room.get_node_or_null("ShowerBooth/Curtain") as Node3D
-	if _curtain != null:
+	_curtain = _room.get_node_or_null("ShowerBooth/Curtain") as MeshInstance3D
+	var rail := _room.get_node_or_null("ShowerBooth/CurtainRail") as MeshInstance3D
+	if _curtain != null and rail != null:
 		_curtain_open = _curtain.transform
-		var span := 0.6
-		if _curtain is MeshInstance3D and (_curtain as MeshInstance3D).mesh != null:
-			span = maxf((_curtain as MeshInstance3D).mesh.get_aabb().size.z, 0.05)
-		# 벽 쪽 끝은 제자리에 두고 반대쪽으로만 늘어난다.
-		var grow := CURTAIN_CLOSED_SPAN / span
-		_curtain_closed = _curtain_open.scaled_local(Vector3(1.0, 1.0, grow)) \
-			.translated_local(Vector3(0.0, 0.0, (CURTAIN_CLOSED_SPAN - span) * 0.5 / grow))
-		_curtain_position = _curtain.global_position
-	var head := _room.get_node_or_null("ShowerBooth/ShowerHead") as Node3D
-	if head == null:
+		var grow := rail.get_aabb().size.z / maxf(_curtain.get_aabb().size.z, 0.05)
+		_curtain_closed = _curtain_open.scaled_local(Vector3(1.0, 1.0, grow))
+		_curtain_closed.origin.z = rail.position.z
+	var head := _room.get_node_or_null("ShowerBooth/ShowerHead") as MeshInstance3D
+	var valve := _room.get_node_or_null("ShowerBooth/Valve") as Node3D
+	if head == null or valve == null:
 		return
-	_shower_position = head.global_position + Vector3.DOWN * 0.9
-	# The prompt is pinned beside the red valve on the pipe, as the stage pins
-	# its own beside the cross on the shower post.
-	_shower_anchor = (head.get_parent() as Node3D).to_global(head.position + Vector3(-0.36, -1.4, 0.0))
+	# 세척은 헤드 아래에 선 캐릭터의 몸통, 조작 안내는 빨간 밸브를 기준으로 한다.
+	_shower_position = head.get_parent_node_3d().to_global(
+		Vector3(head.position.x, MayoPlayer.CAPSULE_HEIGHT * 0.5, head.position.z))
+	_shower_anchor = valve.global_position
 	_shower_water = WaterSpray.make(90, 0.75, 0.13, Vector2(2.6, 3.4), Vector2(0.70, 1.07))
 	_shower_water.name = "ShowerWater"
 	_shower_water.material_override = SHOWER_WATER
 	var motion := _shower_water.process_material as ParticleProcessMaterial
+	motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	motion.emission_box_extents = Vector3(0.124, 0.004, 0.124)
 	motion.spread = 9.0
 	motion.gravity = Vector3.DOWN * 7.0
-	_shower_water.position = Vector3(0.0, -0.06, 0.0)
+	_shower_water.position.y = head.get_aabb().position.y - 0.02
 	head.add_child(_shower_water)
 
 
@@ -824,13 +838,14 @@ func _target_position(target: int) -> Vector3:
 		Target.LOCKER: return _locker_position
 		Target.DOCTOR: return _doctor_position
 		Target.WORKBENCH: return _workbench_position
-		Target.CURTAIN: return _curtain_position
+		Target.CURTAIN: return _curtain.global_position if is_instance_valid(_curtain) else Vector3.INF
 		Target.SHOWER: return _shower_position
 		Target.CASE: return _case_position
 		Target.TRANSMITTER: return _transmitter_position
 		Target.SAFE: return _safe_position
 		Target.RECORDS: return _records_position
 		Target.STORAGE: return _storage_position
+		Target.VENDING: return vending.position(vending.selected)
 		Target.PIECE:
 			var piece: Node3D = _pieces.get(_aimed_piece)
 			return piece.global_position + Vector3.UP * 0.7 if piece != null else Vector3.INF
@@ -852,6 +867,8 @@ func _target() -> int:
 	var best := Target.NONE
 	var best_score := INF
 	_aimed_piece = ""
+	if vending.aim():
+		return Target.VENDING
 	# 놓인 꾸미기: 다가가 바라보면 E로 들어 옮긴다.
 	for id: String in _pieces:
 		var piece := _pieces[id] as Node3D
@@ -953,8 +970,10 @@ func _build_range() -> void:
 	_range_world.name = "RangeWorld"
 	_range_world.mouse_sensitivity = mouse_sensitivity
 	if session != null:
+		_range_world.office_balance = session.team_money
 		_range_world.outfits = (session.team.get("outfits", {}) as Dictionary).duplicate(true)
 	add_child(_range_world)
+	vending.setup(self, _range_world, _room.get_node("Annex/Hub/Vending"))
 	_range_world.embedded_body_splats.connect(_send_range_body_splats)
 
 
@@ -1026,7 +1045,7 @@ func accept_pin(peer_id: int, at: Vector3, yaw: float) -> void:
 
 ## 매 틱: 연습장의 문턱을 넘었는지 보고 몸을 바꾼다. 바뀐 뒤로는 사무실의 몸이 그 몸을
 ## 따라다닌다 -- 방 밖에서도. 사무실의 물건은 그 따라다니는 몸의 자리로 쓴다.
-func _update_range(_delta: float) -> void:
+func _update_range(delta: float) -> void:
 	if not is_instance_valid(_range_world) or not _range_world.load_complete:
 		return
 	var body := _occupants.get(_local_id()) as CharacterBody3D
@@ -1037,8 +1056,11 @@ func _update_range(_delta: float) -> void:
 			_show_office_view()
 		return
 	_expire_range_peers()
+	vending.flight.advance(delta)
 	_range_world.sync_embedded_body_splats = session != null and session.is_online()
 	_follow_moving_props()
+	for bath in _baths:
+		bath.update(_range_world._shooters, delta)
 	# 샤워기가 틀어져 있으면 그 아래에 선 사람(나와 팀원)의 몸과 안경이 씻긴다.
 	if _prop_on(PROP_SHOWER) and _shower_position.is_finite():
 		_range_world.wash_under_shower(_shower_position, SHOWER_REACH)
@@ -1186,24 +1208,39 @@ func accept_range_state(peer_id: int, data: PackedFloat32Array) -> void:
 	_show_office_body(peer_id, false)
 
 
-## 소식이 끊겼거나 사무실을 떠난 팀원의 몸을 치우고, 사무실의 몸을 다시 그린다.
+## 늦은 위치 패킷으로 같은 팀원을 다시 만들면 몸의 소스와 입수 상태가 사라진다.
+## 자리를 떠났거나 캐릭터 선택을 해제한 팀원만 사무실 기본 몸으로 돌린다.
 func _expire_range_peers() -> void:
 	if _range_peers.is_empty():
 		return
 	var now := Time.get_ticks_msec() * 0.001
 	for peer_id in _range_peers.keys():
-		if _occupants.has(peer_id) and now - float(_range_peers[peer_id]) < RANGE_PEER_TIMEOUT:
-			continue
+		var last := float(_range_peers[peer_id])
+		if _occupants.has(peer_id):
+			if now - last < RANGE_PEER_TIMEOUT:
+				continue
+			if session != null and session.has_character(peer_id):
+				if is_finite(last):
+					_range_world.idle_embedded_peer(peer_id)
+					_range_peers[peer_id] = -INF
+				continue
 		_range_peers.erase(peer_id)
+		vending.purchases.erase(peer_id)
 		if is_instance_valid(_range_world):
 			_range_world.remove_embedded_peer(int(peer_id))
 		_show_office_body(int(peer_id), true)
 
 
 func _show_office_body(peer_id: int, shown: bool) -> void:
-	var body := _occupants.get(peer_id) as Node3D
+	var body := _occupants.get(peer_id) as CharacterBody3D
 	if body == null:
 		return
+	# Keep the lobby capsule for seat/truck tracking. Leaving its layer on
+	# makes it intercept bottles and sauce instead of the identical, paintable
+	# range capsule. Restore TruckLobby's default layer on a return to the lobby.
+	var layer := 1 if shown else 0
+	if body.collision_layer != layer:
+		body.collision_layer = layer
 	var visual := body.get_node_or_null("Character") as Node3D
 	if visual != null:
 		visual.visible = shown and (session == null or session.has_character(peer_id))
@@ -1266,6 +1303,9 @@ func _build_truck() -> void:
 		if not spawns.is_empty():
 			_spawns = spawns
 	_build_shower()
+	for pool in ["Hot", "Cold"]:
+		var water := _room.get_node("Annex/ShowerRoom/Bathhouse/%s/Water" % pool) as MeshInstance3D
+		_baths.append(BathWater.new(water))
 	_build_case_and_transmitter()
 	_build_decor()
 	_depart_area = _room.get_node_or_null("Departure/DepartArea") as Area3D
@@ -1414,6 +1454,7 @@ func _on_team_state_changed() -> void:
 	_refresh_case()
 	refresh_outfits()
 	if is_instance_valid(_range_world) and session != null:
+		_range_world.office_balance = session.team_money
 		_range_world.outfits = (session.team.get("outfits", {}) as Dictionary).duplicate(true)
 		_range_world.refresh_outfits()
 	if _panel_kind == "locker" and is_instance_valid(_panel_column):
@@ -1435,7 +1476,7 @@ const LOCKER_TABS := [
 ]
 
 
-## 락커: 캐릭터 바꾸기와 모자·장갑·신발(`Cosmetics`). 꾸미기는 캐릭터마다 따로 하고 샤워실 거울로 본다.
+## 락커: 캐릭터 바꾸기와 모자·장갑·신발(`Cosmetics`). 꾸미기는 캐릭터마다 따로 하고 목욕탕 거울로 본다.
 func open_locker() -> void:
 	if session == null:
 		return
@@ -1477,7 +1518,7 @@ func _fill_locker(column: VBoxContainer) -> void:
 		tab.pressed.connect(_show_locker_slot.bind(str(entry[0])))
 		tabs.add_child(tab)
 	column.add_child(_panel_label(L10n.t("%s 산 것은 팀 모두가 쓸 수 있고, 값은 통장에서 나갑니다. ") % L10n.t(tab_entry[4])
-		+ L10n.t("입은 모습은 샤워실 거울에서 확인하세요."), 14, UI.MUTED))
+		+ L10n.t("입은 모습은 목욕탕 거울에서 확인하세요."), 14, UI.MUTED))
 	var grid := GridContainer.new()
 	grid.name = {"hat": "Hats", "hands": "Gloves", "feet": "Shoes"}[_locker_slot]
 	grid.columns = 2

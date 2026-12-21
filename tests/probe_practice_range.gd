@@ -42,7 +42,7 @@ func _make_app(view_name: String) -> SauceApp:
 	root.add_child(viewport)
 	var app := (load("res://app.tscn") as PackedScene).instantiate() as SauceApp
 	app.name = "App"
-	app.save_path_override = "res://tmp/sauce_it_range_%s_%d.cfg" % [view_name, Time.get_ticks_usec()]
+	app.save_path_override = "res://.godot/sauce_it_range_%s_%d.cfg" % [view_name, Time.get_ticks_usec()]
 	set_multiplayer(SceneMultiplayer.new(), NodePath("/root/%s/App" % view_name))
 	viewport.add_child(app)
 	return app
@@ -123,7 +123,9 @@ func _wall_paint(world) -> int:
 
 func _run() -> void:
 	await _solo()
-	await _party()
+	_check(await _party(), "the party check stopped before the bath test completed")
+	# Allow the dummy audio driver to release the three lobbies' playback streams.
+	await create_timer(.15).timeout
 	if failures.is_empty():
 		print("SAUCE_PRACTICE_RANGE_OK")
 		quit(0)
@@ -248,7 +250,9 @@ func _solo() -> void:
 
 	# 물 호스: 홀의 구석에서 잡고, 멀리 들고 가서도 바닥을 씻는다.
 	var reel: Vector3 = PracticeRange.HOSES[0]
-	await _stand(world, reel + Vector3(1.3, 0.0, -0.6), reel + Vector3.UP * 1.0)
+	_check(world._hose_slot(Vector3(6.2,1.28,12)) < 0, "hose reachable through the range wall")
+	_check(world._hose_slot(Vector3(3.9,1.28,9.5)) < 0, "hose reachable through the office wall")
+	await _stand(world, reel + Vector3(-1.3, 0.0, 0.6), reel + Vector3.UP * 1.0)
 	var grab: Dictionary = world.play_support.context_target(world._local)
 	_check(not grab.is_empty() and grab.kind == "hose", "the hose reel is not something to take")
 	world.perform_context_action(1, "hose", 0)
@@ -393,7 +397,14 @@ func _solo() -> void:
 		me.contamination.paint_mayo_cell(Vector2i(cell_x * 3, 4), ContaminationGrid.KIND_MAYO)
 	me.visor.paint_cell(Vector2i(4, 4), ContaminationGrid.KIND_MAYO, ContaminationGrid.BRUSH_POOL)
 	var under: Vector3 = office._shower_position
-	await _stand(world, Vector3(under.x, 0.0, under.z), under + Vector3(0.0, 0.0, 2.0))
+	var valve := office._room.get_node("ShowerBooth/Valve") as Node3D
+	await _stand(world, Vector3(under.x, 0.0, under.z), valve.global_position)
+	var spray: Vector3 = office._shower_water.global_position
+	_check(office.interact_target() == OfficeLobby.Target.SHOWER
+		and office._shower_anchor.is_equal_approx(valve.global_position), "cannot use the shower valve")
+	_check(Vector2(spray.x - me.global_position.x, spray.z - me.global_position.z).length() < .05
+		and spray.y > me.global_position.y + MayoPlayer.CAPSULE_HEIGHT * .5 + .70,
+		"the water must start above a player standing under the head")
 	for _index in 20:
 		await physics_frame
 	_check(me.contamination.painted_cell_count() > 0 and me.visor.painted_cell_count() > 0,
@@ -418,9 +429,12 @@ func _solo() -> void:
 	_check(world.gameplay_input_enabled(), "closing the map did not give the bottle back")
 	world.debug_clear_input_override()
 	print("solo: walk in -> rack, table, targets -> walk out with the bottle -> hose -> map OK")
+	office.stop_music()
+	app.get_parent().queue_free()
+	await process_frame
 
 
-func _party() -> void:
+func _party() -> bool:
 	var host := _make_app("HostView")
 	var guest := _make_app("GuestView")
 	await process_frame
@@ -458,11 +472,17 @@ func _party() -> void:
 	var host_world = host_office.range_world()
 	_check(await _until(func(): return host_world.has_embedded_peer(guest_id), 600),
 		"the host's range has no body for the guest")
-	var proxy = host_world.shooter_for(host_world.EMBEDDED_PEER_BASE + guest_id)
-	_check(proxy != null and await _until(func(): return absf(proxy.player.global_position.x - 14.0) < 0.4 \
+	var proxy_id: int = host_world.EMBEDDED_PEER_BASE + guest_id
+	var proxy = host_world.shooter_for(proxy_id)
+	if proxy == null:
+		return false
+	var original_body: int = proxy.player.get_instance_id()
+	_check(await _until(func(): return absf(proxy.player.global_position.x - 14.0) < 0.4 \
 		and absf(proxy.player.global_position.z - 17.0) < 0.4, 600),
 		"the guest's body in the host's range is not where the guest stands")
 	_check(not (seen.get_node("Character") as Node3D).visible, "the host draws the guest twice")
+	_check(seen.collision_layer == 0 and proxy.player.collision_layer != 0,
+		"a hidden lobby capsule can intercept sauce and thrown drinks")
 	# 참가자가 바닥에 쏜다: 방장의 화면에도 묻는다.
 	var host_floor: int = host_world._floor.grid.painted_count
 	var guest_floor: int = guest_world._floor.grid.painted_count
@@ -475,6 +495,11 @@ func _party() -> void:
 	await _stand(guest_world, Vector3(14.0, 0.0, 17.0), Vector3(30.0, 1.0, 17.0))
 	for frame in 12:
 		await physics_frame
+	if not is_instance_valid(proxy.player):
+		_check(false, "the guest's avatar expired while painting the floor")
+		return false
+	_check(absf(proxy.player.position.y - MayoPlayer.CAPSULE_HEIGHT * .5 - PracticeRange.FLOOR_LIFT) < .003,
+		"the flat range paint surface lost its clearance above the room floor")
 	proxy.player.contamination.clear()
 	guest_world._local.player.contamination.clear()
 	var body_before: int = proxy.player.contamination.painted_cell_count() if proxy != null else 0
@@ -486,6 +511,16 @@ func _party() -> void:
 	_check(await _until(func(): return (local_body.painted_cell_count() > 0
 		and local_body.cells_md5() == proxy.player.contamination.cells_md5()), 180),
 		"the shooter and the guest's mirrored body do not share the same rear stain")
+	# A gap in pose updates stops the last spray, but the seated guest keeps
+	# the same body and its paint. The next real pose must resume updates.
+	proxy.firing = true
+	host_office._range_peers[guest_id] -= OfficeLobby.RANGE_PEER_TIMEOUT + .1
+	host_office._expire_range_peers()
+	_check(host_world.shooter_for(proxy_id) == proxy and not proxy.firing
+		and proxy.player.contamination.cells_md5() == local_body.cells_md5(),
+		"a delayed pose lost the guest's paint or left their nozzle running")
+	_check(await _until(func(): return is_finite(host_office._range_peers.get(guest_id, -INF)), 180),
+		"the guest did not resume after a delayed pose")
 	var mirror_layer := preload("res://scripts/office_mirror.gd").AVATAR_LAYER
 	var mirror_meshes: Array[Node] = guest_world._local.player_visual.find_children("*", "MeshInstance3D", true, false)
 	var painted_mirror_mesh := false
@@ -541,6 +576,45 @@ func _party() -> void:
 	_check(guest_office.in_range() and guest_world.is_embedded_active(), "the guest lost the bottle in the hall")
 	_check(host.session.can_start_stage(), "the office is not ready to set out after the range")
 	print("party: guest walks in -> host sees it -> guest walks out with the bottle OK")
+	# A guest climbs the hot bath steps, then descends into the water. Validate
+	# the other player's actual avatar, including height, on the host.
+	await _stand(guest_world, Vector3(-7.25, 0, 14.85), Vector3(-12.5, 2.3, 14.85))
+	guest_world.debug_set_input(Vector2(0, -1), false, false)
+	var crossed := false
+	for tick in 150:
+		await physics_frame
+		proxy = host_world.shooter_for(proxy_id)
+		if proxy != null:
+			crossed = crossed or (proxy.player.position.x < -9.1 and proxy.player.position.y > 1.9)
+		if guest_world._local.player.position.x < -14.55:
+			break
+	guest_world.debug_set_input(Vector2.ZERO, false, false)
+	_check(crossed, "the host never saw the guest step over the hot bath rim")
+	var settled := await _until(func():
+		var current = host_world.shooter_for(proxy_id)
+		return current != null and current.player.position.x < -14.55 \
+			and absf(current.player.position.y - MayoPlayer.CAPSULE_HEIGHT * .5 + PracticeRange.BATH_DROP) < .06 \
+			and current.player.position.distance_to(guest_world._local.player.position) < .12, 180)
+	_check(settled, "the host and guest disagree about standing in the hot bath")
+	var final_guest = host_world.shooter_for(proxy_id)
+	_check(final_guest != null and final_guest.player.get_instance_id() == original_body,
+		"the connected guest was recreated between the shooting range and the bath")
+	for lobby: OfficeLobby in [host_office, guest_office]:
+		_check(lobby._baths[0]._remaining > 0.0 and lobby._baths[1]._remaining <= 0.0,
+			"the guest must disturb only the hot bath on both screens")
+	_check(host_office._baths[0]._texture != guest_office._baths[0]._texture,
+		"the two office instances share a water texture")
+	var feet_y: float = guest_world._local.player.position.y - MayoPlayer.CAPSULE_HEIGHT * .5
+	var surface_y: float = guest_office._baths[0]._surface.global_position.y
+	_check(absf(surface_y - feet_y - 1.135) < .025, "unexpected depth over the paint floor")
+	print("party: hot bath depth ", snappedf(surface_y - feet_y, .001), " m, host and guest ripples")
+	guest.session.leave()
+	host.session.leave()
+	for app in [guest, host]:
+		app.current_space.stop_music()
+		app.get_parent().queue_free()
+	await process_frame
+	return true
 
 
 ## 참가자가 토마토를 들고 얼굴을 닦는다(2026-12-13). 방장의 화면에서도 참가자의 손에 토마토가 있고, 참가자의

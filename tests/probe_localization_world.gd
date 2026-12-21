@@ -2,6 +2,7 @@ extends SceneTree
 
 ## Exercise messages assembled at runtime without booting a stage or starting a server.
 const Language := preload("res://scripts/i18n/language.gd")
+const Drink := preload("res://scripts/office_drink.gd")
 const Sign := preload("res://scripts/world_sign.gd")
 const Texas := preload("res://scripts/texas_fair.gd")
 const Refuge := preload("res://scripts/texas_fair_refuge.gd")
@@ -57,6 +58,18 @@ func _missions(fair: SignWorld) -> void:
 
 
 func _local_messages(net: MayoNet) -> void:
+	for i in Drink.NAMES.size():
+		var product := Language.t(Drink.NAMES[i])
+		_caption(product)
+		var purchase := OfficeEconomy.ledger_caption("%s 구입" % Drink.NAMES[i])
+		_caption(purchase)
+		_check(purchase == Language.t("%s 구입") % product, "drink missing in account")
+		for remaining in range(1, Drink.SIPS + 1):
+			var hint := Drink.controls(Drink.code(i, remaining))
+			_caption(hint)
+			_check(hint.contains(product) and hint.contains("%d/3" % remaining), "missing product or sip counter")
+			_check(ThemeDB.fallback_font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x < 760,
+				"drink controls too long")
 	for id in StageRegistry.available_ids():
 		net._set_status("loading %s", [id])
 		_check(net.status() == "loading " + id, "stage id changed on the wire")

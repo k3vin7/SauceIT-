@@ -28,9 +28,15 @@ extends RefCounted
 
 ## 방의 안쪽(벽면에서 벽면). 사무실 씬의 `Annex/ShootingRange`와 같다.
 const ROOM := Rect2(5.175, 10.175, 31.65, 9.65)
+## Inside the hub walls. The reel sits within pickup range of the sauce rack
+## on the other side of the range wall.
+const HUB := Rect2(-4.825, 10.175, 9.65, 9.65)
 ## 건물 전체(바깥 벽면에서 바깥 벽면): 사무실, 중앙 홀, 샤워실, 연습장, 트럭 탑승장. 소스가
 ## 묻는 바닥이 덮는 곳이고, 연습장의 몸으로 걸어 다닐 수 있는 곳이다.
-const BUILDING := Rect2(-13.175, -10.175, 50.35, 46.35)
+const BUILDING := Rect2(-16.775, -10.175, 53.95, 46.35)
+## Annex/ShowerRoom/FloorPools. The height transition sits under the tiled sides.
+const BATH_FLOOR := Rect2(-16.6, 10.0, 6.94, 6.65)
+const BATH_DROP := 0.4
 ## 소스가 묻는 바닥은 사무실 바닥(y = 0)보다 이만큼 위에 자국만 그린다(겹쳐 떨리지 않게).
 const FLOOR_LIFT := 0.006
 ## 소스가 묻는 벽면이 사무실 벽면보다 나와 있는 두께.
@@ -73,8 +79,8 @@ const TOMATO_SPOT := Vector3(9.7, 0.75, 10.85)
 const PICK_REACH := 2.4
 ## 연습장의 몸이 서는 곳(바닥). 방에 들어서기 전에는 숨겨져 여기 서 있다.
 const SPAWN := Vector3(7.5, 0.0, 15.0)
-## 물 호스가 감겨 있는 곳(바닥). 중앙 홀의 샤워실 쪽 구석이다.
-const HOSES := [Vector3(-3.9, 0.0, 18.9)]
+## 중앙 홀에서 사격 연습장 입구를 바라볼 때 왼쪽 벽 앞이다.
+const HOSES := [Vector3(3.9, 0.0, 11.75)]
 ## 구운 사무실 씬. 소스가 묻는 상자들의 목록을 품고 있다(`tools/bake_office_room.gd`).
 const OFFICE_SCENE := "res://maps/command_runtime.scn"
 const SAUCE_BOXES := "sauce_boxes"
@@ -98,6 +104,39 @@ static func targets() -> Array:
 static func floor_plane() -> Dictionary:
 	var centre := BUILDING.get_center()
 	return {"centre": Vector3(centre.x, FLOOR_LIFT, centre.y), "size": BUILDING.size}
+
+
+static func paint_height(at: Vector3) -> float:
+	return FLOOR_LIFT - BATH_DROP if BATH_FLOOR.has_point(Vector2(at.x, at.z)) else FLOOR_LIFT
+
+
+## Split the existing paint tile only where it crosses the rectangular recess.
+## The vertical step is enclosed by the bath's tiled walls and stair ramps.
+static func paint_tile(region: Rect2, origin: Vector3) -> ArrayMesh:
+	var offset := Vector2(origin.x, origin.z)
+	var xs := PackedFloat32Array([region.position.x, region.end.x])
+	var zs := PackedFloat32Array([region.position.y, region.end.y])
+	if BATH_FLOOR.intersects(Rect2(region.position + offset, region.size)):
+		for point in [BATH_FLOOR.position - offset, BATH_FLOOR.end - offset]:
+			if point.x > region.position.x and point.x < region.end.x:
+				xs.append(point.x)
+			if point.y > region.position.y and point.y < region.end.y:
+				zs.append(point.y)
+		xs.sort()
+		zs.sort()
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_normal(Vector3.UP)
+	for row in zs.size() - 1:
+		for col in xs.size() - 1:
+			var patch := Rect2(xs[col], zs[row], xs[col + 1] - xs[col], zs[row + 1] - zs[row])
+			var h := -BATH_DROP if BATH_FLOOR.has_point(patch.get_center() + offset) else 0.0
+			for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN,
+					Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
+				var p := patch.position + patch.size * corner
+				surface.set_uv((p - region.position) / region.size)
+				surface.add_vertex(Vector3(p.x, h, p.y))
+	return surface.commit()
 
 
 ## 소스가 묻는 것: 사무실의 벽과 천장, 가구와 소품, 트럭. 곡면은 원본 삼각형을 쓴다. 씬을 구울 때

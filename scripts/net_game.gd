@@ -1211,6 +1211,70 @@ func _team_changed() -> void:
 	team_state_changed.emit()
 
 
+## Paid office drinks. Only the host confirms a slot change and publishes
+## launches and impact stamps. Guests never send a price or a paint batch.
+func request_office_drink(action: int, slot: int, code: int) -> bool:
+	if not lobby_flow or not _lobby_space_ready() or not lobby_space is OfficeLobby:
+		return false
+	if is_server():
+		return _resolve_office_drink(local_id(), action, slot, code)
+	if not _joined:
+		return false
+	# Send the same pose as the range stream with this reliable action. A
+	# dropped movement packet must not launch a bottle from the last room.
+	_request_office_drink.rpc_id(1, action, slot, code, lobby_space.range_world().embedded_state())
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_office_drink(action: int, slot: int, code: int, pose: PackedFloat32Array) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if not is_server() or not _slots.has(sender):
+		return
+	if _lobby_space_ready() and lobby_space is OfficeLobby and pose.size() == RANGE_STATE_SIZE and all_finite(Array(pose)):
+		lobby_space.accept_range_state(sender, pose)
+		if _resolve_office_drink(sender, action, slot, code):
+			return
+	_reject_office_drink.rpc_id(sender)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _reject_office_drink() -> void:
+	if _lobby_space_ready() and lobby_space is OfficeLobby:
+		lobby_space.vending.reject()
+
+
+func _resolve_office_drink(peer: int, action: int, slot: int, code: int) -> bool:
+	if not is_server() or not _slots.has(peer) or session_phase != SessionPhase.TRUCK \
+			or not _lobby_space_ready() or not lobby_space is OfficeLobby:
+		return false
+	var shot: Array = lobby_space.vending.authorize(peer, action, slot, code)
+	if shot.is_empty():
+		return false
+	if _online:
+		_apply_office_drink.rpc(peer, action, slot, code, shot[0], shot[1], shot[2])
+	_apply_office_drink(peer, action, slot, code, shot[0], shot[1], shot[2])
+	return true
+
+
+@rpc("authority", "call_remote", "reliable")
+func _apply_office_drink(peer: int, action: int, slot: int, code: int,
+		origin: Vector3, velocity: Vector3, serial: int) -> void:
+	if _lobby_space_ready() and lobby_space is OfficeLobby:
+		lobby_space.vending.accept(peer, action, slot, code, origin, velocity, serial)
+
+
+func send_drink_impact(serial: int, at: Vector3, normal: Vector3, value: int, stamps: PackedInt32Array) -> void:
+	if is_server() and _online and _lobby_space_ready():
+		_drink_impact.rpc(serial, at, normal, value, stamps)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _drink_impact(serial: int, at: Vector3, normal: Vector3, value: int, stamps: PackedInt32Array) -> void:
+	if _lobby_space_ready() and lobby_space is OfficeLobby:
+		lobby_space.vending.flight.receive_impact(serial, at, normal, value, stamps)
+
+
 ## 사무실 소품 하나(`bit`)를 켜거나 끈다. 사무실에 있는 누구나.
 func request_office_prop(bit: int, on: bool) -> bool:
 	if not lobby_flow or session_phase != SessionPhase.TRUCK or bit <= 0 or bit > 0xffff:
@@ -3188,6 +3252,9 @@ func _submit_range_body_splats(data: PackedInt32Array) -> void:
 					or data[i + 3] < 0 or data[i + 3] > 512:
 				return
 			continue
+		# Only the host's confirmed bottle impacts can paint a drink.
+		if ((data[i] >> 8) & ContaminationGrid.KIND_MASK) == ContaminationGrid.KIND_DRINK:
+			return
 		if surface not in [2, 3] or data[i] < 0 or data[i] > 0x7ffff or not _slots.has(data[i + 1]) \
 				or data[i + 2] < 0 or data[i + 2] > 512 or data[i + 3] < 0 or data[i + 3] > 512:
 			return

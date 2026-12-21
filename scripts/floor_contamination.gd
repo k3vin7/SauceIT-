@@ -260,7 +260,7 @@ func _rebuild_floor() -> void:
 		return
 	var collision := CollisionShape3D.new()
 	collision.name = "FloorCollision"
-	if terrain_height.is_valid():
+	if terrain_height.is_valid() or ground_layer_mesh.is_valid():
 		var surface := ConcavePolygonShape3D.new()
 		surface.set_faces(terrain_faces)
 		collision.shape = surface
@@ -285,7 +285,10 @@ func _rebuild_tiles() -> PackedVector3Array:
 		var region := grid.tile_region(index)
 		var quad := MeshInstance3D.new()
 		quad.name = "FloorTile%03d" % index
-		if terrain_height.is_valid():
+		if ground_layer_mesh.is_valid():
+			quad.mesh = ground_layer_mesh.call(region, global_position)
+			faces.append_array(quad.mesh.get_faces())
+		elif terrain_height.is_valid():
 			var mesh := terrain_tile(region, _tile_has_relief(region),
 				global_position, terrain_height, terrain_mesh_spacing)
 			quad.mesh = mesh

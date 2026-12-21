@@ -207,6 +207,12 @@ func _run() -> void:
 		for label: Label3D in office._room.find_children("*", "Label3D", true, false):
 			_check_text(label, label.text, "office sign")
 		var boards := OfficeLobby.SIGN_AREAS.duplicate()
+		for flavor in 4:
+			office.vending.selected = flavor
+			var offer := office.vending.prompt()
+			_check_text(office, offer, "milk machine")
+			_check(offer.contains("$1") and offer.contains(Language.t(
+				preload("res://scripts/office_drink.gd").NAMES[flavor])), "drink name or price missing")
 		boards["RecordBoard/Records"] = OfficeLobby.RECORD_AREA
 		for path: String in boards:
 			var sign := office._room.get_node_or_null(path) as Label3D

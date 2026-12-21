@@ -96,6 +96,11 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 			hand=to_local(item.global_position)+Vector3(.192,-.076,.155)
 			if tomato:
 				hand=to_local(item.global_position)+Vector3(.158,-.144,.143)
+			elif item.has_meta(&"drink"):
+				# Follow the jar around the right edge. The cultured drink has
+				# a narrower waist than the three round milk bottles.
+				var grip_x := .154 if int(item.get_meta(&"drink")) == 3 else .205
+				hand = to_local(item.to_global(Vector3(grip_x,-.062,.155)))
 			close=.82
 		var motion=shooter.procedural_motion
 		var reaching:bool=j==1 and is_instance_valid(motion) and motion.reach_left>0
@@ -128,6 +133,9 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 			palm=frame*Grasp.palm_frame(j==0)
 		elif not hose:
 			palm=Basis(Vector3.RIGHT,1.08)*frame
+			if j==1 and is_instance_valid(item) and item.has_meta(&"drink"):
+				palm = (global_basis.inverse() * item.global_basis).orthonormalized() \
+					* Basis(Vector3.UP,.46) * Basis(Vector3.RIGHT,1.5) * frame
 			if tomato:
 				palm=Basis(Vector3.UP,across*.32)*Basis(Vector3.RIGHT,1.68)*frame
 				if j==1:
