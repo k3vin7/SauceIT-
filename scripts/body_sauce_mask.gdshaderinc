@@ -7,10 +7,15 @@ float sauce_mask_byte(sampler2D mask, ivec2 cell) {
 	return floor(texelFetch(mask, cell, 0).r * 255.0 + 0.5);
 }
 
+float sauce_cell_kind(float packed) {
+	float tag = mod(packed, 4.0);
+	return tag == 3.0 ? 2.0 + floor(packed * 0.25) : tag;
+}
+
 // An empty cell can borrow only from the three other taps of the filtered mask.
 float sauce_mask_kind(sampler2D mask, vec2 at, ivec2 size, bool wrap_x, float own) {
 	if (own >= 4.0) {
-		return mod(own, 4.0);
+		return sauce_cell_kind(own);
 	}
 	ivec2 base = ivec2(floor(at - 0.5));
 	ivec2 cell = ivec2(floor(at));
@@ -26,7 +31,7 @@ float sauce_mask_kind(sampler2D mask, vec2 at, ivec2 size, bool wrap_x, float ow
 	if (diagonal_weight > max(horizontal_weight, vertical_weight)) {
 		best = diagonal;
 	}
-	return mod(best, 4.0);
+	return sauce_cell_kind(best);
 }
 
 float sauce_mask_sample(sampler2D mask, vec2 uv, ivec2 size, bool wrap_x) {
@@ -37,7 +42,8 @@ float sauce_mask_sample(sampler2D mask, vec2 uv, ivec2 size, bool wrap_x) {
 
 // Blend the sauce colours between texel centres instead of switching colour
 // at the square edge of a gameplay cell. Empty neighbours contribute no hue.
-vec3 sauce_mask_blend(sampler2D mask, vec2 at, ivec2 size, out vec4 samples, out vec4 weight) {
+vec3 sauce_mask_blend(sampler2D mask, vec2 at, ivec2 size, out vec4 samples, out vec4 weight,
+		out vec3 drink) {
 	vec2 sample_pos = at - 0.5;
 	ivec2 base = ivec2(floor(sample_pos));
 	vec2 blend = fract(sample_pos);
@@ -52,6 +58,10 @@ vec3 sauce_mask_blend(sampler2D mask, vec2 at, ivec2 size, out vec4 samples, out
 	float mustard = dot(weight, 1.0 - step(vec4(0.5), abs(kinds - 1.0)));
 	float ketchup = dot(weight, 1.0 - step(vec4(0.5), abs(kinds - 2.0)));
 	float total = dot(weight, vec4(1.0));
-	return total > 0.0 ? vec3(max(0.0, total - mustard - ketchup), mustard, ketchup) / total
+	vec4 milk = weight * step(vec4(2.5), kinds);
+	float milk_total = dot(milk, vec4(1.0));
+	drink = vec3(0.0);
+	if (milk_total > 0.0) drink = drink_blend(samples, milk / total);
+	return total > 0.0 ? vec3(max(0.0, total - mustard - ketchup - milk_total), mustard, ketchup) / total
 		: vec3(1.0, 0.0, 0.0);
 }

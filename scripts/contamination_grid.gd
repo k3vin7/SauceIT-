@@ -93,6 +93,11 @@ const KIND_MASK := 0b11
 const KIND_MAYO := 0
 const KIND_MUSTARD := 1
 const KIND_KETCHUP := 2
+## The fourth two-bit tag denotes a single washable coat of drink. Its upper
+## bits hold the flavour (1–4) instead of a pile height. Existing sauce bytes,
+## the R8 mask and late-join snapshots keep their original layout.
+const KIND_DRINK := 3
+const KIND_LAST_DRINK := 6
 ## Six bits of thickness rather than eight. The bands the floor draws run to
 ## twenty-odd layers, so 63 is still an order of magnitude of headroom over what
 ## anything reads -- and the alternative was a second array the size of this one.
@@ -524,11 +529,25 @@ static func _add_detail_ellipse(pixels: Dictionary[Vector2i, int], centre: Vecto
 				pixels[pixel] = field
 
 
+static func _layers(packed: int) -> int:
+	return 1 if (packed & KIND_MASK) == KIND_DRINK else packed >> KIND_BITS
+
+
+static func _kind(packed: int) -> int:
+	var tag := packed & KIND_MASK
+	return tag if tag != KIND_DRINK else clampi((packed >> KIND_BITS) + 2, KIND_DRINK, KIND_LAST_DRINK)
+
+
+static func _drink_byte(kind: int) -> int:
+	return ((kind - KIND_DRINK + 1) << KIND_BITS) | KIND_DRINK
+
+
 func _write_deposit(index: int, packed: int, deposit: int, kind: int) -> int:
-	var was := packed >> KIND_BITS
+	var was := _layers(packed)
 	var stacked := was if (packed & KIND_MASK) == kind else 0
-	var now := mini(stacked + deposit, MAX_THICKNESS)
-	var result := (now << KIND_BITS) | kind
+	var drink := kind >= KIND_DRINK and kind <= KIND_LAST_DRINK
+	var now := 1 if drink else mini(stacked + deposit, MAX_THICKNESS)
+	var result := _drink_byte(kind) if drink else (now << KIND_BITS) | kind
 	if not sparse:
 		cells[index] = result
 	if was == 0:
@@ -611,6 +630,9 @@ func _retain_recent_masks(index: int) -> void:
 func fill_rect(first: Vector2i, last: Vector2i, thickness: int, kind: int) -> bool:
 	var level := clampi(thickness, 0, MAX_THICKNESS)
 	var packed := (level << KIND_BITS) | (kind & KIND_MASK) if level > 0 else 0
+	if level > 0 and kind >= KIND_DRINK and kind <= KIND_LAST_DRINK:
+		level = 1
+		packed = _drink_byte(kind)
 	var top := maxi(first.y, 0)
 	var bottom := mini(last.y, height - 1)
 	var left := maxi(first.x, 0)
@@ -633,7 +655,7 @@ func fill_rect(first: Vector2i, last: Vector2i, thickness: int, kind: int) -> bo
 				_sparse_write(index, (field << 8) | packed)
 			if previous == packed:
 				continue
-			var was := previous >> KIND_BITS
+			var was := _layers(previous)
 			if not sparse:
 				cells[index] = packed
 			changed = true
@@ -699,7 +721,7 @@ func erase_disc(centre: Vector2i, radius_meters: float) -> bool:
 				var edge := rows[start + absi(offset)]
 				var stored := int(sparse_row.get(column, 0)) if sparse else 0
 				var contour := stored >> 8 if sparse else int(contour_cells[index])
-				var thickness := (stored & 255 if sparse else int(cells[index])) >> KIND_BITS
+				var thickness := _layers(stored & 255 if sparse else int(cells[index]))
 				var erase_cell := edge <= 128 and thickness > 0
 				if contour <= edge and not erase_cell:
 					continue
@@ -813,7 +835,7 @@ func _restore_sparse(data: PackedByteArray) -> bool:
 		var index := entries[offset]
 		var value := entries[offset + 1]
 		_sparse_write(index, value)
-		var thickness := (value & 255) >> KIND_BITS
+		var thickness := _layers(value & 255)
 		painted_count += int(thickness > 0)
 		deep_count += int(thickness >= deep_threshold)
 		var x := index % width
@@ -953,7 +975,7 @@ func _recount() -> void:
 	painted_count = 0
 	deep_count = 0
 	for cell in cells:
-		var thickness := cell >> KIND_BITS
+		var thickness := _layers(cell)
 		if thickness > 0:
 			painted_count += 1
 			if thickness >= deep_threshold:
@@ -972,11 +994,11 @@ func thickness_at(local: Vector2) -> int:
 ## the debug readouts, which walk the array rather than asking by position, and
 ## which have no business knowing how the byte is laid out.
 func thickness_of(index: int) -> int:
-	return (_sparse_read(index) & 255 if sparse else int(cells[index])) >> KIND_BITS
+	return _layers(_sparse_read(index) & 255 if sparse else int(cells[index]))
 
 
 func kind_of(index: int) -> int:
-	return (_sparse_read(index) if sparse else int(cells[index])) & KIND_MASK
+	return _kind(_sparse_read(index) & 255 if sparse else int(cells[index]))
 
 
 ## Which sauce is under a local position. A cell with nothing on it reads as
@@ -997,4 +1019,4 @@ func sauce_at(local: Vector2) -> Vector2i:
 		return Vector2i(0, KIND_MAYO)
 	var index := cell.y * width + wrapped_x(cell.x)
 	var packed := _sparse_read(index) & 255 if sparse else int(cells[index])
-	return Vector2i(packed >> KIND_BITS, packed & KIND_MASK)
+	return Vector2i(_layers(packed), _kind(packed))

@@ -117,7 +117,8 @@ void fragment() {
 		ivec2 size = textureSize(mask_texture, 0);
 		vec2 at = mask_uv * vec2(size);
 		vec4 samples, weight;
-		vec3 sauces = sauce_mask_blend(mask_texture, at, size, samples, weight);
+		vec3 drink;
+		vec3 sauces = sauce_mask_blend(mask_texture, at, size, samples, weight, drink);
 		float slick = 0.0;
 		vec3 cream = vec3(0.0);
 		if (sauces.x > 0.0 && slippery_depth < 64.0) {
@@ -126,7 +127,7 @@ void fragment() {
 		}
 		vec3 paste = sauce_splat_albedo(stain_position, fill, coverage, sauces,
 			paved ? 0.57 : KETCHUP_COATING_GAIN, paved ? 0.76 : 1.0);
-		paste += cream * (paved ? 0.76 : 1.0);
+		paste += cream * (paved ? 0.76 : 1.0) + drink * mix(1.04, 0.96, fill);
 		if (sauces.y > 0.0 && dot(VERTEX, VERTEX) < 2304.0) {
 			float grain = sauce_mustard_grain(grains * 0.52, grain_footprint * 0.52);
 			float seeds = smoothstep(0.52, 0.89, grain);

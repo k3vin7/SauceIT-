@@ -27,6 +27,8 @@ vec4 visor_stain(vec2 uv, vec3 coat_opacity,
 	vec4 packed = vec4(visor_mask_byte(cell, size), visor_mask_byte(cell + ivec2(1, 0), size),
 		visor_mask_byte(cell + ivec2(0, 1), size), visor_mask_byte(cell + ivec2(1, 1), size));
 	vec4 layers = floor(packed * 0.25);
+	vec4 drink_cells = step(vec4(2.5), mod(packed, 4.0));
+	layers = mix(layers, vec4(1.0), drink_cells);
 	vec4 painted = weights * step(vec4(1.0), layers);
 	float coverage = dot(painted, vec4(1.0));
 	mayo_share = 0.0;
@@ -44,7 +46,7 @@ vec4 visor_stain(vec2 uv, vec3 coat_opacity,
 	vec4 kind = mod(packed, 4.0);
 	vec4 ketchup_cells = step(vec4(1.5), kind) * (1.0 - step(vec4(2.5), kind));
 	vec4 mustard_cells = step(vec4(0.5), kind) * (1.0 - step(vec4(1.5), kind));
-	vec4 mayo_cells = 1.0 - ketchup_cells - mustard_cells;
+	vec4 mayo_cells = 1.0 - ketchup_cells - mustard_cells - drink_cells;
 	vec4 ketchup_weights = painted * ketchup_cells;
 	float ketchup_coverage = dot(ketchup_weights, vec4(1.0));
 	ketchup_share = dot(opacity, ketchup_cells) / max(total_opacity, 0.00001);
@@ -52,6 +54,9 @@ vec4 visor_stain(vec2 uv, vec3 coat_opacity,
 
 	float fill = stain_contour(contour_texture, uv);
 	vec3 color = vec3(0.0);
+	if (dot(opacity, drink_cells) > 0.0) {
+		color = drink_blend(packed, opacity * drink_cells / total_opacity);
+	}
 	if (mayo_share > 0.0) {
 		// Sample the same ivory paste and wet rim as the wall.
 		float strength = dot(painted * mayo_cells, layers) * (4.0 / 255.0);
