@@ -53,6 +53,12 @@
 - 경기장 내부 연결 통로에 핫도그·맥주 고정 매대와 이동 판매 카트, 휴대용 판매 트레이를 둔다. 매대의 음식 상자와 카트 옆 아이스박스를 상호작용 가능한 파밍 지점으로 제작한다. 획득 아이템 종류와 수량은 실제 제작 시 정한다.
 - 2026-12-03 사용자 결정. 스테이지 3의 나무 운송 상자와 맥주통 일부는 후속 몬스터 연출에 사용한다. 지금은 닫힌 환경 소품으로 배치한다. 실제 출현 연출을 승인받으면 플레이어가 가까운 통로를 지날 때 일부 상자나 통의 뚜껑이 열리며 몬스터가 나오는 기습을 제작한다. 각 위치의 본체와 뚜껑은 분리되어 있고 `AmbushLidPivot_*`, `AmbushInterior_*`, `AmbushExit_*`가 힌지, 내부, 나오는 방향을 표시한다. 스폰 정책과 이동 경로가 정해지면 이 지점을 사용해 출현 공간과 통행 폭을 확인한다.
 
+## 텍사스 작전판 유지
+
+- 텍사스의 메인·서브 퀘스트, 목표물, 순서, 필요 수량, 완료·보고·해금 조건을 바꾸면 같은 작업에서 작전판의 구역 설명과 할 일, 체크 표시, 대피소 쪽지, HUD의 추적·진행 안내를 실제 플레이와 맞춘다. 목표 단계와 진행 수치는 `scripts/texas_objectives.gd`에서 공유한다. 문구를 변경하면 게임 번역 유지 절차도 적용한다.
+- 지형, 건물, 출입구, 도로·지름길, 구역 경계나 목표물의 위치·모습이 바뀌면 최종 배치에서 `./tools/Invoke-GodotCheck.ps1 -Render -Script res://tools/bake_texas_mission_board.gd -ScriptArgs save`를 실행한다. `MissionAtlas.res`와 `MissionPrint.res`를 함께 갱신하고 실제 화면에서 지도, 구역 사진, 핀, 경로와 클릭 영역을 확인한다. 대피소의 물리 핀이 이동하면 `./tools/Invoke-GodotCheck.ps1 -Script res://tools/bake_texas_prop_paint.gd -ScriptArgs 0`으로 해당 소스 도포면도 갱신한다.
+- `./tools/Invoke-GodotCheck.ps1 -Script res://tests/probe_texas_interactions.gd`로 지도와 진행 상태를 확인한다. 퀘스트 변경 시 같은 도구로 `probe_texas_objectives.gd`와 `probe_texas_fair_sectors.gd`를 실행하고 협동에 영향을 주면 후자에 `-ScriptArgs network`를 붙여 확인한다. 격리 렌더가 실패하면 일반 창을 열지 않고 갱신하지 못한 항목을 알린다.
+
 ## 성능 테스트 승인
 
 FPS 측정, 렌더링 성능 벤치마크, 부하·장시간·4인 성능 테스트는 **각 실행 직전에** 범위와 예상 시간을 알려 사용자에게 진행 여부를 묻고, 답을 받은 뒤에만 실행한다. 이전 실행 승인은 다음 실행에 재사용하지 않는다. 재측정도 다시 묻는다.

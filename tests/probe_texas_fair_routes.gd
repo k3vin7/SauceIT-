@@ -5,6 +5,13 @@ const Fair := preload("res://scripts/texas_fair.gd")
 const Areas := [
 	Rect2i(), Rect2i(-150, 76, 130, 98),
 	Rect2i(-118, -28, 118, 137), Rect2i(21, 74, 125, 105)]
+# Food street, shortcut entrances and the two posts behind the generator.
+const FORMER_POSTS := [
+	[Vector2(4.08, 237), Vector2(7.52, 237)],
+	[Vector2(-86, 115), Vector2(-41, 115)],
+	[Vector2(-10, 41), Vector2(-10, 83), Vector2(-28.72, 26.5), Vector2(-25.28, 26.5)],
+	[Vector2(98, 115), Vector2(46, 115)],
+]
 # Previous district distances, measured on the same one-metre grid.
 const PREVIOUS_WALKS := [Vector2.ZERO, Vector2(363.2, 284.9), Vector2(325.3, 281.3), Vector2(375., 296.2)]
 var failed := false
@@ -44,6 +51,12 @@ func _run() -> void:
 			_check(group.is_visible_in_tree() == (group.sector == sector), "Inactive street in view")
 			if group.sector == sector:
 				street = group
+		_check(street.find_children("*", "Label3D", true, false).is_empty(), "Roadside signs in %s" % street.name)
+		# Include the baked spray layer so invisible bases or panels also fail.
+		for post: Vector2 in FORMER_POSTS[sector]:
+			var ray := PhysicsRayQueryParameters3D.create(Vector3(post.x, 3.7, post.y),
+				Vector3(post.x, .27, post.y), 3)
+			_check(space.intersect_ray(ray).is_empty(), "Roadside obstruction at %s" % post)
 		for guest: MeshInstance3D in fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false):
 			var at := guest.global_transform * guest.get_aabb().get_center()
 			_check(Fair.GARDEN_FENCE.contains(sector, at), "Guest outside the playable area: %s" % guest.name)
@@ -72,7 +85,6 @@ func _run() -> void:
 				_sweep(player, [Vector2(spawn.x, spawn.z), Vector2(spawn.x, gate_z - 3)])
 			continue
 		_check_loops(fair, player, sector)
-		_check_notices(street, "잠김")
 		var grid := AStarGrid2D.new()
 		grid.region = Areas[sector]
 		grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -90,7 +102,6 @@ func _run() -> void:
 		_check(grid.is_point_solid(position), "Closed gate missing on path")
 		fair.apply_state(sector << Fair.MISSION_COUNT, 0)
 		await physics_frame
-		_check_notices(street, "개방")
 		_sample(grid, space, query, Rect2i(position - Vector2i(6, 6), Vector2i(13, 13)))
 		var back := grid.get_point_path(end, start)
 		var crosses := false
@@ -116,12 +127,6 @@ func _run() -> void:
 	if not failed:
 		print("TEXAS_FAIR_ROUTES_OK")
 	quit(1 if failed else 0)
-
-
-func _check_notices(street: Node3D, expected: String) -> void:
-	_check(street._notices.size() == 2, "Missing one end of a shortcut")
-	for notice in street._notices:
-		_check(notice.text.ends_with(expected), "Shortcut status did not follow the shutter")
 
 
 func _check_loops(fair: Fair, player: MayoPlayer, sector: int) -> void:

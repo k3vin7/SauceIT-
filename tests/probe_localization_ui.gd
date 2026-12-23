@@ -2,6 +2,7 @@ extends SceneTree
 
 ## Check the live Controls at 125% UI scale, including text assembled by scripts.
 const Language := preload("res://scripts/i18n/language.gd")
+const Board := preload("res://scripts/texas_mission_board.gd")
 const DISPLAY := Vector2i(1536, 864)
 var failures := {}
 var korean := RegEx.new()
@@ -124,6 +125,74 @@ func _check_results() -> void:
 		await _settle()
 
 
+func _check_board(shop: RefugeShop) -> void:
+	var fair := shop._texas_fair
+	const Task := Board.Fair.Objectives
+	fair.objectives = Task.new()
+	fair.add_child(fair.objectives)
+	fair.objectives.fair = fair
+	var board := Board.new()
+	shop._hud_layer.add_child(board)
+	board.open(fair)
+	for code in Language.NAMES:
+		Language.apply(code)
+		await _settle()
+		_check(board.heading.text == Language.t("텍사스 작전판"), "board title did not refresh")
+		_check(board.shelter.text == Language.t(Board.Fair.SECTORS.NAMES[0]), "shelter caption did not refresh")
+		_check(board.entrance.text == Language.t("입구"), "entrance caption did not refresh")
+		var labels: Array[Rect2] = [board.chart._shelter, board.chart._entrance]
+		for label_rect in labels:
+			_check(Rect2(Vector2.ZERO, board.chart.size).encloses(label_rect), "marker outside Texas map")
+		for zone in board.zones:
+			var rect := zone.get_rect()
+			_check(Rect2(Vector2.ZERO, board.chart.size).encloses(rect), zone.text + " off the map")
+			for other in labels:
+				_check(not other.intersects(rect), zone.text + " overlaps another map label")
+			labels.append(rect)
+		for sector in range(1, 5):
+			board.select(sector)
+			await _settle()
+			var context := "mission board %d" % sector
+			_read(board, context)
+			_check(board.issue.text == Language.t(Board.Fair.Objectives.ISSUES[sector - 1]) and board.sector_name.text
+				== board.zones[sector - 1].text, "stale card " + context)
+			_check(board.task.text == Language.t(Board.Fair.mission_title(sector)), "stale task " + context)
+			var card := Board.Fair.Objectives.briefing(sector, 0)
+			for i in card.lines.size():
+				_check(board.steps[i].visible and board.steps[i].text == card.lines[i], "stale step " + context)
+			_check(board.status.visible == board.action.disabled and (not board.action.disabled
+				or board.status.text == board.action.accessibility_name), "missing action status " + context)
+			for node: Control in board.find_children("*", "Control", true, false):
+				_check(board.get_global_rect().grow(1.).encloses(node.get_global_rect()), context + " outside screen")
+				if node is Label and node.autowrap_mode != TextServer.AUTOWRAP_OFF:
+					_check(node.get_visible_line_count() == node.get_line_count(), context + " clipped " + node.text)
+				elif node is Label or node is Button:
+					var px := node.get_theme_font_size("font_size")
+					var width := node.get_theme_font("font").get_string_size(node.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+					_check(width <= node.size.x, context + " too wide " + node.text)
+		fair.missions = Board.Fair.ALL_MISSIONS
+		board.refresh()
+		_check(not board.action.disabled and board.count.text.ends_with("3/3"), "stale mission count")
+		_read(board, "opened stadium")
+		for level in [1, Task.Props.SIGNAL_BARS]:
+			fair.objectives.bits = Task.RADIO | (level * Task.BAR)
+			board.refresh()
+			var active_text := board.steps[2 if level == Task.Props.SIGNAL_BARS else 1].text
+			_check(board.report_hint.text.ends_with(active_text) and not active_text.is_empty(), "stale signal instruction")
+			_check(board._text_width(board.report_hint) <= board.report_hint.size.x, "stadium footer too wide")
+			_read(board, "signal %d" % level)
+		fair.objectives.bits = 0
+		fair.missions = 0
+		fair.pending_mission = 0
+		board.select(1)
+		_check(board.status.visible and board.status.text == Language.t("중앙 보급대에 보고 필요")
+			and board.status.get_visible_line_count() == board.status.get_line_count(), "missing report notice")
+		_read(board, "pending report")
+		fair.pending_mission = -1
+		board.refresh()
+	board.hide()
+
+
 func _check_shop(view: SubViewport) -> void:
 	var shop := RefugeShop.new()
 	view.add_child(shop)
@@ -143,6 +212,8 @@ func _check_shop(view: SubViewport) -> void:
 		await _settle()
 		_check(scroll.get_global_rect().grow(1).encloses(buttons.back().get_global_rect()), "last equipment inaccessible")
 		scroll.scroll_vertical = 0
+	shop._refuge_shop.hide()
+	await _check_board(shop)
 	shop._texas_fair.free()
 	shop.queue_free()
 	await _settle()

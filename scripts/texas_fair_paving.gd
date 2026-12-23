@@ -147,8 +147,9 @@ func _strip(left: Vector4, right: Vector4, low: float, high: float, height: floa
 
 ## Use the public path all the way from the door. The narrower return
 ## lane branches off at the first bend, beyond the common threshold.
+## The map uses these same rounded centre lines, including the fork.
 func street(main: PackedVector2Array, service: PackedVector2Array, width: float,
-		landings: PackedVector3Array, edging: Color, stone: Color, flag: int) -> void:
+		landings: PackedVector3Array, edging: Color, stone: Color, flag: int) -> Array[PackedVector2Array]:
 	var path := round_bends(main, 5.6)
 	var lane := round_bends(service, 4.8) if service.size() > 1 else PackedVector2Array()
 	var previous: Array[PackedVector2Array] = []
@@ -188,6 +189,7 @@ func street(main: PackedVector2Array, service: PackedVector2Array, width: float,
 						link = _cut_course(link, origin, axis, width + .14, LIMESTONE, ROAD_TRIM)
 					if link.size() >= 3:
 						fill([link], COURT_HEIGHT, Color("b5a38b"), SERVICE_LANE)
+	return [path, lane]
 
 
 ## Clip a single end of a ribbon, using the same intersection on both

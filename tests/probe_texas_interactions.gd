@@ -5,8 +5,15 @@ const Fair := preload("res://scripts/texas_fair.gd")
 const Hall := Fair.FAIR_REFUGE
 const Doors := Fair.SECTORS
 const Task := Fair.Objectives
+const Board := preload("res://scripts/texas_mission_board.gd")
+const Atlas := preload("res://scripts/texas_mission_atlas.gd")
+const Baker := preload("res://tools/bake_texas_mission_board.gd")
+const Paving := preload("res://scripts/texas_fair_paving.gd")
 const Language := preload("res://scripts/i18n/language.gd")
 const Y := MayoPlayer.CAPSULE_HEIGHT * .5 + .04
+# Away from the pins. The wheel visually covers part of the stadium.
+const MAP_SITES := [Vector3(-138, 0, 134), Vector3(-92, 0, 10),
+	Vector3(100, 30, 87), Vector3(128, 0, -5)]
 
 var world
 var fair: Fair
@@ -46,6 +53,358 @@ func _use() -> void:
 func _clear(place: Vector3) -> bool:
 	place.y = Y
 	return not player.test_move(Transform3D(Basis.IDENTITY, place), Vector3.ZERO, null, .001, true)
+
+
+## Route a virtual click through the viewport so a transparent overlay,
+## bad scaling or a misplaced button cannot silently break the map.
+func _click(control: Control) -> void:
+	_click_at(control.get_global_rect().get_center())
+
+
+func _click_at(pos: Vector2) -> void:
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		event.position = pos
+		event.global_position = pos
+		root.push_input(event, true)
+
+
+func _tap(code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		event.keycode = code
+		event.pressed = down
+		root.push_input(event, true)
+
+
+func _aim_at_board(point: Vector3, expected: int) -> void:
+	var aim: Vector3 = world.player_eye_position(world._local).direction_to(point)
+	world.debug_set_aim(rad_to_deg(atan2(-aim.x, -aim.z)), rad_to_deg(asin(aim.y)))
+	var target: Dictionary = world.texas_fair_context()
+	_check(target.get("kind") == "fair_board" and target.id == expected,
+		"Aiming at %s selected %s instead of %d" % [point, target, expected])
+	if target.get("kind") == "fair_board":
+		_tap(KEY_E)
+		var board: Control = world._fair_board
+		_check(is_instance_valid(board) and board.visible and board.selected == maxi(1, expected),
+			"Wrong first page at " + str(point))
+		world._close_fair_board()
+
+
+## Independently check the projection against the current game markers. A
+## street/target edit without an atlas rebuild must fail this probe.
+func _project(at: Vector3) -> Vector2:
+	var offset := (at - Atlas.FOCUS).rotated(Vector3.RIGHT, deg_to_rad(Atlas.PITCH))
+	return Board.Chart.SIZE * .5 + Vector2(offset.x, -offset.y) * Board.Chart.SIZE.x / Atlas.WIDTH
+
+
+func _check_projection(uv: PackedVector2Array, xz: PackedVector2Array, name: String,
+		height := 0., target := Vector3.INF) -> void:
+	if uv.size() != xz.size() + int(target.is_finite()):
+		_check(false, "Stale map point count for " + name)
+		return
+	for j in uv.size():
+		var at := target if j == xz.size() else Vector3(xz[j].x, height, xz[j].y)
+		_check((uv[j] * Board.Chart.SIZE).distance_to(_project(at)) < .25, "%s missed %s" % [name, at])
+
+
+func _check_wheel(map: Atlas) -> void:
+	# The rim spans several metres between vertices. Test across the
+	# spokes and check the visible stands just above them as well.
+	for x in range(82, 119):
+		for y in [19., 27., 35.]:
+			var uv := _project(Vector3(x, y, 87)) / Board.Chart.SIZE
+			_check(map.sector_at(uv) == 3, "Midway wheel hit the stadium at %s" % uv)
+		var stands := _project(Vector3(x, 0, -25)) / Board.Chart.SIZE
+		_check(map.sector_at(stands) == 4, "Wheel blocked stadium seats at %s" % stands)
+
+
+func _map_clicks(board: Board) -> void:
+	var chart := board.chart
+	var map := chart.atlas
+	var print_map := load(Atlas.PRINT_PATH) as Atlas
+	var current := Baker.source_versions()
+	_check(not current.is_empty(), "Cannot verify Texas map sources")
+	for atlas: Atlas in [map, print_map]:
+		var changed := Baker.stale_sources(atlas, current)
+		_check(changed.is_empty(), "Outdated %s (%s). Rebuild both maps with ./tools/Invoke-GodotCheck.ps1 -Render -Script res://tools/bake_texas_mission_board.gd -ScriptArgs save" %
+			[atlas.resource_path.get_file(), ", ".join(changed.slice(0, 5))])
+	_check(map.map.get_size().aspect() == chart.size.aspect() and map.pins == print_map.pins
+		and map.districts == print_map.districts and map.skylines == print_map.skylines
+		and map.hub == print_map.hub and map.entrance == print_map.entrance
+		and map.photos.size() == 4 and print_map.photos.is_empty(), "Texas board resources out of sync")
+	_check((map.hub * chart.size).distance_to(_project(Fair.REFUGE_INTERIOR.get_center())) < 1., "Shelter moved")
+	var arch := fair.art.get_node("FoodStreetArch") as Node3D
+	var gate := arch.to_global(Vector3(0, 0, arch.entrance_z))
+	_check((map.entrance * chart.size).distance_to(_project(gate)) < .25, "Map missed the entrance arch")
+	var page := Rect2(Vector2.ZERO, chart.size).grow(-8.)
+	for at in [gate, fair.spawn_position(0), fair.art.get_node("BigTexCrown").global_position]:
+		_check(page.has_point(_project(at)), "Map cropped the approach at " + str(at))
+		_check(map.sector_at(_project(at) / chart.size) == 0, "Entrance picked a mission at " + str(at))
+	_check_wheel(map)
+	var transform := chart.get_global_transform()
+	for i in 4:
+		var target: Vector3 = fair.points[Fair.EXTRACTION if i == 3 else i]
+		var road := chart.route(i)
+		_check(chart.pin(i).distance_to(_project(target)) < 1. and
+			road.get_point_position(road.point_count - 1).distance_to(chart.pin(i)) < 1., "Map target %d moved" % i)
+		_check(road.get_point_position(0).distance_to(_project(Doors.DOORS[i + 1])) < 1., "Map door %d moved" % i)
+		var street := fair._streets.get_child(i + 1)
+		_check_projection(map.districts[i], Fair.GARDEN_FENCE.playable_outline(i + 1), "perimeter %d" % i)
+		_check_projection(map.routes[i], street.paved_outbound, "street %d" % i, Paving.COURT_HEIGHT, target)
+		if i < Fair.MISSION_COUNT:
+			_check_projection(map.shortcuts[i], street.paved_shortcut, "return %d" % i, Paving.COURT_HEIGHT, target)
+			var shutter := fair._shortcuts.get_child(i) as Node3D
+			var back := chart._returns[i]
+			var lock_at := _project(shutter.global_position)
+			_check(back.get_closest_point(lock_at).distance_to(lock_at) < 1., "Return misses gate %d" % i)
+		else:
+			var lock_at := _project(fair._gate.global_position)
+			_check(road.get_closest_point(lock_at).distance_to(lock_at) < 1., "Route missed stadium tunnel")
+			_check(map.shortcuts[i].is_empty(), "Unexpected stadium shortcut")
+		board.select((i + 1) % 4 + 1)
+		_click_at(transform * (chart.pin(i) - Vector2(0, 35)))
+		_check(board.selected == i + 1, "Cannot select pin %d" % i)
+		board.select((i + 1) % 4 + 1)
+		_click_at(transform * _project(MAP_SITES[i]))
+		_check(board.selected == i + 1, "Cannot select landmark %d" % i)
+		board.select((i + 1) % 4 + 1)
+		_click(board.zones[i])
+		_check(board.selected == i + 1, "Cannot select sector label %d" % i)
+	board.select(1)
+	_click_at(transform * (map.hub * chart.size))
+	_check(board.selected == 1 and fair.tracked_sector == 0, "Shelter clicked through to a mission")
+
+
+## Apply the same state packets as the game while the player keeps the
+## desk open. Inspect the actual HUD and check marks, not just the model.
+func _live_objectives(board: Board) -> void:
+	var initial := fair.progress_state()
+	var pen := Task.OPEN | Task.BELL
+	var one_duck := 1 << (Task.VALVE_COUNT + 1)
+	var two_ducks := one_duck | (one_duck << 1)
+	for sample in [
+			[1, 0, [false, false, false], "0/2"],
+			[1, 2, [true, false, true], "1/2"],
+			[2, 0, [false, false, false], Language.t("우리 문 열기")],
+			[2, Task.OPEN, [true, false, false], Language.t("여물 종 울리기")],
+			[2, pen, [true, true, false], Language.t("소들이 이동 중입니다")],
+			[2, pen | Task.CLEAR, [true, true, false], Language.t(Fair.mission_title(2))],
+			[3, one_duck, [true, false, false], "1/3"],
+			[3, two_ducks, [true, false, false], "2/3"],
+			[3, Task.DUCKS, [true, true, false], Language.t(Fair.mission_title(3))],
+			[4, Task.RADIO, [true, false, false], "0/3"],
+			[4, Task.RADIO | Task.TRANSMITTING | Task.BAR, [true, false, false], "1/3"],
+			[4, Task.RADIO | 2 * Task.BAR, [true, false, false], "2/3"],
+			[4, Task.RADIO | 3 * Task.BAR, [true, true, false], Language.t("송신기 주변에 전원 집결")]]:
+		var sector: int = sample[0]
+		var reported := Fair.ALL_MISSIONS if sector == 4 else 0
+		if board.selected != sector or fair.tracked_sector != sector:
+			world.apply_texas_fair_state(Vector2i(reported, 0))
+			fair.track_sector(sector)
+			board.select(sector)
+		world.apply_texas_fair_state(Vector2i(reported, sample[1] << 3))
+		var hud: String = world._stage_objective.text
+		_check(board.visible and board.selected == sector and board._finished == sample[2]
+			and board.task.text == Language.t(Fair.mission_title(sector)), "Stale checklist " + str(sample))
+		_check(hud.ends_with(sample[3]) and hud.contains(board.sector_name.text), "Stale tracked HUD " + hud)
+		if sector >= 3 and not board._finished[1]:
+			_check(hud.ends_with(board.steps[1].text), "Different progress on board and HUD " + hud)
+		if sector == 4:
+			_check(board.report_hint.text == hud.replace("\n", "  ·  "), "Stale stadium footer")
+	fair.track_sector(0)
+	_check(fair.objective_text().ends_with(Language.t("송신기 주변에 전원 집결")), "Untracked radio progress lost")
+	# An older progress snapshot can report completion without hit bits.
+	board.select(3)
+	for reported in [3 << Fair.MISSION_COUNT, 4]:
+		world.apply_texas_fair_state(Vector2i(reported, 0))
+		_check(board.steps[1].text.ends_with("3/3") and board._finished == [true, true, true]
+			and board.action.disabled, "Report reset the Midway score")
+	world.apply_texas_fair_state(initial)
+	fair.track_sector(0)
+	board.select(1)
+
+
+func _board_pose(near: Vector3) -> void:
+	var shooter = world._local
+	var first: bool = world._first_person
+	world.set_first_person(true)
+	_face(near, near + Vector3.BACK)
+	world._advance_board_pose(.25)
+	world._sync_camera_viewmodel()
+	var rest: Vector3 = shooter.camera_viewmodel.position
+	_face(near, Hall.BOARD_CENTER)
+	var launch: Vector3 = world.part_launch_origin(shooter, shooter.sauce_part)
+	world._advance_board_pose(.25)
+	world._sync_camera_viewmodel()
+	_check(shooter.camera_viewmodel.position.y < rest.y - .2, "Bottle obscures the map notes")
+	_check(launch.is_equal_approx(world.part_launch_origin(shooter, shooter.sauce_part)),
+		"Reading the map moved the simulated nozzle")
+	shooter.firing = true
+	world._advance_board_pose(.25)
+	_check(is_zero_approx(world._fair_board_lower), "Firing did not raise the bottle")
+	shooter.firing = false
+	world._advance_board_pose(.25)
+	_face(near + Vector3.BACK * 2., Hall.BOARD_CENTER)
+	world._advance_board_pose(.25)
+	_check(is_zero_approx(world._fair_board_lower), "Bottle stayed lowered away from the board")
+	world.set_first_person(first)
+
+
+func _board() -> void:
+	var front := Vector3(Hall.BOARD_DESK.x, Y, Hall.BOARD_EDGE)
+	var near := front + Vector3.BACK * .85
+	for x: float in [-2.55, 0., 2.3]:
+		for gap: float in [.72, 1.30, 1.45, 2.9]:
+			var at := front + Vector3(x, 0, gap)
+			var target := _face(at, Hall.BOARD_CENTER + Vector3.RIGHT * x)
+			_check((target.get("kind") == "fair_board") == (gap < Hall.SHOP_REACH),
+				"Map desk range, got " + str(target))
+	_check(_face(Hall.BOARD_CENTER + Vector3.FORWARD, Hall.BOARD_CENTER).get("kind") != "fair_board",
+		"Map available from behind")
+	var right := near + Vector3.RIGHT * 2.1
+	var npc := _face(right, Hall.PEOPLE[9][3])
+	_check(npc.get("kind") == "survivor" and npc.id == 9, "Desk stole focus from visitor")
+	_face(right, Hall.BOARD_CENTER + Vector3.RIGHT * 1.88)
+	world._local.aim_pitch = .12
+	_check(world.texas_fair_context().get("kind") == "fair_board", "Cannot read the notes")
+	world._local.aim_pitch = 1.2
+	_check(world.texas_fair_context().get("kind") != "fair_board", "Board prompt on ceiling")
+	_face(near, near + Vector3.BACK)
+	_use()
+	_check(world._fair_board == null, "Stale prompt opened the board")
+	_check(_clear(near), "Map not reachable on foot")
+	_board_pose(near)
+	_face(near, Hall.BOARD_CENTER)
+	world._local.aim_pitch = -.025
+	var context: Dictionary = world.texas_fair_context()
+	_check(context.get("kind") == "fair_board" and world.texas_fair_hint(context) ==
+		Fair._interact_text("[E]  작전판 보기"), "Map prompt missing")
+	var initial := fair.progress_state()
+	var votes: Dictionary = world._fair_door_votes.duplicate()
+	_use()
+	var board: Control = world._fair_board
+	if not is_instance_valid(board) or not board.visible:
+		_check(false, "E failed at map desk")
+		return
+	await process_frame
+	_check(board.selected == 1 and not board.action.disabled and player.frozen and not world.gameplay_input_enabled()
+		and world.texas_fair_context().is_empty(), "Map did not take input")
+	_map_clicks(board)
+	_click(board.zones[3])
+	_check(board.selected == 4 and board.action.disabled, "Locked Cotton Bowl cannot be previewed")
+	_click(board.action)
+	_check(board.visible and fair.tracked_sector == 0, "Bypassed Cotton Bowl lock")
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_3
+	key.pressed = true
+	world._unhandled_input(key)
+	_check(board.selected == 3 and board.task.text == Language.t(Fair.TARGETS[2][1]), "Map number key failed")
+	var axis := InputEventJoypadMotion.new()
+	axis.axis = JOY_AXIS_LEFT_X
+	axis.axis_value = 1.
+	world._unhandled_input(axis)
+	key.physical_keycode = KEY_1
+	key.pressed = false
+	world._unhandled_input(key)
+	world.debug_set_input(Vector2.RIGHT, true, true, true)
+	for frame in 4:
+		await physics_frame
+	_check(board.selected == 3 and not world._local.firing and player.input_move == Vector2.ZERO
+		and not player.input_jump and not player.input_run, "Input leaked into or out of briefing")
+	world.debug_set_input(Vector2.ZERO, false, false)
+	_click(board.zones[1])
+	_check(board.selected == 2, "Map click failed")
+	_click(board.action)
+	_check(not board.visible and fair.tracked_sector == 2 and world.gameplay_input_enabled() and not player.frozen,
+		"Tracking did not return control")
+	_check(world._stage_objective.text.contains(Language.t("우리 문 열기")) and fair.progress_state() == initial
+		and world._fair_door_votes == votes, "Tracking changed mission state, votes or missed HUD")
+	_use()
+	_check(board.visible and board.selected == 2, "Did not reopen at tracked mission")
+	_click(board.action)
+	_check(not board.visible and fair.tracked_sector == 0, "Untrack failed")
+	_use()
+	_use()
+	_check(not board.visible and world.gameplay_input_enabled(), "Second E did not close board")
+	_use()
+	var cancel := InputEventAction.new()
+	cancel.action = &"ui_cancel"
+	cancel.pressed = true
+	world._unhandled_input(cancel)
+	_check(not board.visible and world.gameplay_input_enabled(), "Cancel did not close board")
+	var pins := fair._refuge_interior.board_pins
+	_check(pins.size() == 4, "Missing pins on the printed Texas map")
+	for i in pins.size():
+		var pin: Vector2 = pins[i]
+		var uv := _project(MAP_SITES[i]) / Board.Chart.SIZE
+		var site := Hall.BOARD_MAP.position + Vector2(uv.x, 1. - uv.y) * Hall.BOARD_MAP.size
+		_check(site.distance_to(pin) > Hall.PIN_WIDTH, "Landmark covered by pin %d" % i)
+		_aim_at_board(Hall.BOARD_DESK + Vector3(site.x, site.y, Hall.PRINT_Z), i + 1)
+		_aim_at_board(Hall.BOARD_DESK + Vector3(pin.x, pin.y, Hall.PIN_FACE_Z), i + 1)
+		_face(near + Vector3.RIGHT * (2.45 if pin.x < 0 else -2.45), Hall.BOARD_CENTER)
+		_aim_at_board(Hall.BOARD_DESK + Vector3(site.x, site.y, Hall.PRINT_Z), i + 1)
+		_aim_at_board(Hall.BOARD_DESK + Vector3(pin.x, pin.y, Hall.PIN_FACE_Z), i + 1)
+		_face(near, Hall.BOARD_CENTER)
+	var rim := _project(Vector3(88, 27, 87)) / Board.Chart.SIZE
+	var wheel := Hall.BOARD_MAP.position + Vector2(rim.x, 1. - rim.y) * Hall.BOARD_MAP.size
+	_aim_at_board(Hall.BOARD_DESK + Vector3(wheel.x, wheel.y, Hall.PRINT_Z), 3)
+	for i in Hall.BOARD_NOTES.size():
+		var note: Vector2 = Hall.BOARD_NOTES[i]
+		_aim_at_board(Hall.BOARD_DESK + Vector3(note.x, note.y, -1.27), i + 1)
+	_aim_at_board(Hall.BOARD_TITLE, 0)
+	_aim_at_board(Hall.BOARD_DESK + Vector3(0, 1.05, 0), 0)
+	world.debug_set_aim(0., 0.)
+	# This input map belongs only to the headless scene. No user config is saved.
+	var original := InputMap.action_get_events("interact")
+	var remap := InputEventKey.new()
+	remap.physical_keycode = KEY_G
+	InputMap.action_erase_events("interact")
+	InputMap.action_add_event("interact", remap)
+	_check(world.texas_fair_hint(world.texas_fair_context()).begins_with("[G]"), "Rebound prompt ignored")
+	_tap(KEY_E)
+	_check(not board.visible, "Old interaction key still active")
+	_tap(KEY_G)
+	_check(board.visible and board.close_button.text.contains("G"), "Rebound key failed to open map")
+	_tap(KEY_3)
+	_check(board.selected == 3, "Viewport did not deliver sector shortcut")
+	_tap(KEY_G)
+	_check(not board.visible, "Rebound key failed to close map")
+	InputMap.action_erase_events("interact")
+	for binding in original:
+		InputMap.action_add_event("interact", binding)
+	_use()
+	_live_objectives(board)
+	world.apply_texas_fair_state(Vector2i(0, 1 << 3))
+	_check(board._finished == [true, true, false], "Stale valve progress")
+	var outbound: float = board.chart.route(0).get_baked_length()
+	world.apply_texas_fair_state(Vector2i(1 << Fair.MISSION_COUNT, Task.VALVES << 3))
+	_check(board.chart.route(0).get_baked_length() < outbound, "Map missed the newly opened shortcut")
+	_check(board.visible and board.action.disabled and board._finished.all(func(value): return value),
+		"Map ignored pending report")
+	_click(board.zones[1])
+	_check(board.action.disabled and fair.missions == 0 and fair.pending_mission == 0,
+		"Board submitted report or skipped return")
+	_click(board.zones[3])
+	world.apply_texas_fair_state(Vector2i(3, 0))
+	_check(board.action.disabled, "Third report not required")
+	world.apply_texas_fair_state(Vector2i(Fair.ALL_MISSIONS, 0))
+	_check(not board.action.disabled and board.selected == 4, "Third report failed to unlock Cotton Bowl")
+	_click(board.close_button)
+	_check(not board.visible and fair.tracked_sector == 0, "Close button failed")
+	world.apply_texas_fair_state(initial)
+	_use()
+	player.global_position += Vector3.BACK * 3.
+	world._read_local_input()
+	_check(not board.visible and world.gameplay_input_enabled(), "Map remained after leaving desk")
+	_face(near, Hall.BOARD_CENTER)
+	_use()
+	world.set_gameplay_input_enabled(false)
+	_check(not board.visible and not world.gameplay_input_enabled(), "Map overrode stage input lock")
+	world.set_gameplay_input_enabled(true)
 
 
 func _workbench() -> void:
@@ -124,6 +483,59 @@ func _conversations() -> void:
 		_check(hall.is_talking_to(staff), "Wrong kitchen speaker")
 		hall.dismiss()
 		_check(_face(near + Vector3.BACK, point).get("id") != staff, "Staff spoke too early")
+
+
+func _speaker_turns() -> void:
+	var hall := fair._refuge_interior
+	# Approach the child by the workbench from behind, then move to one side.
+	var child := hall._turns[17]
+	var home := child.actor.transform
+	var point := hall.talk_point(17)
+	var behind := -home.basis.z.normalized()
+	var target := _face(point + behind * 1.65, point)
+	_check(target.get("kind") == "survivor" and target.id == 17, "Cannot speak from behind")
+	_use()
+	_check(hall.is_talking_to(17) and hall._talk.visible and child.actor.transform == home,
+		"Reply delayed or speaker snapped on interact")
+	await physics_frame
+	await physics_frame
+	_check(child.active, "Game did not pass the local listener to the speaker")
+	child._process(.1)
+	var during := child.actor.basis.z.normalized().dot(behind)
+	_check(during > -.999 and during < .99 and hall._talk.visible, "No intermediate turn during reply")
+	for frame in 45:
+		child._process(1. / 60.)
+	_check(child.actor.basis.z.normalized().dot(behind) > .999 and child._tilt < 0.,
+		"Child did not turn and look up at the listener")
+	var side := behind.rotated(Vector3.UP, -PI * .45)
+	hall.update_listener(point + side * 1.5, true)
+	for frame in 30:
+		child._process(1. / 60.)
+	_check(child.actor.basis.z.normalized().dot(side) > .999, "Lost the moving listener")
+	_check(child.actor.position == home.origin and child.actor.scale.is_equal_approx(home.basis.get_scale()),
+		"Turning changed the child's position or size")
+
+	# Interrupt the first speaker with a bench conversation. Only the upper
+	# body should turn; the hips must keep their original seat and direction.
+	var elder := hall._turns[13]
+	var seat := elder.actor.transform
+	hall.talk(13)
+	hall.update_listener(hall.talk_point(13) + Vector3(1., 0, -1.2), true)
+	for frame in 60:
+		child._process(1. / 60.)
+		elder._process(1. / 60.)
+	_check(not child.active and child.actor.transform.is_equal_approx(home), "Interrupted speaker did not settle")
+	_check(elder.actor.transform == seat and elder._chest > .2 and elder._neck > .2,
+		"Seated listener turn moved the legs or left the upper body still")
+	hall.dismiss()
+	elder._process(.5)
+	_check(not elder.active and elder.actor.transform == seat, "Seated speaker did not settle")
+	hall.talk(17)
+	hall.update_listener(point + behind, true)
+	child._process(.15)
+	hall.leave_sector()
+	_check(not child.active and child.actor.transform.is_equal_approx(home) and not hall._talk.visible,
+		"Shelter paused with a turn in progress")
 
 
 func _counters() -> void:
@@ -224,8 +636,10 @@ func _run() -> void:
 	player = world._local.player
 	player.debug_invincible = true
 	player.set_physics_process(false)
+	await _board()
 	_workbench()
 	_conversations()
+	await _speaker_turns()
 	_task(Fair.HUB_SUPPLY, Vector3.FORWARD, 2.12)
 	_counters()
 	_search_body()

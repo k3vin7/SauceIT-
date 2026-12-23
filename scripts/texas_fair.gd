@@ -60,10 +60,11 @@ const LOAD_BATCH_SIZE := 128
 const COUNTER_REACH := 1.5
 const PICKUP_REACH := 1.65
 const PORTAL_AREA := Vector2(SECTORS.FRAME_WIDTH - .82, .84)
-const ALL_MISSIONS := 0b111
 const HUB_SUPPLY := 6
 const EXTRACTION := 7
-const MISSION_COUNT := 3
+const MISSION_DIRECTIONS := ["서쪽 · 급수 설비", "북쪽 · 발전기", "동쪽 · 휴대 무전기"]
+const MISSION_COUNT := len(MISSION_DIRECTIONS)
+const ALL_MISSIONS := (1 << MISSION_COUNT) - 1
 const REFUGE_INTERIOR := AABB(Vector3(-23.5, -0.5, 105.5), Vector3(47.0, 7.0, 29.0))
 const TARGETS := [
 	["WaterObjective", "급수 설비 복구"],
@@ -95,6 +96,8 @@ var points: Array[Vector3] = []
 var _entrance_spawn: Vector3
 var missions := 0
 var pending_mission := -1
+## A personal wayfinding choice. Never part of progress_state() or a door vote.
+var tracked_sector := 0
 var searched := 0
 var _gate: AnimatableBody3D
 var _gate_y := 0.0
@@ -435,7 +438,7 @@ func _activate_sector(previous := -1) -> void:
 		_set_scene_piece_active(street, active_sector == street.sector)
 	_woodland.set_midway_active(active_sector == 3)
 	if active_sector != 0:
-		_refuge_interior.dismiss()
+		_refuge_interior.leave_sector()
 	_set_scene_piece_active(_refuge_interior, active_sector == 0)
 	if previous > 0 and previous != active_sector:
 		_restore_overview(previous)
@@ -533,7 +536,11 @@ func _refresh_sector_lock() -> void:
 		return
 	_portal_labels[3].text = L10n.t(SECTORS.NAMES[4]) + ("" if unlocked else L10n.t("\n잠김 · 1~3구역 완료 보고 필요"))
 	FittedLabel.fit_within(_portal_labels[3], PORTAL_AREA)
-	_portal_labels[3].modulate = Color("#e5edba") if unlocked else Color("#ffbf99")
+	for i in _portal_labels.size():
+		var tint := Color("#fff2cf")
+		if i == 3:
+			tint = Color("#e5edba") if unlocked else Color("#ffbf99")
+		_portal_labels[i].modulate = Color("#ffda54") if tracked_sector == i + 1 else tint
 
 
 func _build_meadow() -> void:
@@ -1038,6 +1045,8 @@ func action_prompt(kind: String, index: int, co_op := false, confirmed := false)
 			return _interact_text("[E]  ") + L10n.t(SECTORS.NAMES[index])
 		"shop":
 			return _interact_text("[E]  소스 파츠 바꾸기")
+		"fair_board":
+			return _interact_text("[E]  작전판 보기")
 		"texas_fair":
 			if index >= TARGETS.size():
 				return objectives.prompt(index)
@@ -1055,6 +1064,32 @@ func shop_point(at: Vector3) -> Vector3:
 
 func refuge_shop_in_reach(at: Vector3) -> bool:
 	return active_sector == 0 and contains_refuge_player(at) and FAIR_REFUGE.shop_in_reach(to_local(at))
+
+
+func board_in_reach(at: Vector3) -> bool:
+	return active_sector == 0 and contains_refuge_player(at) and FAIR_REFUGE.board_in_reach(to_local(at))
+
+
+## The three return missions use targets 0..2. Supply and loot occupy the
+## intervening slots before the stadium transmitter.
+static func mission_target(sector: int) -> int:
+	return EXTRACTION if sector == MISSION_COUNT + 1 else sector - 1
+
+
+static func mission_title(sector: int) -> String:
+	return TARGETS[mission_target(sector)][1]
+
+
+func can_track_sector(sector: int) -> bool:
+	if sector < 1 or sector > 4 or pending_mission >= 0:
+		return false
+	return missions == ALL_MISSIONS if sector == 4 else (missions & (1 << (sector - 1))) == 0
+
+
+func track_sector(sector: int) -> void:
+	if sector == 0 or can_track_sector(sector):
+		tracked_sector = sector
+		_refresh_sector_lock()
 
 
 func refuge_survivor_near(at: Vector3, facing := Vector3.ZERO) -> int:
@@ -1083,6 +1118,8 @@ func apply_state(new_progress: int, new_searched: int) -> void:
 	var awaiting := (new_progress >> MISSION_COUNT) - 1
 	pending_mission = awaiting if awaiting >= 0 and awaiting < MISSION_COUNT \
 			and (missions & (1 << awaiting)) == 0 else -1
+	if not can_track_sector(tracked_sector):
+		tracked_sector = 0
 	searched = new_searched & ALL_MISSIONS
 	if is_instance_valid(objectives):
 		objectives.apply(new_searched >> 3)
@@ -1100,9 +1137,6 @@ func _update_shortcuts() -> void:
 		# Returning to report must already be possible via the new passage.
 		var opened := pending_mission == mission or (missions & (1 << mission)) != 0
 		gate.set_open(opened)
-		for street in _streets.get_children():
-			if street.sector == mission + 1:
-				street.set_open(opened)
 
 
 func set_debug_access(enabled: bool) -> void:
@@ -1120,27 +1154,42 @@ func _update_gate() -> void:
 	_gate.visible = not open and (not stream_sectors or active_sector == 4)
 
 
+## The board stays readable after returning to the shelter mid-transmission.
+## Once the radio is on, the next live action replaces the gate announcement.
+func extraction_hint(in_shelter := false) -> String:
+	var sector := MISSION_COUNT + 1
+	var step := objectives.next_step(sector) if is_instance_valid(objectives) else ""
+	if not step.is_empty():
+		return L10n.t(SECTORS.NAMES[sector]) + "\n" + step
+	if in_shelter:
+		return L10n.t("중앙 대피소\n4구역 · 코튼 볼 출입구 개방")
+	return L10n.t("코튼 볼 서비스 게이트 개방\n경기장 안쪽으로 이동해 구조 요청")
+
+
 func objective_text() -> String:
 	if is_instance_valid(objectives):
 		var task_hint := objectives.hint()
 		if not task_hint.is_empty():
 			return task_hint
+	if active_sector == 0 and can_track_sector(tracked_sector):
+		var task := objectives.next_step(tracked_sector) if is_instance_valid(objectives) else ""
+		if task.is_empty():
+			task = L10n.t(mission_title(tracked_sector))
+		var direction := L10n.t(SECTORS.NAMES[tracked_sector])
+		if tracked_sector <= MISSION_COUNT:
+			direction += "\n" + L10n.t(MISSION_DIRECTIONS[tracked_sector - 1])
+		return direction + "\n" + task
 	if missions == ALL_MISSIONS:
-		if stream_sectors and active_sector == 0:
-			return L10n.t("중앙 대피소\n4구역 · 코튼 볼 출입구 개방")
-		return L10n.t("코튼 볼 서비스 게이트 개방\n경기장 안쪽으로 이동해 구조 요청")
+		return extraction_hint(stream_sectors and active_sector == 0)
 	if pending_mission >= 0:
-		return _interact_text("%s 완료\n생존 팀원 전원 중앙 대피소 복귀\n보급대에서 [E] 보고") % L10n.t(TARGETS[pending_mission][1])
+		return _interact_text("%s 완료\n생존 팀원 전원 중앙 대피소 복귀\n보급대에서 [E] 보고") % L10n.t(mission_title(pending_mission + 1))
 	if stream_sectors and active_sector > 0:
 		var mission := active_sector - 1
-		var task: String = L10n.t(TARGETS[mission][1]) if (missions & (1 << mission)) == 0 else L10n.t("완료 · 중앙 대피소로 돌아가기")
+		var task: String = L10n.t(mission_title(active_sector)) if (missions & (1 << mission)) == 0 else L10n.t("완료 · 중앙 대피소로 돌아가기")
 		return L10n.t(SECTORS.NAMES[active_sector]) + "\n" + task
 	var open := PackedStringArray()
-	if (missions & 1) == 0:
-		open.append(L10n.t("서쪽 · 급수 설비"))
-	if (missions & 2) == 0:
-		open.append(L10n.t("북쪽 · 발전기"))
-	if (missions & 4) == 0:
-		open.append(L10n.t("동쪽 · 휴대 무전기"))
+	for i in MISSION_COUNT:
+		if (missions & (1 << i)) == 0:
+			open.append(L10n.t(MISSION_DIRECTIONS[i]))
 	var hub := L10n.t("중앙 대피소") if stream_sectors else L10n.t("빅 텍스 광장 · 중앙 대피소")
 	return hub + "\n" + "\n".join(open)

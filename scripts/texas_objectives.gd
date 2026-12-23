@@ -8,14 +8,17 @@ const VALVE_SOUND := preload("res://assets/audio/combat/hose_open.wav")
 const PEN_SOUND := preload("res://assets/audio/slot/lever.wav")
 const DUCK_SOUND := preload("res://assets/audio/combat/spawn_pop.wav")
 const PRIZE_SOUND := preload("res://assets/audio/slot/win_small.wav")
-const VALVES := 0b11
-const DUCKS := 0b11100
-const OPEN := 1 << 5
-const BELL := 1 << 6
-const CLEAR := 1 << 7
-const RADIO := 1 << 8
-const TRANSMITTING := 1 << 9
-const BAR := 1 << 10
+# The low bits follow the order of the physical targets. Keep the existing
+# multiplayer layout (two valves, three ducks, five flags, signal level).
+const VALVE_COUNT := len(Props.VALVE_X)
+const VALVES := (1 << VALVE_COUNT) - 1
+const DUCKS := ((1 << Props.DUCK_COUNT) - 1) << VALVE_COUNT
+const OPEN := 1 << (VALVE_COUNT + Props.DUCK_COUNT)
+const BELL := OPEN << 1
+const CLEAR := BELL << 1
+const RADIO := CLEAR << 1
+const TRANSMITTING := RADIO << 1
+const BAR := TRANSMITTING << 1
 const SECONDS_PER_BAR := 3.0
 const SIGNAL_RADIUS := 6.0
 const PEN_ACTION := 8
@@ -24,6 +27,23 @@ const PEN_AT := Vector3(-43, 1.55, 24.4)
 const USE_REACH := 1.5
 const BELL_AT := Vector3(-41.25, 2.3, 30)
 const SAUCE_LAYER := 1 << 19
+const ISSUES := [
+	"분수에서 물 대신 동전이 나와요.\n제 소원이 환불됐나 봐요.",
+	"소들이 발전기 앞에 드러누웠어요.\n대표 한 마리가 여물을 요구합니다.",
+	"무전기를 경품으로 걸었더니\n당첨자를 부를 무전기가 없네요.",
+	"구조 신호가 안 잡혀요.\n감자튀김 주문만 세 번 들어왔어요.",
+]
+
+
+class Briefing:
+	var lines: Array[String] = []
+	var finished: Array[bool] = []
+	var hint := ""
+
+	func add(text: String, checked := false) -> void:
+		lines.append(text)
+		finished.append(checked)
+
 
 var bits := 0
 var fair
@@ -40,10 +60,10 @@ func setup(stage: Node3D) -> void:
 	_props = Props.new()
 	add_child(_props)
 	_props.build()
-	for x: float in [-109., -95.]:
+	for x: float in Props.VALVE_X:
 		_target(Vector3(x, 1.77, 119), Vector3(2.12, 2.12, .56))
-	for i in 3:
-		_target(Vector3(104 + (i - 1) * 3.72, 2.48, 111.72), Vector3(2.16, 2.14, 1.66))
+	for i in Props.DUCK_COUNT:
+		_target(Props.duck_position(i) + Vector3.UP * 1.09, Vector3(2.16, 2.14, 1.66))
 	refresh()
 
 
@@ -78,20 +98,21 @@ func refresh(instant := true) -> void:
 	if not is_instance_valid(_props):
 		return
 	for i in targets.size():
-		var live := _active(1 if i < 2 else 3) and (bits & (1 << i)) == 0 and not _done(0 if i < 2 else 2)
+		var mission := 0 if i < VALVE_COUNT else 2
+		var live := _active(mission + 1) and (bits & (1 << i)) == 0 and not _done(mission)
 		targets[i].collision_layer = SAUCE_LAYER if live else 0
 	var fed := (bits & BELL) != 0 or _done(1)
 	if instant and fed and is_instance_valid(fair._livestock):
 		fair._livestock.feed_cows(true)
 	_props.display(fair.active_sector if fair.stream_sectors else -1,
 		bits & VALVES if not _done(0) else VALVES, (bits & OPEN) != 0 or fed,
-		fed, _done(1), (bits & DUCKS) >> 2 if not _done(2) else 7,
+		fed, _done(1), (DUCKS if _done(2) else bits & DUCKS) >> VALVE_COUNT,
 		_done(2), (bits & TRANSMITTING) != 0, bars(), instant)
 
 
 func apply(value: int) -> void:
 	var old := bits
-	bits = value & (4 * BAR - 1)
+	bits = value & (4 * BAR - 1) # Two bits on the wire for the signal level.
 	if not bits & RADIO:
 		_signal_time = 0.
 	if not bits & BELL:
@@ -214,36 +235,61 @@ func prompt(index: int) -> String:
 func hint() -> String:
 	if not is_instance_valid(fair) or not fair.stream_sectors or fair.pending_mission >= 0:
 		return ""
-	var task := ""
-	match fair.active_sector:
-		1:
-			if not _done(0):
-				task = L10n.t("빨간 밸브에 소스 쏘기  %d/2") % _hits(0, 2)
-		2:
-			if not _done(1) and not bits & CLEAR:
-				task = L10n.t("우리 문 열기")
-				if bits & OPEN:
-					task = L10n.t("여물 종 울리기")
-				if bits & BELL:
-					task = L10n.t("소들이 이동 중입니다")
-		3:
-			if not _done(2) and not can_use(2):
-				task = L10n.t("소스로 오리 맞히기  %d/3") % _hits(2, 5)
-		4:
-			if bits & RADIO:
-				if bars() == 3:
-					task = L10n.t("송신기 주변에 전원 집결")
-				else:
-					task = L10n.t("송신기 곁에서 신호 보내기  %d/3") % bars()
+	var task := next_step(fair.active_sector)
 	if task.is_empty():
 		return ""
 	return L10n.t(fair.SECTORS.NAMES[fair.active_sector]) + "\n" + task
 
 
-func _hits(start: int, end: int) -> int:
+func next_step(sector: int) -> String:
+	if sector <= 0 or (sector < 4 and _done(sector - 1)):
+		return ""
+	return briefing(sector, bits).hint
+
+
+## Build the card and the current HUD instruction from the same snapshot.
+## A report can arrive without individual target bits on a late join.
+static func briefing(sector: int, progress: int, complete := false) -> Briefing:
+	var card := Briefing.new()
+	match sector:
+		1:
+			var valves := VALVES if complete else progress & VALVES
+			card.add(L10n.t("서쪽 급수장으로 이동"), valves != 0)
+			card.add(L10n.t("왼쪽 빨간 밸브에 소스 쏘기"), (valves & 1) != 0)
+			card.add(L10n.t("오른쪽 빨간 밸브에 소스 쏘기"), (valves & 2) != 0)
+			if valves != VALVES:
+				card.hint = L10n.t("빨간 밸브에 소스 쏘기  %d/%d") % [_hits(valves), VALVE_COUNT]
+		2:
+			card.add(L10n.t("우리 문 열기"), complete or (progress & OPEN) != 0)
+			card.add(L10n.t("여물 종 울리기"), complete or (progress & BELL) != 0)
+			card.add(L10n.t("소들이 비키면 발전기 가동"), complete)
+			if not complete and not progress & CLEAR:
+				if card.finished[1]:
+					card.hint = L10n.t("소들이 이동 중입니다")
+				else:
+					card.hint = card.lines[1 if card.finished[0] else 0]
+		3:
+			var hits := Props.DUCK_COUNT if complete else _hits(progress & DUCKS)
+			card.add(L10n.t("동쪽 오리 사격장으로 이동"), hits > 0)
+			card.add(L10n.t("소스로 오리 맞히기  %d/%d") % [hits, Props.DUCK_COUNT], hits == Props.DUCK_COUNT)
+			card.add(L10n.t("경품대에서 휴대 무전기 회수"), complete)
+			if not card.finished[1]:
+				card.hint = card.lines[1]
+		4:
+			var level := progress / BAR
+			card.add(L10n.t("경기장 안쪽 송신기 켜기"), (progress & RADIO) != 0)
+			card.add(L10n.t("송신기 곁에서 신호 보내기  %d/%d") % [level, Props.SIGNAL_BARS], level == Props.SIGNAL_BARS)
+			card.add(L10n.t("송신기 주변에 전원 집결"))
+			if card.finished[0]:
+				card.hint = card.lines[2 if card.finished[1] else 1]
+	return card
+
+
+static func _hits(mask: int) -> int:
 	var count := 0
-	for i in range(start, end):
-		count += (bits >> i) & 1
+	while mask > 0:
+		mask &= mask - 1
+		count += 1
 	return count
 
 
@@ -259,11 +305,12 @@ func hit(world, body: Node) -> void:
 	var index := int(body.get_meta(&"fair_target"))
 	if index < 0 or index >= targets.size() or targets[index] != body or bits & (1 << index):
 		return
-	if not fair.target_available(0 if index < 2 else 2):
+	var valve := index < VALVE_COUNT
+	if not fair.target_available(0 if valve else 2):
 		return
 	var next := bits | (1 << index)
-	_commit(world, next, index < 2 and (next & VALVES) == VALVES)
-	if index < 2:
+	_commit(world, next, valve and (next & VALVES) == VALVES)
+	if valve:
 		_spray_left = .65
 
 
@@ -277,7 +324,7 @@ func interact(world, index: int) -> void:
 func advance(delta: float, world) -> void:
 	if _spray_left > 0. and _active(1):
 		_spray_left -= delta
-		for i in 2:
+		for i in VALVE_COUNT:
 			if bits & (1 << i):
 				_push(world, targets[i].global_position, to_global(Vector3(-102, 1, 119)), 4.0)
 	if _active(2) and bits & BELL and not bits & CLEAR:
@@ -301,14 +348,14 @@ func advance(delta: float, world) -> void:
 	var next := bits & ~TRANSMITTING
 	if defended:
 		_signal_time = maxf(_signal_time, bars() * SECONDS_PER_BAR) + delta
-		var count := mini(3, floori(_signal_time / SECONDS_PER_BAR))
+		var count := mini(Props.SIGNAL_BARS, floori(_signal_time / SECONDS_PER_BAR))
 		next = (next % BAR) + count * BAR
-		if count < 3:
+		if count < Props.SIGNAL_BARS:
 			next |= TRANSMITTING
 		_push(world, to_global(Props.CANNON), to_global(Props.LANDING), 5.5)
 	if next != bits:
 		_commit(world, next)
-	if defended and gathered and bars() == 3:
+	if defended and gathered and bars() == Props.SIGNAL_BARS:
 		world._stage_clear_emitted = true
 		world.set_gameplay_input_enabled(false)
 		world.stage_cleared.emit()

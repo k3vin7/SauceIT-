@@ -836,6 +836,49 @@ func _check_prop_replication() -> void:
 		and guest._dirty.is_empty(), 180), "The guest's bottle left different stains on the two peers")
 
 
+func _check_guest_board(guest: MayoPlayer) -> void:
+	var here := Vector3(Refuge.BOARD_DESK.x, Refuge.SHOP_FRONT.y, Refuge.BOARD_EDGE + .85)
+	var host_fair: Fair = server_world._texas_fair
+	var local_fair: Fair = client_world._texas_fair
+	var before := host_fair.progress_state()
+	guest.teleport_to(here)
+	if not await _until(func(): return local_fair.board_in_reach(client_world._local.player.global_position), 180):
+		_check(false, "Guest never reached briefing desk")
+		return
+	client_world._local.aim_yaw = 0.
+	client_world._local.aim_pitch = 0.
+	var event := InputEventAction.new()
+	event.action = &"interact"
+	event.pressed = true
+	client_world._unhandled_input(event)
+	var board: Control = client_world._fair_board
+	if board == null or not board.visible:
+		_check(false, "Guest cannot open board")
+		return
+	var packets: int = client_world._net.debug_state_packets
+	_check(await _until(func(): return client_world._net.debug_state_packets > packets, 120)
+		and board.visible and server_world.gameplay_input_enabled(), "Briefing paused the host or closed on sync")
+	# Receiving an objective packet must update the open card without
+	# changing the guest's selection or persisting a test hit.
+	board.zones[2].pressed.emit()
+	var hit := before
+	hit.y |= (1 << Fair.Objectives.VALVE_COUNT) << 3
+	server_world._commit_fair_state(hit)
+	_check(await _until(func(): return local_fair.progress_state() == hit, 180)
+		and board.visible and board.selected == 3 and board.steps[1].text.ends_with("1/3")
+		and board._finished == [true, false, false], "Guest card missed live host progress")
+	server_world._commit_fair_state(before)
+	_check(await _until(func(): return local_fair.progress_state() == before, 180)
+		and board.steps[1].text.ends_with("0/3"), "Guest card retained a stale count")
+	board.zones[1].pressed.emit()
+	board.action.pressed.emit()
+	await _wait(5)
+	_check(local_fair.tracked_sector == 2 and host_fair.tracked_sector == 0 and not board.visible
+		and host_fair.progress_state() == before and local_fair.progress_state() == before
+		and server_world._fair_door_votes.is_empty() and client_world._fair_door_votes.is_empty(),
+		"Guest selection altered host objectives, votes or progress")
+
+
 func _exercise_network() -> void:
 	server_world = _make_world("ServerView", "World")
 	client_world = _make_world("ClientView", "World")
@@ -874,10 +917,14 @@ func _exercise_network() -> void:
 	_check(not offers.is_empty() and client_world.fair_refill_offers() == offers,
 		"Joining guest did not receive the host's fair offers")
 	await _check_guest_counters(guest_id, host, guest)
+	await _check_guest_board(guest)
 	guest.global_position = Refuge.SHOP_FRONT
 	var fan_price := int(Parts.CATALOG[Parts.Part.FAN][3])
 	for shooter in server_world._shooters.values():
 		shooter.coins = fan_price + 15
+	# Catch-up movement can fill this guest's input allowance on the same
+	# frame as the workbench request. The reliable click must still arrive.
+	server_world._net._input_this_tick[guest_id] = server_world._net.INPUT_PACKETS_PER_TICK
 	client_world._net.request_sauce_part(Parts.Part.FAN)
 	var equipped := await _until(func(): return client_world._local.sauce_part == Parts.Part.FAN, 480)
 	_check(equipped, "Guest's workbench equipment did not synchronize (host %s, client %s)"
@@ -931,6 +978,7 @@ func _exercise_network() -> void:
 	_check(await _until(func(): return client_world._texas_fair.pending_mission == 1 \
 		and not client_gate.visible and client_gate.process_mode == Node.PROCESS_MODE_DISABLED, 180),
 		"Guest did not receive the open stockyard shortcut before returning to report")
+	_check(client_world._texas_fair.tracked_sector == 0, "Guest retained target after shared completion")
 	for id in server_world._shooters:
 		var player: MayoPlayer = server_world._shooters[id].player
 		player.global_position = Sectors.arrival(2, 0, int(id != 1))

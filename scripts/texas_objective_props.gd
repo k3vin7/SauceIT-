@@ -14,6 +14,9 @@ const PEN_CLOSED := Vector3(-48.8, .05, 24.34)
 const PEN_BARRIER_Z := 24.0
 const PEN_BARRIER_DEPTH := .35
 const PEN_OPEN_X := -60.94
+const VALVE_X := [-109., -95.]
+const DUCK_COUNT := 3
+const SIGNAL_BARS := 3
 
 var _areas: Array[Node3D] = []
 var _finish: Dictionary = {}
@@ -48,7 +51,7 @@ func build() -> void:
 	_build_floodlights()
 	var bowl := _areas[3]
 	_cannon = _jet(bowl, CANNON, LANDING, 3.2)
-	for i in 3:
+	for i in SIGNAL_BARS:
 		var lamp := _tube(bowl, Vector3(64 + i, 2.9, 16.33), .415, .11, IRON)
 		lamp.rotation.x = PI * .5
 		_lamps.append(lamp)
@@ -158,8 +161,9 @@ func _jet(parent: Node3D, start: Vector3, end: Vector3, rise: float) -> Node3D:
 
 
 func _pump(root: Node3D) -> void:
-	for side: int in [-1, 1]:
-		var source := Vector3(-102 + 7 * side, 3.05, 116.2)
+	for x: float in VALVE_X:
+		var side := signf(x + 102.)
+		var source := Vector3(x, 3.05, 116.2)
 		_streams.append(_jet(root, source, Vector3(-102 + 1.6 * side, .25, 126.), 1.65))
 		_streams.append(_jet(root, source, Vector3(-102, .25, 117.3), 1.35))
 		var light := _tube(root, Vector3(source.x, 1.77, 119.2), .32, .09, GREEN)
@@ -213,9 +217,13 @@ func radio_point() -> Vector3:
 	return _prize.to_global(Vector3(0, .68, .22))
 
 
+static func duck_position(i: int) -> Vector3:
+	return Vector3(104 + (i - (DUCK_COUNT - 1) * .5) * 3.72, 1.39, 111.72)
+
+
 func _prizes(root: Node3D) -> void:
-	for i in 3:
-		var duck := _pivot(root, Vector3(104 + (i - 1) * 3.72, 1.39, 111.72))
+	for i in DUCK_COUNT:
+		var duck := _pivot(root, duck_position(i))
 		_ducks.append(duck)
 		_tube(duck, Vector3(0, .56, -.72), .074, 1.15, IRON)
 		for ring in 3:
@@ -248,8 +256,9 @@ func display(sector: int, valves: int, opened: bool, fed: bool, powered: bool,
 		_streams[i].visible = ((valves >> (i / 2)) & 1) == (i % 2)
 	for i in _valve_lights.size():
 		_valve_lights[i].visible = (valves & (1 << i)) != 0
-	if valves != 3 or instant:
-		_plug.scale = Vector3.ONE if valves != 3 else Vector3.ONE * .001
+	var pumping := valves == (1 << _valve_lights.size()) - 1
+	if not pumping or instant:
+		_plug.scale = Vector3.ONE * .001 if pumping else Vector3.ONE
 	elif _plug.scale.x > .99:
 		create_tween().tween_property(_plug, "scale", Vector3.ONE * .001, .58)
 	_barrier.collision_layer = GUARD.GUARD_MASK if not opened else 0
@@ -268,18 +277,19 @@ func display(sector: int, valves: int, opened: bool, fed: bool, powered: bool,
 	_fed = fed
 	_power.visible = powered
 	_floodlights.material_override = _material(PALE if powered else IRON)
-	for i in 3:
+	for i in _ducks.size():
 		var raised := (ducks & (1 << i)) == 0
 		var duck := _ducks[i]
 		if raised or instant:
 			duck.position.y = 1.39 if raised else -.9
 		elif duck.position.y >= 1.38:
 			create_tween().tween_property(duck, "position:y", -.9, .24).set_trans(Tween.TRANS_QUAD)
-	if ducks == 7 and not collected and not _prize.visible and not instant:
+	var won := ducks == (1 << DUCK_COUNT) - 1 and not collected
+	if won and not _prize.visible and not instant:
 		_prize.position.y = 1.5
 		create_tween().tween_property(_prize, "position:y", .57, .43).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	_prize.visible = ducks == 7 and not collected
-	for i in 3:
+	_prize.visible = won
+	for i in _lamps.size():
 		_lamps[i].material_override = _material(GREEN if i < bars else (GOLD if i == bars and sending else IRON))
 	_cannon.visible = sending
 	set_process(sector == 1 or sector == -1 or (sector == 4 and sending))

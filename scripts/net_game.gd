@@ -2957,15 +2957,24 @@ func request_refill(sauce: int) -> void:
 	_request_refill.rpc_id(1, sauce)
 
 
+## One-off counter and workbench choices use the interaction allowance.
+## A burst of movement packets must not swallow a reliable purchase.
+func _take_interaction(sender: int) -> bool:
+	var left := float(_refill_budget.get(sender, REFILL_REQUESTS_PER_SECOND))
+	if left < 1.:
+		return false
+	_refill_budget[sender] = left - 1.
+	return true
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _request_refill(sauce: int) -> void:
 	if not multiplayer.is_server() or not _world_ready():
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	if _refill_budget.get(sender, REFILL_REQUESTS_PER_SECOND) < 1.0:
+	if not _take_interaction(sender):
 		dropped_packets += 1
 		return
-	_refill_budget[sender] = _refill_budget.get(sender, REFILL_REQUESTS_PER_SECOND) - 1.0
 	# Only the fair has choice counters. The host checks the guest's actual
 	# station, reach, and permitted flavour before applying the request.
 	var requested := sauce if is_instance_valid(world.get("_texas_fair")) else int(world.STATION_SAUCE_HERE)
@@ -4087,9 +4096,8 @@ func _context_action(kind: String, target: int) -> void:
 	if kind == "loot_cancel" or kind == "loot_finish":
 		world.perform_context_action(sender, kind, target)
 		return
-	if float(_refill_budget.get(sender, REFILL_REQUESTS_PER_SECOND)) < 1.0:
+	if not _take_interaction(sender):
 		return
-	_refill_budget[sender] = float(_refill_budget.get(sender, REFILL_REQUESTS_PER_SECOND)) - 1.0
 	world.perform_context_action(sender, kind, target)
 
 
@@ -4117,8 +4125,13 @@ func request_sauce_part(part: int) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _buy_sauce_part(part: int) -> void:
-	if multiplayer.is_server() and _world_ready() and _within_budget(multiplayer.get_remote_sender_id()):
-		world.buy_or_equip_sauce_part(multiplayer.get_remote_sender_id(), part)
+	if not multiplayer.is_server() or not _world_ready():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if not _take_interaction(sender):
+		dropped_packets += 1
+		return
+	world.buy_or_equip_sauce_part(sender, part)
 
 
 @rpc("authority", "call_remote", "reliable")

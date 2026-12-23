@@ -2,14 +2,32 @@ extends Node3D
 
 const HUMANS := preload("res://scripts/human_models.gd")
 const Dialogue := preload("res://scripts/survivor_dialogue.gd")
+const Turn := preload("res://scripts/texas_survivor_turn.gd")
 const SHOP := Vector3(-15, 0, 130)
 const SHOP_TOP := Vector3(8.8, .28, 2.1)
 const SHOP_EDGE := SHOP.z - SHOP_TOP.z * .5
 # A place to stand in front of the counter, independent of the reach test.
 const SHOP_FRONT := Vector3(SHOP.x, MayoPlayer.CAPSULE_HEIGHT * .5, SHOP_EDGE - 1.0)
 const SIGN := preload("res://scripts/world_sign.gd")
+const Atlas := preload("res://scripts/texas_mission_atlas.gd")
 const SHOP_REACH := 1.35
 const TALK_REACH := 1.85
+const BOARD_DESK := Vector3(7, 0, 111)
+const BOARD_TOP := Vector3(6.5, .19, 2.35)
+const BOARD_EDGE := BOARD_DESK.z + BOARD_TOP.z * .5
+const BOARD_CENTER := BOARD_DESK + Vector3(0, 2.355, -1.42)
+const BOARD_SIZE := Vector3(5.82, 1.95, .14)
+const BOARD_TITLE := BOARD_DESK + Vector3(0, 4.29, -.19)
+const BOARD_TITLE_SIZE := Vector2(5.6, 1.32)
+# Printed pins and notices are in sector order, relative to the desk.
+const BOARD_MAP := Rect2(-2.46, 1.485, 2.61, 1.74)
+const PRINT_Z := -1.304
+const PIN_Z := -1.25
+const PIN_FACE_Z := PIN_Z + .043 + .014
+const PIN_WIDTH := .247
+const BOARD_NOTES := [Vector2(1.44, 2.89), Vector2(1.44, 2.35), Vector2(1.44, 1.81)]
+const BOARD_NOTE_SIZE := Vector3(2.04, .415, .06)
+const BOARD_CAPTION_SIZE := Vector2(1.92, .216)
 const REPORT_TOP := Vector3(4.77, .17, 2)
 const FRAME := Color("#3c5357")
 const CANVAS := Color("#a9a082")
@@ -71,7 +89,10 @@ const SEATED := [12, 13, 14, 15]
 # The sorting volunteer (Cook 3) already wears a toque.
 const VOLUNTEER_HELMETS := [0, 2, 10]
 
+var board_pins := PackedVector2Array()
+var _printed_atlas: Atlas
 var _performers: Array[AnimationPlayer] = []
+var _turns: Array[Turn] = []
 
 var _talk: Dialogue
 var _talk_left := 0.0
@@ -169,6 +190,9 @@ func build(fair) -> void:
 			guest.position.x += signf(-guest.position.x) * (.46 if child else .32)
 		var player := guest.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		_performers.append(player)
+		var turn := Turn.new()
+		turn.setup(guest, index in SEATED)
+		_turns.append(turn)
 		_play_survivor(index, false)
 		player.advance(fmod(.83 * index, player.current_animation_length))
 
@@ -216,35 +240,56 @@ func _build_common_area(fair, furniture: StaticBody3D) -> void:
 	_build_ration_station(fair, furniture, serving)
 	_counter_sign(fair, furniture, "식수 · 배식", Vector3(-7, 3.82, 110.83), Vector2(6.4, 1.32))
 
-	var coordination := Vector3(7, 0, 111)
-	fair._box(furniture, coordination + Vector3.UP * .93, Vector3(6.5, .19, 2.35), WOOD, true)
+	var coordination := BOARD_DESK
+	fair._box(furniture, coordination + Vector3.UP * .93, BOARD_TOP, WOOD, true)
 	for x: float in [-2.65, 2.65]:
 		fair._box(furniture, coordination + Vector3(x, .44, 0), Vector3(.16, .86, 1.95), FRAME)
 	fair._box(furniture, coordination + Vector3(-.55, 1.034, -.21), Vector3(3.4, .019, 1.27), CANVAS)
-	fair._box(furniture, coordination + Vector3(1.94, 1.16, -.51), Vector3(.74, .26, .51), FRAME)
-	fair._box(furniture, coordination + Vector3(2.13, 1.63, -.66), Vector3(.043, .79, .047), FRAME)
+	fair._box(furniture, coordination + Vector3(2.43, 1.16, -.51), Vector3(.74, .26, .51), FRAME)
+	fair._box(furniture, coordination + Vector3(2.69, 1.63, -.66), Vector3(.043, .79, .047), FRAME)
 	for strip in 4:
 		fair._box(furniture, coordination + Vector3(-1.65 + strip * .72, 1.050, -.21),
 			Vector3(.041, .018, 1.13), BLUE)
 	# A paper map and three notes sit behind the radio.
 	for x: float in [-2.92, 2.92]:
 		fair._box(furniture, coordination + Vector3(x, 1.67, -1.42), Vector3(.11, 3.33, .16), FRAME)
-	fair._box(furniture, coordination + Vector3(0, 2.355, -1.42), Vector3(5.82, 1.95, .14), FRAME)
-	fair._box(furniture, coordination + Vector3(-.76, 2.36, -1.33), Vector3(3.52, 1.48, .04), CANVAS)
-	for pin: Vector2 in [Vector2(-1.98, 2.24), Vector2(-1.33, 2.8), Vector2(.37, 2.11), Vector2(.06, 2.79)]:
-		var center := Vector2(-.8, 2.29)
-		var mid := center.lerp(pin, .5)
-		var line: MeshInstance3D = fair._box(furniture, coordination + Vector3(mid.x, mid.y, -1.29),
-			Vector3(pin.distance_to(center), .042, .03), WOOD)
-		line.rotation.z = (pin - center).angle()
-		fair._box(furniture, coordination + Vector3(pin.x, pin.y, -1.25), Vector3(.16, .16, .115), MAROON)
-	for i in 3:
-		fair._box(furniture, coordination + Vector3(1.88, 1.87 + i * .48, -1.31),
-			Vector3(1.21, .36, .06), Color("f4dfbe"))
-		fair._box(furniture, coordination + Vector3(1.88, 2.0 + i * .48, -1.25), Vector3(.16, .112, .025), MAROON)
-	_counter_sign(fair, furniture, "대피 현황", Vector3(7, 4.29, 110.81), Vector2(5.6, 1.32))
+	fair._box(furniture, BOARD_CENTER, BOARD_SIZE, FRAME)
+	if not fair.has_meta(&"bake_mission_board"):
+		_build_print(fair, furniture)
+	for i in BOARD_NOTES.size():
+		var note := coordination + Vector3(BOARD_NOTES[i].x, BOARD_NOTES[i].y, -1.31)
+		fair._box(furniture, note, BOARD_NOTE_SIZE, Color("f4dfbe"))
+		fair._box(furniture, note + Vector3(0, .17, .06), Vector3(.16, .105, .025), MAROON)
+		var caption := SIGN.mount(self, fair.mission_title(i + 1),
+			note + Vector3(0, -.025, .038), BOARD_CAPTION_SIZE, Color("293e3b"))
+		caption.visibility_range_end = 15.
+		caption.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_counter_sign(fair, furniture, "텍사스 작전판", BOARD_TITLE, BOARD_TITLE_SIZE)
 	_build_report_desk(fair, furniture)
 	_build_supplies(furniture)
+
+
+func _build_print(fair, furniture: StaticBody3D) -> void:
+	_printed_atlas = load(Atlas.PRINT_PATH) as Atlas
+	var center := BOARD_MAP.get_center()
+	var at := BOARD_DESK + Vector3(center.x, center.y, -1.33)
+	fair._box(furniture, at, Vector3(BOARD_MAP.size.x + .10, BOARD_MAP.size.y + .10, .04), Color("f4dfbe"))
+	var poster := Sprite3D.new()
+	poster.name = "TexasMissionPrint"
+	poster.texture = _printed_atlas.map
+	poster.pixel_size = BOARD_MAP.size.x / _printed_atlas.map.get_width()
+	poster.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	poster.position = BOARD_DESK + Vector3(center.x, center.y, PRINT_Z)
+	poster.visibility_range_end = 30.
+	add_child(poster)
+	for uv in _printed_atlas.pins:
+		var pin := BOARD_MAP.position + Vector2(uv.x, 1. - uv.y) * BOARD_MAP.size
+		board_pins.append(pin)
+		var marker := BOARD_DESK + Vector3(pin.x, pin.y, PIN_Z)
+		fair._box(furniture, marker, Vector3(PIN_WIDTH, PIN_WIDTH, .078), Color("f4dfbe"))
+		fair._box(furniture, marker + Vector3.BACK * .043, Vector3(.212, .212, .028), Color("ae3725"))
+		var number := SIGN.mount(self, str(board_pins.size()), marker + Vector3.BACK * .064, Vector2(.17, .19))
+		number.visibility_range_end = 12.
 
 
 func _counter_sign(fair, furniture: StaticBody3D, text: String, at: Vector3, size: Vector2) -> void:
@@ -411,11 +456,74 @@ func _build_supplies(furniture: StaticBody3D) -> void:
 
 func _play_survivor(index: int, speaking: bool) -> void:
 	var player := _performers[index]
+	if not speaking:
+		_turns[index].release()
 	var clip := "Talk" if speaking else "Idle"
 	if index in SEATED:
 		clip = "SeatedTalk" if speaking else "Seated"
 	var speed := 1.0 if speaking else .90 + .043 * (index % 6)
 	player.play(clip, .18 if player.is_playing() else 0.0, speed)
+
+
+## Stand at the desk, then aim at either the paper map or the notices behind it.
+## Measuring reach to the board itself would put the player inside the desk.
+static func board_in_reach(at: Vector3) -> bool:
+	var gap := at.z - BOARD_EDGE
+	return gap >= 0.0 and gap <= SHOP_REACH and absf(at.x - BOARD_DESK.x) <= BOARD_TOP.x * .5 \
+		and absf(at.y - MayoPlayer.CAPSULE_HEIGHT * .5) <= 1.0
+
+
+func _pin_at(hit: Vector3) -> int:
+	var point := Vector2(hit.x - BOARD_DESK.x, hit.y - BOARD_DESK.y)
+	for i in board_pins.size():
+		var offset: Vector2 = (point - board_pins[i]).abs()
+		if maxf(offset.x, offset.y) <= PIN_WIDTH * .5 + .012:
+			return i + 1
+	return 0
+
+
+func board_point(eye: Vector3, aim: Vector3) -> Vector3:
+	if aim.z >= -.25:
+		return Vector3.INF
+	# Close to the table the map, the heading and the papers can each fill
+	# the view. Test their own planes instead of widening the NPC aim cone.
+	if aim.y < -.01:
+		var top := eye + aim * ((1.05 - eye.y) / aim.y)
+		if absf(top.x - BOARD_DESK.x) <= BOARD_TOP.x * .5 and absf(top.z - BOARD_DESK.z) <= BOARD_TOP.z * .5:
+			return top
+	elif aim.y > .01:
+		var title := eye + aim * ((BOARD_TITLE.z - eye.z) / aim.z)
+		if absf(title.x - BOARD_TITLE.x) <= BOARD_TITLE_SIZE.x * .5 and absf(title.y - BOARD_TITLE.y) <= BOARD_TITLE_SIZE.y * .5:
+			return title
+	# The raised number blocks and the paper are on distinct planes.
+	# Even at the ends of the desk the exposed wheel belongs to Midway.
+	var front := eye + aim * ((BOARD_DESK.z + PIN_FACE_Z - eye.z) / aim.z)
+	if _pin_at(front) != 0:
+		return front
+	var paper := eye + aim * ((BOARD_DESK.z + PRINT_Z - eye.z) / aim.z)
+	if BOARD_MAP.has_point(Vector2(paper.x - BOARD_DESK.x, paper.y - BOARD_DESK.y)):
+		return paper
+	var face_z := BOARD_DESK.z - 1.27
+	var hit := eye + aim * ((face_z - eye.z) / aim.z)
+	var half := BOARD_SIZE * .5
+	if absf(hit.x - BOARD_CENTER.x) > half.x + .32 or hit.y > BOARD_CENTER.y + half.y + .55 \
+			or hit.y < BOARD_CENTER.y - half.y - .9:
+		return Vector3.INF
+	return hit.clamp(BOARD_CENTER - half, BOARD_CENTER + half)
+
+
+func board_sector(hit: Vector3) -> int:
+	if is_equal_approx(hit.z, BOARD_DESK.z + PIN_FACE_Z):
+		return _pin_at(hit)
+	var point := Vector2(hit.x - BOARD_DESK.x, hit.y - BOARD_DESK.y)
+	for i in BOARD_NOTES.size():
+		var offset: Vector2 = (point - BOARD_NOTES[i]).abs()
+		if offset.x <= BOARD_NOTE_SIZE.x * .5 + .04 and offset.y <= .23:
+			return i + 1
+	if _printed_atlas and is_equal_approx(hit.z, BOARD_DESK.z + PRINT_Z) and BOARD_MAP.has_point(point):
+		var uv := (point - BOARD_MAP.position) / BOARD_MAP.size
+		return _printed_atlas.sector_at(Vector2(uv.x, 1. - uv.y))
+	return 0
 
 
 static func shop_point(at: Vector3) -> Vector3:
@@ -515,9 +623,22 @@ func dismiss() -> void:
 	_talk.hide()
 
 
-func update_listener(at: Vector3, enabled: bool) -> void:
-	if _talking_to >= 0 and (not enabled or at.distance_squared_to(talk_point(_talking_to)) > 4.5 ** 2):
+func leave_sector() -> void:
+	dismiss()
+	# Processing stops outside the shelter. Don't resume an old step on re-entry.
+	for turn in _turns:
+		if turn.active:
+			turn.reset_pose()
+
+
+func update_listener(at: Vector3, enabled: bool, eye_offset := 0.) -> void:
+	if _talking_to < 0:
+		return
+	var offset := at - talk_point(_talking_to)
+	if not enabled or offset.length_squared() > 4.5 ** 2:
 		dismiss()
+	else:
+		_turns[_talking_to].face(offset + Vector3.UP * eye_offset)
 
 
 func _process(delta: float) -> void:

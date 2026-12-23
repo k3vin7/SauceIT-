@@ -66,6 +66,17 @@ func _missions(fair: SignWorld) -> void:
 	fair.pending_mission = 1
 	_caption(fair.action_prompt("texas_fair", Texas.HUB_SUPPLY))
 	_caption(fair.action_prompt("shop", 1))
+	var map_hint := fair.action_prompt("fair_board", -1)
+	_caption(map_hint)
+	_check(map_hint.begins_with(key), "map prompt missing interact key")
+	fair.active_sector = 0
+	fair.pending_mission = -1
+	for sector in range(1, 5):
+		fair.missions = Texas.ALL_MISSIONS if sector == 4 else 0
+		fair.track_sector(sector)
+		_caption(fair.objective_text())
+		_check(fair.objective_text().contains(Language.t(Texas.SECTORS.NAMES[sector])), "missing map selection")
+	fair.track_sector(0)
 	_caption(fair.action_prompt("fair_sector", 2))
 	_caption(fair.action_prompt("fair_sector", 2, true))
 	fair.missions = 0
@@ -132,6 +143,9 @@ func _run() -> void:
 	shelter.talk(11)
 	var panel := shelter._talk
 	var labels: Array[Label3D] = []
+	var map_signs := [Sign.mount(fair, "텍사스 작전판", Vector3.ZERO, Vector2(5.32, 1.19))]
+	for i in Texas.MISSION_COUNT:
+		map_signs.append(Sign.mount(fair, Texas.TARGETS[i][1], Vector3.ZERO, Texas.FAIR_REFUGE.BOARD_CAPTION_SIZE))
 	for caption: String in Texas.MENU_CAPTIONS.values():
 		labels.append(fair._add_sign(caption, Vector3.ZERO, .27, 0, Vector2(2.4, .57)))
 	var direction := Sign.mount(fair, "%s 방향", Vector3.ZERO, Vector2(3.2, .68),
@@ -177,6 +191,11 @@ func _run() -> void:
 		_check(advance.text == Language.t("Space / E · %s") % Language.t("안내 닫기"), "stale cutscene prompt")
 		_check(direction.text == Language.t("%s 방향") % Language.t("중앙 대피소"), "stale directional sign")
 		_check(direction.get_aabb().size.x <= 3.22, "direction too wide")
+		for sign: Sign in map_signs:
+			_caption(sign.tr(sign.text))
+			var extent := sign.get_aabb().size
+			_check(extent.x > 0. and extent.x <= sign.face_size.x + .025 and extent.y <= sign.face_size.y + .025,
+				"map lettering outside paper " + sign.tr(sign.text))
 		for label in labels:
 			_caption(label.tr(label.text))
 			var size := label.get_aabb().size

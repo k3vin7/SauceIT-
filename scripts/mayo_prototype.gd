@@ -537,6 +537,7 @@ class MayoSpeck:
 enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA, TEXAS_FAIR }
 
 const TexasFair := preload("res://scripts/texas_fair.gd")
+const FairBoard := preload("res://scripts/texas_mission_board.gd")
 const TexasFairEncounters := preload("res://scripts/texas_fair_encounters.gd")
 const FairSectors := preload("res://scripts/texas_fair_sectors.gd")
 const POPCORN_DAMAGE := 12.0
@@ -552,6 +553,8 @@ var _fair_sector_ready: Dictionary[int, bool] = {}
 var _fair_sector_scene: PackedScene
 var _fair_sector_cover: ColorRect
 var _texas_fair: TexasFair
+var _fair_board: FairBoard
+var _fair_board_lower := 0.
 var _texas_encounters: TexasFairEncounters
 ## The combat/player implementation is shared. Only this small map profile changes
 ## the floor, boundaries, spawn markers and tutorial obstacles.
@@ -1799,8 +1802,9 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(_texas_fair):
 		if _is_authority() and not _fair_door_votes.is_empty():
 			_prune_fair_door_votes()
-		_texas_fair._refuge_interior.update_listener(_texas_fair.to_local(_local.player.global_position),
-			_fair_input_available())
+		if _texas_fair._refuge_interior.is_visible_dialogue():
+			_texas_fair._refuge_interior.update_listener(_texas_fair.to_local(_local.player.global_position),
+				_fair_input_available(), player_eye_offset(_local))
 	var step_started := frame_started
 	_read_local_input()
 	_advance_local_loot_hold(delta)
@@ -2795,6 +2799,9 @@ func _burst_spent(shooter: Shooter) -> bool:
 func _read_local_input() -> void:
 	if _local == null:
 		return
+	if _fair_board != null and _fair_board.visible and (_local.player.state != MayoPlayer.State.NORMAL \
+			or not _texas_fair.board_in_reach(_local.player.global_position)):
+		_close_fair_board()
 	# If a UI control consumed the mouse-up, discard the charge.
 	if _tomato_charge_started.has(_local.peer_id) and DisplayServer.get_name() != "headless" \
 			and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
@@ -2802,10 +2809,10 @@ func _read_local_input() -> void:
 	if _refuge_shop_room >= 0 and (_local.player.state != MayoPlayer.State.NORMAL \
 			or _refuge_shop_in_reach(_local.player.global_position) != _refuge_shop_room):
 		_close_refuge_shop()
-	var shop_open := _refuge_shop_room >= 0
+	var menu_open := _refuge_shop_room >= 0 or (_fair_board != null and _fair_board.visible)
 	# The bottle is acquired at the starting stall. Dialogue never locks input.
 	var allowed := _tutorial == null or _tutorial.allows_firing()
-	var live := _input_enabled and not shop_open and allowed and not _local.player.is_incapacitated() \
+	var live := _input_enabled and not menu_open and allowed and not _local.player.is_incapacitated() \
 		and not _local.player.is_wiping()
 	# The shake: how fast the mouse went this tick, against the speed that
 	# counts as full. Held up for a moment between mouse events, which arrive
@@ -2818,7 +2825,7 @@ func _read_local_input() -> void:
 		shake = clampf(_shake_travel / maxf(tick, 0.001) / maxf(bottle_shake_full_speed, 1.0), 0.0, 1.0)
 		shake = maxf(shake, _local.bottle_shake_input - tick * 5.0)
 	_shake_travel = 0.0
-	if debug_input_override:
+	if debug_input_override and not menu_open:
 		shake = clampf(debug_input_shake, 0.0, 1.0)
 	_local.bottle_shake_input = shake
 	# The bottle stays upright after release until the shake eases out.
@@ -2834,7 +2841,7 @@ func _read_local_input() -> void:
 				_spray_edge_audio.volume_db = spray_volume_db
 				_spray_edge_audio.play()
 		_preview_fire_down = _local.firing
-	if debug_input_override:
+	if debug_input_override and not menu_open:
 		# The checks have no keyboard, so the same keys reach the body and the
 		# packet through here rather than through Input.
 		_local.player.use_injected_input = true
@@ -2848,11 +2855,11 @@ func _read_local_input() -> void:
 	var move := Vector2.ZERO
 	var run := false
 	var jump := false
-	if not shop_open and debug_input_override:
+	if not menu_open and debug_input_override:
 		move = debug_input_move
 		run = debug_input_run
 		jump = debug_input_jump
-	elif not shop_open and _input_enabled:
+	elif not menu_open and _input_enabled:
 		move = Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 		run = _local.player.run_held()
 		jump = _local.player.jump_wanted()
@@ -2944,6 +2951,8 @@ func _process(_delta: float) -> void:
 	_viewmodel_inertia.advance(_delta, _local,
 		_first_person and _input_enabled
 		and _local.player.state == MayoPlayer.State.NORMAL, camera_motion_scale)
+	if map_kind == MapKind.TEXAS_FAIR:
+		_advance_board_pose(_delta)
 	_report_view(_delta)
 	for shooter in _shooters.values():
 		_update_fallen_body(shooter)
@@ -3272,6 +3281,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _local == null:
 		return
 	var interact: bool = event.is_action_pressed("interact") and not event.is_echo()
+	if _fair_board != null and _fair_board.visible:
+		if interact or event.is_action_pressed("ui_cancel"):
+			_close_fair_board()
+		else:
+			_fair_board.handle_key(event)
+		get_viewport().set_input_as_handled()
+		return
 	if _refuge_shop_room >= 0:
 		if interact or event.is_action_pressed("ui_cancel"):
 			_close_refuge_shop()
@@ -3852,6 +3868,9 @@ func remove_avatar(peer_id: int) -> void:
 ## Joining a session throws away the offline body: the server decides who is in
 ## the world, this peer included, and says so in the messages that follow.
 func reset_for_join() -> void:
+	if _fair_board != null:
+		_close_fair_board()
+		_texas_fair.track_sector(0)
 	if is_instance_valid(_refuge_survivors):
 		_refuge_survivors.dismiss()
 		_refuge_survivors.claimed_rooms = 0
@@ -5018,6 +5037,8 @@ func set_gameplay_input_enabled(enabled: bool) -> void:
 		_loot_attempts.clear()
 		_tomato_charge_started.clear()
 	_stage_input_enabled = enabled
+	if not enabled:
+		_close_fair_board()
 	_input_enabled = enabled and _menu_input_enabled and not tomatina_supply_intro_active()
 	set_physics_process(enabled)
 	if _local != null:
@@ -13414,6 +13435,23 @@ func _fair_looking_at(at: Vector3, point: Vector3, facing: Vector3) -> bool:
 	return (-_aim_basis(_local).z).dot(player_eye_position(_local).direction_to(point)) >= .22
 
 
+func _fair_board_hit(at: Vector3) -> Vector3:
+	if not _texas_fair.board_in_reach(at) or not is_instance_valid(_texas_fair._refuge_interior):
+		return Vector3.INF
+	var hall := _texas_fair._refuge_interior
+	return hall.board_point(hall.to_local(player_eye_position(_local)),
+		hall.global_basis.inverse() * -_aim_basis(_local).z)
+
+
+func _advance_board_pose(delta: float) -> void:
+	# The close-wall pose raises the bottle across the posted briefing.
+	# Lower only the local presentation, keeping the simulated nozzle intact.
+	var reading := _first_person and is_instance_valid(_texas_fair) and is_instance_valid(_local.player) \
+		and _local.player.state == MayoPlayer.State.NORMAL and not _local.firing \
+		and _local.bottle_shake_pose < .01 and _fair_board_hit(_local.player.global_position).is_finite()
+	_fair_board_lower = move_toward(_fair_board_lower, 1. if reading else 0., delta * 6.)
+
+
 ## The HUD, the E key and the numbered sauce-bar shortcuts use the same
 ## selection. Re-evaluate on press so a prompt from last frame cannot fire.
 func texas_fair_context() -> Dictionary:
@@ -13431,6 +13469,9 @@ func texas_fair_context() -> Dictionary:
 			return {"kind": "fair_sector", "id": door}
 	var hall := fair._refuge_interior
 	if item < 0 and fair.active_sector == 0 and fair.contains_refuge_player(at):
+		var hit := _fair_board_hit(at)
+		if hit.is_finite() and _fair_unobstructed(_local, hall.to_global(hit)):
+			return {"kind": "fair_board", "id": hall.board_sector(hit)}
 		var person := fair.refuge_survivor_near(at, facing)
 		var shop_point := fair.shop_point(at)
 		var shop := fair.refuge_shop_in_reach(at) and _fair_looking_at(at, shop_point, facing) \
@@ -13478,6 +13519,8 @@ func _use_fair_context(target: Dictionary) -> void:
 	if not kind.is_empty() and kind != "survivor":
 		_texas_fair._refuge_interior.dismiss()
 	match kind:
+		"fair_board":
+			_open_fair_board(id)
 		"shop":
 			_try_open_refuge_shop()
 		"refill":
@@ -13491,6 +13534,27 @@ func _use_fair_context(target: Dictionary) -> void:
 				perform_context_action(_local.peer_id, kind, id)
 			else:
 				_net.request_context_action(kind, id)
+
+
+func _open_fair_board(sector: int) -> void:
+	# This is a local menu, not a context RPC or a pause for the whole team.
+	if not _fair_input_available() or not _texas_fair.board_in_reach(_local.player.global_position):
+		return
+	if _fair_board == null:
+		_fair_board = FairBoard.new()
+		_hud_layer.add_child(_fair_board)
+		_fair_board.close_requested.connect(_close_fair_board)
+	set_menu_input_enabled(false)
+	_fair_board.open(_texas_fair, sector)
+
+
+func _close_fair_board() -> void:
+	if _fair_board == null or not _fair_board.visible:
+		return
+	_fair_board.hide()
+	_tomato_fire_block = Input.is_action_pressed("fire_mayo")
+	set_menu_input_enabled(true)
+	_update_stage_objective()
 
 
 func texas_fair_hint(target: Dictionary) -> String:
@@ -15927,6 +15991,8 @@ func apply_texas_fair_state(state: Vector2i) -> void:
 		var previous := _texas_fair.objectives.bits
 		_texas_fair.apply_state(state.x, state.y)
 		_texas_fair.objectives.play_change(self, previous)
+		if _fair_board != null and _fair_board.visible:
+			_fair_board.refresh()
 		_update_stage_objective()
 
 
@@ -17223,6 +17289,8 @@ func first_person_visual_transform(shooter: Shooter) -> Transform3D:
 	visual = _viewmodel_inertia.pose * visual
 	if is_instance_valid(_viewmodel_animation):
 		visual = _viewmodel_animation.pose * visual
+	if shooter == _local and _fair_board_lower > 0.:
+		visual.origin.y -= .285 * smoothstep(0., 1., _fair_board_lower)
 	visual.basis = visual.basis.scaled_local(Vector3.ONE * viewmodel_scale * 0.94)
 	return visual
 

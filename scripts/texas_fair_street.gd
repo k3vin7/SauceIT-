@@ -2,9 +2,7 @@
 extends Node3D
 ## One authored district. The ribbons use the same centre lines as the
 ## planting clearances. The plaza slab under them is the walking surface.
-const Sign := preload("res://scripts/world_sign.gd")
 const Gate := preload("res://scripts/texas_fair_shortcuts.gd")
-const TITLES := ["BIG TEX   /   대피소", "ESPLANADE   /   급수장", "LIVESTOCK   /   발전기", "MIDWAY   /   무전 부스"]
 const BRASS := Color("efb957")
 const IVORY := Color("f0dab2")
 const IRON := Color("394548")
@@ -22,15 +20,11 @@ const ROAD_COLORS := [Color.WHITE, Color("d4b393"), Color("c59368"), Color("d19d
 ## Start/end pairs in the XZ plane. Fences meet the gate wings, leaving
 ## the movable shutter as the only solid across the shortcut.
 @export var fences: PackedVector2Array
-## Each sign is stored as x, z, heading in degrees.
-@export var signs: PackedVector3Array
 @export var seating: PackedVector3Array
 @export var reservoirs: PackedVector2Array
+var paved_outbound := PackedVector2Array()
+var paved_shortcut := PackedVector2Array()
 var _tanks: Array[MeshInstance3D] = []
-## Mission end first, shelter end second.
-@export var trailheads: PackedVector3Array
-var _notices: Array[Label3D] = []
-var _is_open := false
 
 var _floor := PackedVector3Array()
 var _solids: Array[Array] = []
@@ -52,8 +46,12 @@ func _ready() -> void:
 		var service := shortcut.duplicate()
 		if not service.is_empty():
 			service[0] = main[1].move_toward(main[0], 5.7)
-		street.street(main, service, road_width, landings, _tint, ROAD_COLORS[sector],
+		var lanes := street.street(main, service, road_width, landings, _tint, ROAD_COLORS[sector],
 			Paving.EARTH if sector == 2 else Paving.WALKWAY)
+		paved_outbound = lanes[0]
+		paved_shortcut = lanes[1]
+		if not paved_shortcut.is_empty():
+			paved_shortcut.insert(0, paved_outbound[0])
 		_floor = street.faces
 		var paving := MeshInstance3D.new()
 		paving.name = "Paving"
@@ -68,11 +66,6 @@ func _ready() -> void:
 		_bench(Vector3(pose.x, 0, pose.y), deg_to_rad(pose.z))
 	for base in reservoirs:
 		_reservoir(Vector3(base.x, 0, base.y))
-	for pose in trailheads:
-		_trailhead(Vector3(pose.x, 0, pose.y), deg_to_rad(pose.z))
-	set_open(false)
-	for pose in signs:
-		_board(Vector3(pose.x, 0, pose.y), deg_to_rad(pose.z), TITLES[sector])
 	if has_node("PumpGenerator"):
 		var view := $PumpGenerator.find_child("Stage2_PumpGenerator", true, false) as MeshInstance3D
 		view.material_override = TomatinaVillageArt.finish_for("toon", {})
@@ -157,25 +150,6 @@ func _fence(a: Vector2, b: Vector2, posts: Dictionary) -> void:
 			Vector3(span * n + .02, 3.12, .32), yaw, true])
 
 
-func _board(at: Vector3, yaw: float, title: String) -> void:
-	var frame := Basis(Vector3.UP, yaw)
-	for side: float in [-1.0, 1.0]:
-		var foot := at + frame.x * 1.72 * side
-		_part(foot + Vector3.UP * 1.56, Vector3(.19, 3.12, .19), yaw, IRON, true)
-		_part(foot + Vector3.UP * .26, Vector3(.43, .52, .43), yaw, Color("b4926a"))
-	var center := at + Vector3.UP * 2.83
-	_part(center, Vector3(4.65, 1.13, .24), yaw, IVORY, true)
-	_part(center, Vector3(4.49, .97, .28), yaw, _tint)
-	_part(center + Vector3.UP * .62, Vector3(4.84, .12, .55), yaw, IRON)
-	for side: float in [-1.0, 1.0]:
-		var caption := title
-		if side < 0.0 and title == TITLES[sector]:
-			caption = TITLES[0] if sector else "푸드트럭 광장"
-		var sign := Sign.mount(self, caption, center + frame.z * (.15 * side), Vector2(4.12, .76))
-		sign.rotation.y = yaw + (PI if side < 0.0 else 0.0)
-		sign.visibility_range_end = 90.0
-
-
 func _bench(at: Vector3, yaw: float) -> void:
 	var frame := Basis(Vector3.UP, yaw)
 	for side: float in [-1.0, 1.0]:
@@ -195,33 +169,6 @@ func _bench(at: Vector3, yaw: float) -> void:
 			Vector3(4.1, .13, .20), yaw, Color("94552e"))
 	_solids.append([at + Vector3.UP * .35, Vector3(4.1, .64, .89), yaw, true])
 	_part(at - frame.z * .42 + Vector3.UP * .97, Vector3(4.1, .76, .15), yaw, Color("86502e"), true)
-
-
-func _trailhead(at: Vector3, yaw: float) -> void:
-	var frame := Basis(Vector3.UP, yaw)
-	_part(at + Vector3.UP * 1.47, Vector3(.20, 2.94, .20), yaw, IRON, true)
-	_part(at + Vector3.UP * .25, Vector3(.45, .50, .45), yaw, Color("a68c6a"))
-	var center := at + Vector3.UP * 2.58
-	_part(center, Vector3(4.2, .98, .26), yaw, BRASS, true)
-	_part(center, Vector3(4.08, .86, .30), yaw, IRON)
-	var notice := Sign.mount(self, "", center + frame.z * .16, Vector2(3.78, .62), IVORY, "대피소 지름길  /  잠김")
-	notice.rotation.y = yaw
-	notice.visibility_range_end = 95.0
-	_notices.append(notice)
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
-		set_open(_is_open)
-
-
-func set_open(opened: bool) -> void:
-	_is_open = opened
-	for i in _notices.size():
-		var destination := tr(Gate.SHORTCUTS[0 if i == 0 else sector])
-		_notices[i].text = destination + "  /  " + tr("개방" if opened else "잠김")
-		Sign.fit(_notices[i], Vector2(3.78, .62))
-		_notices[i].modulate = Color("86f0ae") if opened else IVORY
 
 
 func _reservoir(at: Vector3) -> void:
@@ -263,4 +210,3 @@ func _power_pad(generator: Vector3) -> void:
 			var foot := at + Vector3(x, 0, z)
 			_part(foot + Vector3.UP * .74, Vector3(.25, 1.08, .25), 0, BRASS, true)
 			_part(foot + Vector3.UP * 1.05, Vector3(.26, .16, .26), 0, IRON)
-	_board(at + Vector3.FORWARD * 1.5, 0, "STOCKYARD   /   발전기")

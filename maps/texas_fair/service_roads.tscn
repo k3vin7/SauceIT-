@@ -10,7 +10,6 @@ script = ExtResource("1_street")
 sector = 0
 outbound = PackedVector2Array(0, 309, 0, 299, 0, 256, 0, 240, 0, 226, -14, 212, -15, 193, -10, 175, 0, 125)
 road_width = 0.0
-signs = PackedVector3Array(5.8, 237, 0)
 
 [node name="Esplanade" type="Node3D" parent="."]
 script = ExtResource("1_street")
@@ -18,7 +17,6 @@ sector = 1
 outbound = PackedVector2Array(-26.6, 120, -40, 120, -49.9, 145.7, -62, 150, -108, 149.1, -108.05, 139, -102, 123)
 shortcut = PackedVector2Array(-26.6, 120, -71.5, 120, -86, 122.35, -102, 123)
 fences = PackedVector2Array(-57, 98, -57, 114, -57, 126, -57, 127.2, -57, 127.2, -53.3, 127.2, -53.3, 127.2, -53.3, 140)
-trailheads = PackedVector3Array(-86, 115, -90, -41, 115, 90)
 road_width = 6.0
 landings = PackedVector3Array(-102, 123, 5.2)
 
@@ -28,7 +26,6 @@ sector = 2
 outbound = PackedVector2Array(-15, 102.4, -15, 92, -33, 87.6, -41.3, 87.55, -49, 83.5, -49, 38, -44, 32.6, -27, 31)
 shortcut = PackedVector2Array(-15, 102.4, -15, 38, -27, 31)
 fences = PackedVector2Array(-21, 40, -21, 77, -9, 43, -9, 77, -9, 74, -3, 74, -21, 74, -36, 74)
-trailheads = PackedVector3Array(-10, 41, 180, -10, 83, 0)
 road_width = 6.0
 landings = PackedVector3Array(-27, 31, 5.1)
 
@@ -41,7 +38,6 @@ sector = 3
 outbound = PackedVector2Array(26.6, 120, 40, 120, 57.4, 145.7, 83.5, 154, 90, 155.3, 104, 152, 104, 120)
 shortcut = PackedVector2Array(26.6, 120, 104, 120)
 fences = PackedVector2Array(64, 81, 64, 114, 64, 126, 64, 144)
-trailheads = PackedVector3Array(98, 115, 90, 46, 115, -90)
 road_width = 6.4
 landings = PackedVector3Array(104, 120, 5.2)
 
