@@ -13,48 +13,31 @@ const BARRICADE := preload("res://scripts/festival_barricade.gd")
 # Coordinates are XZ in order: entrance/shelter, exhibits, livestock, midway, stadium.
 const OUTLINES := [
 	[
-		Vector2(-57, 347), Vector2(-62, 253),
-		Vector2(-76, 240), Vector2(-80, 200), Vector2(-68, 164), Vector2(-93, 154), Vector2(-91, 128),
-		Vector2(-76, 86), Vector2(-53, 48), Vector2(53, 48), Vector2(76, 86),
-		Vector2(76, 150), Vector2(68, 164), Vector2(80, 200), Vector2(76, 240),
+		Vector2(-57, 347), Vector2(-62, 253), Vector2(-76, 240), Vector2(-80, 200),
+		Vector2(-70, 173), Vector2(-32, 155), Vector2(-28, 137), Vector2(-24, 135),
+		Vector2(-24, 105), Vector2(24, 105), Vector2(24, 135), Vector2(28, 137),
+		Vector2(32, 155), Vector2(70, 173), Vector2(80, 200), Vector2(76, 240),
 		Vector2(65, 256), Vector2(57, 347),
 	],
 	[
-		Vector2(-66, 104), Vector2(-108, 81), Vector2(-162, 17), Vector2(-197, -27),
-		Vector2(-198, -73), Vector2(-213, -89), Vector2(-334, -89), Vector2(-349, -72),
-		Vector2(-347, 112), Vector2(-303, 136), Vector2(-298, 181), Vector2(-137, 182),
-		Vector2(-109, 161), Vector2(-66, 155),
-		Vector2(-54, 151), Vector2(-49, 115), Vector2(-SECTORS.SIDE_WALL_X, 111),
-		Vector2(-SECTORS.SIDE_WALL_X, 79), Vector2(-54, 82),
+		Vector2(-24, 110), Vector2(-40, 100), Vector2(-57, 98), Vector2(-60, 79),
+		Vector2(-143, 79), Vector2(-148, 94), Vector2(-148, 169), Vector2(-60, 170),
+		Vector2(-31, 145), Vector2(-24, 130),
 	],
 	[
-		Vector2(-23, 48), Vector2(-10, 52), Vector2(-10, SECTORS.REAR_WALL_Z),
-		Vector2(-32, SECTORS.REAR_WALL_Z), Vector2(-43, 57),
-		Vector2(-57, 42), Vector2(-70, 37), Vector2(-87, 14), Vector2(-117, -24),
-		Vector2(-169, -53), Vector2(-223, -80), Vector2(-251, -144), Vector2(-377, -153),
-		Vector2(-413, -154), Vector2(-413, -318), Vector2(-383.5, -344),
-		Vector2(-383.5, -446), Vector2(-77, -446), Vector2(-77, -154),
-		Vector2(-101, -90), Vector2(-70, -35), Vector2(-35, 0),
+		Vector2(-24, 105), Vector2(-35, 96), Vector2(-56, 93), Vector2(-69, 75),
+		Vector2(-112, 75), Vector2(-115, -25), Vector2(-3, -25), Vector2(-3, 95),
+		Vector2(-6, 105),
 	],
 	[
-		Vector2(64, 104), Vector2(105, 91), Vector2(122, 53), Vector2(198, 49),
-		Vector2(266, 49), Vector2(304, 76), Vector2(334, 84), Vector2(342, 131),
-		Vector2(352, 164), Vector2(350, 185), Vector2(336, 198), Vector2(335, 235),
-		Vector2(326, 254), Vector2(291, 262), Vector2(241, 263), Vector2(193, 274),
-		Vector2(147, 267), Vector2(105, 271), Vector2(91, 227), Vector2(86, 168), Vector2(64, 155),
-		Vector2(53, 146), Vector2(49, 115), Vector2(SECTORS.SIDE_WALL_X, 111),
-		Vector2(SECTORS.SIDE_WALL_X, 79), Vector2(53, 82),
+		Vector2(24, 108), Vector2(38, 88), Vector2(64, 81), Vector2(124, 77),
+		Vector2(143, 91), Vector2(143, 173), Vector2(70, 176), Vector2(36, 153),
+		Vector2(24, 130),
 	],
 	[
-		Vector2(39, 50), Vector2(64, 75), Vector2(120, 43), Vector2(173, 6),
-		Vector2(237, -34), Vector2(290, -62), Vector2(357, -109), Vector2(467, -130),
-		Vector2(559, -153), Vector2(633, -209), Vector2(657, -283), Vector2(654, -337),
-		Vector2(624, -395), Vector2(561, -432), Vector2(471, -462), Vector2(374, -464),
-		Vector2(299, -439), Vector2(248, -400), Vector2(222, -335), Vector2(227, -261),
-		Vector2(250, -206), Vector2(280, -176), Vector2(280, -147), Vector2(245, -114),
-		Vector2(188, -84), Vector2(128, -48), Vector2(73, -5),
-		Vector2(44, 22), Vector2(12, 41), Vector2(12, SECTORS.REAR_WALL_Z),
-		Vector2(32, SECTORS.REAR_WALL_Z),
+		Vector2(6, 105), Vector2(24, 105), Vector2(25, 87), Vector2(53, 77),
+		Vector2(60, 57), Vector2(138, 56), Vector2(159, 20), Vector2(157, -54),
+		Vector2(25, -56), Vector2(7, -25), Vector2(3, 50),
 	],
 ]
 
@@ -147,14 +130,13 @@ static func rubble_placements(sector: int) -> Dictionary:
 # The former plaza shortcuts still have pavement. Exchange those fence panels
 # for piled wreckage while following the same continuous actor boundary.
 static func _road_cut(sector: int, start: Vector2, finish: Vector2) -> Vector2:
-	var crossing_z := 0.0
-	if sector == 0 and (start == Vector2(-93, 154) or start == Vector2(76, 86)):
-		crossing_z = 138.0
-	elif sector == 1 and start == Vector2(-54, 151):
-		crossing_z = 139.0
-	elif sector == 3 and start == Vector2(53, 146):
-		crossing_z = 134.0
-	return start.lerp(finish, (crossing_z - start.y) / (finish.y - start.y)) if crossing_z > 0.0 else Vector2.ZERO
+	if sector == 0 and (start == Vector2(-70, 173) or start == Vector2(32, 155)):
+		return start.lerp(finish, .5)
+	if sector == 1 and start == Vector2(-148, 94):
+		return Vector2(-148, 120)
+	if sector == 3 and start == Vector2(143, 91):
+		return Vector2(143, 120)
+	return Vector2.ZERO
 
 
 static func _add_fence_panels(parent: Node3D, mesh: Mesh, panel_basis: Basis, start: Vector2,

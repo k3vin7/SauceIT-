@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/texas_compact_refuge.gd" id="1_hall"]
+
+[node name="Refuge" type="Node3D"]
+script = ExtResource("1_hall")
+portal_colors = PackedColorArray(0.156863, 0.403922, 0.427451, 1, 0.52549, 0.32549, 0.168627, 1, 0.592157, 0.239216, 0.176471, 1, 0.192157, 0.376471, 0.509804, 1)
+banner_posts = PackedVector3Array(-9.8, 144, 0, 9.8, 144, 0)
+pendant_rows = PackedFloat32Array(111, 121, 131)
