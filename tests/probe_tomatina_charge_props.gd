@@ -88,6 +88,7 @@ func run() -> void:
 			return candidate.kind == "refill" and candidate.id == station and candidate.text.contains("토마토")),
 			"loose tomato prompt missing")
 		world.perform_context_action(target.peer_id, "refill", station)
+		_check(not world._item_pickup_audio.playing, "bottle refill played inventory pickup audio")
 		_check(world._local.sauce == 1.0 and crate.spent == 1, "pickup did not refill and consume one tomato")
 		_check(not world.refill_for(target.peer_id, world.STATION_SAUCE_HERE), "full bottle accepted a refill")
 		var snapshot: Array = world.tomatina_prop_break_state()
@@ -118,7 +119,10 @@ func run() -> void:
 		_check(world.local_holds_tomato() and world.item_slots(target.peer_id)[1] == 1 and crate.spent == 3
 			and not crate._tomatoes[1].visible, "E did not pick up loose tomato (target %s, input %s)"
 			% [chosen.get("kind", ""), world.gameplay_input_enabled()])
+		_check(world._item_pickup_audio.playing, "loose tomato pickup was silent")
+		world._item_pickup_audio.stop()
 		world.perform_context_action(target.peer_id, "crate_tomato", next_station)
+		_check(not world._item_pickup_audio.playing, "collected tomato replayed pickup audio")
 		_check(world.item_slots(target.peer_id)[2] == 0 and crate.spent == 3,
 			"already collected loose tomato was picked up twice")
 	for failure in failures:

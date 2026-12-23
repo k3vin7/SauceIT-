@@ -48,6 +48,9 @@ func run() -> void:
 	var body_at: Vector3 = victims.positions[0]
 	_place(player, body_at + Vector3(1.4, 0.0, 0.0))
 	world.give_found_item(peer, LuxuryItems.Kind.BAG, body_at)
+	var pickup: AudioStreamPlayer = world._item_pickup_audio
+	_check(pickup.playing, "an item stowed after searching was silent")
+	pickup.stop()
 	_check(slots[1] == LuxuryItems.Kind.BAG and world.selected_item_slot(peer) == 0,
 		"the bag went to %s, selected %d" % [slots, world.selected_item_slot(peer)])
 	_check(world.carried_item_codes() == [LuxuryItems.Kind.BAG], "carried: %s" % [world.carried_item_codes()])
@@ -78,6 +81,7 @@ func run() -> void:
 	_check(offer.contains("칸이 꽉 찼어요"), "full slots offer: %s" % offer)
 	world.perform_context_action(peer, "floor_item", necklace)
 	_check(floor_items.items.has(necklace), "picked up into a full set of slots")
+	_check(not pickup.playing, "full slots played the pickup sound")
 	# 하나를 비우면 줍는다. 빈칸으로 가고, 바닥에서 사라진다.
 	slots[2] = 0
 	offer = _offer(world, necklace)
@@ -85,6 +89,8 @@ func run() -> void:
 	world.perform_context_action(peer, "floor_item", necklace)
 	_check(not floor_items.items.has(necklace) and slots[2] == LuxuryItems.Kind.NECKLACE,
 		"the necklace was not picked up: floor %s, slots %s" % [floor_items.items.keys(), slots])
+	_check(pickup.playing, "floor item pickup was silent")
+	pickup.stop()
 	_place(player, lying + Vector3(7.0, 0.0, 0.0))
 	world.perform_context_action(peer, "floor_item", necklace)
 	_check(slots[2] == LuxuryItems.Kind.NECKLACE, "a gone floor item was picked up twice")
@@ -104,6 +110,7 @@ func run() -> void:
 		"the hand does not show the bag")
 	world.tomato_action(peer, world.PUT_DOWN_ITEM_ACTION)
 	_check(slots[1] == 0 and floor_items.items.size() == 1, "the bag was not put down: %s" % [slots])
+	_check(not pickup.playing, "a missing item or putting the bag down replayed pickup audio")
 	if floor_items.items.size() == 1:
 		var put: Vector3 = floor_items.position_of(floor_items.items.keys()[0])
 		var gap := Vector2(put.x - player.global_position.x, put.z - player.global_position.z).length()

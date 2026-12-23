@@ -1233,6 +1233,7 @@ var _stage_music: AudioStreamPlayer
 const LOUD_COMBAT_SFX_GAIN_DB := -6.0206
 var _sauce_audio: AudioStreamPlayer
 var _part_equip_audio: AudioStreamPlayer
+var _item_pickup_audio: AudioStreamPlayer
 ## The squirt's own voice, kept on two players rather than one: the loop has to
 ## go on sounding while the start and end one-shots play over it, and a single
 ## player would cut whichever was already running.
@@ -3078,6 +3079,13 @@ func _build_sauce_audio() -> void:
 	_part_equip_audio.bus = "SFX"
 	_part_equip_audio.stream = preload("res://assets/audio/sauce/part_equip.wav")
 	add_child(_part_equip_audio)
+	# The sleeve rustle starts 0.25 s into the reach. Keep that lead-in on rapid pickups.
+	_item_pickup_audio = AudioStreamPlayer.new()
+	_item_pickup_audio.name = "ItemPickupAudio"
+	_item_pickup_audio.bus = "SFX"
+	_item_pickup_audio.stream = preload("res://assets/audio/item_pickup.wav")
+	_item_pickup_audio.max_polyphony = 4
+	add_child(_item_pickup_audio)
 	_spray_loop_audio = AudioStreamPlayer.new()
 	_spray_loop_audio.name = "SprayLoopAudio"
 	_spray_loop_audio.bus = "SFX"
@@ -16191,6 +16199,7 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 				_held_tomatoes[peer] = _make_healing_tomato(at)
 			tomato_slots[free_slot] = 1
 			_item_selected[peer] = free_slot
+			_play_item_pickup(peer)
 			shooter.firing = false
 			shooter.fire_hold = 0.0
 		"pickup":
@@ -16215,6 +16224,7 @@ func _pick_healing_tomato(shooter: Shooter, target_id: int) -> void:
 	slots[empty] = 1
 	_item_selected[peer] = empty
 	_healing_tomatoes.erase(target_id)
+	_play_item_pickup(peer)
 	shooter.firing = false
 	shooter.fire_hold = 0.0
 
@@ -16726,6 +16736,12 @@ func item_slots(peer: int) -> Array:
 		_item_slots[peer] = [2,0,0,0,0]
 	return _item_slots[peer]
 
+
+func _play_item_pickup(peer: int) -> void:
+	if _local != null and peer == _local.peer_id and not muted:
+		_item_pickup_audio.play()
+
+
 ## 팀 전원의 지닌물건에 지금 담겨 있는 토마토 수(1번 칸은 병이라 세지 않는다).
 ## 축제를 마칠 때 사무실로 가져가는 양이다 -- `FestivalRewards.settle`.
 ## 2~5번 칸 중 첫 빈칸에 넣는다. 빈칸이 없거나 그런 사람이 없으면 false.
@@ -16737,6 +16753,7 @@ func put_in_free_slot(peer: int, code: int) -> bool:
 	if free < 0:
 		return false
 	slots[free] = code
+	_play_item_pickup(peer)
 	return true
 
 
@@ -17134,8 +17151,16 @@ func apply_inventory_state(data: PackedInt32Array) -> void:
 	if data.size() % 7 != 0 or _is_authority():
 		return
 	for i in range(0,data.size(),7):
-		_item_selected[data[i]] = data[i+1]
-		_item_slots[data[i]] = [data[i+2],data[i+3],data[i+4],data[i+5],data[i+6]]
+		var peer := data[i]
+		var slots := [data[i+2],data[i+3],data[i+4],data[i+5],data[i+6]]
+		# Guests hear confirmed additions only, never the initial sync or a slot change.
+		if _local != null and peer == _local.peer_id and _item_selected.has(peer):
+			var previous := item_slots(peer)
+			for slot in range(1, slots.size()):
+				if previous[slot] == 0 and (slots[slot] == 1 or LuxuryItems.is_item(slots[slot])):
+					_play_item_pickup(peer)
+		_item_selected[peer] = data[i+1]
+		_item_slots[peer] = slots
 
 ## Keeps the fitted part on the character's own bottle: built on its muzzle
 ## socket, rebuilt when the part or the character changes, and turned to the

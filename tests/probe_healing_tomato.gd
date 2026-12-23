@@ -30,14 +30,20 @@ func run():
 	player.health = player.max_health
 	scene._advance_healing_tomatoes(0.7)
 	assert(scene._healing_tomatoes.size() == 1, "full-health player consumed item")
+	var pickup: AudioStreamPlayer = scene._item_pickup_audio
+	assert(pickup.bus == "SFX" and pickup.stream.resource_path.ends_with("/item_pickup.wav"))
+	assert(not pickup.playing and is_equal_approx(pickup.stream.get_length(), 0.48))
 	scene.tomato_action(player.peer_id, 0)
 	assert(scene.local_holds_tomato(), "E did not pick up tomato")
+	assert(pickup.playing, "tomato pickup was silent")
+	pickup.stop()
 	scene.tomato_action(player.peer_id, 2)
 	assert(scene.local_holds_tomato(), "full health consumed held tomato")
 	player.health = player.max_health - 10
 	scene.tomato_action(player.peer_id, 2)
 	assert(player.health == player.max_health, "healing failed or exceeded maximum")
 	assert(not scene.local_holds_tomato(), "consumed item still equipped")
+	assert(not pickup.playing, "eating replayed the pickup sound")
 	scene._advance_healing_tomatoes(0.01)
 	assert(scene._healing_tomatoes.is_empty(), "same death dropped twice")
 	assert(scene.item_slots(player.peer_id) == [2,0,0,0,0], "consumed slot not empty")
@@ -52,12 +58,16 @@ func run():
 	scene._advance_healing_tomatoes(0.01)
 	var drop = scene._healing_tomatoes.values()[0].node
 	player.global_position = drop.global_position + Vector3.UP
+	scene.set_muted(true)
 	scene.tomato_action(player.peer_id,0)
 	assert(scene.local_holds_tomato(), "second pickup failed")
+	assert(not pickup.playing, "muted pickup started a sound")
+	scene.set_muted(false)
 	scene.tomato_action(player.peer_id,10)
 	assert(not scene.local_holds_tomato(), "slot 1 did not equip sauce")
 	scene.tomato_action(player.peer_id,11)
 	assert(scene.local_holds_tomato(), "slot 2 did not re-equip tomato")
+	assert(not pickup.playing, "changing slots replayed the pickup sound")
 	var before: float = player.health
 	scene.tomato_action(player.peer_id,3)
 	assert(scene._thrown_tomatoes.is_empty(), "press threw before release")

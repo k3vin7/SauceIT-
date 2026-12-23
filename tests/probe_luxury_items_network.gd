@@ -59,6 +59,16 @@ func _run() -> void:
 	client_world._local.player.global_position = stand
 	var body_at: Vector3 = server_world._victims.positions[0]
 
+	# The first reliable inventory can queue behind the join's grid snapshot.
+	# Establish the empty baseline before awarding the first item.
+	server_world.set_muted(false)
+	client_world.set_muted(false)
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), true)
+	server_world._net.end_of_frame(PackedInt32Array())
+	_check(await _until(func(): return client_world._item_selected.has(peer), 1800),
+		"the guest did not receive the initial inventory")
+	_check(not client_world._item_pickup_audio.playing, "joining played pickup audio")
+
 	# 손님이 찾은 명품: 호스트가 손님의 칸에 넣고, 손님 화면의 칸과 알림에 나온다.
 	server_world.give_found_item(peer, LuxuryItems.Kind.EARRINGS, body_at)
 	_check(server_world.item_slots(peer)[1] == LuxuryItems.Kind.EARRINGS
@@ -66,6 +76,9 @@ func _run() -> void:
 		"the host put the guest's find in %s" % [server_world.item_slots(peer)])
 	_check(await _synced(func(): return client_world.item_slots(peer)[1] == LuxuryItems.Kind.EARRINGS),
 		"the guest's slots never showed the earrings: %s" % [client_world.item_slots(peer)])
+	_check(client_world._item_pickup_audio.playing and not server_world._item_pickup_audio.playing,
+		"only the searcher should hear the newly stowed item")
+	client_world._item_pickup_audio.stop()
 	_check(await _synced(func(): return _noticed(client_world, "귀걸이 발견!"), 120),
 		"the guest was not told about the earrings: %s" % [client_world._health_hud.feedback_rows])
 	_check(not _noticed(server_world, "귀걸이 발견!"), "the host was told about the guest's find")
@@ -91,12 +104,21 @@ func _run() -> void:
 	guest_on_host.aim_yaw = client_world._local.aim_yaw
 	guest_on_host.aim_pitch = client_world._local.aim_pitch
 	await _wait(2)
+	_check(not client_world._item_pickup_audio.playing, "putting down the earrings played pickup audio")
 	client_world._net.request_context_action("floor_item", id)
 	_check(await _until(func(): return host_floor.items.is_empty(), 240), "the guest's pick-up did not reach the host")
 	_check(server_world.item_slots(peer).has(LuxuryItems.Kind.EARRINGS), "the host did not put it back in the guest's slots")
-	_check(await _synced(func():
-		return guest_floor.items.is_empty() and client_world.item_slots(peer).has(LuxuryItems.Kind.EARRINGS)),
-		"the guest still sees it on the floor, or not in the slots")
+	# Floor state is sent separately and can arrive after the short clip ends.
+	_check(await _synced(func(): return client_world.item_slots(peer).has(LuxuryItems.Kind.EARRINGS)),
+		"the guest did not get the earrings back")
+	_check(client_world._item_pickup_audio.playing and not server_world._item_pickup_audio.playing,
+		"only the guest who picked up the earrings should hear them")
+	client_world._item_pickup_audio.stop()
+	client_world.apply_inventory_state(server_world.inventory_state())
+	_check(await _synced(func(): return guest_floor.items.is_empty()), "the guest still sees the earrings on the floor")
+	_check(not client_world._item_pickup_audio.playing, "inventory refresh replayed pickup audio")
+	server_world.set_muted(true)
+	client_world.set_muted(true)
 
 	# 손님이 쓰러진다: 호스트가 칸을 쏟고, 손님 화면에도 같은 바닥 물건이 생긴다.
 	server_world._damage_player(guest_on_host.player, guest_on_host.player.max_health * 2.0)
