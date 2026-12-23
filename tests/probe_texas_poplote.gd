@@ -26,6 +26,19 @@ func _run() -> void:
 	var host := world._texas_encounters as Encounters
 	var player: MayoPlayer = world._local.player
 	player.set_physics_process(false)
+	var per_district := [0, 0, 0, 0, 0]
+	for enemy in world._enemies:
+		if not (enemy is Corn):
+			continue
+		var district: int = enemy.get_meta(&"fair_sector")
+		per_district[district] += 1
+		if district == 0:
+			continue
+		for slot in 4:
+			player.global_position = host.fair.to_global(host.fair.SECTORS.arrival(district, 0, slot))
+			check(host.targets_for(enemy, [player]).is_empty(),
+				"Buried ambush active at door %d for slot %d" % [district, slot])
+	check(per_district == [4, 1, 1, 2, 2], "Unexpected corn placement %s" % [per_district])
 	var cob: Corn
 	for index in host.active_enemies:
 		if world._enemies[index] is Corn:

@@ -81,6 +81,7 @@ func run() -> void:
 		player.global_position.y = MayoPlayer.CAPSULE_HEIGHT * .5
 		await physics_frame
 		world.perform_context_action(1, "texas_fair", fair.EXTRACTION)
+		fair.objectives.advance(10., world)
 		if world._stage_clear_emitted:
 			break
 	ok = check(world._stage_clear_emitted, "Reported missions did not permit stadium rescue") and ok
@@ -365,6 +366,14 @@ func check_routes(fair, encounters, player: MayoPlayer) -> bool:
 	for route in Encounters.ROUTES.size():
 		var stadium := route == Encounters.ROUTES.size() - 1
 		var anchors: Array = Encounters.ROUTES[route][0]
+		ok = check(anchors.size() == [2, 1, 1, 1, 2][route], "Unexpected vendor density in %d" % route) and ok
+		if route > 0:
+			fair.missions = fair.ALL_MISSIONS if stadium else 0
+			for slot in 4:
+				player.global_position = fair.to_global(fair.SECTORS.arrival(route, 0, slot))
+				encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
+				ok = check(encounters._queued.is_empty(), "Ambush at entry door %d" % route) and ok
+			fair.missions = 0
 		var full_packs := 0
 		for i in anchors.size():
 			var anchor: Vector2 = anchors[i]
@@ -375,8 +384,17 @@ func check_routes(fair, encounters, player: MayoPlayer) -> bool:
 				encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
 				ok = check(encounters._queued.is_empty(), "Closed stadium route pulled a pack") and ok
 				fair.missions = fair.ALL_MISSIONS
+			elif route > 0 and not stadium:
+				fair.pending_mission = route - 1
+				encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
+				ok = check(encounters._queued.is_empty(), "Missed encounter triggered on return") and ok
+				fair.pending_mission = -1
+				fair.missions = 1 << (route - 1)
+				encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
+				ok = check(encounters._queued.is_empty(), "Reported district pulled a new pack") and ok
+				fair.missions = 0
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
-			if encounters._queued.size() == (2 if i % 2 == 0 else 1):
+			if encounters._queued.size() == (2 if route == 0 and i == 0 else 1):
 				full_packs += 1
 			var expected_slot: int = Encounters.ROUTES[route][1]
 			for order: Dictionary in encounters._queued:
@@ -388,6 +406,11 @@ func check_routes(fair, encounters, player: MayoPlayer) -> bool:
 					- 1 - Encounters.VENDOR_BASE
 				ok = check(index >= 0 and index < encounters._vendor_spawns.size(),
 					"Route wave did not use a vendor window") and ok
+				if index >= 0 and index < encounters._vendor_spawns.size():
+					ok = check(encounters._vendor_spawns[index].sector == route,
+						"Vendor window belongs to a different district") and ok
+				ok = check(fair.GARDEN_FENCE.contains(route, fair.to_local(order.at)),
+					"Queued guard outside district %d" % route) and ok
 				ok = check(not fair.contains_refuge_player(order.at + Vector3.UP),
 					"Route spawn entered the refuge") and ok
 			encounters._queued.clear()
@@ -420,11 +443,21 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 	var chili_sectors: Array[int] = []
 	var burgers := [0,0,0]
 	var standing := 0
+	var district_counts := [0, 0, 0, 0, 0]
 	var donuts := [0, 0, 0]
 	for enemy: MayoEnemy in world._enemies:
 		if enemy.has_meta(&"fair_standing") and enemy.is_alive() and enemy.visible:
 			standing += 1
 			var fair_enemy := enemy as Encounters.Enemy
+			var district: int = enemy.get_meta(&"fair_sector")
+			district_counts[district] += 1
+			ok = check(fair.SECTORS.at_position(fair.to_local(fair_enemy.home)) == district,
+				"Guard assigned to wrong district at %s" % fair_enemy.home) and ok
+			if district > 0 and not (fair_enemy is Encounters.PopLote):
+				for slot in 4:
+					var spawn: Vector3 = fair.to_global(fair.SECTORS.arrival(district, 0, slot))
+					ok = check(spawn.distance_to(fair_enemy.global_position) > fair_enemy.sight_range,
+						"Arrival already inside guard sight at %s" % fair_enemy.home) and ok
 			if fair_enemy is Encounters.PopLote:
 				corn_sectors.append(enemy.get_meta(&"fair_sector"))
 				ok = check(enemy.get_node("Body").disabled, "Buried cob blocking players") and ok
@@ -444,7 +477,7 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 				ok = check(variant >= 0 and fair_enemy._burger.has_animation(&"SnapRush")
 					and fair_enemy._burger.current_animation == &"Flutter", "Burger rig missing") and ok
 				burgers[variant] += 1
-			if fair_enemy.role in [Encounters.R.BURGER, Encounters.R.CHILI]:
+			if not (fair_enemy is Encounters.PopLote):
 				var ray := PhysicsRayQueryParameters3D.create(fair_enemy.home + Vector3.UP,
 					fair_enemy.home + Vector3.DOWN, 1, [enemy.get_rid()])
 				var floor_hit := enemy.get_world_3d().direct_space_state.intersect_ray(ray)
@@ -456,17 +489,23 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 				"Standing enemy outside district at %s" % enemy.global_position) and ok
 	print("Standing donut variants ", donuts)
 	print("Standing burger variants ", burgers)
-	ok = check(burgers == [7, 7, 6], "Unexpected burger roster") and ok
+	ok = check(district_counts == [11, 5, 6, 7, 9], "Unexpected district sizes %s" % [district_counts]) and ok
+	ok = check(burgers == [4, 3, 4], "Unexpected burger roster") and ok
 	for sector in Encounters.ROUTES.size():
-		ok = check(chili_sectors.count(sector) == 2, "Chili mix missing in %d" % sector) and ok
-		ok = check(corn_sectors.count(sector) == 4, "Missing ambush in %d" % sector) and ok
-	ok = check(donuts == [5, 7, 4], "Unexpected standing donut count") and ok
+		ok = check(chili_sectors.count(sector) == [2, 1, 1, 1, 2][sector], "Chili mix missing in %d" % sector) and ok
+		ok = check(corn_sectors.count(sector) == [4, 1, 1, 2, 2][sector], "Missing ambush in %d" % sector) and ok
+	ok = check(donuts == [3, 4, 3], "Unexpected standing donut count") and ok
 	ok = check(standing == expected and world.tutorial_spawned().is_empty(),
 		"Route enemies were not present before ambush activation") and ok
 	var route_refills := 0
+	var choices := [0, 0, 0, 0, 0]
+	var windows := [0, 0, 0, 0, 0]
 	var stalls: Node3D = fair.get_node("MissionRouteRefills")
 	for child: Node3D in stalls.get_children():
-		var at := child.to_global(Vector3(0, 1.30, 2.94))
+		world._local.aim_yaw = atan2(child.global_basis.z.x, child.global_basis.z.z)
+		player.global_position = child.to_global(Vector3(0, 1.30, 2.94))
+		ok = check(world.station_in_reach(player) < 0, "Distant refill at %s" % child.name) and ok
+		var at := child.to_global(Vector3(0, 1.30, 2.48))
 		var sector: int = fair.SECTORS.at_position(fair.to_local(child.global_position))
 		ok = check(fair.GARDEN_FENCE.contains(sector, fair.to_local(at)),
 			"Service counter outside district at %s" % child.name) and ok
@@ -480,6 +519,7 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 		var refilled: bool = world.refill_for(player.peer_id, world.STATION_SAUCE_HERE)
 		ok = check(refilled and world._local.sauce == 1.0, "Stall did not refill at %s" % child.name) and ok
 		if child is MeshInstance3D:
+			choices[sector] += 1
 			ok = check(world.local_fair_counter().get("choice", false), "Bar has no choice") and ok
 			for flavour in 3:
 				var event := InputEventKey.new()
@@ -492,7 +532,11 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 				world._local.sauce = .1
 				ok = check(world.refill_for(player.peer_id, world.STATION_SAUCE_HERE)
 					and world.local_sauce_kind() == flavour, "Top-up changed flavour") and ok
+		else:
+			windows[sector] += 1
 		route_refills += 1
+	ok = check(choices == [2, 1, 1, 1, 2] and windows == [0, 1, 1, 1, 2],
+		"Missing choice bar or encounter window %s / %s" % [choices, windows]) and ok
 	var extra := Encounters.MissionRoutes.BARS.instantiate()
 	var expected_refills := extra.get_child_count()
 	extra.free()

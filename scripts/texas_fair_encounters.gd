@@ -36,7 +36,9 @@ const POPLOTE_PULL := preload("res://assets/audio/combat/poplote_pull.wav")
 const OPEN_TIME := 0.6
 const ALIVE_LIMIT := 38
 const SPAWNS_PER_FRAME := 2
-const ROUTE_REACH := 29.0
+const COURT_REACH := 29.0
+const ROUTE_REACH := 11.0
+const GUARD_SIGHT := 21.0
 const RETIRE_DISTANCE := 170.0
 const NO_TARGETS := []
 # Keep network IDs stable. The first 32 site IDs belonged to retired ambushes.
@@ -47,20 +49,11 @@ const VENDOR_TYPES := [&"stall", &"cart", &"truck"]
 # Route anchors, donut variant and original position in the six-slot wave.
 # That position determines the vendor preference, emergence delay and facing.
 const ROUTES := [
-	[[Vector2(0, 299), Vector2(-7, 218), Vector2(-5, 157)],
-		R.DONUT, 3],
-	[[Vector2(-105, 143), Vector2(-164, 135), Vector2(-227, 117), Vector2(-265, 65),
-		Vector2(-286, 9)],
-		COOKIE_ROLL, 5],
-	[[Vector2(-54, 16), Vector2(-100, -47), Vector2(-132, -103), Vector2(-184, -146),
-		Vector2(-229, -216), Vector2(-138, -244)],
-		MAPLE_ROLL, 5],
-	[[Vector2(99, 139), Vector2(139, 189), Vector2(186, 225), Vector2(236, 194),
-		Vector2(311, 174), Vector2(244, 69)],
-		R.DONUT, 4],
-	[[Vector2(91, 27), Vector2(156, -24), Vector2(221, -62), Vector2(276, -95),
-		Vector2(315, -137), Vector2(337, -183), Vector2(502, -286)],
-		COOKIE_ROLL, 2],
+	[[Vector2(0, 299), Vector2(-7, 218)], R.DONUT, 3],
+	[[Vector2(-69, 149)], COOKIE_ROLL, 5],
+	[[Vector2(-49, 78)], MAPLE_ROLL, 5],
+	[[Vector2(71, 152)], R.DONUT, 4],
+	[[Vector2(21, 74), Vector2(58, 25)], COOKIE_ROLL, 2],
 ]
 
 static var _models: Dictionary[String, Mesh] = {}
@@ -134,7 +127,7 @@ func _build_guards(groups: Array, role: int) -> void:
 	for route in groups.size():
 		var slot: int = ROUTES[route][1] if role == R.DONUT else role
 		for i in groups[route].size():
-			_place_guard(route, groups[route][i], slot, 40., i)
+			_place_guard(route, groups[route][i], slot, 40. if route == 0 else GUARD_SIGHT, i)
 
 
 func _place_guard(route: int, point: Vector2, slot: int, sight: float, ordinal := 0) -> void:
@@ -398,7 +391,7 @@ func _build_vendor_spawns() -> void:
 		if not vendor.has("spawn_window"):
 			continue
 		var source := vendor.duplicate()
-		source.sector = fair.SECTORS.at_position(fair.to_local(vendor.position))
+		source.sector = vendor.get("sector", fair.SECTORS.at_position(fair.to_local(vendor.position)))
 		# Keep the original network ID even for windows inside the shelter.
 		if not fair.contains_refuge_player(source.position):
 			_vendors_by_sector[source.sector].append(_vendor_spawns.size())
@@ -412,6 +405,11 @@ func _advance_route_packs(targets: Array, capacity: int) -> void:
 	for route in ROUTES.size():
 		if not _active_sector(route) or (route == ROUTES.size() - 1 and fair.missions != fair.ALL_MISSIONS):
 			continue
+		# Do not spring a missed service-window encounter on a reporting party.
+		if route > 0 and route <= fair.MISSION_COUNT:
+			var mission := route - 1
+			if fair.pending_mission == mission or (fair.missions & (1 << mission)) != 0:
+				continue
 		var anchors: Array = ROUTES[route][0]
 		for i in anchors.size():
 			var key := Vector2i(route, i)
@@ -419,14 +417,18 @@ func _advance_route_packs(targets: Array, capacity: int) -> void:
 				continue
 			var at: Vector3 = fair.to_global(Vector3(anchors[i].x, .05, anchors[i].y))
 			# Start the court encounter on approach to the arch, outside the spawn row.
-			var reach := 6.0 if route == 0 and i == 0 else ROUTE_REACH
+			var reach := ROUTE_REACH
+			if route == 0:
+				reach = 6.0 if i == 0 else COURT_REACH
 			var player := _near_player(targets, at, reach)
 			if player == null:
 				continue
 			var candidates := _nearby_vendors(at, route)
 			if _queue_route_enemy(candidates, player, route, false):
 				_route_packs[key] = true
-				if i % 2 == 0 and _pending_in_sector() < capacity:
+				# Only the entrance arch sends a pair. One roll per window
+				# keeps the compact turns and the return lanes readable.
+				if route == 0 and i == 0 and _pending_in_sector() < capacity:
 					_queue_route_enemy(candidates, player, route, true)
 				return
 
@@ -458,6 +460,8 @@ func _queue_route_enemy(candidates: Array[Vector2], player: MayoPlayer, sector: 
 	for candidate: int in order:
 		var index := int(candidates[candidate].y)
 		var source := _vendor_spawns[index]
+		if sector != 0 and candidates[candidate].x > 16.0 ** 2:
+			continue
 		var facing: Vector3 = source.facing
 		var lateral := float(posmod(i, 3) - 1) * 2.6
 		var seed: Vector3 = source.position + facing * (4.6 + float(i / 3) * 1.6) \

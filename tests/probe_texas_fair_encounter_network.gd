@@ -31,6 +31,13 @@ func _run() -> void:
 	# A completed encounter must stay cleared when the roster is replayed.
 	var retired: int = server_world.enemy_count() - 1
 	server_world.retire_tomatina_enemy(retired)
+	# Optional diagnostic for the two full-map worlds sharing one thread.
+	# The ordinary probe keeps the game's default ENet throttling.
+	if OS.get_cmdline_user_args().has("fixed_loopback"):
+		server_world.multiplayer.peer_connected.connect(func(id: int):
+			var connection: ENetPacketPeer = server_world._net._peer.get_peer(id)
+			connection.throttle_configure(5000, 2, 0)
+		, CONNECT_ONE_SHOT)
 	var joined: bool = client_world._net.join("127.0.0.1", 24793)
 	_check(joined, "Texas Fair client could not join")
 	if not joined:
@@ -50,13 +57,15 @@ func _run() -> void:
 	for route: Array in Encounters.MissionRoutes.POPLOTES:
 		base_count += route.size()
 	base_count += Encounters.MissionRoutes.STREET_MIX.size() * 3
+	_check(base_count == 38, "Unexpected compact fair roster")
 	_check(server_world._enemies.size() >= base_count and client_world._enemies.size() >= base_count,
 		"Standing enemy roster missing after co-op join")
 	for i in mini(base_count, mini(server_world._enemies.size(), client_world._enemies.size())):
 		var host: MayoEnemy = server_world._enemies[i]
 		var peer: MayoEnemy = client_world._enemies[i]
 		_check(host.has_meta(&"fair_standing") and peer.has_meta(&"fair_standing")
-			and host.get("role") == peer.get("role") and host.get("home") == peer.get("home"),
+			and host.get("role") == peer.get("role") and host.get("home") == peer.get("home")
+			and host.get_meta(&"fair_sector") == peer.get_meta(&"fair_sector"),
 			"Standing enemy indices differ between peers")
 	var encounters = server_world._texas_encounters
 	var player: MayoPlayer = server_world._local.player
@@ -89,7 +98,34 @@ func _run() -> void:
 	await _check_indexed_updates(retired - 1)
 	await _check_chili_sync()
 	await _check_popcorn_sync()
+	await _check_district_window()
 	_finish()
+
+
+func _check_district_window() -> void:
+	var host := server_world._texas_encounters as Encounters
+	var peer := client_world._texas_encounters as Encounters
+	var player: MayoPlayer = server_world._local.player
+	var anchor: Vector2 = Encounters.ROUTES[1][0][0]
+	player.global_position = host.fair.to_global(Vector3(anchor.x, 1.3, anchor.y))
+	host._advance_route_packs([player], Encounters.ALIVE_LIMIT)
+	if host._queued.size() != 1:
+		_check(false, "Expected a single roll at the west service window")
+		return
+	var index: int = server_world.enemy_count()
+	await process_frame
+	host.advance(3.0, [player])
+	if not await _until(func() -> bool: return client_world.enemy_count() > index, 180):
+		_check(false, "West service-window spawn did not replicate")
+		return
+	var guard := server_world.enemy_at(index) as Encounters.Enemy
+	var remote := client_world.enemy_at(index) as Encounters.Enemy
+	var id: int = guard.get_meta(&"fair_spawn_vendor", -1)
+	_check(id >= 0 and remote.get_meta(&"fair_spawn_vendor", -1) == id
+		and guard.get_meta(&"fair_sector") == 1 and remote.get_meta(&"fair_sector") == 1
+		and host._vendor_spawns[id].position == peer._vendor_spawns[id].position
+		and guard.role == Encounters.R.DONUT and remote.donut_flavour == guard.donut_flavour,
+		"Peers disagreed on the west district window or roll")
 
 
 func _check_replicated_attack() -> void:
@@ -146,20 +182,30 @@ func _check_replicated_attack() -> void:
 		"Enemy snapshots revived the body or duplicated the debris")
 
 
+func _wait_for_snapshot(condition: Callable, force := false) -> bool:
+	# _check_replicated_attack stops the host's physics updates. Keep its
+	# normal send cadence while waiting, including staggered refreshes on
+	# the unreliable channel. A dropped datagram must be recoverable.
+	if force:
+		server_world._net._send_fair_enemy_snapshots(1, true)
+	for tick in 180:
+		server_world._net.end_of_frame(PackedInt32Array())
+		await physics_frame
+		if condition.call():
+			return true
+	return false
+
+
 func _check_indexed_updates(index: int) -> void:
-	# The full fair fixture spans more than two datagrams. The last row
+	# The full fair fixture spans multiple datagrams. The last row
 	# should move without touching the neighbouring slot or reusing its ID.
 	var enemy: MayoEnemy = server_world.enemy_at(index)
 	var mirror: MayoEnemy = client_world.enemy_at(index)
 	var next: MayoEnemy = client_world.enemy_at(index + 1)
 	enemy.health -= 1.
-	server_world._net._send_fair_enemy_snapshots(1, true)
-	var received := await _until(func(): return mirror.health == enemy.health, 12)
-	if not received:
-		# Simulate the normal repeat of the last changed state.
-		server_world._net._send_fair_enemy_snapshots(1, false)
-		received = await _until(func(): return mirror.health == enemy.health, 120)
-	_check(received and next.vanished, "Last indexed batch missed its target")
+	var received := await _wait_for_snapshot(func(): return mirror.health == enemy.health, true)
+	_check(received, "Indexed health did not replicate: host=%s guest=%s" % [enemy.health, mirror.health])
+	_check(next.vanished, "Indexed update revived the adjacent retired enemy")
 	var stale := PackedFloat32Array([index])
 	stale.append_array(server_world.enemy_state(index, 1))
 	var debris: int = client_world._debris.size()
@@ -220,10 +266,14 @@ func _check_chili_sync() -> void:
 	_check(received, "Client missed chili damage")
 	# Recreate what a peer joining mid-refill receives, without another player.
 	peer._clear_hazards()
+	# Hold the sampled pose until the client receives it, even on a retry.
+	dog._chili.speed_scale = 0.
 	dog._chili.seek(4.55, true)
-	server_world._net._send_fair_enemy_snapshots(1, false)
-	_check(await _until(func(): return absf(remote._chili.current_animation_position - 4.55) < .15, 120),
-		"Lost chili refill progress")
+	var caught_up := await _wait_for_snapshot(func(): return remote._chili.current_animation == &"ChiliLob" \
+		and absf(remote._chili.current_animation_position - 4.55) < .15)
+	dog._chili.speed_scale = 1.
+	_check(caught_up, "Lost chili refill progress: host=%s guest=%s" % [
+		dog._chili.current_animation_position, remote._chili.current_animation_position])
 	server_world._net._send_active_fair_hazards(client_world.multiplayer.get_unique_id())
 	var replayed := await _until(func() -> bool: return not peer.chili_shots.is_empty(), 120)
 	_check(replayed and peer.chili_shots[0].age >= shot.flight, "Joining peer replayed the full flight")
@@ -258,8 +308,7 @@ func _check_popcorn_sync() -> void:
 	copy.set_physics_process(false)
 	_check(field.landing(5).is_equal_approx(copy.landing(5)), "Popcorn landings differ between peers")
 	corn.advance(1.98, [player])
-	server_world._net._send_fair_enemy_snapshots(1, false)
-	_check(await _until(func(): return remote._animator.current_animation == &"Waddle", 120) and not remote._body.disabled,
+	_check(await _wait_for_snapshot(func(): return remote._animator.current_animation == &"Waddle" and not remote._body.disabled),
 		"Remote cob did not switch to its bare walk")
 	field.advance(2.1 - field.age)
 	copy.advance(2.1 - copy.age)
