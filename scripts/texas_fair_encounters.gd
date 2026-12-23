@@ -31,7 +31,7 @@ const BURGER_MODELS := ["Flap", "Flip", "Flop"]
 const BURGER_DAMAGE := 12.0
 const DONUT_RADIUS := 2.8
 const DONUT_DAMAGE := 24.0
-const DONUT_SOUND := preload("res://assets/audio/combat/spawn_pop.wav")
+const DONUT_SOUND := preload("res://assets/audio/combat/donut_burst.wav")
 const POPLOTE_PULL := preload("res://assets/audio/combat/poplote_pull.wav")
 const OPEN_TIME := 0.6
 const ALIVE_LIMIT := 38
@@ -598,7 +598,7 @@ func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> voi
 		return
 	if cue == DONUT_BURST_CUE:
 		Enemy.DonutFX.burst(self, at, DONUT_RADIUS, direction.y, clampi(roundi(direction.x), 0, DONUT_MODELS.size() - 1))
-		world._play_combat_warning(at, 155.0, .25, DONUT_SOUND)
+		world._play_combat_warning(at, 220.0, DONUT_SOUND.get_length(), DONUT_SOUND, 5.0)
 		return
 	if cue == STRIKE_CUE + Shape.LANE:
 		_show_footprint(at, direction, duration)

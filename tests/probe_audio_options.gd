@@ -40,10 +40,19 @@ func run() -> void:
 	root.add_child(stage)
 	await process_frame
 	assert(stage._stage_music.bus == "Music")
-	for player in [stage._sauce_audio, stage._spray_loop_audio, stage._spray_edge_audio, stage._footstep_voice]:
+	for player in [stage._sauce_audio, stage._part_equip_audio, stage._spray_loop_audio,
+			stage._spray_edge_audio, stage._footstep_voice]:
 		assert(player.bus == "SFX")
 	for player in stage._splat_voices:
 		assert(player.bus == "SFX")
+	var latch: AudioStreamPlayer = stage._part_equip_audio
+	var peer: int = stage._local.peer_id
+	assert(not latch.playing and latch.stream.resource_path.ends_with("/part_equip.wav"))
+	assert(stage.debug_equip_part(peer, stage.SauceParts.Part.FAN) and latch.playing)
+	latch.stop()
+	assert(stage.debug_equip_part(peer, stage.SauceParts.Part.FAN) and not latch.playing)
+	assert(not stage.debug_equip_part(peer, -1) and not latch.playing)
+	assert(stage.debug_equip_part(peer, stage.SauceParts.Part.STANDARD) and latch.playing)
 	app._open_options()
 	app._bgm_slider.value = 0.44
 	app._sfx_slider.value = 0.0

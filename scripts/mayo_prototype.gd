@@ -956,8 +956,7 @@ var _festival_layout: FestivalLayout
 ## Everything this prototype makes a noise with goes through here: the squirt,
 ## the impact splats, the air puff. **`M` toggles it in game.**
 ##
-## The bundled clips are original procedural prototype foley. Replace the
-## exported streams with recorded foley when available; M also mutes these clips.
+## M also mutes the imported part and combat effects.
 @export var muted := false:
 	set(value):
 		muted = value
@@ -1233,6 +1232,7 @@ var _stage_music: AudioStreamPlayer
 ## Half amplitude for weapon reports and local nozzle puffs.
 const LOUD_COMBAT_SFX_GAIN_DB := -6.0206
 var _sauce_audio: AudioStreamPlayer
+var _part_equip_audio: AudioStreamPlayer
 ## The squirt's own voice, kept on two players rather than one: the loop has to
 ## go on sounding while the start and end one-shots play over it, and a single
 ## player would cut whichever was already running.
@@ -3072,6 +3072,12 @@ func _build_sauce_audio() -> void:
 	_sauce_audio.bus = "SFX"
 	_sauce_audio.volume_db = LOUD_COMBAT_SFX_GAIN_DB
 	add_child(_sauce_audio)
+	# The latch can overlap the end of a spray or an empty bottle puff.
+	_part_equip_audio = AudioStreamPlayer.new()
+	_part_equip_audio.name = "PartEquipAudio"
+	_part_equip_audio.bus = "SFX"
+	_part_equip_audio.stream = preload("res://assets/audio/sauce/part_equip.wav")
+	add_child(_part_equip_audio)
 	_spray_loop_audio = AudioStreamPlayer.new()
 	_spray_loop_audio.name = "SprayLoopAudio"
 	_spray_loop_audio.bus = "SFX"
@@ -4888,6 +4894,8 @@ func _equip_sauce_part(shooter: Shooter, part: int) -> void:
 		if shooter.was_firing:
 			_end_spray_feel(shooter)
 		shooter.sauce_part = part
+		if shooter == _local and not muted:
+			_part_equip_audio.play()
 		shooter.part_shots_left = 0
 		shooter.part_press_left = 0.0
 		shooter.part_cooldown = 0.0

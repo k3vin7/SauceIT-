@@ -1,6 +1,11 @@
 # Sauce foley
 
-Original mono PCM clips synthesized by `tools/sfx/sauce.py` and `tools/sfx/combat.py` without recorded samples. Rebuild every sound effect with `python tools/sfx/build_all.py` (needs numpy, scipy, soundfile, matplotlib), then reopen the project in Godot so it reimports them.
+The synthesized mono PCM clips come from `tools/sfx/sauce.py` and `tools/sfx/combat.py`. Rebuild those with `python tools/sfx/build_all.py` (needs numpy, scipy, soundfile, matplotlib), then reopen the project in Godot so it reimports them.
+
+Two imported effects come from [Wyzowl SFX Kit 1.0.0](https://github.com/wyzowl/sfx-kit/tree/92780e7ab0cdfb557497a988089c47f46e8c7412) (CC0 1.0). Both keep the original speed and 48 kHz sample rate, exported as 16-bit PCM.
+
+- `part_equip.wav` uses `mechanical-latch-heavy` (+3 dB) for local nozzle changes.
+- `../combat/donut_burst.wav` uses `appear-burst` (+1.5 dB) for the Texas donut explosion.
 
 - `start` / `spray_loop` / `end`: squeeze onset, continuous nozzle flow, release.
 - `contact`: first contact and stronger threshold accents: one heavy "철벅" (`slosh`).
