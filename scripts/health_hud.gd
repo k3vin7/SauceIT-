@@ -307,11 +307,15 @@ func _draw() -> void:
 	_draw_player()
 	_draw_team()
 	_draw_context_extras()
-	var counter: Dictionary = world.local_fair_counter()
-	var at_bar: bool = counter.get("choice", false)
+	var fair: bool = world.map_kind == world.MapKind.TEXAS_FAIR
+	var action: Dictionary = world.texas_fair_context() if fair else {}
+	var at_bar: bool = action.get("counter", {}).get("choice", false)
 	_draw_slots(at_bar)
-	_draw_prompt(counter)
-	_draw_interaction()
+	if fair:
+		_draw_fair_action(action, at_bar)
+	else:
+		_draw_prompt()
+		_draw_interaction()
 	var controls := L10n.t("1–5 장비 선택 · F4 조작표")
 	var drink: int = world.local_drink()
 	var regular_keys: bool = _festival() and drink == 0 and not world.local_holds_item() and not world.local_holds_tomato()
@@ -828,28 +832,36 @@ func _draw_enemies() -> void:
 			draw_rect(Rect2(bar.position + Vector2(0, bar.size.y + 2), Vector2(bar.size.x * left, 3)), UI.GOLD)
 
 
-## The refill prompt, over the tank. Drawn only while a stall is in reach, so it
-## doubles as the feedback that says you are close enough -- without it a stall
-## is a blue box that silently does nothing until you happen to be in the right
-## spot with the right key down.
-func _draw_prompt(counter: Dictionary) -> void:
-	if is_instance_valid(world.play_support):
-		return # Tomatina uses the same selected target for prompt and action.
-	if world.map_kind == world.MapKind.TEXAS_FAIR:
-		if counter.is_empty():
-			return
-		var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
-		var picking_up: bool = world._fair_floor_item_target(true) >= 0
-		var choice: bool = counter.get("choice", false)
-		if not choice and picking_up:
-			return
-		var message := L10n.t("현재 소스 보충    ·    ") if not picking_up else ""
-		if choice:
-			message += L10n.t("[1] 마요네즈    [2] 머스타드    [3] 케찹")
+## Draw one fixed-size interact key. If a dropped item takes precedence at
+## a self-service counter, the separate number shortcuts stay available.
+func _draw_fair_action(action: Dictionary, at_bar: bool) -> void:
+	if action.is_empty():
+		return
+	# While reading a reply, keep the next action above the caption.
+	var top: float = world._texas_fair._refuge_interior.dialogue_top()
+	var lift := maxf(ACTION_LIFT, frame.end.y - top + 8.0)
+	var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
+	var message: String = world.texas_fair_hint(action)
+	var label := ""
+	if action.kind == "refill":
+		label = key
+		message = L10n.t("현재 소스 보충    ·    ") if at_bar \
+			else L10n.t("%s 충전") % L10n.t(world.SAUCE_NAMES[action.counter.sauce])
+	elif message.begins_with("[%s]" % key):
+		message = message.trim_prefix("[%s]" % key).strip_edges()
+		label = key
+	if at_bar:
+		var options := L10n.t("[1] 마요네즈    [2] 머스타드    [3] 케찹")
+		if action.kind == "refill" or action.kind == "choice":
+			message += options
 		else:
-			message = L10n.t("%s 충전") % L10n.t(world.SAUCE_NAMES[counter.sauce])
-		ActionPrompt.draw(self, frame, ACTION_LIFT + 43.0 if picking_up else ACTION_LIFT,
-			message, "" if picking_up else key)
+			ActionPrompt.draw(self, frame, lift + 43.0, options)
+	if not message.is_empty():
+		ActionPrompt.draw(self, frame, lift, message, label)
+
+
+func _draw_prompt() -> void:
+	if is_instance_valid(world.play_support):
 		return
 	if not world.local_at_station():
 		return
@@ -969,10 +981,6 @@ func _draw_interaction() -> void:
 		return
 	_draw_pickup_hint()
 	var action: String = world.local_sauce_part_hint()
-	if world.map_kind == world.MapKind.TEXAS_FAIR:
-		var search_hint: String = world.texas_fair_loot_hint()
-		if not search_hint.is_empty():
-			action = search_hint
 	if not action.is_empty():
 		_draw_action_chip(action)
 
@@ -1021,6 +1029,9 @@ func _refresh_pickups() -> void:
 	_search_position = Vector3.INF
 	_pickup_target = null
 	if not is_instance_valid(world) or world._local == null:
+		return
+	if world.map_kind == world.MapKind.TEXAS_FAIR:
+		# All Texas pickups go through the same selector as the E key.
 		return
 	var player := world.get("_player") as MayoPlayer
 	var camera := world.get("_camera") as Camera3D

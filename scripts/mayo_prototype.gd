@@ -1797,13 +1797,10 @@ func _physics_process(delta: float) -> void:
 		return
 	var frame_started := Time.get_ticks_usec() if debug_profile_enabled else 0
 	if is_instance_valid(_texas_fair):
-		var at := _local.player.global_position
-		var door := _texas_fair.sector_door_near(at)
 		if _is_authority() and not _fair_door_votes.is_empty():
 			_prune_fair_door_votes()
-		# 주울 바닥 물건이 있으면 E는 그것부터 줍는다(`_fair_floor_item_target`). 문·목표 안내는 감춘다.
-		_texas_fair.update_prompt(at, _input_enabled and _fair_floor_item_target(true) < 0,
-			_shooters.size() > 1, door >= 0 and _fair_door_votes.get(_local.peer_id, -1) == door)
+		_texas_fair._refuge_interior.update_listener(_texas_fair.to_local(_local.player.global_position),
+			_fair_input_available())
 	var step_started := frame_started
 	_read_local_input()
 	_advance_local_loot_hold(delta)
@@ -3318,53 +3315,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Shift and the wheel retain their normal inventory behaviour.
 	if event is InputEventKey and event.pressed and not event.echo and not event.shift_pressed:
 		var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
-		if key >= KEY_1 and key <= KEY_3 and local_fair_counter().get("choice", false):
+		if key >= KEY_1 and key <= KEY_3 and is_instance_valid(_texas_fair) \
+				and texas_fair_context().get("counter", {}).get("choice", false):
 			_request_refill(key - KEY_1)
 			get_viewport().set_input_as_handled()
 			return
 	if interact and is_instance_valid(_texas_fair):
-		var floor_item := _fair_floor_item_target(true)
-		if floor_item >= 0:
-			if _is_authority():
-				perform_context_action(_local.peer_id, "floor_item", floor_item)
-			else:
-				_net.request_context_action("floor_item", floor_item)
-			get_viewport().set_input_as_handled()
-			return
-		var sector_target := _texas_fair.sector_door_near(_local.player.global_position)
-		if sector_target >= 0:
-			if _is_authority():
-				perform_context_action(_local.peer_id, "fair_sector", sector_target)
-			else:
-				_net.request_context_action("fair_sector", sector_target)
-			get_viewport().set_input_as_handled()
-			return
-		if _try_open_refuge_shop():
-			get_viewport().set_input_as_handled()
-			return
-		if _wants_station_refill():
-			_request_refill(STATION_SAUCE_HERE)
-			get_viewport().set_input_as_handled()
-			return
-		var fair_target := _texas_fair.near_target(_local.player.global_position)
-		if fair_target >= 0:
-			if _is_authority():
-				perform_context_action(_local.peer_id, "texas_fair", fair_target)
-			else:
-				_net.request_context_action("texas_fair", fair_target)
-			get_viewport().set_input_as_handled()
-			return
-		var body := _texas_fair_search_target()
-		if body >= 0:
-			_start_local_loot_hold(body)
-			get_viewport().set_input_as_handled()
-			return
-		if _local.player.state == MayoPlayer.State.NORMAL:
-			var survivor := _texas_fair.refuge_survivor_near(_local.player.global_position)
-			if survivor >= 0:
-				_texas_fair.talk_to_refuge_survivor(survivor)
-				get_viewport().set_input_as_handled()
-				return
+		_use_fair_context(texas_fair_context())
+		get_viewport().set_input_as_handled()
+		return
 	if interact and map_kind == MapKind.TOMATINA and _local.player.state == MayoPlayer.State.DEAD:
 		_request_tomato_action(7)
 		return
@@ -4220,6 +4179,8 @@ func _build_crosshair() -> void:
 	_hud_layer = layer
 	if is_instance_valid(_refuge_survivors):
 		_refuge_survivors.build_dialogue(layer)
+	elif is_instance_valid(_texas_fair):
+		_texas_fair._refuge_interior.build_dialogue(layer)
 	if map_kind == MapKind.TOMATINA:
 		var briefing = load("res://scripts/boss_doctor_message.gd").new()
 		briefing.world = self
@@ -4361,10 +4322,13 @@ func _try_open_refuge_shop() -> bool:
 	var room := _refuge_shop_in_reach(_local.player.global_position)
 	if room < 0:
 		return false
-	for teammate: Shooter in _shooters.values():
-		if _can_rescue_teammate(_local.player, teammate.player):
-			return false
+	if map_kind == MapKind.TOMATINA:
+		for teammate: Shooter in _shooters.values():
+			if _can_rescue_teammate(_local.player, teammate.player):
+				return false
 	_cancel_local_tomato_charge()
+	if is_instance_valid(_texas_fair):
+		_texas_fair._refuge_interior.dismiss()
 	_refuge_shop_room = room
 	_refresh_refuge_shop()
 	_refuge_shop.show()
@@ -4817,7 +4781,11 @@ func _fit_shop_list() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready() and _refuge_shop_room >= 0:
+	if what != NOTIFICATION_TRANSLATION_CHANGED or not is_node_ready():
+		return
+	if is_instance_valid(_texas_fair):
+		_update_stage_objective()
+	if _refuge_shop_room >= 0:
 		_refresh_refuge_shop()
 
 
@@ -4877,6 +4845,8 @@ func buy_or_equip_sauce_part(peer: int, part: int) -> bool:
 		return true
 	var room := _refuge_shop_in_reach(shooter.player.global_position)
 	if room < 0:
+		return false
+	if is_instance_valid(_texas_fair) and not _fair_unobstructed(shooter, _texas_fair.shop_point(shooter.player.global_position)):
 		return false
 	var entry: Array = SauceParts.CATALOG[part]
 	var bit := 1 << part
@@ -5038,6 +5008,8 @@ func set_menu_input_enabled(enabled: bool) -> void:
 
 
 func set_gameplay_input_enabled(enabled: bool) -> void:
+	if not enabled and is_instance_valid(_texas_fair) and is_instance_valid(_texas_fair._refuge_interior):
+		_texas_fair._refuge_interior.dismiss()
 	if not enabled and _refuge_shop_room >= 0:
 		_close_refuge_shop()
 	if not enabled:
@@ -9504,6 +9476,7 @@ func _advance_enemies(delta: float) -> void:
 		targets.push_back(shooter.player)
 	if is_instance_valid(_texas_encounters) and _stage_input_enabled and not _stage_clear_emitted:
 		_texas_encounters.advance(delta, targets)
+		_texas_fair.objectives.advance(delta, self)
 	var encounter_targets := [[], [], [], []]
 	var encounter_bounds: Array[Rect2] = [Rect2(), Rect2(), Rect2(), Rect2()]
 	var refuge_targets: Dictionary[int, Array] = {}
@@ -10798,6 +10771,10 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		shooter: Shooter, damaging := true, stored_sauce := -1, damage := -1.0,
 		impact_direction := Vector3.ZERO, brush := ContaminationGrid.BRUSH_POOL,
 		paint_position := Vector3.INF, paint_normal := Vector3.ZERO) -> void:
+	if is_instance_valid(_texas_fair) and surface.has_meta(&"fair_target"):
+		if damaging and _is_authority() and _stage_input_enabled and not _stage_clear_emitted:
+			_texas_fair.objectives.hit(self, surface)
+		return
 	var sauce := shooter.sauce_kind if stored_sauce < 0 else stored_sauce
 	if surface is RefugeSurvivors.SauceTarget:
 		# They answer back the first time each player does it. The mark itself
@@ -10971,6 +10948,8 @@ func _part_projectile_impact(hit: Dictionary, shot: Dictionary, profile: Diction
 		return
 	# The mortar's blast replaces the direct hit.
 	if shot.part == SauceParts.Part.ARC:
+		if is_instance_valid(_texas_fair) and target.has_meta(&"fair_target"):
+			_record_splat(target, at, normal, shooter)
 		_explode_lob_cap(at + normal * 0.08, shooter, sauce,
 			SauceParts.mortar_charge(shot.launch_velocity))
 		return
@@ -11378,11 +11357,11 @@ func _record_visor_splat(player: MayoPlayer, hit_position: Vector3,
 
 ## Which supply point the player can reach, or -1. Counters are front-facing.
 ## Tomatina cargo trucks and crates are reached around their footprint.
-func station_in_reach(player: MayoPlayer) -> int:
+func station_in_reach(player: MayoPlayer, look := Vector3.ZERO) -> int:
 	if player == null or not is_instance_valid(player):
 		return -1
 	var best := -1
-	var best_distance := refill_reach
+	var best_distance := minf(refill_reach, TexasFair.COUNTER_REACH) if is_instance_valid(_texas_fair) else refill_reach
 	var best_drop := -1
 	var best_drop_distance := minf(refill_reach, 1.8)
 	for index in _refill_stations.size():
@@ -11414,6 +11393,19 @@ func station_in_reach(player: MayoPlayer) -> int:
 				continue
 			var across := absf(to_player.dot(facing.cross(Vector3.UP)))
 			distance = Vector2(front, maxf(0.0, across - float(station["service_half_width"]))).length()
+			if is_instance_valid(_texas_fair):
+				if distance > best_distance:
+					continue
+				var tangent := facing.cross(Vector3.UP)
+				var width := float(station.service_half_width)
+				var point: Vector3 = station.position + tangent * clampf(to_player.dot(tangent), -width, width)
+				if to_player.dot(facing) < 0.0:
+					point -= facing * 1.78
+				if look != Vector3.ZERO and not _fair_looking_at(player.global_position, point, look):
+					continue
+				var shooter: Shooter = _shooters.get(player.peer_id)
+				if shooter != null and not _fair_unobstructed(shooter, point + Vector3.UP * .55):
+					continue
 		elif station.has("half_footprint"):
 			var half: Vector2 = station["half_footprint"]
 			var offset := Vector2(absf(to_player.x), absf(to_player.z)) - half
@@ -11454,9 +11446,9 @@ func station_sauce_for(player: MayoPlayer) -> int:
 
 
 func local_fair_counter() -> Dictionary:
-	if _local == null or not is_instance_valid(_texas_fair):
+	if not is_instance_valid(_texas_fair) or not _fair_input_available():
 		return {}
-	var index := station_in_reach(_local.player)
+	var index := station_in_reach(_local.player, Vector3.FORWARD.rotated(Vector3.UP, _local.aim_yaw))
 	return _refill_stations[index] if index >= 0 else {}
 
 
@@ -11466,8 +11458,9 @@ func local_station_sauce() -> int:
 
 
 ## Whether E should refill the bottle or restore missing health at a fair stall.
-func _wants_station_refill() -> bool:
-	var sauce := local_station_sauce()
+func _wants_station_refill(counter := {}) -> bool:
+	var sauce := local_station_sauce() if counter.is_empty() else (STATION_SAUCES.find(
+		_local.sauce_kind) if counter.get("choice", false) else int(counter.sauce))
 	if sauce < 0 or not can_select_refill_sauce(sauce):
 		return false
 	return _local.sauce < 0.999 or _local.sauce_kind != STATION_SAUCES[sauce] \
@@ -13344,12 +13337,7 @@ func _can_search_body(shooter: Shooter, body: int) -> bool:
 
 
 func _fair_body_visible(body: int, shooter: Shooter) -> bool:
-	var eye := player_eye_position(shooter)
-	var at := _victims.positions[body] + Vector3.UP * 0.35
-	if (-_aim_basis(shooter).z).dot(eye.direction_to(at)) < -0.1:
-		return false
-	var query := PhysicsRayQueryParameters3D.create(eye, at, 1, [shooter.player.get_rid()])
-	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+	return _fair_pickup_visible(shooter, _victims.positions[body] + Vector3.UP * .35, shooter.is_local)
 
 
 func _texas_fair_search_target() -> int:
@@ -13374,34 +13362,154 @@ func _fair_floor_item_target(need_room: bool) -> int:
 	return -1
 
 
-## 눈에서 바닥 물건이 보이는가. 토마티나의 줍기 후보(`TomatinaPlaySupport._candidate`)와 같은 기준.
-func _floor_item_visible(shooter: Shooter, id: int, facing: bool) -> bool:
-	var eye := player_eye_position(shooter)
-	var at := _floor_items.position_of(id) + Vector3.UP * 0.2
-	if facing and (-_aim_basis(shooter).z).dot(eye.direction_to(at)) < -0.1:
+func _fair_pickup_visible(shooter: Shooter, at: Vector3, facing: bool) -> bool:
+	var gap := shooter.player.global_position - at
+	if absf(gap.y) > 1.85 or gap.x * gap.x + gap.z * gap.z > TexasFair.PICKUP_REACH ** 2:
 		return false
-	var query := PhysicsRayQueryParameters3D.create(eye, at, 1, [shooter.player.get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	return hit.is_empty() or (hit.position as Vector3).distance_to(at) <= 0.65
+	if facing and (-_aim_basis(shooter).z).dot(player_eye_position(shooter).direction_to(at)) < .12:
+		return false
+	return _fair_unobstructed(shooter, at)
 
 
-func texas_fair_loot_hint() -> String:
-	if not _input_enabled or not _local_loot_hold.is_empty():
-		return ""
-	var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
-	var floor_item := _fair_floor_item_target(true)
-	if floor_item >= 0:
-		return L10n.t("[%s] %s 줍기") % [key, L10n.t(LuxuryItems.name_of(_floor_items.kind_of(floor_item)))]
+func _floor_item_visible(shooter: Shooter, id: int, facing: bool) -> bool:
+	return _fair_pickup_visible(shooter, _floor_items.position_of(id) + Vector3.UP * .2, facing)
+
+
+func _fair_tomato_target(shooter: Shooter) -> int:
+	var best := -1
+	var distance := INF
+	for id: int in _healing_tomatoes:
+		# A negative ID is held, a million and above is in flight.
+		if id < 0 or id >= 1000000:
+			continue
+		var at: Vector3 = _healing_tomatoes[id].node.global_position
+		var gap := shooter.player.global_position.distance_squared_to(at)
+		if gap < distance and _fair_pickup_visible(shooter, at, shooter.is_local):
+			best = id
+			distance = gap
+	return best
+
+
+func _fair_input_available() -> bool:
+	return _local != null and _input_enabled and _stage_input_enabled and _refuge_shop_room < 0 \
+		and _fair_pending_sector < 0 and not _stage_clear_emitted and not is_cinematic_active() \
+		and _local.player.state == MayoPlayer.State.NORMAL and _local_loot_hold.is_empty()
+
+
+func _fair_unobstructed(shooter: Shooter, point: Vector3) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(player_eye_position(shooter), point,
+		1 | StageBoundary.GUARD_MASK, [shooter.player.get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+
+## Camera direction is local. The host checks physical reach and walls, not
+## a remote player's last reported aim, which can be several frames older.
+func _fair_looking_at(at: Vector3, point: Vector3, facing: Vector3) -> bool:
+	var offset := point - at
+	offset.y = 0.0
+	if offset.length_squared() >= .01 and facing.dot(offset.normalized()) < .58:
+		return false
+	# Allow a low box near the player's feet without requiring an exact
+	# crosshair hit. Looking up at the sky should still clear the prompt.
+	return (-_aim_basis(_local).z).dot(player_eye_position(_local).direction_to(point)) >= .22
+
+
+## The HUD, the E key and the numbered sauce-bar shortcuts use the same
+## selection. Re-evaluate on press so a prompt from last frame cannot fire.
+func texas_fair_context() -> Dictionary:
+	if not is_instance_valid(_texas_fair) or not _fair_input_available():
+		return {}
+	var fair := _texas_fair
 	var at := _local.player.global_position
-	if _wants_station_refill() or _texas_fair.near_target(at) >= 0:
-		return ""
-	if _texas_fair_search_target() >= 0:
-		return L10n.t("[%s] 시체 수색 · %d초간 누르기") % [key, TomatinaVictims.LOOT_TIME]
-	var full_item := _fair_floor_item_target(false)
-	if full_item >= 0 and _texas_fair.sector_door_near(at) < 0:
-		return "[%s] %s" % [key, preload("res://scripts/tomatina_play_support.gd").FULL_SLOTS
-			% LuxuryItems.name_of(_floor_items.kind_of(full_item))]
-	return ""
+	var facing := Vector3.FORWARD.rotated(Vector3.UP, _local.aim_yaw)
+	var item := _fair_floor_item_target(true)
+	var door := fair.sector_door_near(at)
+	if item < 0 and door >= 0:
+		var inward := FairSectors.inside(fair.active_sector, door)
+		if (facing.dot(-inward) >= .58 and absf(_local.aim_pitch) < 1.15) \
+				or _fair_door_votes.get(_local.peer_id, -1) == door:
+			return {"kind": "fair_sector", "id": door}
+	var hall := fair._refuge_interior
+	if item < 0 and fair.active_sector == 0 and fair.contains_refuge_player(at):
+		var person := fair.refuge_survivor_near(at, facing)
+		var shop_point := fair.shop_point(at)
+		var shop := fair.refuge_shop_in_reach(at) and _fair_looking_at(at, shop_point, facing) \
+			and _fair_unobstructed(_local, shop_point)
+		if person >= 0:
+			var point := hall.to_global(hall.talk_point(person))
+			var delta := point - at
+			delta.y = 0.0
+			var toward_shop := Vector3(shop_point.x - at.x, 0, shop_point.z - at.z)
+			if (not shop or facing.dot(delta.normalized()) > facing.dot(toward_shop.normalized())) \
+					and _fair_looking_at(at, point, facing) and _fair_unobstructed(_local, point):
+				if hall.is_talking_to(person):
+					return {}
+				return {"kind": "survivor", "id": person}
+		if shop:
+			return {"kind": "shop", "id": 1}
+	var counter := local_fair_counter()
+	if item >= 0:
+		return {"kind": "floor_item", "id": item, "counter": counter}
+	if not counter.is_empty() and _wants_station_refill(counter):
+		return {"kind": "refill", "counter": counter}
+	var target := fair.near_target(at)
+	if target >= 0:
+		var point := fair.objectives.action_point(target, at)
+		if _fair_looking_at(at, point, facing) and _fair_unobstructed(_local, point):
+			return {"kind": "texas_fair", "id": target}
+	var body := _texas_fair_search_target()
+	if body >= 0 and not _local.firing:
+		return {"kind": "loot", "id": body, "counter": counter}
+	var full := _fair_floor_item_target(false)
+	if full >= 0:
+		return {"kind": "full", "id": full, "counter": counter}
+	var tomato := _fair_tomato_target(_local)
+	if tomato >= 0:
+		var room := item_slots(_local.peer_id).find(0, 1) >= 0
+		return {"kind": "pickup" if room else "tomato_full", "id": tomato, "counter": counter}
+	if counter.get("choice", false):
+		return {"kind": "choice", "counter": counter}
+	return {}
+
+
+func _use_fair_context(target: Dictionary) -> void:
+	var kind: String = target.get("kind", "")
+	var id: int = target.get("id", -1)
+	if not kind.is_empty() and kind != "survivor":
+		_texas_fair._refuge_interior.dismiss()
+	match kind:
+		"shop":
+			_try_open_refuge_shop()
+		"refill":
+			_request_refill(STATION_SAUCE_HERE)
+		"survivor":
+			_texas_fair.talk_to_refuge_survivor(id)
+		"loot":
+			_start_local_loot_hold(id)
+		"floor_item", "fair_sector", "texas_fair", "pickup":
+			if _is_authority():
+				perform_context_action(_local.peer_id, kind, id)
+			else:
+				_net.request_context_action(kind, id)
+
+
+func texas_fair_hint(target: Dictionary) -> String:
+	var kind: String = target.get("kind", "")
+	var id: int = target.get("id", -1)
+	var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
+	match kind:
+		"pickup":
+			return _texas_fair._interact_text("[E]  %s") % (L10n.t("토마토 줍기 · 회복 +%d") % int(healing_tomato_amount))
+		"tomato_full":
+			return L10n.t("인벤토리가 가득 찼어요")
+		"floor_item":
+			return L10n.t("[%s] %s 줍기") % [key, L10n.t(LuxuryItems.name_of(_floor_items.kind_of(id)))]
+		"loot":
+			return L10n.t("[%s] 시체 수색 · %d초간 누르기") % [key, TomatinaVictims.LOOT_TIME]
+		"full":
+			return L10n.t(preload("res://scripts/tomatina_play_support.gd").FULL_SLOTS) \
+				% L10n.t(LuxuryItems.name_of(_floor_items.kind_of(id)))
+	return _texas_fair.action_prompt(kind, id, _shooters.size() > 1, _fair_door_votes.get(_local.peer_id, -1) == id)
 
 
 func _advance_local_loot_hold(delta: float) -> void:
@@ -15816,30 +15924,32 @@ func _sync_texas_fair_debug_access() -> void:
 
 func apply_texas_fair_state(state: Vector2i) -> void:
 	if is_instance_valid(_texas_fair):
+		var previous := _texas_fair.objectives.bits
 		_texas_fair.apply_state(state.x, state.y)
+		_texas_fair.objectives.play_change(self, previous)
 		_update_stage_objective()
 
 
 func _perform_texas_fair_action(peer: int, target: int) -> void:
 	if not _is_authority() or not _stage_input_enabled or _stage_clear_emitted \
-			or not is_instance_valid(_texas_fair) or not _texas_fair.target_available(target):
+			or not is_instance_valid(_texas_fair):
 		return
 	var shooter: Shooter = _shooters.get(peer)
-	var at := _texas_fair.points[target]
-	if shooter == null or shooter.player.state != MayoPlayer.State.NORMAL \
-			or shooter.player.global_position.distance_to(at) >= TexasFair.REACH:
+	if shooter == null or shooter.player.state != MayoPlayer.State.NORMAL:
 		return
-	var ray := PhysicsRayQueryParameters3D.create(player_eye_position(shooter), at, 1,
-		[shooter.player.get_rid()])
-	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+	var objectives := _texas_fair.objectives
+	if target >= TexasFair.TARGETS.size():
+		if objectives.near_action(shooter.player.global_position) != target:
+			return
+	elif not _texas_fair.target_available(target) or not objectives.can_use(target):
 		return
-	if target == TexasFair.EXTRACTION:
-		for teammate: Shooter in _shooters.values():
-			if teammate.player.global_position.distance_to(at) > 32.0:
-				return
-		_stage_clear_emitted = true
-		set_gameplay_input_enabled(false)
-		stage_cleared.emit()
+	if not objectives.in_reach(target, shooter.player.global_position):
+		return
+	var at := objectives.action_point(target, shooter.player.global_position)
+	if not _fair_unobstructed(shooter, at):
+		return
+	if target >= TexasFair.EXTRACTION:
+		objectives.interact(self, target)
 		return
 	var state := texas_fair_state()
 	if target < TexasFair.MISSION_COUNT:
@@ -15863,6 +15973,10 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 			_net.broadcast_refill(peer, sauce)
 		if target < TexasFair.HUB_SUPPLY:
 			state.y |= 1 << (target - 3)
+	_commit_fair_state(state)
+
+
+func _commit_fair_state(state: Vector2i) -> void:
 	apply_texas_fair_state(state)
 	if _net.is_online():
 		_net.broadcast_texas_fair_state(state)
@@ -15905,6 +16019,12 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 				and _floor_items.in_reach(shooter.player.global_position).has(target_id) \
 				and _floor_item_visible(shooter, target_id, false):
 			_pick_floor_item(shooter, target_id)
+		return
+	if kind == "pickup" and is_instance_valid(_texas_fair):
+		if shooter.player.state == MayoPlayer.State.NORMAL and target_id >= 0 and target_id < 1000000 \
+				and _healing_tomatoes.has(target_id) \
+				and _fair_pickup_visible(shooter, _healing_tomatoes[target_id].node.global_position, false):
+			_pick_healing_tomato(shooter, target_id)
 		return
 	if not is_instance_valid(play_support):
 		return
@@ -16000,24 +16120,29 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 			shooter.firing = false
 			shooter.fire_hold = 0.0
 		"pickup":
-			if not _healing_tomatoes.has(target_id):
-				return
-			var slots := item_slots(peer)
-			var empty := slots.find(0, 1)
-			if empty < 0:
-				return
-			var node: MeshInstance3D = _healing_tomatoes[target_id].node
-			_record_motion_event(peer, 1, node.global_position)
-			if _held_tomatoes.has(peer):
-				node.queue_free()
-			else:
-				set_tomatina_tomato_pickup_visual(node, false)
-				_held_tomatoes[peer] = node
-			slots[empty] = 1
-			_item_selected[peer] = empty
-			_healing_tomatoes.erase(target_id)
-			shooter.firing = false
-			shooter.fire_hold = 0.0
+			_pick_healing_tomato(shooter, target_id)
+
+
+func _pick_healing_tomato(shooter: Shooter, target_id: int) -> void:
+	if not _healing_tomatoes.has(target_id):
+		return
+	var peer := shooter.peer_id
+	var slots := item_slots(peer)
+	var empty := slots.find(0, 1)
+	if empty < 0:
+		return
+	var node: MeshInstance3D = _healing_tomatoes[target_id].node
+	_record_motion_event(peer, 1, node.global_position)
+	if _held_tomatoes.has(peer):
+		node.queue_free()
+	else:
+		set_tomatina_tomato_pickup_visual(node, false)
+		_held_tomatoes[peer] = node
+	slots[empty] = 1
+	_item_selected[peer] = empty
+	_healing_tomatoes.erase(target_id)
+	shooter.firing = false
+	shooter.fire_hold = 0.0
 
 
 func _cancel_local_tomato_charge() -> void:
@@ -16210,8 +16335,12 @@ func tomato_action(peer: int, action: int) -> void:
 			_record_motion_event(peer, 4, spot)
 		return
 	if action == 0:
-		var empty := slots.find(0, 1)
-		if empty < 0:
+		if is_instance_valid(_texas_fair):
+			var target := _fair_tomato_target(shooter)
+			if target >= 0:
+				_pick_healing_tomato(shooter, target)
+			return
+		if slots.find(0, 1) < 0:
 			return
 		var nearest := -1
 		var distance := 2.5 * 2.5
@@ -16228,18 +16357,7 @@ func tomato_action(peer: int, action: int) -> void:
 				distance = gap
 				nearest = id
 		if nearest >= 0:
-			_record_motion_event(peer, 1, _healing_tomatoes[nearest].node.global_position)
-			if _held_tomatoes.has(peer):
-				_healing_tomatoes[nearest].node.queue_free()
-			else:
-				var tomato: MeshInstance3D = _healing_tomatoes[nearest].node
-				set_tomatina_tomato_pickup_visual(tomato, false)
-				_held_tomatoes[peer] = tomato
-			slots[empty] = 1
-			_item_selected[peer] = empty
-			_healing_tomatoes.erase(nearest)
-			shooter.firing = false
-			shooter.fire_hold = 0.0
+			_pick_healing_tomato(shooter, nearest)
 		return
 	if not _held_tomatoes.has(peer) or selected_item_slot(peer) == 0 or slots[selected_item_slot(peer)] != 1:
 		return

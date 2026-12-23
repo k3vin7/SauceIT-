@@ -15,6 +15,12 @@ class SignWorld extends Texas:
 		pass
 
 
+class DialogueOnly extends Refuge:
+	# Test the live caption without instantiating the actors and stage.
+	func _play_survivor(_index: int, _speaking: bool) -> void:
+		pass
+
+
 var problems: Array[String] = []
 var korean := RegEx.new()
 var checks := 0
@@ -52,8 +58,25 @@ func _missions(fair: SignWorld) -> void:
 			_caption(objective)
 			_check(objective.contains(Language.t(Texas.TARGETS[mission][1]))
 				and objective.contains("[%s]" % MayoTutorial.key_name("interact")), "missing target or report key")
-	for person in Refuge.PEOPLE:
-		_caption(Language.t(person[0]))
+	var key := "[%s]" % MayoTutorial.key_name("interact")
+	for i in Texas.TARGETS.size():
+		var prompt := fair.action_prompt("texas_fair", i)
+		_caption(prompt)
+		_check(prompt.begins_with(key) and prompt.contains(Language.t(Texas.TARGETS[i][1])), "target %d" % i)
+	fair.pending_mission = 1
+	_caption(fair.action_prompt("texas_fair", Texas.HUB_SUPPLY))
+	_caption(fair.action_prompt("shop", 1))
+	_caption(fair.action_prompt("fair_sector", 2))
+	_caption(fair.action_prompt("fair_sector", 2, true))
+	fair.missions = 0
+	for status in [fair.action_prompt("fair_sector", 4), fair.action_prompt("fair_sector", 2, true, true)]:
+		_caption(status)
+		_check(not status.begins_with(key), "locked or confirmed door still offers interact")
+	for i in Refuge.PEOPLE.size():
+		var person: Array = Refuge.PEOPLE[i]
+		var talk := fair.action_prompt("survivor", i)
+		_caption(talk)
+		_check(talk.begins_with(key) and talk.contains(Language.t(person[0])), "speaker missing from prompt")
 		_caption(Language.t(person[5]))
 
 
@@ -98,6 +121,16 @@ func _local_messages(net: MayoNet) -> void:
 func _run() -> void:
 	var fair := SignWorld.new()
 	root.add_child(fair)
+	var view := SubViewport.new()
+	view.size = Vector2i(1920, 1080)
+	root.add_child(view)
+	var layer := CanvasLayer.new()
+	view.add_child(layer)
+	var shelter := DialogueOnly.new()
+	fair.add_child(shelter)
+	shelter.build_dialogue(layer)
+	shelter.talk(11)
+	var panel := shelter._talk
 	var labels: Array[Label3D] = []
 	for caption: String in Texas.MENU_CAPTIONS.values():
 		labels.append(fair._add_sign(caption, Vector3.ZERO, .27, 0, Vector2(2.4, .57)))
@@ -130,6 +163,11 @@ func _run() -> void:
 		cabinet.refresh(records)
 		await process_frame
 		await process_frame
+		_check(panel.visible and panel.speaker.text == Language.t(Refuge.PEOPLE[11][0])
+			and panel.line.text == Language.t(Refuge.PEOPLE[11][5]), "stale shelter dialogue")
+		_check(is_equal_approx(panel.get_rect().get_center().x, view.size.x * .5)
+			and panel.get_rect().end.y <= view.size.y - 138.0
+			and panel.get_rect().encloses(panel.line.get_global_rect()), "shelter caption out of bounds")
 		_check(model != null and cabinet.view_at(0) == model, "language change replaced the item")
 		_check(cabinet.tag_at(0) == LuxuryItems.tag_text(records[0]), "stale display case caption")
 		_caption(cabinet.tag_at(0))
@@ -148,6 +186,8 @@ func _run() -> void:
 		_local_messages(net)
 		_check(truck._status_label.text == net.display_status(), "new event showed a raw network message")
 	Language.apply("ko")
+	shelter.dismiss()
+	view.queue_free()
 	advance.queue_free()
 	radio.queue_free()
 	truck.free()

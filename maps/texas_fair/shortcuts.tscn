@@ -5,16 +5,16 @@
 [node name="MissionShortcuts" type="Node3D"]
 
 [node name="WaterGate" type="Node3D" parent="."]
-transform = Transform3D(-0.7071068, 0, -0.7071068, 0, 1, 0, 0.7071068, 0, -0.7071068, -193, 0, 31)
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -57, 0, 120)
 script = ExtResource("1_gate")
 mission = 0
 
 [node name="PowerGate" type="Node3D" parent="."]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -119, 0, -128)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -15, 0, 66)
 script = ExtResource("1_gate")
 mission = 1
 
 [node name="RadioGate" type="Node3D" parent="."]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 184, 0, 65)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 64, 0, 120)
 script = ExtResource("1_gate")
 mission = 2

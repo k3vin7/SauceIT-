@@ -8,15 +8,16 @@ const TITLES := ["BIG TEX   /   대피소", "ESPLANADE   /   급수장", "LIVEST
 const BRASS := Color("efb957")
 const IVORY := Color("f0dab2")
 const IRON := Color("394548")
-const CLAY := Color("be8d68")
-const RIM := Color("a05f47")
+const Paving := preload("res://scripts/texas_fair_paving.gd")
+const Sectors := preload("res://scripts/texas_fair_sectors.gd")
+const ROAD_COLORS := [Color.WHITE, Color("d4b393"), Color("c59368"), Color("d19d7b"), Color("e0bf9d")]
 
-@export_range(0, 3) var sector := 0
+@export_range(0, 4) var sector := 0
 ## Zero keeps the outbound lane clear without covering the existing plaza floor.
 @export var road_width := 9.0
 @export var outbound: PackedVector2Array
 @export var shortcut: PackedVector2Array
-## Brick junctions stored as x, z, radius in metres.
+## Terminal courts stored as x, z, radius in metres.
 @export var landings: PackedVector3Array
 ## Start/end pairs in the XZ plane. Fences meet the gate wings, leaving
 ## the movable shutter as the only solid across the shortcut.
@@ -39,27 +40,30 @@ var _tint: Color
 
 
 func _ready() -> void:
-	_tint = Gate.COLORS[sector - 1] if sector else Color("344f66")
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	if road_width > 0.0:
-		_pave(surface, outbound, road_width, .102, false)
-	if not shortcut.is_empty():
-		_pave(surface, shortcut, 6.6, .112, true)
-	for landing in landings:
-		_junction(surface, Vector2(landing.x, landing.y), landing.z)
+	_tint = Gate.COLORS[sector - 1] if sector in [1, 2, 3] else Color("344f66")
 	var finish := StandardMaterial3D.new()
 	finish.vertex_color_use_as_albedo = true
 	finish.roughness = .92
-	if not _floor.is_empty():
+	if road_width > 0.0:
+		var street := Paving.new()
+		var door := Sectors.door(sector, 0)
+		var main := outbound.duplicate()
+		main[0] = Vector2(door.x, door.z)
+		var service := shortcut.duplicate()
+		if not service.is_empty():
+			service[0] = main[1].move_toward(main[0], 5.7)
+		street.street(main, service, road_width, landings, _tint, ROAD_COLORS[sector],
+			Paving.EARTH if sector == 2 else Paving.WALKWAY)
+		_floor = street.faces
 		var paving := MeshInstance3D.new()
 		paving.name = "Paving"
-		paving.mesh = surface.commit()
+		paving.mesh = street.finish()
 		paving.material_override = finish
 		paving.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(paving)
+	var posts := {}
 	for i in range(0, fences.size(), 2):
-		_fence(fences[i], fences[i + 1])
+		_fence(fences[i], fences[i + 1], posts)
 	for pose in seating:
 		_bench(Vector3(pose.x, 0, pose.y), deg_to_rad(pose.z))
 	for base in reservoirs:
@@ -73,6 +77,8 @@ func _ready() -> void:
 		var view := $PumpGenerator.find_child("Stage2_PumpGenerator", true, false) as MeshInstance3D
 		view.material_override = TomatinaVillageArt.finish_for("toon", {})
 		_power_pad($PumpGenerator.position)
+	if _parts.is_empty():
+		return
 	# Posts, trim, bases and panels share one box batch per district.
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
@@ -91,7 +97,12 @@ func _ready() -> void:
 
 func register_surfaces(fair: Node3D) -> void:
 	if has_node("Paving"):
-		$Paving.material_override = fair._paint["fair_palette"]
+		# The road has no collision or sector-specific interaction. Keep one
+		# copy beside the plaza even while its street furniture is unloaded.
+		var road := $Paving as MeshInstance3D
+		road.material_override = fair._paint["fair_palette"]
+		road.name = String(name) + "Paving"
+		road.reparent(fair.art.get_node("BigTexPlaza"))
 		fair._ground_faces.append_array(_floor)
 	for tank in _tanks:
 		fair.register_mesh_paint(tank, sector)
@@ -109,60 +120,6 @@ func register_surfaces(fair: Node3D) -> void:
 			target.set_meta(&"sauce_pass_through", true)
 
 
-func _pave(surface: SurfaceTool, path: PackedVector2Array, width: float, height: float, service: bool) -> void:
-	# Mitred joins keep the coloured edges continuous around bends.
-	var half_width := width * .5
-	var offsets := [-half_width, .36 - half_width, .52 - half_width,
-		half_width - .52, half_width - .36, half_width]
-	var border := _tint if service else RIM
-	var base := Color("918f83") if service else CLAY
-	var palette := [border, BRASS if service else IVORY, base, BRASS if service else IVORY, border]
-	var last: PackedVector3Array
-	for i in path.size():
-		var at: Vector2 = path[i]
-		var incoming := (at - Vector2(path[maxi(0, i - 1)])).normalized()
-		var outgoing := (Vector2(path[mini(i + 1, path.size() - 1)]) - at).normalized()
-		var tangent := (incoming + outgoing).normalized()
-		var cross := Vector2(-tangent.y, tangent.x) / maxf(.6, tangent.dot(outgoing if i == 0 else incoming))
-		var row := PackedVector3Array()
-		for offset: float in offsets:
-			var point := at + cross * offset
-			row.push_back(Vector3(point.x, height, point.y))
-		if i > 0:
-			for j in palette.size():
-				surface.set_normal(Vector3.UP)
-				surface.set_color(Color(palette[j], (14.0 if service else 13.0) / 255.0))
-				for p in [last[j], row[j], row[j + 1], last[j], row[j + 1], last[j + 1]]:
-					surface.add_vertex(p)
-			_floor.append_array(PackedVector3Array([last[0], row[0], row[-1], last[0], row[-1], last[-1]]))
-		last = row
-
-
-## End both sets of stripes at a common brick landing. The paint receiver
-## follows the same outer fan, without duplicating the decorative courses.
-func _junction(surface: SurfaceTool, at: Vector2, radius: float) -> void:
-	const SIDES := 48
-	const COURSES := [CLAY, IVORY, RIM]
-	var radii := [0.0, radius - .52, radius - .36, radius]
-	var center := Vector3(at.x, .122, at.y)
-	surface.set_normal(Vector3.UP)
-	for i in SIDES:
-		var a := Vector3.RIGHT.rotated(Vector3.UP, TAU * i / SIDES)
-		var b := Vector3.RIGHT.rotated(Vector3.UP, TAU * ((i + 1) % SIDES) / SIDES)
-		for j in COURSES.size():
-			var inner: float = radii[j]
-			var outer: float = radii[j + 1]
-			surface.set_color(Color(COURSES[j], 13.0 / 255.0))
-			surface.add_vertex(center + a * inner)
-			surface.add_vertex(center + b * outer)
-			surface.add_vertex(center + a * outer)
-			if j > 0:
-				surface.add_vertex(center + a * inner)
-				surface.add_vertex(center + b * inner)
-				surface.add_vertex(center + b * outer)
-		_floor.append_array(PackedVector3Array([center, center + b * radius, center + a * radius]))
-
-
 func _part(at: Vector3, size: Vector3, yaw: float, tint: Color, solid := false) -> void:
 	_parts.append(Transform3D(Basis(Vector3.UP, yaw).scaled_local(size), at))
 	_colors.append(tint)
@@ -170,7 +127,7 @@ func _part(at: Vector3, size: Vector3, yaw: float, tint: Color, solid := false) 
 		_solids.append([at, size, yaw])
 
 
-func _fence(a: Vector2, b: Vector2) -> void:
+func _fence(a: Vector2, b: Vector2, posts: Dictionary) -> void:
 	var delta := b - a
 	var yaw := -delta.angle()
 	var count := ceili(delta.length() / 4.0)
@@ -178,9 +135,12 @@ func _fence(a: Vector2, b: Vector2) -> void:
 	var start := Vector3(a.x, 0, a.y)
 	var step := Vector3(delta.x, 0, delta.y) / count
 	for i in count + 1:
-		var at := start + step * i
-		_part(at + Vector3.UP * 1.60, Vector3(.24, 3.2, .38), yaw, IRON)
-		_part(at + Vector3.UP * 3.23, Vector3(.32, .12, .44), yaw, BRASS)
+		var at := Vector3(b.x, 0, b.y) if i == count else start + step * i
+		if not posts.has(at):
+			posts[at] = true
+			var corner := fences.count(Vector2(at.x, at.z)) > 1
+			_part(at + Vector3.UP * 1.60, Vector3(.38 if corner else .24, 3.2, .38), yaw, IRON)
+			_part(at + Vector3.UP * 3.23, Vector3(.44 if corner else .32, .12, .44), yaw, BRASS)
 		if i == count:
 			break
 		var mid := at + step * .5

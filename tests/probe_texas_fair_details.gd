@@ -14,6 +14,7 @@ func _run() -> void:
 	fair.stream_sectors = true
 	root.add_child(fair)
 	await physics_frame
+	var refuge := fair.art.get_node("Refuge")
 	_check(fair._details.get_child_count() == Fair.SECTORS.NAMES.size(), "Missing districts")
 	for sector in [0, 1, 2, 3, 4, 0]:
 		if sector != fair.active_sector:
@@ -24,7 +25,7 @@ func _run() -> void:
 			_check(group.visible == active and group.can_process() == active, str(group.name))
 		for target in fair.paint_targets:
 			if target.get_parent() != fair._gate:
-				var active: bool = target.get_meta(&"fair_sector") == sector
+				var active: bool = target.get_parent() == refuge or target.get_meta(&"fair_sector") == sector
 				if target.visible != active or target.can_process() != active:
 					_check(false, "Paint target in wrong sector: %s" % target.get_path())
 					break

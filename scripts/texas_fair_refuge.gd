@@ -1,8 +1,16 @@
 extends Node3D
 
 const HUMANS := preload("res://scripts/human_models.gd")
-const SHOP_FRONT := Vector3(-24, 1.28, 101)
-const SHOP_REACH := 2.6
+const Dialogue := preload("res://scripts/survivor_dialogue.gd")
+const SHOP := Vector3(-15, 0, 130)
+const SHOP_TOP := Vector3(8.8, .28, 2.1)
+const SHOP_EDGE := SHOP.z - SHOP_TOP.z * .5
+# A place to stand in front of the counter, independent of the reach test.
+const SHOP_FRONT := Vector3(SHOP.x, MayoPlayer.CAPSULE_HEIGHT * .5, SHOP_EDGE - 1.0)
+const SIGN := preload("res://scripts/world_sign.gd")
+const SHOP_REACH := 1.35
+const TALK_REACH := 1.85
+const REPORT_TOP := Vector3(4.77, .17, 2)
 const FRAME := Color("#3c5357")
 const CANVAS := Color("#a9a082")
 const WOOD := Color("#805e45")
@@ -15,44 +23,48 @@ const STEW_SHADER := preload("res://assets/props/Stage3_TexasFair/RationStation/
 const STEW_SIMMER := preload("res://assets/props/Stage3_TexasFair/RationStation/stew_simmer.wav")
 const SERVING_COUNTER_TOP := .96
 const SERVING_COUNTER_WIDTH := 7.75
+const SERVING_COUNTER_DEPTH := 1.83
+const SERVING_AT := Vector3(-7, 0, 111)
+const SERVING_EDGE := SERVING_AT.z + SERVING_COUNTER_DEPTH * .5
+const SERVING_STAFF := [4, 5]
 const STOCKPOT_RADIUS := .80
 const STOCKPOT_COUNTER_GAP := .06
 const PEOPLE := [
-	["정비 담당", "Vendor", 2, Vector3(-29.3, .05, 103.8), 180.0,
+	["정비 담당", "Vendor", 2, Vector3(-20.2, .095, 129.4), 144.0,
 		"작업대에서 해금한 소스 파츠를 사거나 바꿔 끼울 수 있어요."],
-	["구호 담당", "Woman", 3, Vector3(27, .05, 104.6), 180.0,
+	["구호 담당", "Woman", 3, Vector3(16.35, .095, 126.35), 180.0,
 		"급수 설비만 돌아오면 이쪽 간이 침상부터 정리할 수 있어요."],
-	["박람회 직원", "Man", 3, Vector3(-28, .05, 77), 0.0,
+	["박람회 직원", "Man", 3, Vector3(-18.6, .095, 112.8), 23.0,
 		"밖에 나갈 땐 팀원들과 같은 출입구 앞에 모이세요."],
-	["대피한 관람객", "Grandfather", 2, Vector3(28, .05, 78), 0.0,
+	["대피한 관람객", "Grandfather", 2, Vector3(18.4, .095, 112.5), -18.0,
 		"무전기가 돌아오면 코튼 볼 쪽에 구조 요청을 보낼 수 있을 겁니다."],
-	["배식 담당", "Cook", 2, Vector3(-11, .05, 74.5), 0.0,
+	["배식 담당", "Cook", 2, Vector3(-8.6, .095, 108.85), 0.0,
 		"따뜻한 물이 얼마 안 남았어요. 먼저 아이들부터 챙길게요."],
-	["주방 보조", "Vendor", 1, Vector3(-7, .05, 74.2), 13.0,
+	["주방 보조", "Vendor", 1, Vector3(-5, .095, 108.8), 13.0,
 		"밖에서 쓸 수 있는 밀봉 물통을 찾으면 여기로 가져와 주세요."],
-	["아이를 데려온 관람객", "Woman", 1, Vector3(-9, .05, 81.7), 180.0,
+	["아이를 데려온 관람객", "Woman", 1, Vector3(-7.2, .095, 113.85), 180.0,
 		"아이랑 안쪽에 있을게요. 입구를 비워둬야 다른 사람도 들어올 수 있어요."],
-	["푯말을 보는 아이", "Boy", 2, Vector3(-6.5, .05, 81.0), -140.0,
+	["푯말을 보는 아이", "Boy", 2, Vector3(-5.2, .095, 113.45), -140.0,
 		"저쪽에 종이로 만든 놀이공원 지도가 있어요."],
-	["접수 담당", "Man", 2, Vector3(10.1, .05, 76.0), 0.0,
+	["접수 담당", "Man", 2, Vector3(10.9, .095, 109.2), -15.0,
 		"구역에서 돌아온 팀은 가운데 보급대에 보고해 주세요."],
-	["지도 앞의 관람객", "Girl", 3, Vector3(13.7, .05, 79.5), -135.0,
+	["지도 앞의 관람객", "Girl", 3, Vector3(10.5, .095, 113), -135.0,
 		"빅 텍스 아저씨는 여기서도 보였으면 좋겠어요."],
-	["수송 자원봉사자", "Man", 1, Vector3(-17.9, .05, 109.0), -26.0,
+	["수송 자원봉사자", "Man", 1, Vector3(-9.05, .095, 131.68), -26.0,
 		"장비랑 응급 물품 사이에 통로를 남겨 뒀어요. 상자는 벽 쪽에 둘게요."],
-	["응급 구호 자원봉사자", "Woman", 2, Vector3(19, .05, 102.7), 180.0,
+	["응급 구호 자원봉사자", "Woman", 2, Vector3(12.7, .095, 126.9), 180.0,
 		"침상 사이로는 천천히 지나가 주세요. 막 잠든 사람들이 있어요."],
-	["기다리는 관람객", "Grandmother", 2, Vector3(35, .05, 97), -90.0,
+	["기다리는 관람객", "Grandmother", 2, Vector3(22, .095, 125.8), -90.0,
 		"밖이 잠잠해지면 먼저 가족들한테 연락하고 싶어요."],
-	["앉아 쉬는 관람객", "Grandfather", 1, Vector3(-35, .05, 97.8), 90.0,
+	["앉아 쉬는 관람객", "Grandfather", 1, Vector3(-22, .095, 126.1), 90.0,
 		"여기 들어와서야 한숨 돌리네요. 서쪽 길은 조심하세요."],
-	["쉬고 있는 학생", "Girl", 1, Vector3(35, .05, 78.7), -90.0,
+	["쉬고 있는 학생", "Girl", 1, Vector3(22, .095, 110.7), -90.0,
 		"구조대가 오면 제일 먼저 부모님한테 전화할 거예요."],
-	["매대 주인", "Vendor", 3, Vector3(-35, .05, 78.5), 90.0,
+	["매대 주인", "Vendor", 3, Vector3(-22, .095, 110.2), 90.0,
 		"어제까지만 해도 저기 푸드트럭 앞에 줄이 길었는데 말이에요."],
-	["물품 분류 담당", "Cook", 3, Vector3(13.2, .05, 106), -90.0,
+	["물품 분류 담당", "Cook", 3, Vector3(8.3, .095, 130.9), 125.0,
 		"담요는 안쪽에, 구급 상자는 침상 옆에 모아두고 있어요."],
-	["대피한 아이", "Boy", 3, Vector3(-14, .05, 96.4), 24.0,
+	["대피한 아이", "Boy", 3, Vector3(-10.9, .095, 125.1), 24.0,
 		"바깥에서 뛰어오다가 모자를 놓쳤는데, 여기 있는 게 더 안전하대요."],
 ]
 const SEATED := [12, 13, 14, 15]
@@ -61,7 +73,7 @@ const VOLUNTEER_HELMETS := [0, 2, 10]
 
 var _performers: Array[AnimationPlayer] = []
 
-var _talk: Label3D
+var _talk: Dialogue
 var _talk_left := 0.0
 var _talking_to := -1
 
@@ -71,56 +83,63 @@ func build(fair) -> void:
 	furniture.name = "ShelterFurniture"
 	furniture.collision_mask = 0
 	add_child(furniture)
-	var station := Vector3(-24, 0, 104.3)
-	fair._box(furniture, station + Vector3.UP * 1.08, Vector3(8.8, .28, 2.1), WOOD, true)
+	var station := SHOP
+	fair._box(furniture, station + Vector3.UP * 1.08, SHOP_TOP, WOOD, true)
 	fair._box(furniture, station + Vector3(0, .51, 0), Vector3(8.4, 1.0, 1.75), FRAME, true)
-	fair._box(furniture, station + Vector3(0, 2.04, .84), Vector3(8.8, 1.7, .16), FRAME)
+	fair._box(furniture, station + Vector3(0, 2.205, .84), Vector3(SHOP_TOP.x, 2.03, .16), FRAME)
 	for index in 5:
 		var x := -3.4 + 1.7 * index
 		var color := [Color("#e9d9a2"), Color("#a67632"), Color("#496e72")][index % 3] as Color
 		fair._box(furniture, station + Vector3(x, 1.31, -.15), Vector3(.7, .23, 1.0), color)
 		fair._box(furniture, station + Vector3(x, 1.54, .30), Vector3(.35, .45 + .09 * index, .43), color.darkened(.16))
-	for x: float in [-27.5, -24.0, -20.5]:
-		fair._box(furniture, Vector3(x, .82, 110.4), Vector3(3.1, 1.6, 1.65), FRAME, true)
-		fair._box(furniture, Vector3(x, 1.68, 110.4), Vector3(3.25, .16, 1.75), WOOD)
-		fair._box(furniture, Vector3(x, 1.92, 110.2), Vector3(1.2, .32, .82), CRATE)
-	_sign("소스 파츠 작업대", Vector3(-24, 3.35, 103.4), .48)
+		fair._box(furniture, station + Vector3(x, 1.69 + .09 * index, -.07),
+			Vector3(.34, .34, .81), color)
+		fair._box(furniture, station + Vector3(x, 2.58, .75), Vector3(.97, .18, .03), color)
+	for x: float in [-18.5, -15, -11.5]:
+		fair._box(furniture, Vector3(x, .82, 133.12), Vector3(3.1, 1.6, 1.65), FRAME, true)
+		fair._box(furniture, Vector3(x, 1.68, 133.12), Vector3(3.25, .16, 1.75), WOOD)
+		fair._box(furniture, Vector3(x, 2.05, 133.12), Vector3(1.2, .58, .82), CRATE)
+	var sign := SIGN.mount(self, "소스 파츠 작업대", station + Vector3(0, 2.94, .75), Vector2(5.2, .43))
+	sign.rotation.y = PI
+	sign.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
-	for x: float in [19.0, 23.3, 27.6, 31.9]:
-		var cot := Vector3(x, 0, 107.1)
+	for x: float in [10, 13.5, 17, 20.5]:
+		var cot := Vector3(x, 0, 130)
 		fair._box(furniture, cot + Vector3.UP * .56, Vector3(1.55, .20, 3.6), FRAME, true)
 		fair._box(furniture, cot + Vector3.UP * .72, Vector3(1.48, .18, 3.35), CANVAS)
 		fair._box(furniture, cot + Vector3(0, .86, 1.1), Vector3(1.25, .17, .67), Color("#dbcbb1"))
-		fair._box(furniture, cot + Vector3(0, .85, -.48), Vector3(1.49, .11, 1.65), Color("#747a61"))
+		var blanket := BLUE if x == 10 or x == 20.5 else Color("#747a61")
+		fair._box(furniture, cot + Vector3(0, .85, -.48), Vector3(1.49, .11, 1.65), blanket)
 		for side: float in [-1.0, 1.0]:
 			fair._box(furniture, cot + Vector3(side * .66, .24, -1.45), Vector3(.12, .49, .16), FRAME)
 			fair._box(furniture, cot + Vector3(side * .66, .24, 1.45), Vector3(.12, .49, .16), FRAME)
-	_sign("응급 처치 · 휴식", Vector3(26.5, 3.1, 108.6), .43)
-	fair._box(furniture, Vector3(25.4, 1.72, 110.1), Vector3(19.4, 2.4, .15), Color("#879588"))
-	for x: float in [15.7, 22.2, 28.6, 35.1]:
-		fair._box(furniture, Vector3(x, 1.48, 110.12), Vector3(.13, 2.96, .16), FRAME)
-	for x: float in [17.2, 33.5]:
-		fair._box(furniture, Vector3(x, .62, 104.8), Vector3(1.35, 1.23, 1.1), FRAME, true)
-		fair._box(furniture, Vector3(x, 1.29, 104.8), Vector3(1.42, .12, 1.16), CANVAS)
-		fair._box(furniture, Vector3(x, 1.47, 104.8), Vector3(.57, .31, .49), Color("#dbcbb1"))
+	_counter_sign(fair, furniture, "응급 처치 · 휴식", Vector3(14.5, 5.2, 133.7), Vector2(4.4, .77))
+	fair._box(furniture, Vector3(15.25, 1.72, 132.96), Vector3(14.55, 2.4, .15), Color("#879588"))
+	for x: float in [7.98, 12.83, 17.68, 22.52]:
+		fair._box(furniture, Vector3(x, 1.48, 132.96), Vector3(.13, 2.96, .19), FRAME)
+	for x: float in [10, 19.15]:
+		fair._box(furniture, Vector3(x, .62, 127), Vector3(1.35, 1.23, 1.1), FRAME, true)
+		fair._box(furniture, Vector3(x, 1.29, 127), Vector3(1.42, .12, 1.16), CANVAS)
+		fair._box(furniture, Vector3(x, 1.505, 127), Vector3(.57, .31, .49), Color("#dbcbb1"))
+		fair._box(furniture, Vector3(x, 1.668, 127), Vector3(.37, .016, .115), MAROON)
+		fair._box(furniture, Vector3(x, 1.668, 127), Vector3(.115, .016, .37), MAROON)
 
 	for side: float in [-1.0, 1.0]:
-		for z: float in [77.7, 97.4]:
-			fair._box(furniture, Vector3(side * 35.0, .60, z), Vector3(1.34, .22, 4.1), WOOD, true)
-			fair._box(furniture, Vector3(side * 35.58, 1.11, z), Vector3(.18, .69, 4.1), WOOD)
+		for z: float in [110, 126]:
+			fair._box(furniture, Vector3(side * 22, .60, z), Vector3(1.34, .22, 4.1), WOOD, true)
+			fair._box(furniture, Vector3(side * 22.58, 1.11, z), Vector3(.18, .69, 4.1), WOOD)
 			for tip: float in [-1.56, 1.56]:
-				fair._box(furniture, Vector3(side * 35.0, .29, z + tip), Vector3(.98, .58, .16), FRAME)
-		for index in 4:
-			var at := Vector3(side * (30.5 + 2.2 * (index % 2)), .55, 72 + 2.0 * (index / 2))
+				fair._box(furniture, Vector3(side * 22, .29, z + tip), Vector3(.98, .58, .16), FRAME)
+		for index in 2:
+			var at := Vector3(side * (18.88 + 2.17 * index), .645, 106.85)
 			fair._box(furniture, at, Vector3(1.85, 1.1, 1.65), CRATE, true)
 			fair._box(furniture, at + Vector3(0, .13, .835), Vector3(1.74, .13, .04), CANVAS)
 			if index % 2 == 0:
 				fair._box(furniture, at + Vector3.UP * .96, Vector3(1.52, .79, 1.43), WOOD, true)
-		for z: float in [79.0, 104.0]:
-			fair._box(furniture, Vector3(side * 16, 6.4, z), Vector3(7.0, .14, .22), Color("#e8d5a8"))
+		for z: float in [111, 131]:
 			var light := OmniLight3D.new()
-			light.position = Vector3(side * 16, 6.0, z)
-			light.omni_range = 13.0
+			light.position = Vector3(side * 7, 8.18, z)
+			light.omni_range = 16.0
 			light.light_energy = .44
 			light.light_color = Color("#ffdfae")
 			add_child(light)
@@ -152,11 +171,6 @@ func build(fair) -> void:
 		_performers.append(player)
 		_play_survivor(index, false)
 		player.advance(fmod(.83 * index, player.current_animation_length))
-	_talk = _sign("", Vector3.ZERO, .28)
-	_talk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_talk.width = 920
-	_talk.modulate = Color("#f7e5b3")
-	_talk.hide()
 
 
 func _batch_furniture(furniture: StaticBody3D) -> void:
@@ -191,18 +205,18 @@ func _batch_furniture(furniture: StaticBody3D) -> void:
 
 
 func _build_common_area(fair, furniture: StaticBody3D) -> void:
-	var serving := Vector3(-9.3, 0, 77.8)
+	var serving := SERVING_AT
 	var worktop_thickness := .16
 	var base_height := SERVING_COUNTER_TOP - worktop_thickness
 	fair._box(furniture, serving + Vector3.UP * (base_height / 2.0),
 		Vector3(7.5, base_height, 1.55), FRAME, true)
 	fair._box(furniture, serving + Vector3.UP * (SERVING_COUNTER_TOP - worktop_thickness / 2.0),
-		Vector3(SERVING_COUNTER_WIDTH, worktop_thickness, 1.83), WOOD, true)
+		Vector3(SERVING_COUNTER_WIDTH, worktop_thickness, SERVING_COUNTER_DEPTH), WOOD, true)
 	fair._box(furniture, serving + Vector3(0, .43, .8), Vector3(5.6, .49, .035), MAROON)
 	_build_ration_station(fair, furniture, serving)
-	_sign("식수 · 배식", serving + Vector3.UP * 2.8, .40)
+	_counter_sign(fair, furniture, "식수 · 배식", Vector3(-7, 3.82, 110.83), Vector2(6.4, 1.32))
 
-	var coordination := Vector3(10.1, 0, 79)
+	var coordination := Vector3(7, 0, 111)
 	fair._box(furniture, coordination + Vector3.UP * .93, Vector3(6.5, .19, 2.35), WOOD, true)
 	for x: float in [-2.65, 2.65]:
 		fair._box(furniture, coordination + Vector3(x, .44, 0), Vector3(.16, .86, 1.95), FRAME)
@@ -212,17 +226,57 @@ func _build_common_area(fair, furniture: StaticBody3D) -> void:
 	for strip in 4:
 		fair._box(furniture, coordination + Vector3(-1.65 + strip * .72, 1.050, -.21),
 			Vector3(.041, .018, 1.13), BLUE)
-	_sign("대피 현황", coordination + Vector3.UP * 2.7, .34)
-
-	for x: float in [-11.5, 11.5]:
-		fair._box(furniture, Vector3(x, .065, 106), Vector3(5.4, .02, 6.5), BLUE)
-		for side: float in [-1.0, 1.0]:
-			fair._box(furniture, Vector3(x + side * 2.39, .077, 106), Vector3(.16, .014, 6.2), CANVAS)
-		fair._box(furniture, Vector3(x, .62, 108.7), Vector3(4.1, .2, 1.12), WOOD, true)
-		for side: float in [-1.0, 1.0]:
-			fair._box(furniture, Vector3(x + side * 1.7, .28, 108.7), Vector3(.21, .55, .87), FRAME)
-	_add_bunting(furniture)
+	# A paper map and three notes sit behind the radio.
+	for x: float in [-2.92, 2.92]:
+		fair._box(furniture, coordination + Vector3(x, 1.67, -1.42), Vector3(.11, 3.33, .16), FRAME)
+	fair._box(furniture, coordination + Vector3(0, 2.355, -1.42), Vector3(5.82, 1.95, .14), FRAME)
+	fair._box(furniture, coordination + Vector3(-.76, 2.36, -1.33), Vector3(3.52, 1.48, .04), CANVAS)
+	for pin: Vector2 in [Vector2(-1.98, 2.24), Vector2(-1.33, 2.8), Vector2(.37, 2.11), Vector2(.06, 2.79)]:
+		var center := Vector2(-.8, 2.29)
+		var mid := center.lerp(pin, .5)
+		var line: MeshInstance3D = fair._box(furniture, coordination + Vector3(mid.x, mid.y, -1.29),
+			Vector3(pin.distance_to(center), .042, .03), WOOD)
+		line.rotation.z = (pin - center).angle()
+		fair._box(furniture, coordination + Vector3(pin.x, pin.y, -1.25), Vector3(.16, .16, .115), MAROON)
+	for i in 3:
+		fair._box(furniture, coordination + Vector3(1.88, 1.87 + i * .48, -1.31),
+			Vector3(1.21, .36, .06), Color("f4dfbe"))
+		fair._box(furniture, coordination + Vector3(1.88, 2.0 + i * .48, -1.25), Vector3(.16, .112, .025), MAROON)
+	_counter_sign(fair, furniture, "대피 현황", Vector3(7, 4.29, 110.81), Vector2(5.6, 1.32))
+	_build_report_desk(fair, furniture)
 	_build_supplies(furniture)
+
+
+func _counter_sign(fair, furniture: StaticBody3D, text: String, at: Vector3, size: Vector2) -> void:
+	fair._box(furniture, at, Vector3(size.x, size.y, .39), Color("19363c"))
+	fair._box(furniture, at + Vector3.DOWN * size.y * .5, Vector3(size.x + .06, .08, .43), CRATE)
+	for side: float in [-1, 1]:
+		var height := at.y - 1.02
+		fair._box(furniture, at + Vector3(side * (size.x * .5 - .1), -height * .5, 0),
+			Vector3(.092, height, .092), FRAME)
+		var label := SIGN.mount(self, text, at + Vector3.BACK * side * .211, size - Vector2(.28, .13))
+		label.rotation.y = PI if side < 0 else 0.0
+		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+
+func _build_report_desk(fair, furniture: StaticBody3D) -> void:
+	var at: Vector3 = fair.art.get_node("HubSupply").position
+	at.y = 0.0
+	fair._box(furniture, at + Vector3.UP * .55, Vector3(4.5, 1.01, 1.81), BLUE, true)
+	fair._box(furniture, at + Vector3.UP * 1.135, REPORT_TOP, WOOD, true)
+	for side: float in [-1, 1]:
+		fair._box(furniture, at + Vector3(0, .57, side * .92), Vector3(3.96, .6, .046), MAROON)
+		fair._box(furniture, at + Vector3(0, .815, side * .95), Vector3(3.96, .07, .02), CRATE)
+	fair._box(furniture, at + Vector3(-.22, 1.235, 0), Vector3(1.88, .03, 1.31), Color("efdbb5"))
+	for i in 5:
+		fair._box(furniture, at + Vector3(-.22, 1.26, -.42 + .19 * i), Vector3(1.56, .018, .036), BLUE)
+	fair._box(furniture, at + Vector3(1.43, 1.35, .53), Vector3(.74, .26, .51), FRAME)
+	fair._box(furniture, at + Vector3(1.63, 1.875, .41), Vector3(.054, .79, .054), FRAME)
+	for i in 3:
+		var x := -1.55 + .48 * i
+		fair._box(furniture, at + Vector3(x, 1.38, -.5), Vector3(.35, .32, .35), [BLUE, CRATE, MAROON][i])
+		fair._box(furniture, at + Vector3(x, 1.56, -.5), Vector3(.33, .044, .33), CANVAS)
+	_counter_sign(fair, furniture, fair.TARGETS[fair.HUB_SUPPLY][1], at + Vector3.UP * 2.87, Vector2(2.92, .50))
 
 
 func _build_ration_station(fair, furniture: StaticBody3D, serving: Vector3) -> void:
@@ -320,54 +374,14 @@ func _add_kitchen_steam(kitchen: Node3D, at: Vector3) -> void:
 	steam.visibility_changed.connect(func(): steam.emitting = steam.is_visible_in_tree())
 
 
-func _add_bunting(furniture: StaticBody3D) -> void:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var colors := [MAROON, CANVAS, BLUE, CRATE]
-	for z: float in [80.4, 102.8]:
-		for x: float in [-29.5, 29.5]:
-			_cable(surface, Vector3(x, 6.99, z), Vector3(x, 17.5, z))
-		for index in 20:
-			var left := -29.5 + index * 2.95
-			var right := left + 2.95
-			_cable(surface, Vector3(left, 5.9 + absf(left) * .035, z),
-				Vector3(right, 5.9 + absf(right) * .035, z))
-		for index in 19:
-			var x := -28.0 + index * 3.0
-			var height := 5.9 + absf(x) * .035
-			var tint: Color = colors[index % colors.size()]
-			for point in [Vector3(x - 1.1, 5.9 + absf(x - 1.1) * .035, z),
-					Vector3(x + 1.1, 5.9 + absf(x + 1.1) * .035, z),
-					Vector3(x + .14, height - 1.04, z + .12)]:
-				surface.set_color(tint)
-				surface.add_vertex(point)
-	surface.generate_normals()
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.roughness = 1.0
-	var flags := MeshInstance3D.new()
-	flags.name = "ShelterPennants"
-	flags.mesh = surface.commit()
-	flags.material_override = material
-	furniture.add_child(flags)
-
-
-func _cable(surface: SurfaceTool, start: Vector3, end: Vector3) -> void:
-	var edge := (end - start).normalized().cross(Vector3.BACK) * .018
-	for point in [start - edge, end - edge, start + edge, start + edge, end - edge, end + edge]:
-		surface.set_color(Color("#533d30"))
-		surface.add_vertex(point)
-
-
 func _build_supplies(furniture: StaticBody3D) -> void:
 	var props := [
-		["MarketBarrels", Vector3(-15.7, .07, 73.5), Vector3(2.8, 1.52, 2.3), .2],
-		["MarketBarrels", Vector3(34.8, .07, 105), Vector3(1.5, 1.17, 1.72), -.8],
-		["TomatoCrateStack", Vector3(-16.2, .07, 110.3), Vector3(2.7, 1.57, 1.52), .05],
-		["TomatoCrateStack", Vector3(14.2, .07, 83.6), Vector3(2.2, 1.23, 1.28), -.18],
-		["FacadeLantern", Vector3(-13.3, .74, 108.7), Vector3(.43, .65, .46), 0.0],
-		["FacadeLantern", Vector3(13, .74, 108.7), Vector3(.43, .65, .46), 0.0],
+		["MarketBarrels", Vector3(-21.55, .095, 132.5), Vector3(2.8, 1.52, 2.3), .2],
+		["MarketBarrels", Vector3(21.4, .095, 114.28), Vector3(1.5, 1.17, 1.72), -.8],
+		["TomatoCrateStack", Vector3(-21.4, .095, 114.28), Vector3(2.7, 1.57, 1.52), .05],
+		["TomatoCrateStack", Vector3(6.6, .095, 106.5), Vector3(2.2, 1.23, 1.28), -.18],
+		["FacadeLantern", Vector3(-18.88, 2.0, 106.85), Vector3(.43, .65, .46), 0.0],
+		["FacadeLantern", Vector3(18.88, 2.0, 106.85), Vector3(.43, .65, .46), 0.0],
 	]
 	var kit := (load(VILLAGE.KIT_PATH) as PackedScene).instantiate()
 	var finishes := {}
@@ -404,38 +418,67 @@ func _play_survivor(index: int, speaking: bool) -> void:
 	player.play(clip, .18 if player.is_playing() else 0.0, speed)
 
 
-func _sign(text: String, at: Vector3, height: float) -> Label3D:
-	var sign := Label3D.new()
-	sign.position = at
-	sign.text = text
-	sign.font_size = 44
-	sign.pixel_size = height / sign.font_size
-	sign.outline_size = 8
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(sign)
-	return sign
+static func shop_point(at: Vector3) -> Vector3:
+	return Vector3(clampf(at.x, SHOP.x - SHOP_TOP.x * .5, SHOP.x + SHOP_TOP.x * .5), 1.65, SHOP_EDGE)
 
 
-func nearby_survivor(at: Vector3) -> int:
+static func shop_in_reach(at: Vector3) -> bool:
+	if at.z > SHOP_EDGE or absf(at.y - SHOP_FRONT.y) > 1.0:
+		return false
+	var delta := at - shop_point(at)
+	return delta.x * delta.x + delta.z * delta.z <= SHOP_REACH * SHOP_REACH
+
+
+func talk_point(index: int) -> Vector3:
+	var point: Vector3 = PEOPLE[index][3]
+	var child := HUMANS.is_child(PEOPLE[index][1])
+	if index in SEATED:
+		point.x += signf(-point.x) * (.46 if child else .32)
+		point.y = 1.42 if child else 1.74
+	else:
+		point.y = 1.58 if child else 2.16
+	return point
+
+
+func nearby_survivor(at: Vector3, facing := Vector3.ZERO) -> int:
+	if absf(at.y - SHOP_FRONT.y) > 1.0:
+		return -1
 	var target := -1
-	var distance := 2.9 ** 2
+	var best := INF
 	for index in PEOPLE.size():
-		var position: Vector3 = PEOPLE[index][3]
-		var gap := at.distance_squared_to(position + Vector3.UP * 1.28)
-		if gap < distance:
-			distance = gap
+		var offset := talk_point(index) - at
+		offset.y = 0.0
+		var gap := offset.length_squared()
+		var reach := TALK_REACH
+		# Visitors can stand at the serving counter without going into
+		# the kitchen. Aim at the actual speaker across the worktop.
+		if index in SERVING_STAFF and at.z >= SERVING_EDGE:
+			gap = Vector2(offset.x, at.z - SERVING_EDGE).length_squared()
+			reach = SHOP_REACH
+		if gap > reach * reach:
+			continue
+		var alignment := 1.0 if facing == Vector3.ZERO or offset.is_zero_approx() else facing.dot(offset.normalized())
+		if alignment < .58:
+			continue
+		var score := gap * .13 + 1.0 - alignment
+		if score < best:
+			best = score
 			target = index
 	return target
 
 
+func build_dialogue(layer: CanvasLayer) -> void:
+	_talk = Dialogue.new()
+	_talk.mount(layer)
+
+
 func talk(index: int) -> void:
-	if _talking_to >= 0 and _talking_to != index:
-		_play_survivor(_talking_to, false)
+	if not is_instance_valid(_talk) or index < 0 or index >= PEOPLE.size() or is_talking_to(index):
+		return
+	dismiss()
 	_play_survivor(index, true)
 	_talking_to = index
-	_talk_left = 5.0
 	_update_talk_text()
-	_talk.position = PEOPLE[index][3] + Vector3.UP * 3.2
 	_talk.show()
 
 
@@ -446,18 +489,39 @@ func _notification(what: int) -> void:
 
 func _update_talk_text() -> void:
 	var entry: Array = PEOPLE[_talking_to]
-	_talk.text = "%s\n%s" % [tr(entry[0]), tr(entry[5])]
+	_talk.speaker.text = tr(entry[0])
+	_talk.line.text = tr(entry[5])
+	_talk_left = clampf(3.4 + _talk.line.text.length() * .082, 4.0, 8.0)
 
 
 func is_talking_to(index: int) -> bool:
-	return _talk.visible and _talking_to == index
+	return _talking_to >= 0 and _talking_to == index
+
+
+func is_visible_dialogue() -> bool:
+	return _talking_to >= 0
+
+
+func dialogue_top() -> float:
+	return _talk.position.y if is_visible_dialogue() else INF
+
+
+func dismiss() -> void:
+	if _talking_to < 0:
+		return
+	_play_survivor(_talking_to, false)
+	_talking_to = -1
+	_talk_left = 0.0
+	_talk.hide()
+
+
+func update_listener(at: Vector3, enabled: bool) -> void:
+	if _talking_to >= 0 and (not enabled or at.distance_squared_to(talk_point(_talking_to)) > 4.5 ** 2):
+		dismiss()
 
 
 func _process(delta: float) -> void:
-	if _talk_left <= 0.0:
-		return
-	_talk_left -= delta
-	if _talk_left <= 0.0:
-		_talk.hide()
-		_play_survivor(_talking_to, false)
-		_talking_to = -1
+	if _talking_to >= 0:
+		_talk_left -= delta
+		if _talk_left <= 0.0:
+			dismiss()

@@ -3,10 +3,10 @@ extends SceneTree
 ## a one-metre approximation, with a separate continuous sweep for the lanes.
 const Fair := preload("res://scripts/texas_fair.gd")
 const Areas := [
-	Rect2i(), Rect2i(-352, -93, 315, 280),
-	Rect2i(-260, -227, 256, 295), Rect2i(39, 38, 317, 241)]
+	Rect2i(), Rect2i(-150, 76, 130, 98),
+	Rect2i(-118, -28, 118, 137), Rect2i(21, 74, 125, 105)]
 # Previous district distances, measured on the same one-metre grid.
-const PREVIOUS_WALKS := [Vector2.ZERO, Vector2(479.1, 442.9), Vector2(419.9, 363.5), Vector2(552.7, 486.4)]
+const PREVIOUS_WALKS := [Vector2.ZERO, Vector2(363.2, 284.9), Vector2(325.3, 281.3), Vector2(375., 296.2)]
 var failed := false
 
 

@@ -1,7 +1,6 @@
 extends Node3D
 
 const Layout := preload("res://scripts/texas_fair_layout.gd")
-const Sectors := preload("res://scripts/texas_fair_sectors.gd")
 const SITES := preload("res://assets/props/Stage3_TexasFair/Sectors/FairWoodland.tres")
 const KIT := "res://assets/props/Stage3_TexasFair/Woodland/Stage3_FairWoodland.glb"
 const TREE_SHADER := preload("res://assets/props/Stage3_TexasFair/Woodland/fair_woodland.gdshader")
@@ -34,23 +33,10 @@ var _planter_trunks: StaticBody3D
 ## Trees, meadows and their edging share a single planting plan. A stationary
 ## site is obsolete if a relocated district now occupies that part of the park.
 static func planting_at(source: Vector3, lane_tiles: Dictionary) -> Vector3:
-	if Layout.removed(source):
+	# Leave the four new courts clear, retaining the outer park backdrop.
+	if absf(source.x) < 168.0 and source.z > -66.0 and source.z < 178.0:
 		return Vector3.INF
-	var shift := Layout.shift(source)
-	var at := source + shift
-	if Rect2(-341, -84, 135, 86).has_point(Vector2(at.x, at.z)):
-		return Vector3.INF
-	# Keep the northern edge and the short original entrance bay, just as the
-	# ground texture lookup in texas_fair_bake.gdshaderinc does.
-	var incoming := Vector3.ZERO
-	match Sectors.at_position(at):
-		1:
-			incoming = Layout.WEST
-		3:
-			if not (at.x <= 110.0 and at.z > 65.0 and at.z < 205.0):
-				incoming = Layout.EAST
-	if shift != incoming and (shift != Vector3.ZERO or Layout.shift(at - incoming) == incoming):
-		return Vector3.INF
+	var at := source
 	# Only test individual blades and curb blocks near a lane. Include half
 	# the 12 m tile diagonal so a route grazing a corner is still checked.
 	var tile := Vector2i(floori(at.x / 12.0), floori(at.z / 12.0))
@@ -167,6 +153,8 @@ func _batch(mesh: Mesh, transforms: Array, finish: Material) -> MultiMeshInstanc
 	for index in transforms.size():
 		multimesh.set_instance_transform(index, transforms[index])
 	var view := MultiMeshInstance3D.new()
+	# The LOD pass repacks stationary trees into unrelated instance slots.
+	view.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	view.multimesh = multimesh
 	view.material_override = finish
 	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

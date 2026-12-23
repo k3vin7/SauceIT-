@@ -1,7 +1,36 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://addons/level_designer/imported_map_mesh.gd" id="1_mmo2d"]
+[ext_resource type="Script" path="res://scripts/texas_fair_plaza_flags.gd" id="3_flags"]
+[ext_resource type="Script" path="res://scripts/texas_fair_plaza_props.gd" id="4_props"]
 [ext_resource type="PackedScene" path="res://assets/props/Stage3_TexasFair/Sectors/Sector0.glb" id="2_r4xmg"]
+
+[sub_resource type="BoxShape3D" id="PatioFoot"]
+size = Vector3(0.47, 0.23, 0.49)
+
+[sub_resource type="BoxShape3D" id="PatioPost"]
+size = Vector3(0.13, 4.21, 0.13)
+
+[sub_resource type="BoxShape3D" id="PatioTable"]
+size = Vector3(3.9, 0.15, 1.49)
+
+[sub_resource type="BoxShape3D" id="PatioStallBase"]
+size = Vector3(5.8, 1.1, 4.8)
+
+[sub_resource type="BoxShape3D" id="PatioStallBack"]
+size = Vector3(5.8, 2.65, 0.35)
+
+[sub_resource type="BoxShape3D" id="PatioStallCounter"]
+size = Vector3(6.148, 0.22, 0.84)
+
+[sub_resource type="BoxShape3D" id="PatioStallPost"]
+size = Vector3(0.25, 4.12, 0.25)
+
+[sub_resource type="BoxShape3D" id="PatioFlagFoot"]
+size = Vector3(0.68, 0.36, 0.68)
+
+[sub_resource type="BoxShape3D" id="PatioFlagPost"]
+size = Vector3(0.18, 8.45, 0.18)
 
 [node name="Sector0" type="Node3D" unique_id=598488126]
 
@@ -247,7 +276,7 @@ source_node = NodePath("./EntranceRoadsideFood__P0_N4")
 
 [node name="EntranceTruckCourt" type="MeshInstance3D" parent="." unique_id=173694494]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("4_props")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./EntranceTruckCourt")
 
@@ -423,7 +452,7 @@ source_node = NodePath("./EntranceBoulders")
 
 [node name="EntrancePlanting__N1_N3" type="MeshInstance3D" parent="." unique_id=1744981439]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("4_props")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./EntrancePlanting__N1_N3")
 
@@ -441,7 +470,7 @@ source_node = NodePath("./EntrancePlanting__N1_N5")
 
 [node name="EntrancePlanting__P0_N3" type="MeshInstance3D" parent="." unique_id=569004277]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("4_props")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./EntrancePlanting__P0_N3")
 
@@ -493,12 +522,6 @@ script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./GrassBlades_EntrancePlanting__P0_N5")
 
-[node name="GrassBlades_RefugePlanting__N1_N1" type="MeshInstance3D" parent="." unique_id=942826208]
-skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
-source = ExtResource("2_r4xmg")
-source_node = NodePath("./GrassBlades_RefugePlanting__N1_N1")
-
 [node name="GrassBlades_RefugePlanting__N1_N2" type="MeshInstance3D" parent="." unique_id=355428939]
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
@@ -510,12 +533,6 @@ skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./GrassBlades_RefugePlanting__N1_N3")
-
-[node name="GrassBlades_RefugePlanting__P0_N1" type="MeshInstance3D" parent="." unique_id=791909721]
-skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
-source = ExtResource("2_r4xmg")
-source_node = NodePath("./GrassBlades_RefugePlanting__P0_N1")
 
 [node name="GrassBlades_RefugePlanting__P0_N2" type="MeshInstance3D" parent="." unique_id=1715730876]
 skeleton = NodePath("")
@@ -529,47 +546,29 @@ script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./GrassBlades_RefugePlanting__P0_N3")
 
-[node name="RefugeFairStreets__N1_N1" type="MeshInstance3D" parent="." unique_id=774486289]
-skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
-source = ExtResource("2_r4xmg")
-source_node = NodePath("./RefugeFairStreets__N1_N1")
-
 [node name="RefugeFairStreets__N1_N2" type="MeshInstance3D" parent="." unique_id=957846027]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("3_flags")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./RefugeFairStreets__N1_N2")
 
 [node name="RefugeFairStreets__N1_N3" type="MeshInstance3D" parent="." unique_id=1378837065]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("3_flags")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./RefugeFairStreets__N1_N3")
 
-[node name="RefugeFairStreets__P0_N1" type="MeshInstance3D" parent="." unique_id=922439137]
-skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
-source = ExtResource("2_r4xmg")
-source_node = NodePath("./RefugeFairStreets__P0_N1")
-
 [node name="RefugeFairStreets__P0_N2" type="MeshInstance3D" parent="." unique_id=1955928785]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("3_flags")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./RefugeFairStreets__P0_N2")
 
 [node name="RefugeFairStreets__P0_N3" type="MeshInstance3D" parent="." unique_id=993964440]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("3_flags")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./RefugeFairStreets__P0_N3")
-
-[node name="RefugePlanting__N1_N1" type="MeshInstance3D" parent="." unique_id=581082459]
-skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
-source = ExtResource("2_r4xmg")
-source_node = NodePath("./RefugePlanting__N1_N1")
 
 [node name="RefugePlanting__N1_N2" type="MeshInstance3D" parent="." unique_id=992530180]
 skeleton = NodePath("")
@@ -579,15 +578,9 @@ source_node = NodePath("./RefugePlanting__N1_N2")
 
 [node name="RefugePlanting__N1_N3" type="MeshInstance3D" parent="." unique_id=2008963984]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("4_props")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./RefugePlanting__N1_N3")
-
-[node name="RefugePlanting__P0_N1" type="MeshInstance3D" parent="." unique_id=1659238120]
-skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
-source = ExtResource("2_r4xmg")
-source_node = NodePath("./RefugePlanting__P0_N1")
 
 [node name="RefugePlanting__P0_N2" type="MeshInstance3D" parent="." unique_id=268854957]
 skeleton = NodePath("")
@@ -597,13 +590,13 @@ source_node = NodePath("./RefugePlanting__P0_N2")
 
 [node name="RefugePlanting__P0_N3" type="MeshInstance3D" parent="." unique_id=1039068656]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("4_props")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./RefugePlanting__P0_N3")
 
 [node name="EntranceMarketSideSpaces" type="MeshInstance3D" parent="." unique_id=938977374]
 skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
+script = ExtResource("4_props")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./EntranceMarketSideSpaces")
 
@@ -632,7 +625,7 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairFoodWorkersAftermath__P0_N3")
 
 [node name="FairGuest_082_Grandmother" type="MeshInstance3D" parent="." unique_id=1198696756]
-transform = Transform3D(0.5082255, 0, 0.95583296, 0, 1.0825478, 0, -0.95583296, 0, 0.5082255, -29.289272, 0.13500002, 160.90784)
+transform = Transform3D(0.5082255, 0, 0.95583296, 0, 1.0825478, 0, -0.95583296, 0, 0.5082255, -17, 0.078, 171)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -646,7 +639,7 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_083_Grandmother")
 
 [node name="FairGuest_084_Woman" type="MeshInstance3D" parent="." unique_id=767396219]
-transform = Transform3D(0.7613957, 0, 0.8758856, 0, 1.1605598, 0, -0.8758856, 0, 0.7613957, 52.72686, 0.0020001193, 165.98383)
+transform = Transform3D(0.7613957, 0, 0.8758856, 0, 1.1605598, 0, -0.8758856, 0, 0.7613957, 20, 0.078, 169)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -674,21 +667,21 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_087_Grandmother")
 
 [node name="FairGuest_088_Man" type="MeshInstance3D" parent="." unique_id=1484595646]
-transform = Transform3D(1.0937754, 0, -0.173237, 0, 1.1074092, 0, 0.173237, 0, 1.0937754, 66.14828, 0.13500002, 110.41412)
+transform = Transform3D(1.0937754, 0, -0.173237, 0, 1.1074092, 0, 0.173237, 0, 1.0937754, 9, 0.078, 155)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_088_Man")
 
 [node name="FairGuest_089_Grandfather" type="MeshInstance3D" parent="." unique_id=1511617355]
-transform = Transform3D(-1.0160449, 0, 0.41050884, 0, 1.0958396, 0, -0.41050884, 0, -1.0160449, -66.14566, 0.08599975, 73.930695)
+transform = Transform3D(-1.0160449, 0, 0.41050884, 0, 1.0958396, 0, -0.41050884, 0, -1.0160449, -11, 0.078, 142)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_089_Grandfather")
 
 [node name="FairGuest_132_Grandfather" type="MeshInstance3D" parent="." unique_id=1073616076]
-transform = Transform3D(-0.0640857, 0, 1.0447087, 0, 1.0466725, 0, -1.0447087, 0, -0.0640857, 66.58739, 0.13500002, 85.16608)
+transform = Transform3D(-0.0640857, 0, 1.0447087, 0, 1.0466725, 0, -1.0447087, 0, -0.0640857, 24, 0.078, 175)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -737,14 +730,14 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_145_Woman")
 
 [node name="FairGuest_166_Grandfather" type="MeshInstance3D" parent="." unique_id=257099962]
-transform = Transform3D(-0.18843666, 0, 1.1382496, 0, 1.1537418, 0, -1.1382496, 0, -0.18843667, -62.18539, 0.002, 149.78687)
+transform = Transform3D(-0.18843666, 0, 1.1382496, 0, 1.1537418, 0, -1.1382496, 0, -0.18843667, -18, 0.078, 147)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_166_Grandfather")
 
 [node name="FairGuest_168_Boy" type="MeshInstance3D" parent="." unique_id=1888972942]
-transform = Transform3D(0.7012141, 0, 0.27713567, 0, 0.753993, 0, -0.27713567, 0, 0.7012141, -52.78579, 0.002, 62.04904)
+transform = Transform3D(0.7012141, 0, 0.27713567, 0, 0.753993, 0, -0.27713567, 0, 0.7012141, 8, 0.078, 166)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -772,7 +765,7 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_179_Woman")
 
 [node name="FairGuest_180_Girl" type="MeshInstance3D" parent="." unique_id=1712921293]
-transform = Transform3D(0.64265877, 0, -0.23390867, 0, 0.68390316, 0, 0.23390867, 0, 0.64265877, 19, 0.036999967, 151)
+transform = Transform3D(0.64265877, 0, -0.23390867, 0, 0.68390316, 0, 0.23390867, 0, 0.64265877, -6, 0.078, 151)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -877,28 +870,28 @@ source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_194_Woman")
 
 [node name="FairGuest_195_Boy" type="MeshInstance3D" parent="." unique_id=1326172707]
-transform = Transform3D(-0.68941194, 0, 0.292638, 0, 0.7489498, 0, -0.292638, 0, -0.68941194, -26, 0.04600003, 172)
+transform = Transform3D(-0.68941194, 0, 0.292638, 0, 0.7489498, 0, -0.292638, 0, -0.68941194, -25, 0.078, 177)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_195_Boy")
 
 [node name="FairGuest_196_Grandfather" type="MeshInstance3D" parent="." unique_id=1218026251]
-transform = Transform3D(0.4275229, 0, -0.91682595, 0, 1.0116054, 0, 0.91682595, 0, 0.4275229, 30, 0.04600015, 178)
+transform = Transform3D(0.4275229, 0, -0.91682595, 0, 1.0116054, 0, 0.91682595, 0, 0.4275229, 24, 0.078, 182)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_196_Grandfather")
 
 [node name="FairGuest_197_Girl" type="MeshInstance3D" parent="." unique_id=627229913]
-transform = Transform3D(0.6221916, 0, 0.054434713, 0, 0.6245683, 0, -0.054434713, 0, 0.6221916, -28, 0.036999848, 135)
+transform = Transform3D(0.6221916, 0, 0.054434713, 0, 0.6245683, 0, -0.054434713, 0, 0.6221916, 13, 0.078, 154)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./FairGuest_197_Girl")
 
 [node name="FairGuest_198_Man" type="MeshInstance3D" parent="." unique_id=1265908455]
-transform = Transform3D(-0.7561711, 0, -0.81089455, 0, 1.1087582, 0, 0.81089455, 0, -0.7561711, 38, 0.0020001193, 143)
+transform = Transform3D(-0.7561711, 0, -0.81089455, 0, 1.1087582, 0, 0.81089455, 0, -0.7561711, -9, 0.078, 158)
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
@@ -942,12 +935,6 @@ script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./MainGateAftermath__P0_N4")
 
-[node name="RefugeFairStreetsAftermath__N1_N1" type="MeshInstance3D" parent="." unique_id=1155024305]
-skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
-source = ExtResource("2_r4xmg")
-source_node = NodePath("./RefugeFairStreetsAftermath__N1_N1")
-
 [node name="RefugeFairStreetsAftermath__N1_N2" type="MeshInstance3D" parent="." unique_id=1324657957]
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
@@ -960,12 +947,6 @@ script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./RefugeFairStreetsAftermath__N1_N3")
 
-[node name="RefugeFairStreetsAftermath__P0_N1" type="MeshInstance3D" parent="." unique_id=984971590]
-skeleton = NodePath("")
-script = ExtResource("1_mmo2d")
-source = ExtResource("2_r4xmg")
-source_node = NodePath("./RefugeFairStreetsAftermath__P0_N1")
-
 [node name="RefugeFairStreetsAftermath__P0_N2" type="MeshInstance3D" parent="." unique_id=1816922203]
 skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
@@ -977,3 +958,158 @@ skeleton = NodePath("")
 script = ExtResource("1_mmo2d")
 source = ExtResource("2_r4xmg")
 source_node = NodePath("./RefugeFairStreetsAftermath__P0_N3")
+
+[node name="PatioFixtures" type="StaticBody3D" parent="."]
+collision_layer = 2147483648
+collision_mask = 0
+
+[node name="WestFoot1" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-27.9556, 0.178, 167.90401)
+rotation = Vector3(0, -2.84489, 0)
+shape = SubResource("PatioFoot")
+
+[node name="WestPost1" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-27.9556, 2.398, 167.90401)
+rotation = Vector3(0, -2.84489, 0)
+shape = SubResource("PatioPost")
+
+[node name="WestFoot2" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-29.6982, 0.178, 162.20399)
+rotation = Vector3(0, -2.84489, 0)
+shape = SubResource("PatioFoot")
+
+[node name="WestPost2" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-29.6982, 2.398, 162.20399)
+rotation = Vector3(0, -2.84489, 0)
+shape = SubResource("PatioPost")
+
+[node name="WestFoot3" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-36.3329, 0.178, 170.465)
+rotation = Vector3(0, -2.84489, 0)
+shape = SubResource("PatioFoot")
+
+[node name="WestPost3" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-36.3329, 2.398, 170.465)
+rotation = Vector3(0, -2.84489, 0)
+shape = SubResource("PatioPost")
+
+[node name="WestFoot4" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-38.0754, 0.178, 164.765)
+rotation = Vector3(0, -2.84489, 0)
+shape = SubResource("PatioFoot")
+
+[node name="WestPost4" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-38.0754, 2.398, 164.765)
+rotation = Vector3(0, -2.84489, 0)
+shape = SubResource("PatioPost")
+
+[node name="WestTable1" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-31.3399, 1.118, 165.48801)
+rotation = Vector3(0, -4.41568, 0)
+shape = SubResource("PatioTable")
+
+[node name="WestTable2" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-35.368, 1.118, 167.054)
+rotation = Vector3(0, -4.59022, 0)
+shape = SubResource("PatioTable")
+
+[node name="EastFoot1" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(45.1849, 0.178, 172.565)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioFoot")
+
+[node name="EastPost1" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(45.1849, 2.398, 172.565)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioPost")
+
+[node name="EastFoot2" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(48.3432, 0.178, 167.511)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioFoot")
+
+[node name="EastPost2" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(48.3432, 2.398, 167.511)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioPost")
+
+[node name="EastFoot3" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(37.7559, 0.178, 167.923)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioFoot")
+
+[node name="EastPost3" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(37.7559, 2.398, 167.923)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioPost")
+
+[node name="EastFoot4" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(40.9143, 0.178, 162.869)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioFoot")
+
+[node name="EastPost4" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(40.9143, 2.398, 162.869)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioPost")
+
+[node name="EastTable1" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(44.788, 1.118, 168.42599)
+rotation = Vector3(0, 1.01229, 0)
+shape = SubResource("PatioTable")
+
+[node name="EastTable2" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(40.9634, 1.118, 166.41299)
+rotation = Vector3(0, 0.83776, 0)
+shape = SubResource("PatioTable")
+
+[node name="EastStallBase" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(35.804, 0.683, 162.70599)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioStallBase")
+
+[node name="EastStallBack" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(34.7442, 2.558, 164.40199)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioStallBack")
+
+[node name="EastStallCounter" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(37.0864, 1.263, 160.65401)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioStallCounter")
+
+[node name="EastStallPost1" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(36.9809, 2.193, 165.918)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioStallPost")
+
+[node name="EastStallPost2" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(39.2066, 2.193, 162.356)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioStallPost")
+
+[node name="EastStallPost3" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(32.4014, 2.193, 163.056)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioStallPost")
+
+[node name="EastStallPost4" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(34.6271, 2.193, 159.494)
+rotation = Vector3(0, 2.58309, 0)
+shape = SubResource("PatioStallPost")
+
+[node name="WestFlagFoot" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-14.5, 0.18, 165)
+shape = SubResource("PatioFlagFoot")
+
+[node name="WestFlagPost" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(-14.5, 4.565, 165)
+shape = SubResource("PatioFlagPost")
+
+[node name="EastFlagFoot" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(14.5, 0.18, 165)
+shape = SubResource("PatioFlagFoot")
+
+[node name="EastFlagPost" type="CollisionShape3D" parent="PatioFixtures"]
+position = Vector3(14.5, 4.565, 165)
+shape = SubResource("PatioFlagPost")

@@ -14,5 +14,5 @@ transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 12, 0, 232)
 mesh = ExtResource("2_pumps")
 
 [node name="EsplanadePumps" type="MeshInstance3D" parent="."]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -261, 0, 92)
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -89, 0, 130)
 mesh = ExtResource("2_pumps")

@@ -15,37 +15,38 @@ signs = PackedVector3Array(5.8, 237, 0)
 [node name="Esplanade" type="Node3D" parent="."]
 script = ExtResource("1_street")
 sector = 1
-reservoirs = PackedVector2Array(-268, -54, -254, -54)
-outbound = PackedVector2Array(-83, 128, -117, 130, -151, 143, -204, 132, -226, 121, -249, 86, -266, 50, -272, 9, -286, -23, -278, -35, -261, -41)
-shortcut = PackedVector2Array(-261, -41, -249, -25, -193, 31, -125, 99, -115, 104, -92, 104, -81, 107)
-seating = PackedVector3Array(-166, 114, 0, -185, 114, 0, -175, 152, 180, -203, 145, 180, -283, 50, 90, -251, 15, -85, -250, 24, -85, -274, -15, -84, -296, -42, 90)
-trailheads = PackedVector3Array(-244, -28, -126, -114, 112, 90)
-road_width = 7.2
-fences = PackedVector2Array(-221.8, -6.2, -157.8, 57.8, -230.2, 2.2, -166.2, 66.2, -188.8, 26.8, -171, 9, -197.2, 35.2, -229, 67, -229, 67, -226, 96, -226, 96, -214, 118)
-signs = PackedVector3Array(-132, 144, 90, -232, 124, 47, -279, 8, 18)
+outbound = PackedVector2Array(-26.6, 120, -40, 120, -49.9, 145.7, -62, 150, -108, 149.1, -108.05, 139, -102, 123)
+shortcut = PackedVector2Array(-26.6, 120, -71.5, 120, -86, 122.35, -102, 123)
+fences = PackedVector2Array(-57, 98, -57, 114, -57, 126, -57, 127.2, -57, 127.2, -53.3, 127.2, -53.3, 127.2, -53.3, 140)
+trailheads = PackedVector3Array(-86, 115, -90, -41, 115, 90)
+road_width = 6.0
+landings = PackedVector3Array(-102, 123, 5.2)
 
 [node name="Stockyard" type="Node3D" parent="."]
 script = ExtResource("1_street")
 sector = 2
-outbound = PackedVector2Array(-63, 25, -100, -47, -121, -71, -131, -88, -132, -110, -151, -129, -166, -146, -166, -169, -157, -173, -129, -173)
-shortcut = PackedVector2Array(-129, -173, -119, -170, -119, -128, -119, -78, -65, -6, -35, 23)
-seating = PackedVector3Array(-147, -183, 0, -144, -137, -48, -194, -105, 0)
-trailheads = PackedVector3Array(-123, -178, -46, -71, -27, 16)
-road_width = 7.0
-fences = PackedVector2Array(-125.1, -163, -125.1, -102, -112.9, -163, -112.9, -102)
-signs = PackedVector3Array(-99, -32, 30, -141, -110, 42, -173, -152, 16)
+outbound = PackedVector2Array(-15, 102.4, -15, 92, -33, 87.6, -41.3, 87.55, -49, 83.5, -49, 38, -44, 32.6, -27, 31)
+shortcut = PackedVector2Array(-15, 102.4, -15, 38, -27, 31)
+fences = PackedVector2Array(-21, 40, -21, 77, -9, 43, -9, 77, -9, 74, -3, 74, -21, 74, -36, 74)
+trailheads = PackedVector3Array(-10, 41, 180, -10, 83, 0)
+road_width = 6.0
+landings = PackedVector3Array(-27, 31, 5.1)
 
 [node name="PumpGenerator" parent="Stockyard" instance=ExtResource("2_pump")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -129, 0.165, -176)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -27, 0.232, 28)
 
 [node name="Midway" type="Node3D" parent="."]
 script = ExtResource("1_street")
 sector = 3
-outbound = PackedVector2Array(83, 131, 116, 143, 125, 155, 125, 177, 137, 188, 145, 194, 147, 213, 150, 225, 210, 225, 220, 221, 230.9687, 194.9246, 250.051, 176.5706, 265.2773, 155.9513, 267.5092, 131.8469, 279, 122, 290, 118)
-shortcut = PackedVector2Array(120, 144, 124, 91, 132, 65, 184, 65, 257, 65, 280, 94, 290, 118)
-landings = PackedVector3Array(118.3, 145.5, 5.8, 288.9, 117.5, 4.55)
-seating = PackedVector3Array(142, 128, -35, 158, 123, -35, 175, 114, -75, 158, 254, 180, 247, 89, -30, 251, 96, -30, 306, 112, -48, 312, 134, 155, 315, 165, 0)
-trailheads = PackedVector3Array(295, 111, -26, 130, 125, 0)
-road_width = 6.6
-fences = PackedVector2Array(152, 59.05, 224, 59.05, 152, 70.95, 224, 70.95, 184, 49.6, 184, 59.05, 184, 70.95, 184, 194)
-signs = PackedVector3Array(119, 156, -146, 151, 214, -90, 220, 227, -45, 259, 144, 135)
+outbound = PackedVector2Array(26.6, 120, 40, 120, 57.4, 145.7, 83.5, 154, 90, 155.3, 104, 152, 104, 120)
+shortcut = PackedVector2Array(26.6, 120, 104, 120)
+fences = PackedVector2Array(64, 81, 64, 114, 64, 126, 64, 144)
+trailheads = PackedVector3Array(98, 115, 90, 46, 115, -90)
+road_width = 6.4
+landings = PackedVector3Array(104, 120, 5.2)
+
+[node name="CottonBowl" type="Node3D" parent="."]
+script = ExtResource("1_street")
+sector = 4
+outbound = PackedVector2Array(15, 102.4, 15, 83, 20.9, 69, 27.6, 58.8, 39.5, 44.9)
+road_width = 9.5

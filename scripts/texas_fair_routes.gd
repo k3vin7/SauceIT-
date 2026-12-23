@@ -3,85 +3,70 @@ extends RefCounted
 # Keep the original donuts first in the replicated roster.
 const STANDING := [
 	[Vector2(-3.30, 164.99)],
-	[Vector2(-164.99, 132.36), Vector2(-271, 59)],
-	[Vector2(-89, -18), Vector2(-150, -133)],
-	[Vector2(96, 133), Vector2(235, 205), Vector2(272, 86)],
-	[Vector2(151, -22), Vector2(284, -102), Vector2(501.29, -291.96)],
+	[Vector2(-65, 150)],
+	[Vector2(-49, 57)],
+	[Vector2(100, 144)],
+	[Vector2(30, 60)],
 ]
 
 # Along the main walkways, outside the shelter and travel portals.
 const BURGERS := [
 	[Vector2(-4, 215), Vector2(-15, 179)],
-	[Vector2(-101.45, 145.13), Vector2(-210, 126), Vector2(-284, -7)],
-	[Vector2(-49, 24), Vector2(-155, -70), Vector2(-178, -174)],
-	[Vector2(125, 184), Vector2(187, 246), Vector2(291, 179)],
-	[Vector2(116, 7), Vector2(220, -60), Vector2(320, -150), Vector2(497.20, -282.40)],
+	[],
+	[Vector2(-34, 87)],
+	[Vector2(85, 153)],
+	[Vector2(22, 72), Vector2(57, 25)],
 ]
 
-# One ranged guard on each approach, clear of the portals and refill counters.
+# Extra ranged guards on the two longer walks.
 const CHILI_DOGS := [
 	[Vector2(4, 257)],
-	[Vector2(-183, 141)],
-	[Vector2(-127, -92)],
-	[Vector2(179, 229)],
-	[Vector2(251, -85)],
+	[],
+	[],
+	[],
+	[Vector2(39, 53)],
 ]
 
-# The first tip is four metres past the entrance arch. The side missions
-# each have a separate ambush on the return shortcut after the shutter.
+# The first tip is four metres past the entrance arch. Keep all three
+# return shortcuts free of buried corn and its lingering minefields.
 const POPLOTES := [
 	[Vector2(0, 295), Vector2(-1, 266), Vector2(0, 232), Vector2(13, 192)],
-	[Vector2(-118, 130), Vector2(-187, 135), Vector2(-241, 98), Vector2(-158, 66)],
-	[Vector2(-70, 11), Vector2(-115, -64), Vector2(-166, -155), Vector2(-119, -108)],
-	[Vector2(111, 141), Vector2(197, 226), Vector2(253, 172.5), Vector2(218, 65)],
-	[Vector2(83, 23), Vector2(185, -42), Vector2(303, -125), Vector2(337, -182)],
+	[Vector2(-46, 134)],
+	[Vector2(-49, 72)],
+	[Vector2(58, 148), Vector2(96, 155)],
+	[Vector2(16, 81.5), Vector2(48, 35)],
 ]
 
 # Closer-range guards on the bends and opposite sides of the lanes. Each
 # district gets a second roll flavour alongside its regular vendor waves.
 const STREET_MIX := [
-	{ "burger": Vector2(-5, 282), "roll": Vector2(7, 245), "chili": Vector2(9, 158) },
-	{ "burger": Vector2(-139, 139), "roll": Vector2(-221, 4), "chili": Vector2(-266, 42) },
-	{ "burger": Vector2(-145, -168), "roll": Vector2(-119, -148), "chili": Vector2(-83, -9) },
-	{ "burger": Vector2(205, 225), "roll": Vector2(267, 138), "chili": Vector2(151, 65) },
-	{ "burger": Vector2(133, -10), "roll": Vector2(267, -92), "chili": Vector2(483, -283) },
+	{ "burger": Vector2(-5, 282), "roll": Vector2(7, 245), "chili": Vector2(5, 156) },
+	{ "burger": Vector2(-53, 144), "roll": Vector2(-93, 152), "chili": Vector2(-105, 132) },
+	{ "burger": Vector2(-49, 42), "roll": Vector2(-35, 38), "chili": Vector2(-56, 33) },
+	{ "burger": Vector2(104, 130), "roll": Vector2(49, 137), "chili": Vector2(66, 157) },
+	{ "burger": Vector2(77, 5), "roll": Vector2(65, 8), "chili": Vector2(85, 11) },
 ]
 
-# Service-side locations and yaw, grouped by the three original sauce rotations.
-# Supply a window on the shortened routes where permanent kiosks alone
-# would put the encounter beyond the enemies' targeting range.
+# Sector 1 to 4, in deterministic network order. A window serves a single
+# sauce and a one-time encounter. Choice bars have no ambush.
 const SPAWN_WINDOW := Vector3(0.0, 1.44, 0.85)
 const REFILLS := [
 	[
-		[Vector2(-105.35, 138.01), -3.0876],
-		[Vector2(-157.87, 123.07), -0.1261, SPAWN_WINDOW],
-		[Vector2(-207, 140), -3.05, SPAWN_WINDOW],
-		[Vector2(-277, 62), 1.72, SPAWN_WINDOW],
-		[Vector2(-279, 14), 1.47, SPAWN_WINDOW],
-		[Vector2(-293, -30), 1.14, SPAWN_WINDOW],
+		[Vector2(-81, 156), PI, SPAWN_WINDOW],
 	],
 	[
-		[Vector2(-52, 39), 2.68],
-		[Vector2(-82, 5), 1.94],
-		[Vector2(-155, -59), 2.09],
-		[Vector2(-171, -126), 1.57],
-		[Vector2(-152, -148), -1.57],
-		[Vector2(-144, -199), 0.0],
-		[Vector2(77, 28), 0.79],
-		[Vector2(204, -39), -2.04],
-		[Vector2(319, -133), -0.86],
+		[Vector2(-48, 90), PI, SPAWN_WINDOW],
+		[Vector2(-55, 53), PI / 2.0],
 	],
 	[
-		[Vector2(106.99, 131.22), -0.2229],
-		[Vector2(144, 183), -1.5708],
-		[Vector2(152, 245), 3.1416],
-		[Vector2(235, 218), -1.5708],
-		[Vector2(276.43, 161.98), -1.57],
-		[Vector2(264, 86), 2.52, SPAWN_WINDOW],
-		[Vector2(148, -34), 0.9],
-		[Vector2(292, -112), 0.45],
-		[Vector2(318, -173), 1.08],
-		[Vector2(361, -167), -1.85],
+		[Vector2(79, 161), PI, SPAWN_WINDOW],
+		[Vector2(115, 119), -PI / 2.0],
+	],
+	[
+		[Vector2(30, 77), -PI / 2.0, SPAWN_WINDOW],
+		[Vector2(10, 76), PI / 2.0],
+		[Vector2(47, 24), PI / 2.0, SPAWN_WINDOW],
+		[Vector2(78, 25), PI],
 	],
 ]
 
@@ -116,11 +101,12 @@ static func build_refills(fair: Node3D, stations: Array[Dictionary]) -> void:
 			root.add_child(stand)
 			if not window:
 				stand.mesh = RACK if (i + route) % 2 == 0 else PUMPS
-				_add_bar(fair, stand, stations)
+				_add_bar(fair, stand, stations, route + 1)
 				continue
 			# Leave the serving hatch unobstructed for vendor encounters.
 			_build_stand(fair, stand, (i + route) % CANVAS_COLORS.size())
 			var station := _counter(stand)
+			station["sector"] = route + 1
 			station["vendor_type"] = &"stall"
 			station["spawn_window"] = stand.to_global(stops[i][2])
 			stations.append(station)
@@ -135,8 +121,9 @@ static func _counter(stand: Node3D) -> Dictionary:
 	}
 
 
-static func _add_bar(fair: Node3D, stand: MeshInstance3D, stations: Array[Dictionary]) -> void:
+static func _add_bar(fair: Node3D, stand: MeshInstance3D, stations: Array[Dictionary], sector := -1) -> void:
 	var station := _counter(stand)
+	station["sector"] = sector if sector >= 0 else fair.SECTORS.at_position(stand.position)
 	station["choice"] = true
 	stations.append(station)
 	stand.visibility_range_end = 150.0

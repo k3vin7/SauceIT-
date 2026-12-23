@@ -86,6 +86,25 @@ func _run() -> void:
 	player.set_physics_process(false)
 	var slots: Array = world.item_slots(peer)
 
+	# One thin obstacle is enough to disallow the prompt and the pickup,
+	# even if the dropped object is resting very close to the other side.
+	var blocker := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2., 3., .08)
+	shape.shape = box
+	blocker.add_child(shape)
+	world.add_child(blocker)
+	blocker.position = Vector3(0, 1.5, 120.32)
+	var wallet := floor_items.drop(LuxuryItems.Kind.WALLET, Vector3(0, .5, 120), [player.get_rid()])
+	var position := floor_items.position_of(wallet)
+	await _stand_facing(world, position, Vector3.BACK, 1.15)
+	_check(world.texas_fair_context().is_empty(), "A wall did not hide the pickup")
+	world.perform_context_action(peer, "floor_item", wallet)
+	_check(floor_items.items.has(wallet), "Host allowed a pickup through a wall")
+	blocker.free()
+	floor_items.take(wallet)
+
 	# 1. 빈칸이 있으면 문 바로 옆(1구역 문)에 떨어진 물건을 문보다 먼저 줍는다.
 	var door: Vector3 = Sectors.door(0, 1)
 	var inside: Vector3 = Sectors.inside(0, 1)
@@ -94,15 +113,19 @@ func _run() -> void:
 	await _stand_facing(world, lying, inside, 1.2)
 	_check(fair.sector_door_near(player.global_position) == 1, "The probe is not standing at the sector 1 door")
 	_check(world._fair_floor_item_target(true) == necklace, "The necklace beside the door is not the E target")
-	_check(String(world.texas_fair_loot_hint()).contains("줍기"), "No pickup hint: '%s'" % world.texas_fair_loot_hint())
-	_check(not fair._prompt.visible, "The door prompt shows while E would pick up the necklace")
+	var target: Dictionary = world.texas_fair_context()
+	var hint: String = world.texas_fair_hint(target)
+	_check(hint.contains("줍기"), "No pickup hint: '%s'" % hint)
+	_check(target.get("kind") == "floor_item", "The door prompt shows while E would pick up the necklace")
 	await _press_interact(world)
 	_check(not floor_items.items.has(necklace) and slots[1] == LuxuryItems.Kind.NECKLACE,
 		"E at the door did not pick up the necklace: floor %s, slots %s" % [floor_items.items.keys(), slots])
 	_check(world._fair_pending_sector < 0 and fair.active_sector == 0, "E at the door left for sector 1 instead of picking up")
 	await physics_frame
-	_check(fair._prompt.visible and String(fair._prompt.text).contains(Sectors.NAMES[1]),
-		"The door prompt did not come back after the pickup: '%s'" % fair._prompt.text)
+	target = world.texas_fair_context()
+	hint = world.texas_fair_hint(target)
+	_check(target.get("kind") == "fair_sector" and hint.contains(Sectors.NAMES[1]),
+		"The door prompt did not come back after the pickup: '%s'" % hint)
 
 	# 2. 물건이 없으면 E는 다시 구역 문으로 간다.
 	await _press_interact(world)
@@ -120,7 +143,9 @@ func _run() -> void:
 	_check(fair.sector_door_near(player.global_position) == 0, "The probe is not standing at the sector 1 exit")
 	_check(world._fair_floor_item_target(true) < 0 and world._fair_floor_item_target(false) == earrings,
 		"Full slots still target the earrings for pickup")
-	_check(fair._prompt.visible, "The exit prompt is hidden although the earrings cannot be picked up")
+	target = world.texas_fair_context()
+	_check(target.get("kind") == "fair_sector" and target.get("id") == 0,
+		"The exit prompt is hidden although the earrings cannot be picked up")
 	await _press_interact(world)
 	_check(floor_items.items.has(earrings), "The earrings left the floor with full slots")
 	_check(await _until(func(): return fair.active_sector == 0 and world._fair_pending_sector < 0, 600),
@@ -140,6 +165,20 @@ func _run() -> void:
 	world.perform_context_action(peer, "floor_item", clothes)
 	_check(not floor_items.items.has(clothes) and slots[4] == LuxuryItems.Kind.CLOTHES,
 		"The host refused clothes in reach: floor %s, slots %s" % [floor_items.items.keys(), slots])
+	# 쓰러진 플레이어가 떨어뜨린 토마토도 다른 물건과 같은 거리에서만 줍는다.
+	slots[4] = 0
+	var tomato: int = world._next_dropped_tomato
+	world._drop_floor_tomato(Vector3(0, .6, 120), player)
+	var fruit: Vector3 = world._healing_tomatoes[tomato].node.global_position
+	fruit.y = 0
+	await _stand_facing(world, fruit, Vector3.BACK, 1.9)
+	_check(world.texas_fair_context().is_empty(), "Distant tomato prompt")
+	world.perform_context_action(peer, "pickup", tomato)
+	_check(world._healing_tomatoes.has(tomato), "Host allowed a distant tomato")
+	await _stand_facing(world, fruit, Vector3.BACK, 1.1)
+	_check(world.texas_fair_context().get("kind") == "pickup", "No close tomato prompt")
+	await _press_interact(world)
+	_check(not world._healing_tomatoes.has(tomato) and slots[4] == 1, "E did not pick up the tomato")
 	_finish(world)
 
 
