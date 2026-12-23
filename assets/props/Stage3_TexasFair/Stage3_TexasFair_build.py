@@ -1181,7 +1181,9 @@ def kiosk(x,z,angle=0,color="red",style=0,damaged=False,y=0,menu=None):
     with local_placement(x,z,y,angle):
         width = (6.3,8.5,5.8)[style]
         box(0,0,0,width,4.8,1.1,"wood", "Solid")
-        box(0,-2,.95,width,.35,2.8,"wood_dark","Solid")
+        # The side of the backboard is flush with the counter end. Start it
+        # at the worktop so the two end faces never overlap.
+        box(0,-2,1.1,width,.35,2.65,"wood_dark","Solid")
         box(0,2.42,1.02,width*1.06,.84,.22,"cream","Solid")
         box(0,2.47,.19,width*.81,.12,.59,color,paint=True)
         box(0,2.54,.19,width*.84,.11,.11,"wood_dark")
