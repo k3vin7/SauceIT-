@@ -2,6 +2,8 @@
 extends "res://scripts/texas_fair_promenade.gd"
 ## Furniture around Big Tex. Poses share the promenade's X, Z, yaw convention.
 @export var monument: Vector2
+@export var stone_beds: PackedVector2Array
+@export var patio_borders: PackedVector3Array
 @export var west_lamps: PackedVector3Array
 @export var east_lamps: PackedVector3Array
 @export var benches: PackedVector3Array
@@ -40,7 +42,26 @@ func _build() -> void:
 	_arcade(east_lamps)
 	for item in benches:
 		_park_bench(pose(item))
+	for i in stone_beds.size():
+		_stone_bed(stone_beds[i], i)
+	# Ground the hedge canopies where the side courts meet the lawn.
+	for i in patio_borders.size():
+		_garden(pose(patio_borders[i]), 6, 10 + i)
 	_aftermath()
+
+
+## Finish the four 10.2 × 3.1 m stone blocks in the imported plaza. Their
+## original hulls and their sight lines stay in place under the coping.
+func _stone_bed(at: Vector2, index: int) -> void:
+	var f := Transform3D(Basis.IDENTITY, Vector3(at.x, 0, at.y))
+	box(f, Vector3(0, .23, 0), Vector3(10.26, .32, 3.16), BARK)
+	box(f, Vector3(0, .51, 0), Vector3(10.27, .36, 3.17), CEDAR)
+	box(f, Vector3(0, .81, 0), Vector3(10.34, .24, 3.24), LINEN)
+	box(f, Vector3(0, .94, 0), Vector3(9.6, .06, 2.5), BARK)
+	for side: float in [-1, 1]:
+		for x in range(-5, 6, 2):
+			box(f, Vector3(x, .51, side * 1.59), Vector3(.11, .38, .06), BARK)
+		_garden(f.translated_local(Vector3(0, .96, side * .55)), 22, index * 2 + int(side > 0))
 
 
 func _plinth_face(f: Transform3D, index: int) -> void:

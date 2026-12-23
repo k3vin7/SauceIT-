@@ -6,20 +6,30 @@ render_mode diffuse_lambert, specular_disabled;
 uniform vec4 woodland_tint : source_color = vec4(0.40, 0.47, 0.31, 1.0);
 uniform bool balloon_breeze = false;
 uniform bool taper_cylinders = false;
-uniform sampler2D ground_colors : filter_linear, repeat_disable;
-uniform sampler2D ground_weights : filter_linear, repeat_disable;
 uniform sampler2D fair_sun_depth : filter_linear, repeat_disable;
 uniform sampler2D fairground_shade : hint_default_black, filter_linear_mipmap, repeat_disable;
+uniform vec4 shade_rect = vec4(0.0, 0.0, 1.0, 1.0);
+uniform bool in_side_court = false;
+uniform sampler2D court_edge_shade : hint_default_black, filter_linear_mipmap, repeat_disable;
+uniform vec4 court_edge_rect = vec4(0.0, 0.0, 1.0, 1.0);
 uniform sampler2D fair_sun_coverage : filter_linear, repeat_disable;
 
-const vec2 PAVER_SIZE_METRES = vec2(0.46, 0.24);
-const float JOINT_HALF_WIDTH_METRES = 0.007;
 const int ASPHALT = 9;
 const int RED_PAVERS = 10;
 const int STADIUM_TREAD = 11;
 const int TIMBER = 12;
 const int WALKWAY = 13;
 const int SERVICE_LANE = 14;
+const int PROMENADE = 15;
+const int INLAY = 16;
+const int SOD = 17;
+const int EARTH = 18;
+const int DECK = 19;
+const int FIELD = 20;
+const int TERRACE = 21;
+const int CURB = 22;
+const int PATIO = 23;
+const int ROAD_TRIM = 24;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -39,60 +49,70 @@ float grain(vec2 coordinate) {
 		mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), blend.x), blend.y);
 }
 
+// Integrate the joint over a pixel. A seam thinner than the pixel fades
+// to its coverage, instead of spreading into a broad grey line at grazing angles.
 float joint_mask(vec2 grid, vec2 metre_size, vec2 footprint, float half_width) {
-	vec2 seam = min(fract(grid), 1.0 - fract(grid)) * metre_size;
-	vec2 filter_width = max(footprint * 0.5, vec2(0.0006));
-	vec2 width = vec2(half_width);
-	vec2 joint = 1.0 - smoothstep(width - filter_width, width + filter_width, seam);
+	vec2 seam = abs(fract(grid + 0.5) - 0.5) * metre_size;
+	vec2 radius = max(footprint * 0.5, vec2(0.0007));
+	vec2 lo = max(seam - radius, vec2(-half_width));
+	vec2 hi = min(seam + radius, vec2(half_width));
+	vec2 joint = max(hi - lo, vec2(0.0)) / (radius * 2.0);
 	return max(joint.x, joint.y);
 }
 
 float painted_floor_shade(vec2 plan, float footprint) {
-	if (footprint >= 0.57) {
+	// A single, light stone grain. Leave the larger shapes to the paving
+	// courses and the cast shadows, especially at a low viewing angle.
+	if (footprint >= 0.32) {
 		return 1.0;
 	}
-	// Continuous world-space variation keeps the ground from showing a
-	// second grid underneath the actual paving joints.
-	float broad_detail = 1.0 - smoothstep(0.12, 0.57, footprint);
-	vec2 angled = mat2(vec2(0.91, 0.41), vec2(-0.41, 0.91)) * plan;
-	float wash = grain(angled * 0.62) - 0.5;
-	float shade = 1.0 + wash * broad_detail * 0.075;
-	float fine_detail = 1.0 - smoothstep(0.04, 0.22, footprint);
-	if (fine_detail > 0.0) {
-		vec2 warped = plan + vec2(wash, -wash) * 0.48;
-		float mottling = grain(warped * vec2(1.87, 1.43)) - 0.5;
-		shade += mottling * fine_detail * 0.044;
-	}
-	return shade;
+	vec2 axis = mat2(vec2(0.91, 0.41), vec2(-0.41, 0.91)) * plan;
+	float detail = 1.0 - smoothstep(0.045, 0.32, footprint);
+	return 1.0 + (grain(axis * 1.46) - 0.5) * 0.041 * detail;
 }
 
 float packed_soil_shade(vec2 plan, float footprint) {
-	// Broad irregular contours read as wear in the soil. Stretch the finer
-	// marks along the path so they don't compete with the larger color shapes.
-	vec2 warped = plan + vec2(grain(plan * 0.39), grain(plan * 0.35 + vec2(12.8, 5.2))) * 1.4;
-	float packed = grain(warped * vec2(0.37, 0.18));
-	float edge = max(0.018, footprint * 0.12);
-	float contour = smoothstep(0.34 - edge, 0.34 + edge, packed)
-		+ smoothstep(0.61 - edge, 0.61 + edge, packed);
-	float scuff_detail = 1.0 - smoothstep(0.035, 0.19, footprint);
-	float shade = 1.0 + (contour - 1.0) * 0.048;
-	if (scuff_detail > 0.0) {
-		float scuff = grain(mix(plan, warped, 0.20) * vec2(6.8, 2.8));
-		float worn = smoothstep(0.65, 0.74, scuff) - smoothstep(0.68, 0.80, 1.0 - scuff);
-		shade += worn * scuff_detail * 0.034;
+	if (footprint >= 0.38) {
+		return 1.0;
+	}
+	// Small patches of earth and scattered chips. Keep an even scale in
+	// both directions, so the yard reads the same from every approach.
+	vec2 axis = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * plan;
+	float wear = grain(axis * 1.16);
+	float soft = 0.04 + footprint * 0.48;
+	float patches = smoothstep(0.30 - soft, 0.30 + soft, wear)
+		+ smoothstep(0.68 - soft, 0.68 + soft, wear) - 1.0;
+	float shade = 1.0 + patches * 0.025 * (1.0 - smoothstep(0.08, 0.38, footprint));
+	if (footprint < 0.075) {
+		vec2 cell = axis * 4.3 + vec2(wear, -wear) * 1.4;
+		float seed = hash(floor(cell));
+		vec2 offset = (fract(vec2(11.1, 31.7) * seed) - 0.5) * 0.55;
+		vec2 p = abs(fract(cell) - 0.5 - offset);
+		float edge = max(p.x, p.y) + 0.46 * min(p.x, p.y);
+		float aa = max(0.008, footprint * 2.4);
+		float radius = 0.055 + 0.105 * fract(17.93 * seed);
+		float chip = 1.0 - smoothstep(radius - aa, radius + aa, edge);
+		chip *= smoothstep(0.30, 0.64, fract(seed * 5.31 + wear));
+		shade += (seed - 0.5) * 0.20 * chip * (1.0 - smoothstep(0.012, 0.075, footprint));
 	}
 	return shade;
 }
 
-float paver_shade(vec2 plan, vec2 footprint) {
-	float detail = 1.0 - smoothstep(0.055, 0.24, max(footprint.x, footprint.y));
-	if (detail <= 0.0) {
-		return 1.0;
+// Running courses only on footpaths. The broad plazas use honed stone
+// with sparse, low contrast expansion joints. Both use world metres.
+float paving_finish(vec2 plan, vec2 footprint, bool path) {
+	float pixel = max(footprint.x, footprint.y);
+	float shade = painted_floor_shade(plan, pixel);
+	float detail = 1.0 - smoothstep(0.045, path ? 0.22 : 0.32, pixel);
+	if (detail > 0.0) {
+		vec2 unit = path ? vec2(1.12, 0.56) : vec2(2.8, 1.4);
+		vec2 pos = plan / unit;
+		pos.x += 0.5 * mod(floor(pos.y), 2.0);
+		float seam = joint_mask(pos, unit, footprint, path ? 0.006 : 0.008);
+		float tone = (hash(floor(pos)) - 0.5) * (path ? 0.024 : 0.017);
+		shade *= 1.0 + detail * (tone - seam * (path ? 0.135 : 0.105));
 	}
-	vec2 pavers = plan / PAVER_SIZE_METRES;
-	pavers.x += 0.5 * mod(floor(pavers.y), 2.0);
-	float mortar = joint_mask(pavers, PAVER_SIZE_METRES, footprint, JOINT_HALF_WIDTH_METRES);
-	return 1.0 - 0.18 * detail * mortar;
+	return shade;
 }
 
 int legacy_surface(vec3 swatch) {
@@ -117,11 +137,15 @@ int legacy_surface(vec3 swatch) {
 	return 0;
 }
 
-vec3 woodland_floor(vec3 paint, vec2 plan) {
-	float bare = smoothstep(0.49, 0.76, grain(plan * 0.31));
-	vec3 moss = mix(paint, woodland_tint.rgb * 0.94, 0.76);
-	vec3 soil = mix(moss, moss * vec3(1.14, 0.86, 0.82), 0.53);
-	return mix(moss, soil, bare);
+vec3 woodland_floor(vec3 paint, vec2 plan, float pixel) {
+	vec3 lawn = mix(paint, woodland_tint.rgb * 0.97, 0.74);
+	if (pixel >= 0.42) {
+		return lawn;
+	}
+	vec2 axis = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * plan;
+	float leaf = grain(axis * 1.23);
+	float light = smoothstep(0.24, 0.39, leaf) + smoothstep(0.61, 0.76, leaf) - 1.0;
+	return lawn * (1.0 + light * 0.027 * (1.0 - smoothstep(0.08, 0.42, pixel)));
 }
 
 void vertex() {
@@ -165,42 +189,6 @@ vec3 dusty_paint(vec3 paint) {
 
 #include "res://assets/props/Stage3_TexasFair/texas_fair_plaza.gdshaderinc"
 
-vec3 blended_floor(vec2 plan, vec2 ground_uv, vec2 footprint, float pixel_width, vec3 local_paint) {
-	vec2 court = plan - vec2(0.0, 200.0);
-	if (dot(court, court) < 32.0 * 32.0) {
-		return plaza_floor(plan, court, footprint, pixel_width);
-	}
-	// Soften grid steps only beside the curbs. Keep a crisp cut between
-	// turf and brick under the beveled edge of the smoothed blocks.
-	vec4 mask = texture(ground_weights, ground_uv);
-	float grass = mask.b;
-	if (mask.a < 0.72) {
-		vec2 tap = vec2(0.8) / GROUND_SIZE;
-		vec2 across = vec2(tap.x, -tap.y);
-		grass = (grass + texture(ground_weights, ground_uv + tap).b
-			+ texture(ground_weights, ground_uv - tap).b
-			+ texture(ground_weights, ground_uv + across).b
-			+ texture(ground_weights, ground_uv - across).b) * 0.2;
-	}
-	if (grass >= 0.5) {
-		vec3 turf = surface_type == 8 ? local_paint : base_paint(display_palette(vec3(159, 157, 93) / 255.0));
-		return woodland_floor(turf, plan) * painted_floor_shade(plan, pixel_width);
-	}
-	vec2 irregularity = vec2(grain(plan * 0.57), grain(plan * 0.52 + vec2(13.1, 31.7))) - 0.5;
-	vec2 uv = ground_uv + irregularity * 1.35 / GROUND_SIZE;
-	vec3 paint = base_paint(display_palette(texture(ground_colors, uv).rgb));
-	vec2 weights = texture(ground_weights, uv).rg;
-	float shade = painted_floor_shade(plan, pixel_width);
-	if (weights.g > 0.0) {
-		paint = mix(paint, dusty_paint(paint), weights.g);
-		shade = mix(shade, packed_soil_shade(plan, pixel_width), weights.g);
-	}
-	if (weights.r > 0.0) {
-		shade *= mix(1.0, paver_shade(plan, footprint), weights.r);
-	}
-	return paint * shade;
-}
-
 void fragment() {
 	vec3 normal = normalize(world_normal);
 	vec2 plan = world_pos.xz;
@@ -217,26 +205,52 @@ void fragment() {
 	bool hard_ground = surface_type == ASPHALT || surface_type == STADIUM_TREAD
 		|| ((surface_type == 4 || surface_type == TIMBER) && at_ground);
 
-	bool mapped_surface = paving || surface_type == ASPHALT || surface_type == 1 || surface_type == 8;
-	bool within_bake = all(greaterThanEqual(ground_uv, vec2(0.0)))
-		&& all(lessThan(ground_uv, vec2(1.0)))
-		&& world_pos.y >= -0.04 && world_pos.y <= 0.22;
-	if (surface_type == WALKWAY || surface_type == SERVICE_LANE) {
-		// New streets cross the original atlas. Keep its light and shade,
-		// but lay the paving continuously over grass and older paving alike.
+	if (surface_type == PROMENADE) {
+		paint = promenade_floor(plan, footprint, pixel_width);
+	} else if (surface_type == PATIO) {
+		// The trim follows each rotated terrace. Lay full slabs between
+		// the borders so no diagonal cut splits a row of paving stones.
+		vec2 local = COLOR.rg * vec2(10.0, 16.0);
+		vec2 edge = min(local, vec2(10.0, 16.0) - local);
+		vec2 pixel = fwidth(local);
+		float gap = min(edge.x, edge.y);
+		float aa = clamp(0.5 * (edge.x < edge.y ? pixel.x : pixel.y), 0.001, 0.16);
+		vec3 stone = vec3(214.0, 179.0, 147.0);
+		vec3 border = mix(vec3(163.0, 116.0, 83.0), vec3(241.0, 210.0, 156.0),
+				stone_edge(abs(gap - 0.155) - 0.048, aa));
+		vec2 unit = vec2(2.35, 1.10);
+		float joints = joint_mask((local - 0.30) / unit, unit, pixel, 0.008);
+		float inset = 1.0 - stone_edge(gap - 0.30, aa);
+		vec3 deck = mix(border, stone, inset);
+		paint = base_paint(display_palette(deck / 255.0)) * painted_floor_shade(plan, pixel_width);
+		paint *= 1.0 - 0.13 * joints * inset * (1.0 - smoothstep(0.04, 0.30, pixel_width));
+	} else if (surface_type == ROAD_TRIM) {
+		// At a grazing angle a single pixel can span both courses.
+		// Converge to warm stone as the 12 cm stripe disappears.
+		float distant = smoothstep(0.13, 1.10, pixel_width);
+		paint = mix(paint, base_paint(display_palette(vec3(171.0, 143.0, 112.0) / 255.0)), distant * 0.90);
+	} else if (surface_type == CURB) {
+		// Both ends contribute half a joint. Integrate its sub-pixel width
+		// without making the edge grow darker as the path recedes.
+		float span = max(fwidth(UV.x), 0.001);
+		float gap = min(UV.x, UV.y);
+		float coverage = clamp((0.008 - gap) / span + 0.5, 0.0, min(1.0, 0.016 / span));
+		paint *= 1.0 - coverage * 0.24;
+	} else if (surface_type == FIELD) {
+		// The mowing strips, touchlines and midfield emblem are separate meshes.
 		paint *= painted_floor_shade(plan, pixel_width);
-		paint *= (surface_type == WALKWAY ? paver_shade(plan, footprint) : packed_soil_shade(plan, pixel_width));
-	} else if (ground_facing && mapped_surface && within_bake && !balloon_breeze) {
-		paint = blended_floor(plan, ground_uv, footprint, pixel_width, paint);
-	} else if (surface_type == 8) {
-		paint = woodland_floor(paint, plan) * painted_floor_shade(plan, pixel_width);
-	} else if (surface_type == 1 && ground_facing) {
+	} else if (surface_type == SOD || surface_type == 8) {
+		paint = woodland_floor(paint, plan, pixel_width);
+	} else if (surface_type == EARTH || (surface_type == 1 && ground_facing)) {
 		paint = dusty_paint(paint) * packed_soil_shade(plan, pixel_width);
-	} else if (ground_facing && (paving || hard_ground)) {
+	} else if (surface_type == DECK) {
+		paint *= 1.0 + (grain(plan * vec2(2.3, 0.18)) - 0.5) * 0.055;
+	} else if (surface_type == WALKWAY || surface_type == SERVICE_LANE) {
+		paint *= paving_finish(plan, footprint, true);
+	} else if (surface_type == TERRACE || (ground_facing && paving)) {
+		paint *= paving_finish(plan, footprint, false);
+	} else if (ground_facing && hard_ground) {
 		paint *= painted_floor_shade(plan, pixel_width);
-		if (paving) {
-			paint *= paver_shade(plan, footprint);
-		}
 	} else if (surface_type == 3) {
 		float ripples = grain(plan * vec2(0.42, 0.16)) * 0.73
 			+ 0.27 * sin(plan.x * 1.38 + plan.y * 0.57 + TIME * 1.4);
@@ -260,17 +274,29 @@ void fragment() {
 	// a district is displayed only through its simplified scenery.
 	vec2 shadow_uv = ground_uv + world_pos.y * FAIR_SUN_UV;
 	if (all(greaterThanEqual(shadow_uv, vec2(0.0))) && all(lessThan(shadow_uv, vec2(1.0)))) {
+		// Only the entrance and outer park still match the original sun atlas.
+		bool rebuilt = abs(plan.x) < 168.0 && plan.y > -66.0 && plan.y < 178.0;
 		float coverage = 0.0;
 		if (world_pos.y < 0.60) {
-			coverage = texture(fair_sun_coverage, shadow_uv).r;
-			// New props use current world coordinates (tools/bake_texas_fair_details.gd).
-			if (ground_facing && at_ground) {
-				vec2 uv = (plan + vec2(416.0, 464.0)) / vec2(1088.0, 800.0);
-				float nearby = 1.0 - smoothstep(155.0, 195.0, length(VERTEX));
-				coverage = max(coverage, texture(fairground_shade, uv).r * nearby);
+			// One coverage sample on the playable ground. The outer park
+			// keeps the original atlas beyond the current crop.
+			vec2 uv = (plan - shade_rect.xy) / shade_rect.zw;
+			if (ground_facing && at_ground && all(greaterThan(uv, vec2(0.0)))
+					&& all(lessThan(uv, vec2(1.0)))) {
+				vec2 edge = plan - court_edge_rect.xy;
+				float shade;
+				if (in_side_court && all(greaterThanEqual(edge, vec2(0.0)))
+						&& all(lessThan(edge, court_edge_rect.zw))) {
+					shade = texture(court_edge_shade, edge / court_edge_rect.zw).r;
+				} else {
+					shade = texture(fairground_shade, uv).r;
+				}
+				coverage = smoothstep(0.08, 0.92, shade);
+			} else if (!rebuilt) {
+				coverage = texture(fair_sun_coverage, shadow_uv).r;
 			}
 		}
-		if (world_pos.y > 0.22) {
+		if (!rebuilt && world_pos.y > 0.22) {
 			// Compare the elevated receiver per sample before blending the shadow.
 			// Rotate the offsets so the fade does not follow the depth map's grid.
 			vec2 across = vec2(0.33, 0.14) / GROUND_SIZE;

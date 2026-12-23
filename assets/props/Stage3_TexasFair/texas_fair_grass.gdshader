@@ -8,6 +8,8 @@ uniform float woodland_blend = 0.0;
 uniform float wind_strength = 1.0;
 uniform float coverage_distance = 0.0;
 uniform sampler2D ground_weights : filter_linear, repeat_disable;
+uniform sampler2D promenade_mask : hint_default_black, filter_linear, repeat_disable;
+uniform vec4 promenade_rect = vec4(0.0, 0.0, 1.0, 1.0);
 varying vec3 bent_world_position;
 varying float blade_height;
 varying float blade_gust;
@@ -37,12 +39,15 @@ void vertex() {
 }
 
 void fragment() {
-	// The alpha channel stores distance to the curb as [24,255] over 1.8 m.
-	// Sample the wind-bent location so a blade cannot sway through the stone.
-	vec2 uv = fair_baked_uv(bent_world_position.xz);
-	if (bent_world_position.y < 1.4 && all(greaterThanEqual(uv, vec2(0.0)))
-			&& all(lessThan(uv, vec2(1.0))) && texture(ground_weights, uv).a < 109.0 / 255.0) {
-		discard;
+	if (bent_world_position.y < 1.4) {
+		vec2 local_uv = (bent_world_position.xz - promenade_rect.xy) / promenade_rect.zw;
+		if (all(greaterThanEqual(local_uv, vec2(0.0))) && all(lessThan(local_uv, vec2(1.0)))) {
+			if (texture(promenade_mask, local_uv).r > 0.5) {
+				discard;
+			}
+		} else if (texture(ground_weights, fair_baked_uv(bent_world_position.xz)).a < 109.0 / 255.0) {
+			discard;
+		}
 	}
 	float tip = smoothstep(0.0, 1.0, blade_height);
 	vec3 tint = COLOR.rgb;
