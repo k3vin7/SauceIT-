@@ -1,23 +1,25 @@
 extends Node3D
 
 const ASSET_ROOT := "res://assets/characters/Stage3_FairLivestock/"
-# The eastern pen shares a visitor aisle at x = -263. Keep the flock on
-# the west side of the trough, clear of both gates and the mission path.
+# The cattle make a one-way trip on three separate tracks through the gate.
+# The smaller animals keep walking their own paddock loops.
+const FEED_SECONDS := 3.0
 const PENS := {
 	"Cow": [
-		[Vector2(-377, -516), Vector2(-377, -499), Vector2(-374, -498), Vector2(-374, -517)],
-		[Vector2(-349, -498), Vector2(-347, -514), Vector2(-354, -518), Vector2(-354, -499)],
+		[Vector2(-29, 32), Vector2(-40, 24), Vector2(-40.2, 18.5)],
+		[Vector2(-33, 29), Vector2(-43.1, 24), Vector2(-42.7, 18.5)],
+		[Vector2(-37, 33), Vector2(-46, 24), Vector2(-45.5, 18.5)],
 	],
 	"Pig": [
-		[Vector2(-330, -516), Vector2(-332, -498), Vector2(-330, -498), Vector2(-328, -517)],
-		[Vector2(-305, -518), Vector2(-303, -500), Vector2(-310, -503), Vector2(-311, -513)],
-		[Vector2(-320, -499), Vector2(-315, -499), Vector2(-316, -506), Vector2(-320, -509)],
+		[Vector2(-96, 52), Vector2(-97, 67), Vector2(-94, 69), Vector2(-93, 53)],
+		[Vector2(-83, 55), Vector2(-78, 54), Vector2(-77, 66), Vector2(-81, 68)],
+		[Vector2(-91, 67), Vector2(-86, 68), Vector2(-86, 56), Vector2(-91, 54)],
 	],
 	"Chicken": [
-		[Vector2(-287, -517), Vector2(-287, -497), Vector2(-285, -498), Vector2(-285, -518)],
-		[Vector2(-279, -517), Vector2(-274, -517), Vector2(-274, -509), Vector2(-277, -508)],
-		[Vector2(-277, -498), Vector2(-273, -497), Vector2(-273, -503), Vector2(-276, -502)],
-		[Vector2(-282, -508), Vector2(-281, -513), Vector2(-281, -517), Vector2(-283, -515)],
+		[Vector2(-25, -4), Vector2(-25, 10), Vector2(-23, 12), Vector2(-23, -3)],
+		[Vector2(-19, -2), Vector2(-14, -3), Vector2(-14, 4), Vector2(-17, 5)],
+		[Vector2(-17, 16), Vector2(-12, 17), Vector2(-13, 11), Vector2(-16, 10)],
+		[Vector2(-21, 6), Vector2(-19, 2), Vector2(-20, -3), Vector2(-22, -1)],
 	],
 }
 const WALK_SPEED := {"Cow": 1.13, "Pig": 1.08, "Chicken": 0.84}
@@ -26,6 +28,7 @@ const TURN_TIME := 0.42
 const ANIMATE_DISTANCE_SQUARED := 135.0 ** 2
 
 class Animal:
+	var cow := false
 	var model: Node3D
 	var player: AnimationPlayer
 	var points: PackedVector2Array
@@ -38,6 +41,14 @@ class Animal:
 
 var _animals: Array[Animal] = []
 var _elapsed := 0.0
+var _feed_at := INF
+
+
+func feed_cows(instant: bool) -> void:
+	_feed_at = _elapsed - (FEED_SECONDS if instant else 0.)
+	for animal in _animals:
+		if animal.cow:
+			_place_cow(animal)
 
 
 func _ready() -> void:
@@ -46,6 +57,7 @@ func _ready() -> void:
 		assert(scene != null, "Missing Texas Fair livestock scene: " + species)
 		for index in PENS[species].size():
 			var animal := Animal.new()
+			animal.cow = species == "Cow"
 			var waypoints: Array = PENS[species][index]
 			animal.points = PackedVector2Array(waypoints)
 			if animal.points[0].is_equal_approx(animal.points[-1]):
@@ -84,6 +96,9 @@ func _process(delta: float) -> void:
 
 
 func _place(animal: Animal) -> void:
+	if animal.cow:
+		_place_cow(animal)
+		return
 	var time := fposmod(_elapsed + animal.phase, animal.duration)
 	var leg := 0
 	while leg < animal.points.size() - 1:
@@ -108,3 +123,23 @@ func _place(animal: Animal) -> void:
 	var clip := &"Walk" if walking else &"Forage"
 	if animal.player.current_animation != clip:
 		animal.player.play(clip, .16)
+
+
+func _place_cow(animal: Animal) -> void:
+	var t := clampf((_elapsed - _feed_at) / FEED_SECONDS, 0., 1.)
+	var start := animal.points[0]
+	var gate := animal.points[1]
+	var trough := animal.points[2]
+	var first := start.distance_to(gate)
+	var distance := first + gate.distance_to(trough)
+	var at := start.move_toward(gate, minf(t * distance, first))
+	if t * distance >= first:
+		at = gate.move_toward(trough, t * distance - first)
+	var direction := (gate - start).normalized().lerp((trough - gate).normalized(),
+		smoothstep(first - 1.8, first + 1.8, t * distance))
+	animal.model.position = Vector3(at.x, .12, at.y)
+	animal.model.rotation.y = atan2(direction.x, direction.y)
+	var walking := t > 0. and t < 1.
+	var clip := &"Walk" if walking else &"Forage"
+	if animal.player.current_animation != clip:
+		animal.player.play(clip, .12, distance / (FEED_SECONDS * WALK_SPEED.Cow) if walking else 1.)
