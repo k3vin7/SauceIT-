@@ -482,31 +482,14 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 
 
 func build_dialogue(layer: CanvasLayer) -> void:
-	_panel = PanelContainer.new()
-	_panel.name = "SurvivorDialogue"
-	_panel.theme = UI.theme()
-	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_theme_stylebox_override("panel", UI.box(Color("27322df5"), Color("ae9a72"), 8, 16))
-	layer.add_child(_panel)
-	_panel.anchor_left = 0.22
-	_panel.anchor_right = 0.78
-	_panel.anchor_top = 1.0
-	_panel.anchor_bottom = 1.0
-	_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_panel.offset_top = -230.0
-	_panel.offset_bottom = -138.0
-	var content := VBoxContainer.new()
-	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(content)
-	_speaker = UI.eyebrow("", UI.GOLD)
-	content.add_child(_speaker)
-	_line = Label.new()
-	_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_line.add_theme_font_size_override("font_size", 19)
-	content.add_child(_line)
+	var dialogue := preload("res://scripts/survivor_dialogue.gd").new()
+	dialogue.mount(layer)
+	_panel = dialogue
+	_speaker = dialogue.speaker
+	_line = dialogue.line
 	_thanks = UI.eyebrow("", UI.MINT)
 	_thanks.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content.add_child(_thanks)
+	dialogue.content.add_child(_thanks)
 	_thanks.hide()
 	_voice = AudioStreamPlayer.new()
 	_voice.name = "SurvivorVoice"
@@ -518,7 +501,6 @@ func build_dialogue(layer: CanvasLayer) -> void:
 		if not _panel.is_visible_in_tree():
 			_pending_thanks = false
 			_voice.stop())
-	_panel.hide()
 
 
 ## `peer` is who would talk: Inés takes back only what they carry themselves.
