@@ -59,10 +59,6 @@ func _collect() -> void:
 				or key.contains("Planting") or key in ["EntranceGrove", "EntranceWoodlandFloor"]:
 			continue
 		_view(view)
-	if sector == 3:
-		for view: MeshInstance3D in fair._midway_festival_details.get_parent().find_children("*", "MeshInstance3D", true, false):
-			if not view.name.begins_with("MidwayFloatingBalloons"):
-				_view(view)
 	var curb := fair._sector_entries.get_node_or_null("PlantingCurbs") as MeshInstance3D
 	if curb:
 		_view(curb)
@@ -80,7 +76,7 @@ func _collect() -> void:
 		if street.sector == sector:
 			for pose: Transform3D in street._parts:
 				_add((street.global_transform * pose) * box)
-	for district in fair._details.get_children():
+	for district in fair._details.get_children() + [fair.art.get_node("Refuge")]:
 		if district.sector != sector:
 			continue
 		var shapes := {}
@@ -95,21 +91,21 @@ func _collect() -> void:
 							var r := radii.g if points[i].y > 0. else radii.r
 							points[i] *= Vector3(r, 1., r)
 					shapes[shape] = points
-				_add((district.global_transform * piece[0]) * shapes[shape])
+				_add((district.global_transform * piece[0]) * shapes[shape], false, district.name == &"Refuge")
 
 
 func _view(view: MeshInstance3D, shared := false) -> void:
 	if view.is_visible_in_tree() and view.mesh != null:
-		_add(view.global_transform * view.mesh.get_faces(), shared)
+		_add(view.global_transform * view.mesh.get_faces(), shared, view.name == &"Court")
 
 
-func _add(points: PackedVector3Array, shared := false) -> void:
+func _add(points: PackedVector3Array, shared := false, court := false) -> void:
 	for i in range(0, points.size(), 3):
 		var a := points[i]
 		var b := points[i + 1]
 		var c := points[i + 2]
 		var center := (a + b + c) / 3.
-		if center.y < .044 or center.y > (38. if sector == 4 else 13.):
+		if center.y < (.15 if court else .044) or center.y > (38. if sector == 4 else 13.):
 			continue
 		if shared and Fair.SECTORS.at_position(center) != sector:
 			continue

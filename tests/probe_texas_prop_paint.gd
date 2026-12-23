@@ -4,6 +4,7 @@ extends SceneTree
 ## than the baked triangles so stale or shifted paint surfaces fail here.
 const Fair := preload("res://scripts/texas_fair.gd")
 const Layer := preload("res://scripts/texas_prop_paint.gd")
+const WORKBENCH_FACE := 5 # The workshop faces north, toward the cross aisle.
 var world
 var fair: Fair
 var failed := false
@@ -41,24 +42,25 @@ func _run() -> void:
 		var layer := fair._prop_paint[sector]
 		contacts.clear()
 		if sector == 0 and not hub.is_empty():
-			_check(hub == layer.snapshot_cells(4), "Shelter mark changed when returning")
+			_check(hub == layer.snapshot_cells(WORKBENCH_FACE), "Shelter mark changed when returning")
 			var before := layer.cells_md5()
-			_check(layer.restore_cells(4, PackedByteArray()) and layer.painted_face_cell_count(4) == 0,
+			_check(layer.restore_cells(WORKBENCH_FACE, PackedByteArray()) and layer.painted_face_cell_count(WORKBENCH_FACE) == 0,
 				"Could not clear prior shelter marks")
 			_check(layer.cells_md5() != before, "Cleared shelter marks missing from paint hash")
-			_check(layer.restore_cells(4, hub) and layer.snapshot_cells(4) == hub and layer.cells_md5() == before,
+			_check(layer.restore_cells(WORKBENCH_FACE, hub) and layer.snapshot_cells(WORKBENCH_FACE) == hub
+				and layer.cells_md5() == before,
 				"Could not restore shelter marks")
 			break
 		match sector:
 			0:
-				_mark("Workbench", Vector3(-24, 1.08, 105.35), Vector3.BACK)
-				_mark("Cot blanket", Vector3(19, .905, 107.2), Vector3.UP)
+				_mark("Workbench", Vector3(-15, 1.08, 128.95), Vector3.FORWARD)
+				_mark("Cot blanket", Vector3(10, .905, 130.1), Vector3.UP)
 				var seat: Transform3D = district.pose(district.benches[0])
 				_mark("Slatted seat", seat * Vector3(-.7, .625, .11), Vector3.UP)
 				_mark("Cup on bench", seat * Vector3(.7, .901, .11), Vector3.UP)
 				var gap := _cast(seat * Vector3(.5, .29, .6), seat * Vector3(.5, .29, -.6))
 				_check(gap.is_empty(), "Spray hit the empty space below a bench")
-				hub = layer.snapshot_cells(4)
+				hub = layer.snapshot_cells(WORKBENCH_FACE)
 				_check(not hub.is_empty(), "Missing workbench snapshot")
 			1:
 				var table: Transform3D = district.pose(district.umbrellas[0])
