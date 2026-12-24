@@ -3,6 +3,7 @@ extends RefCounted
 
 # A sharp flick makes a new arc instead of a straight strip across two paths.
 const SHARP_TURN_COS := 0.92
+const SPACING_SETTLE_TIME := 0.12
 
 ## **The shape of a strand between its points, and nothing else.**
 ##
@@ -141,6 +142,10 @@ static func enforce_spacing(points: Array, burst_index: int,
 			# Only a pair that is still one piece of sauce pulls on itself.
 			if front.burst_index != burst_index or back.severed:
 				continue
+			var front_free: bool = front.phase == air and front.age >= front.aimed_until
+			var back_free: bool = back.phase == air and back.age >= back.aimed_until
+			if not front_free and not back_free:
+				continue
 			# Annotated, not inferred: a point arrives as Variant by design (see the
 			# duck-typing note above), so nothing read off one has a static type.
 			var direction: Vector3 = (front.launch_direction + back.launch_direction).normalized()
@@ -151,8 +156,11 @@ static func enforce_spacing(points: Array, burst_index: int,
 			if projected_gap <= travel_spacing:
 				continue
 			var correction := Vector3(direction.x, 0.0, direction.z) * (projected_gap - travel_spacing)
-			var front_free: bool = front.phase == air and front.age >= front.aimed_until
-			var back_free: bool = back.phase == air and back.age >= back.aimed_until
+			# Pulling a drop horizontally toward the eye at the apex makes it
+			# jump above an uphill sight. Ease the tension back in as it falls.
+			if front.phase == air and back.phase == air and front.aimed_until > 0.0 and back.aimed_until > 0.0:
+				var elapsed := maxf(front.age - front.aimed_until, back.age - back.aimed_until)
+				correction *= smoothstep(0.0, SPACING_SETTLE_TIME, elapsed)
 			if front_free and back_free:
 				front.position -= correction * 0.5
 				back.position += correction * 0.5

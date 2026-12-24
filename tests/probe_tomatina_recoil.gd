@@ -62,6 +62,10 @@ func _probe_offline() -> void:
 		var grip_travel := 0.0
 		var palm_travel := 0.0
 		var previous_pitch := view_before.y
+		var peak: float = Parts.STREAM_AIM_RECOIL[part].lift
+		var pitches := PackedFloat32Array()
+		var fastest_lift := 0.0
+		var flight_lift := 0.0
 		var smooth_climb := true
 		var reticle_aligned := true
 		var early_pitch := 0.0
@@ -69,10 +73,18 @@ func _probe_offline() -> void:
 		var sustained_pitch := 0.0
 		var leftmost := 0.0
 		var rightmost := 0.0
-		for tick in 46:
+		for tick in 60:
 			_step(world, shooter)
 			world._update_camera()
 			var view := _reticle_direction(world)
+			var pitch := asin(view.y)
+			if tick > 0:
+				fastest_lift = maxf(fastest_lift, (pitch - pitches[tick - 1]) / STEP)
+			# At the range wall the leading drops spend about 0.30 s in flight.
+			# Check how far the reticle gets ahead while they travel.
+			if tick >= 18:
+				flight_lift = maxf(flight_lift, pitch - pitches[tick - 18])
+			pitches.append(pitch)
 			reticle_aligned = reticle_aligned and view.is_equal_approx(shooter.attack_direction)
 			leftmost = minf(leftmost, view.x)
 			rightmost = maxf(rightmost, view.x)
@@ -80,9 +92,9 @@ func _probe_offline() -> void:
 			previous_pitch = view.y
 			if tick < 10:
 				early_pitch += view.y / 10.0
-			elif tick == 14:
+			elif tick == 15:
 				quarter_second_pitch = view.y
-			elif tick >= 36:
+			elif tick >= 50:
 				sustained_pitch += view.y / 10.0
 			world._apply_nozzle_sway(shooter)
 			var grip: Vector3 = shooter.weapon_sway.position
@@ -99,7 +111,12 @@ func _probe_offline() -> void:
 				var direction: Vector3 = shooter.points.back().launch_direction
 				launch_min = minf(launch_min, direction.y)
 				launch_max = maxf(launch_max, direction.y)
-		var peak: float = Parts.STREAM_AIM_RECOIL[part].lift
+		_check(is_equal_approx(pitches[6], peak * smoothstep(0.06, 0.64, 0.10)),
+			"stream %s changed the first tap" % part)
+		_check(fastest_lift < 1.65 * peak and flight_lift < 0.50 * peak,
+			"stream %s lifted too fast (%.2f deg/s, %.2f degrees in flight)" % [
+				part, rad_to_deg(fastest_lift), rad_to_deg(flight_lift)])
+		_check(is_equal_approx(pitches[48], peak), "stream %s missed the full lift by 0.8 seconds" % part)
 		_check(smooth_climb and quarter_second_pitch > deg_to_rad(1.3)
 			and sustained_pitch - early_pitch > deg_to_rad(6.5) and is_equal_approx(asin(previous_pitch), peak),
 			"stream %s did not lift the camera smoothly" % part)
@@ -119,6 +136,38 @@ func _probe_offline() -> void:
 		_check(is_zero_approx(shooter.stream_recoil_pitch) and is_zero_approx(shooter.stream_recoil_yaw)
 			and _reticle_direction(world).is_equal_approx(view_before),
 			"stream %s camera did not settle after release" % part)
+
+	await _probe_rising_stream(world, shooter)
+	_probe_stream_turns(world, shooter)
+
+	# A short squeeze should not snap the camera down under the flying stream.
+	_prepare(world, shooter, Parts.Part.STANDARD)
+	shooter.nozzle = world.Nozzle.STREAM
+	shooter.was_firing = true
+	for tick in 16:
+		world._advance_stream_aim_recoil(shooter, STEP)
+	shooter.was_firing = false
+	var kick: float = shooter.stream_recoil_pitch
+	var previous := kick
+	var worst_drop := 0.0
+	for tick in 30:
+		world._advance_stream_aim_recoil(shooter, STEP)
+		worst_drop = maxf(worst_drop, previous - shooter.stream_recoil_pitch)
+		previous = shooter.stream_recoil_pitch
+	_check(kick > deg_to_rad(2.0) and worst_drop < deg_to_rad(0.2) and is_zero_approx(previous),
+		"short squeeze did not settle smoothly (largest step %.3f degrees)" % rad_to_deg(worst_drop))
+
+	# At 60% a held squeeze ends before the full bottle's slower rise would.
+	_prepare(world, shooter, Parts.Part.STANDARD)
+	shooter.sauce = 0.60
+	shooter.firing = true
+	for tick in 48:
+		_step(world, shooter)
+		if not shooter.was_firing:
+			break
+	_check(not shooter.was_firing and is_equal_approx(shooter.stream_recoil_pitch,
+		Parts.STREAM_AIM_RECOIL[Parts.Part.STANDARD].lift),
+		"a shorter squeeze lost the final reticle height")
 
 	_prepare(world, shooter, Parts.Part.STANDARD)
 	world.set_first_person(false)
@@ -208,6 +257,118 @@ func _drawn_hand(arms, side: int) -> Vector3:
 func _reticle_direction(world) -> Vector3:
 	var point: Vector2 = world._crosshair.size * 0.5
 	return world._camera.project_ray_normal(point)
+
+
+func _step_stream(world, shooter) -> void:
+	_step(world, shooter)
+	world._apply_nozzle_sway(shooter)
+	world._simulate_points(STEP, shooter)
+	world._update_connections(shooter)
+	if shooter.was_firing:
+		world._enforce_spacing_constraint(shooter)
+	world._update_camera()
+
+
+## Matching the launch direction alone misses a jet that arrives several
+## degrees below the moving sight. Measure new wall contacts on arrival.
+func _probe_rising_stream(world, shooter) -> void:
+	var wall := StaticBody3D.new()
+	var collider := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(6.0, 8.0, 0.1)
+	collider.shape = box
+	wall.add_child(collider)
+	world.add_child(wall)
+	var jitter: float = world.speed_magnitude_jitter
+	world.speed_magnitude_jitter = 0.0
+	for scenario in ["near", "far", "repeat"]:
+		var distance := 4.25 if scenario == "near" else 9.34
+		if scenario == "repeat":
+			# Start the next jet as soon as the short trigger lock ends,
+			# while the previous recoil is still coming down.
+			shooter.firing = false
+			for tick in 16:
+				_step(world, shooter)
+			shooter.points.clear()
+			_check(not shooter.was_firing and shooter.stream_recoil_pitch > 0.0,
+				"repeat squeeze did not start during recoil recovery")
+		else:
+			_prepare(world, shooter, Parts.Part.STANDARD)
+		wall.global_position = shooter.aim_pivot.global_position + Vector3.FORWARD * (distance + 0.05)
+		await physics_frame
+		shooter.firing = true
+		var hits := 0
+		var worst_hit := 0.0
+		var worst_gap := 0.0
+		for tick in 48:
+			_step_stream(world, shooter)
+			if tick < 18:
+				continue
+			var eye: Vector3 = world._camera.global_position
+			var sight := _reticle_direction(world)
+			var nearest := INF
+			for point in shooter.points:
+				if point.phase == world.PointPhase.AIR:
+					var drawn: Vector3 = world._ribbon_point_position(point, true)
+					nearest = minf(nearest, sight.angle_to(drawn - eye))
+				elif is_zero_approx(point.landing_age):
+					hits += 1
+					worst_hit = maxf(worst_hit, sight.angle_to(point.position - eye))
+			worst_gap = maxf(worst_gap, nearest)
+		print("Rising stream %s, %.2f m, %d hits, worst %.3f deg, visible %.3f deg" % [
+			scenario, distance, hits, rad_to_deg(worst_hit), rad_to_deg(worst_gap)])
+		_check(hits >= 30 and worst_hit < deg_to_rad(0.65),
+			"held stream missed the rising reticle (%s)" % scenario)
+		_check(worst_gap < deg_to_rad(0.6), "visible stream fell behind (%s)" % scenario)
+	wall.free()
+	# Past the apex the spacing constraint must not pull a falling drop
+	# back toward the camera so quickly that it jumps above the sight.
+	_prepare(world, shooter, Parts.Part.STANDARD)
+	world.debug_set_aim(0.0, 15.0)
+	shooter.firing = true
+	var peak := -INF
+	for tick in 60:
+		_step_stream(world, shooter)
+		var view: Transform3D = world._camera.global_transform.affine_inverse()
+		for point in shooter.points:
+			var pos: Vector3 = view * world._ribbon_point_position(point, true)
+			peak = maxf(peak, atan2(pos.y, -pos.z))
+	_check(absf(peak) < deg_to_rad(0.25), "uphill stream peaked %.3f degrees off sight" % rad_to_deg(peak))
+	world.speed_magnitude_jitter = jitter
+
+
+func _probe_stream_turns(world, shooter) -> void:
+	_prepare(world, shooter, Parts.Part.STANDARD)
+	shooter.firing = true
+	_step(world, shooter)
+	var tip = shooter.points.front()
+	var start: Vector3 = tip.position
+	var velocity: Vector3 = tip.velocity
+	# Cancel the recoil with the mouse. Skip integration to isolate any turn
+	# added by the nozzle itself.
+	for tick in 14:
+		world._advance_stream_aim_recoil(shooter, STEP)
+		world.debug_set_aim(0.0, 0.0)
+		world._advance_strand(shooter, STEP)
+	_check(shooter.stream_recoil_pitch > 0.0 and tip.position.is_equal_approx(start)
+		and tip.velocity.is_equal_approx(velocity), "countering recoil still lifted the jet")
+	world.debug_set_aim(30.0, 15.0)
+	world._advance_strand(shooter, STEP)
+	_check(tip.velocity.is_equal_approx(velocity), "a manual turn steered flying sauce")
+	var attached = shooter.points.back()
+	attached.severed = true
+	# A slow jet may be past its apex but still joined to the nozzle.
+	# Its downward slope and speed in sight space should survive the turn.
+	attached.age = attached.aimed_until + STEP
+	var falling := Vector3(0.0, -2.0, -12.0)
+	attached.velocity = shooter.attack_basis * falling
+	var sweep: Vector3 = attached.last_collision_position
+	_step(world, shooter)
+	_check(tip.position.is_equal_approx(start) and tip.velocity.is_equal_approx(velocity),
+		"recoil pulled a detached strand")
+	var after: Vector3 = shooter.attack_basis.transposed() * attached.velocity
+	_check(after.is_equal_approx(falling) and attached.last_collision_position == sweep,
+		"recoil changed the falling jet's slope or skipped a collision sweep")
 
 
 func _probe_projectile_ribbons(world, shooter) -> void:
@@ -382,11 +543,15 @@ func _probe_network() -> void:
 		guest.request_range_part(Parts.Part.BURST)
 	else:
 		_check(host.debug_equip_part(host_copy.peer_id, Parts.Part.BURST), "host could not equip the guest's burst valve")
-	for frame in 60:
+	# The first pose can arrive before the reliable join snapshots and the
+	# equipment update queued behind them. Start firing only after it arrives.
+	for frame in 2400:
 		if guest._local.sauce_part == Parts.Part.BURST:
 			break
 		await _network_tick()
-	_check(guest._local.sauce_part == Parts.Part.BURST, "the burst valve did not reach the guest")
+	if guest._local.sauce_part != Parts.Part.BURST:
+		failures.append("the burst valve did not reach the guest")
+		return
 	if tutorial:
 		# Keep the recoil fixture out of the tutorial encounter after taking the part.
 		host._local.player.set_physics_process(false)

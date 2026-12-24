@@ -107,10 +107,7 @@ func _probe_aim_motion(world, shooter) -> void:
 			first.draw_offset = Vector3(0.0, 0.68, -0.4)
 			first.draw_lateral = Vector3(0.2, 0.0, 0.0)
 			var display: Vector3 = world._ribbon_point_position(first, true)
-			var limit: float = world.STREAM_RISING_MUZZLE_BLEND_DISTANCE
-			if first.distance_travelled >= limit:
-				projection_ok = projection_ok and is_equal_approx(display.y, first.position.y)
-			if first.distance_travelled >= world.STREAM_SIDE_BLEND_DISTANCE:
+			if first.age >= first.aimed_until - STEP:
 				projection_ok = projection_ok and display.is_equal_approx(first.position)
 		_check(aim_ok, "%s failed to curve through the sight" % profile)
 		_check(gravity_ok and tail_checked and airborne_ticks > 15,
@@ -145,6 +142,8 @@ func _probe_aim_motion(world, shooter) -> void:
 func _probe_first_person_stream(world, shooter) -> void:
 	# The character's muzzle is lower and farther forward than the on-screen tip.
 	var original: Vector3 = shooter.character_muzzle.position
+	var original_eye: Vector3 = shooter.aim_pivot.position
+	shooter.aim_pivot.position.y = 20.0 # Keep the floor out of the sight ray.
 	world._local = shooter
 	shooter.weapon_sway = Node3D.new()
 	shooter.aim_pivot.add_child(shooter.weapon_sway)
@@ -152,7 +151,7 @@ func _probe_first_person_stream(world, shooter) -> void:
 	shooter.weapon_sway.add_child(shooter.viewmodel_muzzle)
 	var tip := Vector3(0.144, -0.074, -0.57)
 	shooter.viewmodel_muzzle.position = tip
-	for pitch in [0.0, -15.0, 15.0]:
+	for pitch in [0.0, -3.0, -15.0, 15.0]:
 		_aim(shooter, 0.0, pitch)
 		var eye: Transform3D = shooter.aim_pivot.global_transform
 		shooter.character_muzzle.global_position = eye * Vector3(0.0, -1.1, -1.8)
@@ -161,16 +160,32 @@ func _probe_first_person_stream(world, shooter) -> void:
 		var point = shooter.points.back()
 		var previous := tip.y / -tip.z
 		var worst_dip := 0.0
+		var peak := -INF
+		var worst_hook := 0.0
 		var step: float = (point.aimed_until - STEP) / 32.0
-		for sample in 32:
+		# Continue beyond the sight. A stream that still has upward speed at
+		# the crossing will shoot above it, even if it passed through dead centre.
+		for sample in 64:
 			world._simulate_points(step, shooter)
 			var shown: Vector3 = eye.affine_inverse() * world._ribbon_point_position(point, true)
 			var height := shown.y / -shown.z
-			worst_dip = maxf(worst_dip, previous - height)
-			previous = maxf(previous, height)
+			peak = maxf(peak, height)
+			if sample < 32:
+				worst_dip = maxf(worst_dip, previous - height)
+				previous = maxf(previous, height)
+				var screen := Vector2(shown.x, shown.y) / -shown.z
+				worst_hook = maxf(worst_hook, absf(screen.cross(Vector2(tip.x, tip.y).normalized())))
+			if sample == 31:
+				_check(world._ribbon_point_position(point, true).distance_to(shooter.stream_target) < 0.001,
+					"first-person stream missed the sight at pitch %.0f" % pitch)
+				_check(absf(point.velocity.dot(eye.basis.y)) < 0.01, "stream still climbing at empty sight %.0f" % pitch)
+		print("Open sight pitch %.0f, squeeze %.2fs: overshoot %.5f, hook %.5f, dip %.5f" % [
+			pitch, shooter.burst_elapsed, peak, worst_hook, worst_dip])
+		_check(absf(peak) < 0.001 and worst_hook < 0.002,
+			"stream hooked or overshot the empty sight at pitch %.0f" % pitch)
+		_check(point.velocity.dot(eye.basis.y) < 0.0, "stream did not fall after the sight")
 		_check(worst_dip < 0.002, "stream dipped %.4f below its rising path at pitch %.0f" % [worst_dip, pitch])
-		_check(world._ribbon_point_position(point, true).distance_to(shooter.stream_target) < 0.001,
-			"first-person stream missed the sight at pitch %.0f" % pitch)
+	shooter.aim_pivot.position = original_eye
 	shooter.character_muzzle.position = original
 	shooter.weapon_sway.queue_free()
 	shooter.weapon_sway = null
@@ -247,7 +262,9 @@ func _run() -> void:
 	shooter.character_muzzle = shooter.muzzle
 	await physics_frame
 	_probe_aim_motion(world, shooter)
-	_probe_first_person_stream(world, shooter)
+	for age in [0.0, 0.95]:
+		shooter.burst_elapsed = age
+		_probe_first_person_stream(world, shooter)
 	await _probe_reticle_collision(world, shooter)
 
 	var baseline := _flight(world, shooter, 14.0, 0.0, 0.0, false, false)

@@ -204,7 +204,9 @@ class MayoPoint:
 	var release_time := -1.0
 	var release_speed_scale := 1.0
 	var aimed_until := 0.0
-	var aimed_distance := 0.0
+	var sight_origin := Vector3.ZERO
+	var sight_time := 0.0
+	var draw_curve := 0.0
 	var first_collision := true
 
 class RibbonPoint:
@@ -253,6 +255,7 @@ class Shooter:
 	var character_muzzle: Node3D
 	var character_bottle_origin: Node3D
 	var stream_target := Vector3.INF
+	var free_stream_speed_floor := 0.0
 	## The character's head bone, and where on it the glasses go: the middle of
 	## their top edge in that bone's own space, and how wide they are in the
 	## model's units. See `_measure_face`.
@@ -363,6 +366,10 @@ class Shooter:
 	var stream_recoil_pitch := 0.0
 	var stream_recoil_yaw := 0.0
 	var stream_recoil_time := 0.0
+	var last_stream_recoil := Vector2.ZERO
+	var last_stream_aim := Vector2.ZERO
+	var stream_return_pitch := 0.0
+	var stream_return_elapsed := 0.0
 	var aim_recoil_pitch := 0.0
 	var aim_recoil_pending := 0.0
 	var aim_recoil_rise_speed := 0.0
@@ -890,8 +897,8 @@ var _festival_layout: FestivalLayout
 ## from this; it sets how wide the strand's ribbon is where it leaves the tip,
 ## see `_nozzle_segments`.
 @export_range(0.02, 0.14, 0.005, "suffix:m") var bottle_radius := 0.052
-## Reference convergence distance in front of the physical muzzle. The sight
-## sweeps to that depth and settles on the first surface or face it sees.
+## Reference convergence distance in front of the physical muzzle. A strong
+## stream also checks for surfaces on the way to its natural sight crossing.
 @export_range(0.5, 12.0, 0.05, "suffix:m") var aim_convergence_distance := 4.4
 @export var show_crosshair := true
 ## The key list in the corner of the screen. **`F4` toggles it.** On by default
@@ -2124,6 +2131,7 @@ func _advance_strand(shooter: Shooter, delta: float) -> void:
 			shooter.burst_index += 1
 			# A new squeeze starts at full pressure.
 			shooter.burst_elapsed = 0.0
+		_follow_stream_recoil(shooter)
 		_for_each_lane(shooter, _apply_inertial_follow.bind(shooter.player.frame_movement, shooter))
 		# The nozzle feeds the strand at the speed it is actually delivering, so
 		# a squeeze running out of pressure lays its points down more slowly
@@ -2409,6 +2417,23 @@ func show_part_volley(peer: int, part: int, sauce: int, origin: Vector3, forward
 			LOUD_COMBAT_SFX_GAIN_DB)
 
 
+## Keep the tap and the soft stop of the original lift. Between them, climb
+## at a steady rate so the sight doesn't race ahead of the airborne sauce.
+static func _stream_lift_fraction(time: float, available: float) -> float:
+	const START := 0.06
+	const ORIGINAL_PEAK := 0.64
+	const RAMP := 0.11
+	if time <= START + RAMP:
+		return smoothstep(START, ORIGINAL_PEAK, time)
+	# A partly empty bottle can finish a squeeze earlier. Don't lose the
+	# final angle on a squeeze that previously had time to reach it.
+	var peak_at := clampf(available, ORIGINAL_PEAK, 0.79)
+	if time >= peak_at - RAMP:
+		return 1.0 - smoothstep(0.0, ORIGINAL_PEAK - START, peak_at - time)
+	var edge := smoothstep(0.0, ORIGINAL_PEAK - START, RAMP)
+	return remap(time, START + RAMP, peak_at - RAMP, edge, 1.0 - edge)
+
+
 ## The host advances the recoil shared by the player's view and firing direction.
 func _advance_stream_aim_recoil(shooter: Shooter, delta: float) -> void:
 	var profile = SauceParts.STREAM_AIM_RECOIL.get(shooter.sauce_part) \
@@ -2420,12 +2445,64 @@ func _advance_stream_aim_recoil(shooter: Shooter, delta: float) -> void:
 	else:
 		shooter.stream_recoil_time += delta
 		var time := shooter.stream_recoil_time
-		pitch_target = float(profile.lift) * smoothstep(0.06, 0.64, time)
+		pitch_target = float(profile.lift) * _stream_lift_fraction(time, shooter.burst_allowance + minimum_fire_time)
 		var sway := sin(TAU * 1.25 * time) * smoothstep(0.06, 0.28, time)
 		yaw_target = float(profile.side_drift) * sway
-	# A new squirt can start before the previous kick has finished settling.
-	shooter.stream_recoil_pitch = maxf(pitch_target, shooter.stream_recoil_pitch - deg_to_rad(36.0) * delta)
+	# Returning at full speed after even a tap snaps the view down under the
+	# airborne stream. Ease the recovery, keeping the old 36 deg/s speed cap.
+	if pitch_target >= shooter.stream_recoil_pitch:
+		shooter.stream_return_pitch = pitch_target
+		shooter.stream_return_elapsed = 0.0
+	else:
+		shooter.stream_return_elapsed += delta
+		var duration := maxf(0.38, 1.5 * shooter.stream_return_pitch / deg_to_rad(36.0))
+		var remaining := 1.0 - smoothstep(0.0, duration, shooter.stream_return_elapsed)
+		# A new squeeze may already be lifting the bottle.
+		pitch_target = maxf(pitch_target, shooter.stream_return_pitch * remaining)
+	shooter.stream_recoil_pitch = pitch_target
 	shooter.stream_recoil_yaw = move_toward(shooter.stream_recoil_yaw, yaw_target, deg_to_rad(12.0) * delta)
+
+
+## The sight moves while the jet is in flight. Carry the connected strand
+## through just the automatic part of that turn, before emitting this tick's
+## points. Peers use the same recoil offsets as the host.
+func _follow_stream_recoil(shooter: Shooter) -> void:
+	var recoil := Vector2(shooter.stream_recoil_pitch, shooter.stream_recoil_yaw)
+	var aim := Vector2(effective_aim_pitch(shooter), shooter.aim_yaw + recoil.y)
+	var kick := recoil - shooter.last_stream_recoil
+	var lift := aim.x - shooter.last_stream_aim.x
+	var drift := angle_difference(shooter.last_stream_aim.y, aim.y)
+	shooter.last_stream_recoil = recoil
+	shooter.last_stream_aim = aim
+	if not shooter.was_firing or (not shooter.firing and shooter.burst_elapsed <= minimum_fire_time):
+		return
+	# A pitch limit or a player pulling against recoil can cancel the kick.
+	# A new squeeze can also start while the last kick is settling downward.
+	lift = clampf(lift, minf(0.0, kick.x), maxf(0.0, kick.x))
+	drift = clampf(drift, minf(0.0, kick.y), maxf(0.0, kick.y))
+	if is_zero_approx(lift) and is_zero_approx(drift):
+		return
+	var turn := Basis(shooter.attack_basis.x, lift) * Basis(Vector3.UP, drift)
+	_for_each_lane(shooter, _turn_stream_lane.bind(shooter, turn))
+
+
+func _turn_stream_lane(shooter: Shooter, turn: Basis) -> void:
+	# Stop at the first break, not the arc's apex. A slower stream can
+	# already be descending but still connected. Turning the whole strand
+	# preserves its drop relative to the sight without adding launch speed.
+	for i in range(shooter.points.size() - 1, -1, -1):
+		var point := shooter.points[i]
+		if point.burst_index != shooter.burst_index or point.phase != PointPhase.AIR or point.sight_time <= 0.0:
+			break
+		# Use the eye at launch so walking doesn't drag the jet. Leave
+		# last_collision_position intact to sweep the whole turn for hits.
+		point.position = point.sight_origin + turn * (point.position - point.sight_origin)
+		point.velocity = turn * point.velocity
+		point.launch_direction = turn * point.launch_direction
+		point.draw_offset = turn * point.draw_offset
+		point.draw_lateral = turn * point.draw_lateral
+		if point.severed:
+			break
 
 
 ## The host and the player holding the bottle advance confirmed one-shot kicks.
@@ -10425,15 +10502,22 @@ func cast_sauce_ray(space: PhysicsDirectSpaceState3D, query: PhysicsRayQueryPara
 	return hit
 
 
-func _target_along_aim(shooter: Shooter, reach: float) -> Vector3:
+func _target_along_aim(shooter: Shooter, reach: float, stream_offset := Vector3.INF) -> Vector3:
 	var eye := shooter.aim_pivot.global_position
-	var end := eye + shooter.attack_direction * reach
+	# A wall can intercept a strong stream before its free arc meets the
+	# sight. Solve to that surface instead of aiming into the space behind it.
+	var depth := _free_stream_depth(shooter, stream_offset, reach) if stream_offset.is_finite() else reach
+	var end := eye + shooter.attack_direction * maxf(reach, depth)
 	var query := PhysicsRayQueryParameters3D.create(eye, end, GAMEPLAY_RAY_MASK)
 	query.exclude = sauce_self_exclusions(shooter)
 	query.collide_with_areas = true
 	var hit := cast_sauce_ray(get_world_3d().direct_space_state, query)
 	if hit.is_empty():
-		return end
+		return eye + shooter.attack_direction * depth
+	if stream_offset.is_finite() and eye.distance_squared_to(hit.position) <= reach * reach:
+		# Near hits still use their own minimum speed. A distant hit must
+		# never buy more pressure than the same squeeze into open space.
+		shooter.free_stream_speed_floor = 0.0
 	var player := hit.collider as MayoPlayer
 	if player != null:
 		var other: Shooter = _shooters.get(player.peer_id)
@@ -10448,11 +10532,52 @@ func _target_along_aim(shooter: Shooter, reach: float) -> Vector3:
 	return hit.position
 
 
+func _stream_launch_speed(shooter: Shooter, full_speed: float) -> float:
+	var speed := full_speed * squeeze_pressure(shooter)
+	if shooter.sauce_part == SauceParts.Part.FOCUS:
+		speed *= 1.28
+	if shooter.bottle_boosting and not _is_three_way(shooter):
+		speed *= 1.0 + bottle_charge_speed_bonus * shooter.bottle_boost_strength
+	return speed
+
+
+static func _stream_speed_floor(to_target: Vector3, gravity: float, full_speed: float) -> float:
+	# Reserve enough pressure for the low arc as the squeeze winds down.
+	return minf(full_speed, 1.25 * sqrt(maxf(0.0, gravity * (to_target.length() + to_target.y))))
+
+
+## With no surface to hit, just graze the sight line instead of crossing it
+## on the way up. In the sight's up axis the apex time satisfies h = g*t²/2.
+## Spend the remaining launch speed along the sight, accounting for pitch.
+func _free_stream_depth(shooter: Shooter, offset: Vector3, reach: float) -> float:
+	var up := shooter.attack_basis.y
+	var height := -offset.dot(up)
+	var travel_scale := extend_speed / maxf(emission_speed, 0.001)
+	var gravity := gravity_acceleration * travel_scale * travel_scale
+	var pull := gravity * up.y
+	if height <= 0.001 or pull <= 0.001:
+		return reach
+	var time := sqrt(2.0 * height / pull)
+	var forward := shooter.attack_direction
+	var full_speed := extend_speed * STREAM_PRESSURE_BOOST * sauce_speed_scale(shooter)
+	# Keep the original pressure reserve even when a weak jet peaks closer.
+	shooter.free_stream_speed_floor = _stream_speed_floor(forward * reach - offset, gravity, full_speed)
+	var speed := maxf(_stream_launch_speed(shooter, full_speed), shooter.free_stream_speed_floor)
+	var side_speed := offset.dot(shooter.attack_basis.x) / time
+	var forward_squared := speed * speed - 2.0 * height * pull - side_speed * side_speed
+	if forward_squared <= 0.0:
+		return reach
+	var distance := sqrt(forward_squared) * time - 0.5 * gravity * forward.y * time * time
+	return offset.dot(forward) + distance if distance > 0.05 else reach
+
+
 func _stream_aim_target(shooter: Shooter) -> Vector3:
 	if not shooter.stream_target.is_finite():
-		var mouth := part_launch_origin(shooter, shooter.sauce_part)
-		var ahead := maxf(0.0, (mouth - shooter.aim_pivot.global_position).dot(shooter.attack_direction))
-		shooter.stream_target = _target_along_aim(shooter, aim_convergence_distance + ahead)
+		var eye := shooter.aim_pivot.global_position
+		var offset := part_launch_origin(shooter, shooter.sauce_part) - eye
+		var reach := aim_convergence_distance + maxf(0.0, offset.dot(shooter.attack_direction))
+		shooter.free_stream_speed_floor = 0.0
+		shooter.stream_target = _target_along_aim(shooter, reach, offset)
 	return shooter.stream_target
 
 
@@ -10493,31 +10618,35 @@ func _emit_point(shooter: Shooter = null, first_step := -1.0) -> void:
 	# points already out: those have left the nozzle and keep whatever they were
 	# given.
 	var full_speed := extend_speed * STREAM_PRESSURE_BOOST * sauce_speed_scale(shooter)
-	var speed := full_speed * squeeze_pressure(shooter) \
+	var speed := _stream_launch_speed(shooter, full_speed) \
 		* (1.0 + shooter.rng.randf_range(-speed_magnitude_jitter, speed_magnitude_jitter))
 	if focused:
-		speed *= 1.28
 		point.range_scale = 1.6
 	# A shaken bottle throws further: faster out of the nozzle, and carried
 	# longer before the pressure leaves it.
 	# 3갈래는 흔들어 쏘면 멀리 가는 대신 가닥이 모인다(`_emit_lanes`).
 	if shooter.bottle_boosting and not _is_three_way(shooter):
-		speed *= 1.0 + bottle_charge_speed_bonus * shooter.bottle_boost_strength
 		point.range_scale *= 1.0 + bottle_charge_range_bonus * shooter.bottle_boost_strength
 	var travel_scale := extend_speed / maxf(emission_speed, 0.001)
 	var gravity := gravity_acceleration * travel_scale * travel_scale
 	var flight_time := 0.0
 	if to_target.dot(shooter.attack_direction) > 0.05:
-		# Reserve enough pressure for the low arc when the bottle is still
-		# delivering. Near surfaces need less speed as the squeeze winds down.
-		var minimum := sqrt(maxf(0.0, gravity * (to_target.length() + to_target.y))) * 1.25
-		speed = maxf(speed, minf(minimum, full_speed))
+		var minimum := shooter.free_stream_speed_floor
+		if minimum <= 0.0:
+			minimum = _stream_speed_floor(to_target, gravity, full_speed)
+		speed = maxf(speed, minimum)
 		flight_time = _reticle_flight_time(to_target, speed, gravity)
 	var velocity: Vector3
 	if flight_time > 0.0:
 		velocity = to_target / flight_time + Vector3.UP * (gravity * flight_time * 0.5)
 		point.aimed_until = flight_time + 1.0 / float(Engine.physics_ticks_per_second)
-		point.aimed_distance = to_target.length()
+		point.sight_origin = shooter.aim_pivot.global_position
+		point.sight_time = flight_time
+		# In sight space the height left to climb is proportional to
+		# (1-t)*(1-drop/height*t). Use that same fraction on both axes.
+		var height := to_target.dot(aim_basis.y)
+		if height > 0.001:
+			point.draw_curve = minf(1.0, 0.5 * gravity * aim_basis.y.y * flight_time * flight_time / height)
 	else:
 		var movement := shooter.player.velocity
 		velocity = shooter.attack_direction * speed + Vector3(movement.x, 0.0, movement.z) \
@@ -12058,22 +12187,17 @@ static func _release_ease_area(t: float) -> float:
 
 
 func _ribbon_point_position(point: MayoPoint, local_view: bool) -> Vector3:
+	if local_view and point.phase == PointPhase.AIR and point.sight_time > 0.0:
+		if point.age >= point.sight_time:
+			return point.position
+		var t := point.age / point.sight_time
+		var remaining := (1.0 - t) * (1.0 - point.draw_curve * t)
+		return point.position + (point.draw_offset + point.draw_lateral) * remaining
 	if local_view and point.phase == PointPhase.AIR and point.distance_travelled < STREAM_SIDE_BLEND_DISTANCE:
-		var root: float
-		var side_join := STREAM_SIDE_BLEND_DISTANCE
-		if point.aimed_distance > 0.0:
-			# Spread the height correction over the shot. A short smoothstep
-			# drops the ribbon faster than the real stream rises mid-flight.
-			# Start with a linear slope and join the real arc tangentially.
-			var join := minf(point.aimed_distance, STREAM_RISING_MUZZLE_BLEND_DISTANCE)
-			var t := minf(point.distance_travelled / join, 1.0)
-			root = (1.0 - t) * (1.0 - t * t)
-			side_join = minf(side_join, point.aimed_distance * 0.94)
-		else:
-			var rise := smoothstep(0.05, 0.45, point.launch_direction.y)
-			var join := lerpf(STREAM_MUZZLE_BLEND_DISTANCE, STREAM_RISING_MUZZLE_BLEND_DISTANCE, rise)
-			root = 1.0 - smoothstep(0.0, join, point.distance_travelled)
-		var side := 1.0 - smoothstep(0.0, side_join, point.distance_travelled)
+		var rise := smoothstep(0.05, 0.45, point.launch_direction.y)
+		var join := lerpf(STREAM_MUZZLE_BLEND_DISTANCE, STREAM_RISING_MUZZLE_BLEND_DISTANCE, rise)
+		var root := 1.0 - smoothstep(0.0, join, point.distance_travelled)
+		var side := 1.0 - smoothstep(0.0, STREAM_SIDE_BLEND_DISTANCE, point.distance_travelled)
 		return point.position + point.draw_offset * root + point.draw_lateral * side
 	return point.position
 
