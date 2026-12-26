@@ -2966,6 +2966,9 @@ func _stand_on_street(space: PhysicsDirectSpaceState3D, at: Vector3, end: Vector
 		return false
 	var body := get_node("Body") as CollisionShape3D
 	var capsule := body.shape as CapsuleShape3D
+	# The office's scarecrow targets are grunts with a trunk for a body.
+	if capsule == null:
+		return false
 	var reach := capsule.radius + (capsule.height * 0.5 - capsule.radius) * absf(hit.normal.dot(body.global_basis.y)) \
 		+ absf(hit.normal.dot(body.global_position - at))
 	var rest: float = hit.position.y + reach / hit.normal.y

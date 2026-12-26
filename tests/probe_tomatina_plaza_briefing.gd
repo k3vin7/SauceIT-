@@ -54,7 +54,10 @@ func _run() -> void:
 	world._update_plaza_view(sun)
 	world.apply_plaza_shadows(sun, true)
 	print("PLAZA_VIEW_OK")
-	world._finale_elapsed = world.WATER_READY_AT
+	# The water only comes on when the defence is over, so the game never gets here
+	# by itself; the redirect is still held to its rules in case that moves again.
+	assert(world.WATER_READY_AT == world.FINALE_DURATION)
+	world._finale_elapsed = 9.0
 	world._finale_wave = 1
 	world._horde_pending = 12
 	world._queue_hose_wave()

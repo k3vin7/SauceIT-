@@ -376,6 +376,14 @@ func _run() -> void:
 	_place(hoser, TomatinaMap.at_cell(host_world.TOMATINA_HOSES[0]) + Vector3.UP * 1.28)
 	await _physics(6)
 	sessions[hoser_index].request_context_action("hose", 0)
+	await _physics(20)
+	_check(host_world._hose_slot_of(hoser) < 0, "guest %d took a hose before the water came on" % hoser_index)
+	# The water comes on when the defence ends; the wait itself is not on trial here.
+	host_world._finale_elapsed = host_world.WATER_READY_AT
+	_check(await _physics_until(func(): return worlds[sessions[hoser_index]]._hose_ready()), "guest %d never saw the water come on" % hoser_index)
+	_place(hoser, TomatinaMap.at_cell(host_world.TOMATINA_HOSES[0]) + Vector3.UP * 1.28)
+	await _physics(6)
+	sessions[hoser_index].request_context_action("hose", 0)
 	_check(await _physics_until(func(): return host_world._hose_slot_of(hoser) == 0), "guest %d's hose request was not honoured" % hoser_index)
 	for session in sessions:
 		var world = worlds[session]

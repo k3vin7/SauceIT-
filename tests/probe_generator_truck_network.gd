@@ -61,13 +61,8 @@ func _run() -> void:
 		server_world._update_stage_objective()
 		client_world._update_stage_objective()
 		_check(server_world._stage_objective.text.contains("호스 엄호"), "host missing cover role")
-		_check(client_world._stage_objective.text.contains("치즈 절단") or client_world._stage_objective.text.contains("돌진 차단"),
-			"guest missing hose role")
-		var both := await _until(func(): return client_world._flank_at.is_finite() and client_world._approach_at.is_finite(), 90)
-		_check(both, "missing warning host %s %s (pending %s, wave %s, sector %s) guest %s %s" % [
-			server_world._approach_at, server_world._flank_at, server_world._horde_pending, server_world._finale_wave,
-			server_world._tomatina_sectors.active_sector if is_instance_valid(server_world._tomatina_sectors) else -1,
-			client_world._approach_at, client_world._flank_at])
+		_check(not client_world._stage_objective.text.contains("호스"), "the guest holding the hose is still told to take one")
+		_check(server_world._hose_wave_pending == 0, "a hose taken after the defence opened a flank")
 		print("CHECK_HOSE_ROLES ", server_world._stage_objective.text, " / ", client_world._stage_objective.text)
 	client_world._net.request_tomato_action(0)
 	_check(await _until(func(): return server_world._hose_slot_of(remote_peer) < 0, 120),

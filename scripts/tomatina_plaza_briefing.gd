@@ -6,11 +6,11 @@ const Advance := preload("res://scripts/cutscene_text_advance.gd")
 const PAGE_BASE := 100
 const LINES := [
 	"구조대에 연락했네! 소방차가 들어올 수 있게\n교회 광장의 적들을 정리해 주게.",
-	"저 발전기를 켜면 소화전에 물이 차오를 걸세.",
-	"물이 차면 여기 호스를 연결하게.\n몰려오는 녀석들을 물줄기로 쓸어 버릴 수 있네!",
+	"저 발전기를 켜면 소화전에 물이 차오를 걸세.\n다 차려면 30초는 걸리네.",
+	"그때까지는 소스로 버티게!\n물이 차면 이 호스로 남은 녀석들을 쓸어 버리게!",
 	"그렇게 광장을 지키면서 구조대가 올 때까지만 버티면 끝이라네!",
 ]
-const LENGTH := [5.8, 4.2, 5.3, 4.5]
+const LENGTH := [5.8, 5.8, 5.8, 4.5]
 var world
 var camera := Camera3D.new()
 var radio := Radio.new()

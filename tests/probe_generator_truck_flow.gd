@@ -199,8 +199,8 @@ func run() -> void:
 	scene._advance_horde_spawn(0.01)
 	var before_hose: int = scene._horde_pending
 	scene.perform_context_action(player.peer_id, "hose", 0)
-	check(scene._horde_pending + scene._hose_wave_pending == before_hose, "hose added an extra wave")
-	check(scene._hose_slot_of(player.peer_id) == 0, "water hose did not unlock during defense")
+	check(scene._horde_pending == before_hose and scene._hose_wave_pending == 0, "hose added an extra wave")
+	check(scene._hose_slot_of(player.peer_id) == 0, "water hose did not unlock when the defense ended")
 	_check_first_person_hose(scene, player)
 	_check_hose_release(scene, player)
 	# Isolate the entry choice from the active grunt cap and the player clearance.
@@ -212,6 +212,9 @@ func run() -> void:
 		if scene._nav.is_walkable(cell):
 			blocked_north.append(cell)
 			scene._nav.grid.set_point_solid(cell, true)
+	# No hose opens a flank now that the water waits for the end: set one up.
+	scene._hose_wave_pending = 5
+	scene._flank = 2
 	var pending: int = scene._hose_wave_pending
 	scene._advance_hose_wave(1.3)
 	if scene._announced_edge.is_finite():

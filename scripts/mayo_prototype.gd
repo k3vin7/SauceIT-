@@ -1284,7 +1284,9 @@ const RETIRED_ENEMY_DEPTH := -60.0
 const FINALE_DURATION := 30.0
 const FINALE_WAVES := [0.0, 9.0, 19.0]
 const FINALE_SPAWN_INTERVAL := 0.28
-const WATER_READY_AT := 9.0
+## 2026-12-27 사용자 결정: 소화전 물은 광장 방어 30초를 버텨야 나온다. 호스는 남은 적과 압착왕에게
+## 쓴다. 방어 중에는 호스가 없으므로 호스 반격(`_queue_hose_wave`)도 일어나지 않는다.
+const WATER_READY_AT := FINALE_DURATION
 const PLAZA_PENDING_TAG := -980
 const GUARD_X_TAG := -979
 const GUARD_Z_TAG := -978
@@ -9322,16 +9324,8 @@ func _update_stage_objective(alive := -1) -> void:
 				objective += _truck_rescue.objective_suffix().replace("\n", "\n◇  ")
 		elif _finale_elapsed < FINALE_DURATION:
 			objective = L10n.t("광장 방어 %d초") % ceili(FINALE_DURATION - _finale_elapsed)
-			var on_hose := _local != null and _hose_slot_of(_local.peer_id) >= 0
 			var flank := _hose_wave_pending > 0 and _flank_left > 0
-			if not _hose_ready():
-				objective += L10n.t("  ·  소화전 급수 %d초") % _hose_wait_seconds()
-			elif on_hose:
-				objective += L10n.t("  ·  정면 돌진 차단") if _finale_elapsed >= FINALE_WAVES[2] else L10n.t("  ·  호스로 치즈 절단")
-			elif not _hose_users.is_empty():
-				objective += L10n.t("  ·  호스 엄호")
-			else:
-				objective += L10n.t("  ·  호스 사용 가능")
+			objective += L10n.t("  ·  버티면 호스 사용 가능")
 			if _hose_wave_pending > 0:
 				objective += L10n.t("\n측면 %d마리") % _hose_wave_pending
 			if (flank or (_hose_wave_pending == 0 and _approach_left > 0)) and _local != null:
@@ -9347,6 +9341,10 @@ func _update_stage_objective(alive := -1) -> void:
 				var offset := _local.player.to_local(_last_guard)
 				var bearing := [L10n.t("정면"), L10n.t("오른쪽"), L10n.t("뒤쪽"), L10n.t("왼쪽")][posmod(roundi(atan2(offset.x, -offset.z) / (PI * 0.5)), 4)] as String
 				objective += " · %s %dm" % [bearing, roundi(offset.length())]
+			if _hose_users.is_empty():
+				objective += L10n.t("  ·  호스 사용 가능")
+			elif _local != null and _hose_slot_of(_local.peer_id) < 0:
+				objective += L10n.t("  ·  호스 엄호")
 		elif _press_king.is_alive():
 			var armor := L10n.t("갑옷 · 호스를 맞혀 세척")
 			if _press_king.armor_broken:
@@ -13899,9 +13897,10 @@ func _hose_wait_seconds() -> int:
 
 ## [E] at a hose stand. A toggle: the hose opens and stays open until the same
 ## key closes it. It also closes by itself when the hose line runs out, or the
-## player goes down -- see `_advance_fire_hoses`. One player per stand. Opening
-## a hose also calls tomatoes in off the plaza edges (`_queue_hose_wave`), so
-## the water has something to land on. The sounds and the lurch are not here:
+## player goes down -- see `_advance_fire_hoses`. One player per stand. A hose
+## opened while the square is still being held also turns waiting tomatoes to a
+## flank (`_queue_hose_wave`); with `WATER_READY_AT` at the end of the defence
+## that never happens. The sounds and the lurch are not here:
 ## they fire on every peer off the open/close edge in `_update_hose_visuals`,
 ## since this runs on the authority alone.
 func _toggle_fire_hose(shooter: Shooter) -> void:
