@@ -272,6 +272,8 @@ func _plaza_survivors() -> int:
 
 
 func _add_plaza_group(centre: Vector3) -> void:
+	# Before this many kills only grunts that never burst are summoned.
+	scene._tomatina_kills = maxi(scene._tomatina_kills, scene.OVERRIPE_AFTER_KILLS)
 	for i in scene.active_grunt_limit():
 		var at := centre + Vector3((i % 8 - 3.5) * 1.6, 0, -(i / 8) * 1.6)
 		var index: int = scene.tutorial_spawn_enemy(MayoTutorial.KIND_TOMATO_GRUNT, at)

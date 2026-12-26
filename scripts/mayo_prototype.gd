@@ -1566,6 +1566,10 @@ var _burst_floor_frame := -1
 const PLAZA_FUSES_PER_FRAME := 1
 const PLAZA_FLOOR_SPLATS_PER_FRAME := 24
 const PLAZA_RIPPLES_PER_FRAME := 16
+## A big burst reaches forty bodies at once, and staining one costs a third of a millisecond.
+const BODY_STAINS_PER_TICK := 8
+## [enemy, blast centre, sauce] still to be painted on the bodies a blast reached.
+var _burst_body_stains: Array[Array] = []
 var _plaza_fuses_left := PLAZA_FUSES_PER_FRAME
 var _plaza_ripples_left := PLAZA_RIPPLES_PER_FRAME
 var _burst_floor_frame_left := TOMATO_BURST_PAINT_PER_FRAME
@@ -1754,6 +1758,8 @@ func _ready() -> void:
 			enemy.contact_permission = play_support.request_contact
 			if String(enemy.get_meta(&"bowling_post", "")).begins_with("market_bowler"):
 				enemy.bowling_lane_permission = play_support.request_market_bowling
+		# Walks every floor cell. Left to the first squirt, it stopped the frame.
+		_strand_cutoff()
 		if practice_range:
 			_begin_range()
 	if is_instance_valid(_truck_arrival):
@@ -1863,6 +1869,7 @@ func _physics_process(delta: float) -> void:
 				_plaza_ripples_left = PLAZA_RIPPLES_PER_FRAME
 				_burst_floor_frame_left = PLAZA_FLOOR_SPLATS_PER_FRAME if _horde_spawned else TOMATO_BURST_PAINT_PER_FRAME
 			_burst_floor_frame_left -= _flush_burst_floor(_burst_floor_frame_left)
+			_flush_burst_body_stains()
 			_advance_tomatina_rescues(delta)
 			_advance_overripe_bursts(delta)
 			_advance_cheese_threads(delta)
@@ -5909,7 +5916,11 @@ func warm_stage_materials() -> void:
 	# adds this world.
 	await get_tree().process_frame
 	if map_kind == MapKind.TOMATINA:
+		if is_instance_valid(_tomatina_sectors):
+			_tomatina_sectors.draw_everything(true)
 		await _warm_opening_views()
+		if is_instance_valid(_tomatina_sectors):
+			_tomatina_sectors.draw_everything(false)
 	for ribbon: StreamVisual in [_local.air_visual, _local.landing_visual, _local.shadow_visual]:
 		ribbon.prepare_buffers(768)
 	var warmup := SubViewport.new()
@@ -6062,9 +6073,10 @@ func _match_main_view(viewport: SubViewport) -> void:
 
 
 ## What the first fight draws for the first time: the red edges of the first
-## hurt, a tomato close enough to pick up, and a coin. A second set lies under a
-## lamp, as it would beside a refuge's fire. The warning ring of an overripe one
-## shares the blast's material, which is among the samples above.
+## hurt, a tomato close enough to pick up, a coin, and sauce on a fallen
+## festival-goer. A second set lies under a lamp, as it would beside a refuge's
+## fire. The warning ring of an overripe one shares the blast's material, which is
+## among the samples above.
 func _warm_first_kill(viewport: SubViewport) -> void:
 	if _damage_edges != null:
 		var edges := ColorRect.new()
@@ -6077,6 +6089,8 @@ func _warm_first_kill(viewport: SubViewport) -> void:
 	var tomato_mesh := SphereMesh.new()
 	tomato_mesh.radius = 0.12
 	tomato_mesh.height = 0.24
+	var stain := ShaderMaterial.new()
+	stain.shader = TomatinaVictimCorpse.OVERLAY_SHADER
 	for side: float in [-1.0, 1.0]:
 		var tomato := MeshInstance3D.new()
 		tomato.mesh = tomato_mesh
@@ -6089,6 +6103,11 @@ func _warm_first_kill(viewport: SubViewport) -> void:
 		coin.position = Vector3(side * 0.45, 1.35, 0.0)
 		coin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		viewport.add_child(coin)
+		var stained := MeshInstance3D.new()
+		stained.mesh = tomato_mesh
+		stained.material_overlay = stain
+		stained.position = Vector3(side * 0.68, 1.1, 0.0)
+		viewport.add_child(stained)
 	var lamp := OmniLight3D.new()
 	lamp.position = Vector3(0.68, 1.5, 0.2)
 	lamp.omni_range = 0.4
@@ -7989,6 +8008,25 @@ func _flush_burst_floor(frame_left := TOMATO_BURST_PAINT_PER_TICK) -> int:
 	return count
 
 
+## Damage lands at once; the sauce on the bodies follows over the next ticks.
+## One that has burst since has nothing left to paint. A lit fuse still shows.
+func _flush_burst_body_stains() -> void:
+	var painted := 0
+	var next := 0
+	while next < _burst_body_stains.size() and painted < BODY_STAINS_PER_TICK:
+		var stain := _burst_body_stains[next]
+		next += 1
+		if not is_instance_valid(stain[0]):
+			continue
+		var enemy: MayoEnemy = stain[0]
+		if enemy.vanished and not _overripe_bursts.has(enemy):
+			continue
+		_stain_body_with_sauce(enemy, stain[1], stain[2])
+		painted += 1
+	if next > 0:
+		_burst_body_stains = _burst_body_stains.slice(next)
+
+
 func _paint_burst_floor_splat(at: Vector3) -> void:
 	var cell := _floor.paint_mayo(at, -1, ContaminationGrid.KIND_KETCHUP)
 	if cell.x >= 0:
@@ -8016,7 +8054,11 @@ func _splash_enemies(centre: Vector3, radius: float, damage: float, shooter: Sho
 			continue
 		if single_blast and map_kind == MapKind.TOMATINA and not _tomato_blast_reaches(centre, other):
 			continue
-		_stain_body_with_sauce(other, centre, sauce if sauce >= 0 else ContaminationGrid.KIND_KETCHUP)
+		var stain := sauce if sauce >= 0 else ContaminationGrid.KIND_KETCHUP
+		if _blast_grid_in_tick:
+			_burst_body_stains.append([other, centre, stain])
+		else:
+			_stain_body_with_sauce(other, centre, stain)
 		if damage <= 0.0 or not other.is_alive():
 			continue
 		# A blast knocks a brute out of its charge, so what it tramples must not.
@@ -8719,6 +8761,7 @@ func _reset_tomatina_finale() -> void:
 	_truck_results_ready = false
 	_overripe_bursts.clear()
 	_burst_floor_points.clear()
+	_burst_body_stains.clear()
 	_burst_floor_next = 0
 	_burst_floor_frame = -1
 	_burst_floor_frame_left = TOMATO_BURST_PAINT_PER_FRAME
@@ -9711,6 +9754,7 @@ func _advance_enemies(delta: float) -> void:
 					continue
 				if enemy.burst_tier >= 2 and _prime_nearby_overripe(enemy, chasing):
 					continue
+				enemy.street_floor = _floor
 				enemy.plaza_floor = _floor if _horde_spawned and leg == 3 and TomatinaMap.in_rect(_plaza_rect, at) else null
 				if enemy.plaza_floor != null and enemy.is_alive() and not chasing.is_empty():
 					walk_ticks = enemy.plaza_walk_ticks(frame, targets)

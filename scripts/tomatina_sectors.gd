@@ -9,6 +9,17 @@ const TomatinaRefuge := preload("res://scripts/tomatina_refuge.gd")
 const DEBUG_REFUGE_TARGET := 16
 const READY_TIMEOUT_MS := 15000
 const FADE_SECONDS := 0.2
+const DISTANT_PROPS: Array[String] = ["SlotFill", "ChargeProp", "HoseStand"]
+const PROP_DISTANCE := 120.0
+const PROP_STEP := 16.0
+## Farther than that, but in sight down a straight street from somewhere in the leg (its index).
+const LONG_VIEWS := {
+	0: ["ChargeProp38", "ChargeProp46", "ChargeProp47", "ChargeProp59", "ChargeProp83", "ChargeProp115",
+		"SlotFill072", "SlotFill073", "SlotFill076", "SlotFill077", "SlotFill093"],
+	1: ["ChargeProp26", "ChargeProp42", "ChargeProp89", "ChargeProp120"],
+	2: ["ChargeProp16", "ChargeProp48", "SlotFill013", "SlotFill016", "SlotFill042", "SlotFill044",
+		"SlotFill045", "SlotFill046", "SlotFill047", "SlotFill064", "SlotFill089"],
+}
 const ARRIVAL_LANES := [-2.34, -0.78, 0.78, 2.34]
 const ARRIVAL_DEPTHS := [2.4, 4.0, 5.6, 7.2]
 
@@ -26,6 +37,8 @@ var _player_physics: Dictionary[MayoPlayer, bool] = {}
 var _art: Node3D
 var _overview: Node3D
 var _sector_art: Array[Node3D] = []
+## What stands in the street of each leg, and the legs it is drawn from.
+var _props: Dictionary[Node3D, Array] = {}
 var _door_arrivals: Dictionary[TomatinaRefuge.Door, PackedVector3Array] = {}
 var _cover: ColorRect
 
@@ -47,6 +60,8 @@ func configure() -> void:
 			_sector_art[sector].add_child(batch)
 		_art.add_child(_sector_art[active_sector])
 	_refresh_overview()
+	_collect_props()
+	_refresh_props()
 	for enemy: MayoEnemy in world._enemies:
 		register_enemy(enemy)
 	for door: TomatinaRefuge.Door in world._refuge_doors:
@@ -94,6 +109,7 @@ func _activate(sector: int) -> void:
 		_sector_art[sector].show()
 	active_sector = sector
 	_refresh_overview()
+	_refresh_props()
 	for enemy: MayoEnemy in world._enemies:
 		_update_enemy(enemy)
 
@@ -105,6 +121,60 @@ func _refresh_overview() -> void:
 		var sector := _overview.get_node_or_null("Sector%d" % index) as Node3D
 		if sector != null:
 			sector.visible = index != active_sector
+
+
+## Filled slots, breakable props, hoses and the people in the refuges belong to
+## the world, not to the leg's art, and were drawn from the far end of the town.
+## They are left out when no step of the active leg comes near or sees them, and the
+## people whenever their refuge cannot be entered.
+func _collect_props() -> void:
+	var steps: Array[Dictionary] = []
+	for index in _sector_art.size():
+		steps.append({})
+	for cell: Vector2i in TomatinaMap.floor_cells():
+		var at := TomatinaMap.at_cell(Vector2(cell) + Vector2.ONE * 0.5)
+		if world._nav.is_walkable(StreetMap.cell_at(at)):
+			steps[TomatinaMap.sector_at(at)][Vector2i((Vector2(at.x, at.z) / PROP_STEP).round())] = true
+	for prop in world.get_children():
+		var title := String(prop.name)
+		if prop is Node3D and DISTANT_PROPS.any(func(kind: String): return title.begins_with(kind)):
+			var at := Vector2(prop.global_position.x, prop.global_position.z)
+			_props[prop] = range(_sector_art.size()).filter(func(sector: int):
+				return title in LONG_VIEWS.get(sector, []) or steps[sector].keys().any(func(step: Vector2i):
+					return at.distance_to(Vector2(step) * PROP_STEP) < PROP_DISTANCE))
+	if is_instance_valid(world._refuge_survivors):
+		for person in world._refuge_survivors.get_children():
+			if person is Node3D:
+				var room := TomatinaMap.safe_room_at(StreetMap.cell_at(person.global_position))
+				if room >= 0:
+					_props[person] = [room, room + 1]
+
+
+## Render layers rather than `visible`: a broken prop hides itself, and showing
+## the leg again must not bring it back.
+func _refresh_props(everything := false) -> void:
+	for prop in _props:
+		if not is_instance_valid(prop):
+			continue
+		var drawn := everything or active_sector in _props[prop]
+		if drawn == not prop.has_meta(&"tomatina_far"):
+			continue
+		if drawn:
+			prop.remove_meta(&"tomatina_far")
+		else:
+			prop.set_meta(&"tomatina_far", true)
+		for view: GeometryInstance3D in prop.find_children("*", "GeometryInstance3D", true, false):
+			if not drawn:
+				view.set_meta(&"tomatina_layers", view.layers)
+				view.layers = 0
+			elif view.has_meta(&"tomatina_layers"):
+				view.layers = view.get_meta(&"tomatina_layers")
+				view.remove_meta(&"tomatina_layers")
+
+
+## The loading screen draws the refuges and the plaza once to build shaders.
+func draw_everything(value: bool) -> void:
+	_refresh_props(value)
 
 
 func apply_snapshot(snapshot_ticket: int, sector: int) -> void:

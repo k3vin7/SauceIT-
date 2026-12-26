@@ -54,6 +54,8 @@ const SITES := [[2, 0.32], [2, 0.42], [2, 0.65], [2, 0.77]]
 const RING_GRUNTS := 8
 const RING_SIZES := [6, 7, 8, RING_GRUNTS]
 const CRAWLER_VAN := 2
+## From its middle to the end of its head, and a little over.
+const CRAWLER_ROOM := 2.6
 const SPAWN_RELIEF_RADIUS := 24.0
 const SPAWN_RELIEF_SECONDS := 10.0
 const RING_META := &"truck_siege"
@@ -153,6 +155,37 @@ static func ring_spots(box: Dictionary, count: int) -> Array[Vector3]:
 	return picked
 
 
+## A crawler is five metres long, so a grunt's place in the ring put it through
+## the van and the wall behind, and the solver pushed it out under the street.
+## The nearest place to the van with room for it to turn right round, off the
+## rest of the ring; INF if there is none.
+static func crawler_spot(box: Dictionary, ring: Array[Vector3]) -> Vector3:
+	var middle: Vector3 = box["position"]
+	var size: Vector3 = box["size"]
+	var nose := Vector3(box.get("facing", Vector3.BACK))
+	nose.y = 0.0
+	nose = nose.normalized()
+	var floor := TomatinaMap.floor_cells()
+	var solids: Array[Dictionary] = TomatinaMap.debris_boxes() + TomatinaMap.parked_trucks() + TomatinaMap.boundary_boxes()
+	for extra: float in [2.8, 3.4, 4.0, 4.6, 5.2, 5.8]:
+		for step in 21:
+			# Straight ahead of the van first, then further and further round it.
+			var out := nose.rotated(Vector3.UP, deg_to_rad(11.0 * ceilf(step * 0.5) * (1.0 if step % 2 else -1.0)))
+			var reach := 1.0 / maxf(absf(out.x) / (size.x * 0.5), absf(out.z) / (size.z * 0.5))
+			var spot := middle + out * (reach + extra)
+			if int(floor.get(StreetMap.cell_at(spot), -1)) < 0:
+				continue
+			if ring.any(func(other: Vector3): return Vector2(other.x - spot.x, other.z - spot.z).length() < CRAWLER_ROOM + 0.8):
+				continue
+			if solids.any(func(other: Dictionary):
+				var past: Vector3 = (spot - (other["position"] as Vector3)).abs() - (other["size"] as Vector3) * 0.5
+				return Vector2(maxf(past.x, 0.0), maxf(past.z, 0.0)).length() < CRAWLER_ROOM):
+				continue
+			spot.y = TomatinaMap.ground_height(spot)
+			return spot
+	return Vector3.INF
+
+
 ## With the roster, on every peer: the vans, their rings, and what is drawn.
 func build() -> void:
 	vans.clear()
@@ -169,6 +202,10 @@ func build() -> void:
 		var ring: Array[int] = []
 		var number := vans.size()
 		var spots := ring_spots(box, RING_SIZES[number])
+		if number == CRAWLER_VAN and not spots.is_empty():
+			var room := crawler_spot(box, spots.slice(1))
+			if room != Vector3.INF:
+				spots[0] = room
 		for spot_index in spots.size():
 			var spot := spots[spot_index]
 			var kind := MayoTutorial.KIND_CAPRESE_CRAWLER if number == CRAWLER_VAN and spot_index == 0 \

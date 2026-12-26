@@ -1683,9 +1683,19 @@ func _advance_pending_attack(delta: float) -> MayoPlayer:
 	if not is_instance_valid(victim):
 		return null
 	var reach := radius + _target_radius(victim) + contact_reach
-	var gap := Vector2(victim.global_position.x - global_position.x,
-		victim.global_position.z - global_position.z).length()
-	return victim if gap <= reach and _refuge_contact_clear(victim) else null
+	return victim if _contact_gap(victim).length() <= reach and _refuge_contact_clear(victim) else null
+
+
+## Flat, from where this body strikes to the player's middle. A crawler is four
+## metres of capsule lying down: measured from its middle, its head was against
+## the player and still two metres out of reach. Its tail does not bite.
+func _contact_gap(player: MayoPlayer) -> Vector3:
+	var gap := player.global_position - global_position
+	gap.y = 0.0
+	if kind == EnemyKind.CAPRESE_CRAWLER:
+		var ahead := -global_basis.z
+		gap -= ahead * clampf(gap.dot(ahead), 0.0, CRAWLER_HALF_SPINE)
+	return gap
 
 
 func _refuge_contact_clear(player: MayoPlayer) -> bool:
@@ -2816,11 +2826,25 @@ func _grounded_at_rest() -> bool:
 # In the square, a single empty swept envelope plus a floor ray is enough
 # for clear, level steps. At contacts or slopes use the full capsule solver.
 var plaza_floor: StaticBody3D
+## The whole street's ground, for the same step on its slopes. One mesh of
+## 28,000 triangles: a native slide spent most of its time against it.
+var street_floor: StaticBody3D
 var _plaza_supported := false
 var _plaza_clearance: PhysicsShapeQueryParameters3D
 var _plaza_ground_ray: PhysicsRayQueryParameters3D
 const PLAZA_STEP_LIMIT := 0.45
 const PLAZA_CONTACT_LIMIT := 20
+## Shorter than the square's, so that a wall in an alley is not always in reach.
+const STREET_STEP_LIMIT := 0.2
+const STREET_MIN_NORMAL_Y := 0.9
+## How far a body may be from resting on the slope and still be stood on it.
+const STREET_HEIGHT_SLACK := 0.15
+## A body standing still looks for its ground once in this many ticks.
+const IDLE_SLIDE_TICKS := 4
+## Rolls, or is far from round: `radius` does not say how far to stay off.
+const PLAZA_NATIVE_KINDS := [EnemyKind.TOMATO_BALL, EnemyKind.PRESS_KING]
+## From the middle of a crawler, a capsule lying down, to the middle of its end.
+const CRAWLER_HALF_SPINE := 1.9
 
 
 func has_walk_support() -> bool:
@@ -2830,8 +2854,10 @@ func has_walk_support() -> bool:
 func _clear_plaza_step(delta: float) -> bool:
 	if delta <= 0.0 or velocity.y > 0.0 or velocity.y < -1.0:
 		return false
+	var ground := plaza_floor if plaza_floor != null else street_floor
+	var step_limit := PLAZA_STEP_LIMIT if plaza_floor != null else STREET_STEP_LIMIT
 	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
-	if motion.length_squared() > PLAZA_STEP_LIMIT * PLAZA_STEP_LIMIT or _escape_collision_left > 0.0:
+	if motion.length_squared() > step_limit * step_limit or _escape_collision_left > 0.0:
 		return false
 	var at := global_position
 	var feet := at.y - stand_height()
@@ -2840,54 +2866,113 @@ func _clear_plaza_step(delta: float) -> bool:
 	if _plaza_ground_ray == null:
 		_plaza_ground_ray = PhysicsRayQueryParameters3D.create(at, at, collision_mask, [get_rid()])
 		_plaza_clearance = PhysicsShapeQueryParameters3D.new()
-		_plaza_clearance.exclude = [get_rid()]
+		# The ray answers for the ground. A slope would always be in the envelope.
+		_plaza_clearance.exclude = [get_rid(), ground.get_rid()]
 		_plaza_clearance.collision_mask = collision_mask
 		# Once per grunt. Cover both capsules, all yaw angles and a full step.
-		var envelope := BoxShape3D.new()
-		var span := 2.0 * (radius * 1.1 + PLAZA_STEP_LIMIT)
+		_plaza_clearance.shape = BoxShape3D.new()
+	var span := 2.0 * (radius * 1.1 + step_limit)
+	var envelope := _plaza_clearance.shape as BoxShape3D
+	if envelope.size.x != span:
 		envelope.size = Vector3(span, height, span)
-		_plaza_clearance.shape = envelope
 	_plaza_clearance.transform = Transform3D(Basis.IDENTITY, at + Vector3.UP * 0.005)
 	var contacts := space.intersect_shape(_plaza_clearance, PLAZA_CONTACT_LIMIT)
 	if contacts.size() >= PLAZA_CONTACT_LIMIT:
 		return false
 	# Keep grounded grunts in the plane instead of climbing each other's
-	# rounded backs. Use native slides at scenery, specials and height changes.
+	# rounded backs. A body that did get up on one, a jumping player and the
+	# upright specials are walked round like the rest: falling back to native
+	# slides beside them made more grunts climb, and the whole crowd slid.
+	# Use native slides at scenery, the fallen and height changes. The ray
+	# below keeps anything that is not on the ground itself out of here.
+	var boxes: Array[ContaminableObject] = []
 	for contact in contacts:
 		var peer := contact.collider as MayoEnemy
 		var offset: Vector3
 		var spacing: float
-		if peer != null and peer.kind == EnemyKind.TOMATO_GRUNT and peer.is_alive():
+		if peer != null and peer.kind not in PLAZA_NATIVE_KINDS and peer.is_alive():
 			offset = at - peer.global_position
-			if absf(offset.y - stand_height() + peer.stand_height()) > 0.03:
-				return false
+			if peer.kind == EnemyKind.CAPRESE_CRAWLER:
+				var spine := (peer.get_node("Body") as Node3D).global_basis.y
+				offset -= spine * clampf(offset.dot(spine), -CRAWLER_HALF_SPINE, CRAWLER_HALF_SPINE)
 			spacing = (radius + peer.radius) * 0.96
 		elif contact.collider is MayoPlayer:
 			var player := contact.collider as MayoPlayer
-			if player.state != MayoPlayer.State.NORMAL or not player.is_on_floor():
+			if player.state != MayoPlayer.State.NORMAL:
 				return false
 			offset = at - player.global_position
-			if absf(offset.y - stand_height() + _target_height(player) * 0.5) > 0.03:
-				return false
 			spacing = radius + _target_radius(player)
+		elif plaza_floor == null and contact.collider is ContaminableObject:
+			# A parked van is its drawn mesh, for whoever climbs on it, and one
+			# native slide along that took 8 ms. Its box is what paths go round.
+			var wall := contact.collider as ContaminableObject
+			offset = _offset_from_box(wall, at)
+			if offset == Vector3.ZERO:
+				return false
+			spacing = radius
+			boxes.append(wall)
 		else:
 			return false
 		offset.y = 0.0
-		if offset.length_squared() > (spacing + PLAZA_STEP_LIMIT) ** 2:
+		if offset.length_squared() > (spacing + step_limit) ** 2:
 			continue
 		var distance := offset.length()
 		var normal := offset / distance if distance > 0.001 else Vector3.RIGHT * _crowd_side
 		var gap := distance - spacing + motion.dot(normal)
 		if gap < 0.0:
-			motion += normal * minf(-gap, maxf(0.0, -motion.dot(normal)) + 0.035)
+			# It has whom it came for. What is left of the step would only slide
+			# it round them, and its steering lags enough to keep it circling.
+			if plaza_floor == null and contact.collider == _visible_target:
+				motion = Vector3.ZERO
+				gap = distance - spacing
+			motion += normal * minf(maxf(0.0, -gap), maxf(0.0, -motion.dot(normal)) + 0.035)
 	if not contacts.is_empty():
-		motion = motion.limit_length(PLAZA_STEP_LIMIT)
+		motion = motion.limit_length(step_limit)
 		end = at + motion
+	# Pushed off one thing into a wall, or into a corner: leave that to the solver.
+	for wall in boxes:
+		if _offset_from_box(wall, end).length_squared() < (radius * 0.96) ** 2:
+			return false
+	if plaza_floor == null:
+		return _stand_on_street(space, at, end, motion, delta)
 	_plaza_ground_ray.from = Vector3(end.x, feet + 0.04, end.z)
 	_plaza_ground_ray.to = Vector3(end.x, feet - 0.04, end.z)
 	var hit := space.intersect_ray(_plaza_ground_ray)
 	if hit.is_empty() or hit.collider != plaza_floor or hit.normal.y < 0.99999 or absf(hit.position.y - feet) > 0.002:
 		return false
+	velocity = motion / delta
+	global_position = end
+	return true
+
+
+## Level way out of a wall's box to `at`. Zero inside it, and for anything not
+## standing across the body's middle: a kerb underfoot, a deck overhead.
+func _offset_from_box(wall: ContaminableObject, at: Vector3) -> Vector3:
+	var local := at - wall.global_position
+	if absf(local.y) > wall.size.y * 0.5 or not wall.global_basis.is_equal_approx(Basis.IDENTITY):
+		return Vector3.ZERO
+	var half := wall.size * 0.5
+	return Vector3(local.x - clampf(local.x, -half.x, half.x), 0.0, local.z - clampf(local.z, -half.z, half.z))
+
+
+## Ends the step on the plane under the body's middle, at the height where its
+## lying capsules touch that plane.
+func _stand_on_street(space: PhysicsDirectSpaceState3D, at: Vector3, end: Vector3, motion: Vector3, delta: float) -> bool:
+	var feet := at.y - stand_height()
+	_plaza_ground_ray.from = Vector3(end.x, feet + 0.4, end.z)
+	_plaza_ground_ray.to = Vector3(end.x, feet - 0.4, end.z)
+	var hit := space.intersect_ray(_plaza_ground_ray)
+	if hit.is_empty() or hit.collider != street_floor or hit.normal.y < STREET_MIN_NORMAL_Y:
+		return false
+	var body := get_node("Body") as CollisionShape3D
+	var capsule := body.shape as CapsuleShape3D
+	var reach := capsule.radius + (capsule.height * 0.5 - capsule.radius) * absf(hit.normal.dot(body.global_basis.y)) \
+		+ absf(hit.normal.dot(body.global_position - at))
+	var rest: float = hit.position.y + reach / hit.normal.y
+	if absf(rest - at.y) > STREET_HEIGHT_SLACK:
+		return false
+	# The plane changes at once where two triangles meet; the body does not.
+	end.y = move_toward(at.y, rest, motion.length() * 0.5 + 0.01)
 	velocity = motion / delta
 	global_position = end
 	return true
@@ -3081,12 +3166,14 @@ func advance_walk(delta: float, targets: Array, target_load: Dictionary, walk_ti
 	# Off-encounter bodies at rest already have floor contact. Falling,
 	# pushed and charging bodies still resolve their collisions every tick.
 	var idle_on_floor := grounded and velocity == Vector3.ZERO and not brute_charge_step
-	if not (idle_on_floor and (skip_idle_ground_motion or (staged_senses and targets.is_empty()))):
+	var idle_wait := staged_senses and (targets.is_empty() \
+		or (Engine.get_physics_frames() + roster_index) % IDLE_SLIDE_TICKS != 0)
+	if not (idle_on_floor and (skip_idle_ground_motion or idle_wait)):
 		var measuring := nav != null and nav.measure_enemy_work
 		var movement_started := Time.get_ticks_usec() if measuring else 0
 		if brute_charge_step:
 			_break_props_in_charge(_charge_direction, delta)
-		_plaza_supported = plaza_floor != null and _clear_plaza_step(delta)
+		_plaza_supported = (plaza_floor != null or street_floor != null) and _clear_plaza_step(delta)
 		if not _plaza_supported:
 			# Sweep the whole elapsed walk using the engine's fixed step.
 			if walk_ticks > 1:
@@ -3135,8 +3222,7 @@ func advance_walk(delta: float, targets: Array, target_load: Dictionary, walk_ti
 	# Measured between the capsule axes, flat: both bodies are capsules, so the
 	# gap between their surfaces is the axis distance less the two radii.
 	var reach := radius + _target_radius(target) + contact_reach
-	var gap := Vector3(target.global_position.x - global_position.x, 0.0,
-		target.global_position.z - global_position.z)
+	var gap := _contact_gap(target)
 	if gap.length() > reach:
 		return null
 	# And it has to be able to reach that high. The chase above is deliberately
