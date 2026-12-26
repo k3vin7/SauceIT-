@@ -298,6 +298,9 @@ class Shooter:
 	var character_part_tip: Node3D
 	var character_part_shown := 0
 	var emit_distance := 0.0
+	## Where the eyes look, and where the bottle sends its sauce. They part when a wall makes the body
+	## raise the bottle: the sauce goes up with it (`_update_aim`).
+	var view_direction := Vector3.FORWARD
 	var attack_direction := Vector3.FORWARD
 	var attack_basis := Basis.IDENTITY
 	var burst_index := 0
@@ -1352,6 +1355,7 @@ const BREAKOUT_BREACH_CUE := 23
 const BREAKOUT_TAG := -994
 const REFUGE_DOOR_TAG := -993
 const TOMATINA_SECTOR_TAG := -988
+const REFUGE_HEAL_TAG := -987
 const TomatinaSectors := preload("res://scripts/tomatina_sectors.gd")
 @export var stream_tomatina_sectors := false
 var _tomatina_sectors: TomatinaSectors
@@ -2051,8 +2055,7 @@ func apply_bottle_state_code(shooter: Shooter, code: float) -> void:
 
 ## How far the bottle is tipped up to be shaken, from pointing ahead.
 const BOTTLE_SHAKE_UPRIGHT_DEGREES := 78.0
-## 벽 앞에서 거둔 1인칭 소스통: 세우는 각도와 옮기는 거리(소스통의 공간, m). 조준점을 가리지 않게 낮춘다.
-const FIRST_PERSON_TUCK_DEGREES := 58.0
+## 벽 앞에서 거둔 1인칭 소스통을 옮기는 거리(소스통의 공간, m). 조준점을 가리지 않게 낮춘다.
 const FIRST_PERSON_TUCK_OFFSET := Vector3(0.05, -0.07, 0.05)
 
 
@@ -2713,12 +2716,17 @@ func _apply_nozzle_sway(shooter: Shooter) -> void:
 		displacement += Vector3(0.0, -0.10, -0.06) * upright
 		displacement.y += wave * 0.09
 	# 벽 앞에서는 몸이 소스통을 거두는 만큼 여기서도 당기고 세운다(`player_procedural_motion.gd`의 `tuck`).
-	# 1인칭 소스통은 짧아서 벽에 안 닿지만, 남들에게 세워져 보이는 것을 쏘는 사람도 알아야 한다.
+	# 1인칭 소스통은 짧아서 벽에 안 닿지만, 소스가 나가는 쪽(`_update_aim`)을 보고 있어야 한다.
 	var motion = shooter.procedural_motion
 	if is_instance_valid(motion) and motion.tuck > 0.001:
 		var settled := 1.0 - smoothstep(0.0, 1.0, shooter.bottle_shake_pose)
-		angles.x += deg_to_rad(FIRST_PERSON_TUCK_DEGREES) * motion.tuck_rise(motion.tuck) * settled
+		var pitch := effective_aim_pitch(shooter)
+		var raise: float = (motion.raised_pitch(pitch) - pitch) * settled
+		angles.x += raise
 		displacement += FIRST_PERSON_TUCK_OFFSET * motion.tuck_pull(motion.tuck) * settled
+		# 밑동이 아니라 한가운데를 잡고 세운다: 노즐이 화면 안에 남아야 소스가 거기서 나가는 것이 보인다.
+		var middle := Vector3.FORWARD * bottle_length * 0.5
+		displacement += middle - Basis(Vector3.RIGHT, raise) * middle
 	var pose := Transform3D(Basis.from_euler(angles) if angles != Vector3.ZERO else Basis.IDENTITY, displacement)
 	if shooter.weapon_sway.transform != pose:
 		shooter.weapon_sway.transform = pose
@@ -5866,6 +5874,9 @@ func _attach_festival_street() -> void:
 ## and the fire truck are plain contaminable boxes; the juice is painted onto
 ## the floor before anyone arrives.
 var _tomatina_checkpoint := -1
+## The last refuge that healed the party. Behind the checkpoint while everybody is in the next one but
+## its doors are not shut yet.
+var _tomatina_healed_room := -1
 var tomatina_shortcut_open := false
 var _tomatina_art: TomatinaVillageArt
 const TomatinaBreakout := preload("res://scripts/tomatina_breakout.gd")
@@ -8768,6 +8779,7 @@ func _reset_tomatina_finale() -> void:
 	_finale_wave = -1
 	_horde_spawn_wait = 0.0
 	_tomatina_checkpoint = -1
+	_tomatina_healed_room = -1
 	_press_king = null
 	_finale_remaining = 0
 	if is_instance_valid(_siren_label):
@@ -9207,6 +9219,8 @@ func _tomatina_refuge_status() -> String:
 		if TomatinaMap.safe_room_at(StreetMap.cell_at(shooter.player.global_position)) == room:
 			present += 1
 	if present == standing and room <= _tomatina_checkpoint:
+		if room > _tomatina_healed_room:
+			return L10n.t("%s · 문을 닫으면 체력이 회복돼요") % L10n.t(TomatinaMap.safe_room_names()[room])
 		var next := [L10n.t("시장 골목"), L10n.t("축제 본부"), L10n.t("교회 광장")]
 		return L10n.t("%s · 체크포인트 확보  /  다음 · %s") % [L10n.t(TomatinaMap.safe_room_names()[room]), next[room]]
 	return L10n.t("%s · 집결 %d/%d") % [L10n.t(TomatinaMap.safe_room_names()[room]), present, standing]
@@ -9877,19 +9891,24 @@ func _add_encounter_target(groups: Array, bounds: Array[Rect2], leg: int, player
 	groups[leg].append(player)
 
 
-## Record a checkpoint once all surviving players regroup in the same refuge.
+## Record a checkpoint once all surviving players regroup in the same refuge, and heal them when its
+## doors are shut behind them. Each refuge heals the party once.
 func _update_tomatina_checkpoint(players: Array) -> void:
 	var room := -1
 	for player: MayoPlayer in players:
 		if not needs_regroup(player):
 			continue
 		var current := TomatinaMap.safe_room_at(StreetMap.cell_at(player.global_position))
-		if current <= _tomatina_checkpoint or (room >= 0 and room != current):
+		if current <= _tomatina_healed_room or (room >= 0 and room != current):
 			return
 		room = current
 	if room < 0:
 		return
-	_tomatina_checkpoint = room
+	_tomatina_checkpoint = maxi(_tomatina_checkpoint, room)
+	for door in _refuge_doors:
+		if door.room_index == room and not door.is_fully_closed():
+			return
+	_tomatina_healed_room = room
 	for player: MayoPlayer in players:
 		if player.state != MayoPlayer.State.DEAD:
 			player.heal_to_full()
@@ -10419,6 +10438,9 @@ func _update_aim(shooter: Shooter = null) -> void:
 	var aim := Vector3(effective_aim_pitch(shooter), shooter.stream_recoil_yaw, 0.0)
 	shooter.aim_pivot.rotation = aim
 	aim.y += shooter.aim_yaw
+	shooter.view_direction = -Basis.from_euler(aim).z
+	if is_instance_valid(shooter.procedural_motion):
+		aim.x = shooter.procedural_motion.raised_pitch(aim.x)
 	shooter.attack_basis = Basis.from_euler(aim)
 	shooter.attack_direction = -shooter.attack_basis.z
 
@@ -10598,13 +10620,14 @@ func _emit_point(shooter: Shooter = null, first_step := -1.0) -> void:
 	var to_target := _stream_aim_target(shooter) - point.position
 	if shooter == _local and _first_person and is_instance_valid(shooter.weapon_sway):
 		var eye := shooter.aim_pivot.global_position
+		var view := -shooter.aim_pivot.global_basis.z
 		var tip := _first_person_tip(shooter, shooter.sauce_part) - eye
-		var tip_depth := tip.dot(shooter.attack_direction)
-		var launch_depth := (launch - eye).dot(shooter.attack_direction)
+		var tip_depth := tip.dot(view)
 		# Match the viewmodel on screen without sliding the strand backwards
 		# toward the camera before it rejoins the world-space trajectory.
-		if tip_depth > 0.05 and launch_depth > 0.05:
-			var offset := eye + tip * (launch_depth / tip_depth) - launch
+		# Against a wall the real bottle stands closer to the eye than the drawn one.
+		if tip_depth > 0.05:
+			var offset := eye + tip * maxf(1.0, (launch - eye).dot(view) / tip_depth) - launch
 			var side := Vector3(aim_basis.x.x, 0.0, aim_basis.x.z).normalized()
 			point.draw_lateral = side * offset.dot(side)
 			point.draw_offset = offset - point.draw_lateral
@@ -12130,13 +12153,13 @@ func _nozzle_segments(shooter: Shooter, camera_position: Vector3) -> Array:
 	if not is_instance_valid(shooter.weapon_sway) or not is_instance_valid(shooter.muzzle):
 		return []
 	var tail: MayoPoint = shooter.points.back()
+	var local_view := shooter == _local and _first_person
 	# No tethers to an earlier squirt, an old point waiting at the cap, or a
 	# fading stain. A freshly landed point can close the gap against a nearby wall.
 	if tail.burst_index != shooter.burst_index or tail.age > 0.08 \
 			or (tail.phase == PointPhase.LANDING and tail.landing_age > 0.001) \
-			or _is_near_camera(tail, camera_position):
+			or _is_near_camera(tail, camera_position, local_view):
 		return []
-	var local_view := shooter == _local and _first_person
 	var forward := -shooter.weapon_sway.global_basis.z if local_view else _world_nozzle_forward(shooter)
 	var tip := _first_person_tip(shooter, shooter.sauce_part) if local_view else part_launch_origin(shooter, shooter.sauce_part)
 	var tail_drawn := _ribbon_point_position(tail, local_view)
@@ -12167,10 +12190,10 @@ func _update_nozzle_visual(shooter: Shooter) -> void:
 
 ## True for points sitting on top of the camera, which in first person would
 ## otherwise fill the screen with the strand root.
-func _is_near_camera(point: MayoPoint, camera_position: Vector3) -> bool:
+func _is_near_camera(point: MayoPoint, camera_position: Vector3, local_view := false) -> bool:
 	if strand_near_cull_distance <= 0.0:
 		return false
-	return point.position.distance_squared_to(camera_position) \
+	return _ribbon_point_position(point, local_view).distance_squared_to(camera_position) \
 		< strand_near_cull_distance * strand_near_cull_distance
 
 
@@ -12224,7 +12247,7 @@ func _lane_ribbons(shooter: Shooter, camera_position: Vector3, cover_close_root 
 	var previous: MayoPoint = null
 	var local_view := shooter == _local and _first_person
 	for point in shooter.points:
-		if _is_near_camera(point, camera_position):
+		if _is_near_camera(point, camera_position, local_view):
 			phase_run = []
 			shadow_run = []
 			previous = null
@@ -15715,6 +15738,7 @@ func tomatina_status() -> PackedFloat64Array:
 	if broken_covers != 0:
 		_append_tomatina_pair(data, BREAKOUT_TAG, broken_covers)
 	_append_tomatina_pair(data, FINALE_CHECKPOINT_TAG, _tomatina_checkpoint)
+	_append_tomatina_pair(data, REFUGE_HEAL_TAG, _tomatina_healed_room)
 	_append_tomatina_pair(data, HOSE_PENDING_TAG, _hose_wave_pending)
 	_append_tomatina_pair(data, PLAZA_PENDING_TAG, _horde_pending)
 	# The warning RPC plays audio once. A later state packet can restore the
@@ -15832,6 +15856,9 @@ func apply_tomatina_status(data: PackedFloat64Array, include_generator := true) 
 			continue
 		if data[at] == FINALE_CHECKPOINT_TAG:
 			_tomatina_checkpoint = int(data[at + 1])
+			continue
+		if data[at] == REFUGE_HEAL_TAG:
+			_tomatina_healed_room = int(data[at + 1])
 			continue
 		if data[at] == TOMATINA_SECTOR_TAG:
 			if is_instance_valid(_tomatina_sectors):

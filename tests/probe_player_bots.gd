@@ -36,6 +36,35 @@ func run() -> void:
 	team.route_index = 2
 	team._advance_route()
 	check(team.route_index > 2 and team.route_index <= 6, "leader backtracks to a waypoint already passed in combat")
+	# A refuge heals behind shut doors: the automatic party clears the doorway, shuts the door and
+	# only then goes on.
+	var way_in
+	for door in world._refuge_doors:
+		if door.room_index == 0 and door.is_entrance:
+			way_in = door
+	way_in.set_open(true, true)
+	for peer in team.brains:
+		var slot: int = team.brains[peer].slot
+		var shooter = world.shooter_for(peer)
+		shooter.player.health = 70.0
+		shooter.player.teleport_to(world._tomatina_refuge_spawn(0, slot) if slot < 3 \
+			else way_in.to_global(Vector3(0.0, 1.28, -0.45)))
+	while int(team.route[team.route_index].safe) != 0:
+		team.route_index += 1
+	var stop_at: int = team.route_index
+	await physics_frame
+	check(world._tomatina_healed_room == -1 and team.route_index == stop_at, "the party went on before the refuge healed it")
+	for index in 300:
+		if world._tomatina_healed_room == 0:
+			break
+		await physics_frame
+	check(world._tomatina_healed_room == 0 and way_in.is_fully_closed(), "the automatic party left the refuge door open")
+	check(bot.player.health == bot.player.max_health, "the automatic party was not healed")
+	for index in 240:
+		if team.route_index > stop_at:
+			break
+		await physics_frame
+	check(team.route_index > stop_at, "the automatic party stayed in the refuge")
 	world._local.player.global_position = saved
 	world.set_menu_input_enabled(false)
 	await physics_frame

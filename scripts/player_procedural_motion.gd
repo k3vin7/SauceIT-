@@ -39,6 +39,17 @@ const BOTTLE_LENGTH := 1.05
 const BOTTLE_GIRTH := .12
 const HANDS_AHEAD := .34
 const HANDS_HALF_WIDTH := .42
+## 마지막으로 잰 앞자리(`_measure_room`): 몸의 축 `_from`에서 `_ahead`로 빈 거리. x는 소스통 폭, y는 두 손
+## 폭으로 잰 것이다. `_length`는 그때 잰 소스통의 길이.
+var _from := Vector3.ZERO
+var _ahead := Vector3.FORWARD
+var _length := 0.0
+## 몸의 축에서 노즐 끝까지의 수평 거리.
+var _far := 0.0
+var _room := Vector2.ZERO
+## `tuck` 중에서 눈높이까지 막힌 것 때문에 거둔 몫. 소스는 이만큼만 들린다: 낮은 카운터 앞에서는 소스통이
+## 서도 조준점으로 나간다.
+var raised := 0.0
 var _solid := PhysicsShapeQueryParameters3D.new()
 var _solid_ray := PhysicsRayQueryParameters3D.new()
 var _probe_shape := BoxShape3D.new()
@@ -145,6 +156,7 @@ func _process_modification() -> void:
 	if body.state == MayoPlayer.State.DEAD:
 		look_up=0.0
 		tuck=0.0
+		raised=0.0
 		feet.clear()
 		return
 	if shooter.was_firing and not previous_fire:
@@ -203,19 +215,22 @@ func _process_modification() -> void:
 		pose.origin.y += .21*lift
 	pose.origin.z = lerpf(pose.origin.z, clearance, overhead)
 	pose.origin+=Vector3(0,.195*up+.126*sin(clock*42)*shooter.bottle_shake_show,.085*up)
-	var aim:Vector3=shooter.attack_direction
-	var target:Vector3=shooter.stream_target
-	if target.is_finite() and (target-sk.to_global(pose.origin)).dot(aim)>.1:
-		aim=(target-sk.to_global(pose.origin)).normalized()
-	var local:=axes.inverse()*aim
-	if local.length_squared()>.5:
-		pose.basis=Basis(Quaternion(Vector3.BACK,local.normalized()))
-	pose.basis=pose.basis.slerp(Basis(Vector3.RIGHT,-deg_to_rad(world.BOTTLE_SHAKE_UPRIGHT_DEGREES)),up)
-	var blocked:=_tuck_needed(sk,pose) if bottle and body.state==MayoPlayer.State.NORMAL else 0.0
+	var holding:bool=bottle and body.state==MayoPlayer.State.NORMAL
+	pose.basis=_pointing(shooter.view_direction,up)
+	var blocked:=_tuck_needed(sk,pose) if holding else 0.0
 	tuck=move_toward(tuck,blocked,dt/(TUCK_SECONDS if blocked>tuck else TUCK_RELEASE_SECONDS))
+	var lifted:=minf(blocked,_raise_needed(sk,pose)) if blocked>0.0 else 0.0
+	raised=minf(tuck,move_toward(raised,lifted,dt/(TUCK_SECONDS if lifted>raised else TUCK_RELEASE_SECONDS)))
 	if tuck>0.0:
 		pose=_tucked(pose,tuck)
 		_step_back(sk,head,body)
+	if shooter.stream_target.is_finite():
+		# 쏘는 동안에는 노즐이 소스가 갈 곳을 본다. 거둔 정도는 쏘지 않을 때와 같다: 벽 앞에서는 갈 곳이
+		# 코앞이라 소스통이 서는데, 그 자세로 재면 자리가 남는다고 보아 쏘는 순간 도로 내려왔다.
+		var to_target:Vector3=shooter.stream_target-sk.to_global(pose.origin)
+		if to_target.dot(shooter.attack_direction)>.1:
+			var aimed:=_pointing(to_target.normalized(),up)
+			pose.basis=_turned(sk,pose,aimed) if holding else aimed
 	sk.set_bone_global_pose(socket,pose)
 	if shooter.hose_brace>.001:
 		var spine:=sk.get_bone_parent(head)
@@ -343,6 +358,35 @@ func tuck_pull(amount: float) -> float:
 func tuck_rise(amount: float) -> float:
 	return smoothstep(TUCK_PULL*.75,1.0,amount)
 
+## 벽에 소스통이 들린 만큼 올린 고개. 소스는 이쪽으로 나가고(`MayoPrototype._update_aim`) 1인칭 소스통도
+## 이만큼 선다(`_apply_nozzle_sway`). 눈높이까지 막힌 벽 앞에서는 남들에게 보이는 소스통을 `_tucked`가
+## 세우는 각도와 같다.
+func raised_pitch(pitch: float) -> float:
+	return lerpf(pitch,deg_to_rad(TUCK_UPRIGHT_DEGREES),tuck_rise(raised))
+
+## 노즐이 `direction`(월드)을 보는 기울기(뼈대의 공간). `up`은 흔드느라 세운 정도.
+func _pointing(direction: Vector3, up: float) -> Basis:
+	var local:=get_skeleton().global_basis.orthonormalized().inverse()*direction
+	var pointed:=Basis(Quaternion(Vector3.BACK,local.normalized())) if local.length_squared()>.5 else Basis.IDENTITY
+	return pointed.slerp(Basis(Vector3.RIGHT,-deg_to_rad(world.BOTTLE_SHAKE_UPRIGHT_DEGREES)),up)
+
+## `pose`의 노즐을 `aimed`로 돌린 기울기. 벽에 걸리면 걸리지 않는 데까지만 돈다: 벽 아래쪽을 볼 때는
+## 갈 곳이 소스통보다 높아서, 다 돌면 노즐이 벽 너머로 나간다.
+func _turned(sk: Skeleton3D, pose: Transform3D, aimed: Basis) -> Basis:
+	var turned:=Transform3D(aimed,pose.origin)
+	if not _measure_room(sk,turned) or _tuck_fits(sk,turned,_room):
+		return aimed
+	var below:=0.0
+	var above:=1.0
+	for _halving in 5:
+		var middle:=(below+above)*.5
+		turned.basis=pose.basis.slerp(aimed,middle)
+		if _tuck_fits(sk,turned,_room):
+			below=middle
+		else:
+			above=middle
+	return pose.basis.slerp(aimed,below)
+
 ## 평소 자세 `held`를 `amount`만큼 거둔 자세(뼈대의 공간).
 func _tucked(held: Transform3D, amount: float) -> Transform3D:
 	var rest:Vector3=TUCK_REST[shooter.character_index]
@@ -356,34 +400,64 @@ func _tucked(held: Transform3D, amount: float) -> Transform3D:
 ## 벽, 닫힌 문, 트럭 같은 고정된 것에 안 닿는 가장 작은 `tuck`. 적과 팀원 앞에서는 거두지 않는다:
 ## 그들은 쏠 대상이다. 소스가 지나가는 막이(`sauce_pass_through`)도 벽이다: 피난처 문과 거리 소품은
 ## 몸을 막는 상자와 소스를 받는 면이 따로 있고, 그 표시는 상자 쪽에 붙어 있다.
-## 몸의 축에서 겨눈 쪽으로 소스통 높이가 얼마나 비었는지 재고, 그 안에 드는 자세를 고른다. 밑동부터
-## 재면 팔이 긴 캐릭터는 밑동이 이미 얇은 벽 너머라서 벽을 놓친다.
 func _tuck_needed(sk: Skeleton3D, held: Transform3D) -> float:
+	if not _measure_room(sk,held):
+		return 0.0
+	var needed:=_tuck_for(sk,held,_room)
+	# 내릴 때는 조금 더 비어야 한다. 딱 그 거리에 서 있어도 오르내리지 않게.
+	if needed<tuck:
+		needed=minf(tuck,_tuck_for(sk,held,_room-Vector2.ONE*.06))
+	return needed
+
+## 눈높이에서 막은 것만으로 재면 얼마나 거둬야 하는가. 바로 앞에서 `_measure_room`이 참이어야 한다.
+func _raise_needed(sk: Skeleton3D, held: Transform3D) -> float:
+	var wide:=_room
+	var eye:float=shooter.aim_pivot.global_position.y
+	var needed:=0.0
+	if _measure_slab(sk,eye-.05,eye+.05):
+		needed=_tuck_for(sk,held,_room)
+		if needed<raised:
+			needed=minf(raised,_tuck_for(sk,held,_room-Vector2.ONE*.06))
+	_room=wide
+	return needed
+
+## 몸의 축에서 겨눈 쪽으로 소스통 높이가 얼마나 비었는지 잰다. 거짓이면 닿을 것이 없다. 밑동부터 재면
+## 팔이 긴 캐릭터는 밑동이 이미 얇은 벽 너머라서 벽을 놓친다.
+func _measure_room(sk: Skeleton3D, held: Transform3D) -> bool:
 	var body=shooter.player
 	var size:float=sk.global_basis.get_scale().y
 	var base:=sk.to_global(held.origin)
-	var length:float=BOTTLE_LENGTH*size+world.SauceParts.tip_reach(shooter.sauce_part)
-	var tip:=base+(sk.global_basis*held.basis.z).normalized()*length
-	var from:=Vector3(body.global_position.x,0,body.global_position.z)
-	var line:=Vector3(tip.x,0,tip.z)-from
+	_length=BOTTLE_LENGTH*size+world.SauceParts.tip_reach(shooter.sauce_part)
+	var tip:=base+(sk.global_basis*held.basis.z).normalized()*_length
+	_from=Vector3(body.global_position.x,0,body.global_position.z)
+	var line:=Vector3(tip.x,0,tip.z)-_from
 	var far:=line.length()
 	if far<.1:
-		return 0.0
-	var ahead:=line/far
+		return false
+	_ahead=line/far
+	_far=far
 	var girth:=BOTTLE_GIRTH*size
 	# 바닥을 겨눌 때 가까워지는 것은 벽이 아니라 바닥이다.
 	var feet:float=body.global_position.y-MayoPlayer.CAPSULE_HEIGHT*.5
 	var low:=maxf(minf(base.y,tip.y),feet+.45)-girth
 	var high:=maxf(maxf(base.y,tip.y)+girth,low+girth)
-	from.y=(low+high)*.5
-	var frame:=Basis(Vector3.UP.cross(-ahead),Vector3.UP,-ahead)
+	return _measure_slab(sk,low,high)
+
+## 높이 `low`에서 `high`까지에서 `_ahead`로 빈 거리를 `_room`에 잰다. 거짓이면 닿을 것이 없다.
+func _measure_slab(sk: Skeleton3D, low: float, high: float) -> bool:
+	var body=shooter.player
+	var size:float=sk.global_basis.get_scale().y
+	var girth:=BOTTLE_GIRTH*size
+	var far:=_far
+	_from.y=(low+high)*.5
+	var frame:=Basis(Vector3.UP.cross(-_ahead),Vector3.UP,-_ahead)
 	var space:PhysicsDirectSpaceState3D=body.get_world_3d().direct_space_state
 	_solid.shape=_probe_shape
 	_solid.collision_mask=1
 	_solid.exclude=[body.get_rid()]
 	_solid.motion=Vector3.ZERO
 	_probe_shape.size=Vector3(HANDS_HALF_WIDTH*2.0*size,high-low,far)
-	_solid.transform=Transform3D(frame,from+ahead*far*.5)
+	_solid.transform=Transform3D(frame,_from+_ahead*far*.5)
 	var passing:Array[RID]=[body.get_rid()]
 	var solid:=false
 	for hit in space.intersect_shape(_solid,32):
@@ -392,44 +466,38 @@ func _tuck_needed(sk: Skeleton3D, held: Transform3D) -> float:
 		else:
 			passing.push_back(hit.rid)
 	if not solid:
-		return 0.0
+		return false
 	_solid.exclude=passing
-	_solid.motion=ahead*far
-	var room:=Vector2.ZERO
+	_solid.motion=_ahead*far
 	for k in 2:
 		_probe_shape.size=Vector3((girth if k==0 else HANDS_HALF_WIDTH*size)*2.0,high-low,.04)
-		_solid.transform=Transform3D(frame,from)
-		room[k]=space.cast_motion(_solid)[0]*far
-	var needed:=_tuck_for(sk,held,from,ahead,length,room)
-	# 내릴 때는 조금 더 비어야 한다. 딱 그 거리에 서 있어도 오르내리지 않게.
-	if needed<tuck:
-		needed=minf(tuck,_tuck_for(sk,held,from,ahead,length,room-Vector2.ONE*.06))
-	return needed
+		_solid.transform=Transform3D(frame,_from)
+		_room[k]=space.cast_motion(_solid)[0]*far
+	return true
 
-func _tuck_for(sk: Skeleton3D, held: Transform3D, from: Vector3, ahead: Vector3, length: float, room: Vector2) -> float:
+func _tuck_for(sk: Skeleton3D, held: Transform3D, room: Vector2) -> float:
 	var below:=0.0
 	for step in range(1,9):
 		var amount:=step/8.0
-		if not _tuck_fits(sk,_tucked(held,amount),from,ahead,length,room):
+		if not _tuck_fits(sk,_tucked(held,amount),room):
 			below=amount
 			continue
 		for _halving in 3:
 			var middle:=(below+amount)*.5
-			if _tuck_fits(sk,_tucked(held,middle),from,ahead,length,room):
+			if _tuck_fits(sk,_tucked(held,middle),room):
 				amount=middle
 			else:
 				below=middle
 		return amount
 	return 1.0
 
-## `room`: 몸의 축에서 앞으로 빈 거리. x는 소스통 폭, y는 두 손 폭으로 잰 것이다.
-func _tuck_fits(sk: Skeleton3D, pose: Transform3D, from: Vector3, ahead: Vector3, length: float, room: Vector2) -> bool:
+func _tuck_fits(sk: Skeleton3D, pose: Transform3D, room: Vector2) -> bool:
 	var size:float=sk.global_basis.get_scale().y
-	var base:=(sk.to_global(pose.origin)-from).dot(ahead)
-	var along:=(sk.global_basis*pose.basis.z).normalized().dot(ahead)
+	var base:=(sk.to_global(pose.origin)-_from).dot(_ahead)
+	var along:=(sk.global_basis*pose.basis.z).normalized().dot(_ahead)
 	var girth:=BOTTLE_GIRTH*size*sqrt(maxf(0.0,1.0-along*along))
 	var forward:=maxf(along,0.0)
-	return base+forward*length+girth<=room.x and base+forward*HANDS_AHEAD*size+girth<=room.y
+	return base+forward*_length+girth<=room.x and base+forward*HANDS_AHEAD*size+girth<=room.y
 
 ## `from`에서 `direction`으로 가장 가까운 고정된 것까지의 거리. `reach` 안에 없으면 INF.
 ## `girth`는 그 길로 가는 것의 반 두께다. 비스듬한 면에는 한가운데보다 옆이 먼저 닿으므로 그만큼 뺀다.

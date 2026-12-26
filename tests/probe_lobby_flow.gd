@@ -43,10 +43,55 @@ func _make_peer(view_name: String) -> MayoNet:
 	return session
 
 
+## A load that runs out of time brings everybody back to the truck, and the room can set out again.
+## Called with both peers loading; leaves both in the truck, ready.
+func _probe_failed_loads() -> void:
+	var reasons: Array[String] = []
+	guest.transition_failed.connect(func(reason: String): reasons.push_back(reason))
+	host._load_clock = MayoNet.LOAD_TIMEOUT - 0.05
+	_check(await _until(func(): return host.phase() == MayoNet.SessionPhase.TRUCK \
+		and guest.phase() == MayoNet.SessionPhase.TRUCK), "a load that ran out of time kept somebody")
+	_check(reasons.size() == 1 and reasons[0] == MayoNet.STAGE_LOAD_TIMEOUT,
+		"the guest was not told why it is back: %s" % [reasons])
+	_check(not host.can_start_stage(), "the room could set out before the guest's truck was up again")
+	guest.report_lobby_initialized()
+	_check(await _until(func(): return host.can_start_stage()),
+		"the room could not set out again after a load ran out of time")
+	# A guest that never followed the start is still standing in its truck and has nothing to
+	# rebuild there, so nothing in its app would report it ready again.
+	for copied_phase in [false, true]:
+		reasons.clear()
+		guest._transition_id = 99
+		_check(host.request_stage_start(), "the room did not set out without its guest")
+		if copied_phase:
+			host._broadcast_lobby()
+			_check(await _until(func(): return guest.phase() == MayoNet.SessionPhase.LOADING),
+				"the roster did not carry the host's phase")
+		else:
+			await create_timer(0.2).timeout
+			_check(guest.phase() == MayoNet.SessionPhase.TRUCK, "the guest followed a start it should have missed")
+		host._load_clock = MayoNet.LOAD_TIMEOUT - 0.05
+		_check(await _until(func(): return host.phase() == MayoNet.SessionPhase.TRUCK \
+			and host.can_start_stage() and guest.phase() == MayoNet.SessionPhase.TRUCK),
+			"a guest left in the truck locked the room (phase copied: %s)" % copied_phase)
+		_check(reasons.is_empty(), "a guest that never left the truck was sent back to it")
+		guest._transition_id = 0
+	print("lobby probe: failed loads complete")
+
+
 func _run() -> void:
 	host = _make_peer("HostView")
 	guest = _make_peer("GuestView")
 	await process_frame
+
+	# The guest has already set out on its own, so its start counter is ahead of this host's.
+	# It used to take the room's first start for an old one: the host loaded alone.
+	for _index in 2:
+		_check(guest.begin_solo_room("stage_2"), "the guest could not open a solo room")
+		guest.choose_character(0)
+		_check(guest.request_stage_start(), "the guest could not set out alone")
+		guest.report_world_loaded(guest._transition_id)
+		guest.leave()
 
 	_check(host.begin_host_room(PORT, "FLOW7", false, "stage_1"),
 		"host could not create the truck room")
@@ -74,6 +119,11 @@ func _run() -> void:
 	_check(host.request_stage_start(), "ready host could not begin the stage transition")
 	_check(await _until(func(): return guest.phase() == MayoNet.SessionPhase.LOADING),
 		"guest did not enter the shared loading phase")
+	await _probe_failed_loads()
+
+	_check(host.request_stage_start(), "ready host could not begin the stage transition again")
+	_check(await _until(func(): return guest.phase() == MayoNet.SessionPhase.LOADING),
+		"guest did not enter the shared loading phase again")
 	var transition := host._transition_id
 	host.report_world_loaded(transition)
 	await process_frame

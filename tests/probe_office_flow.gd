@@ -297,6 +297,20 @@ func _party() -> void:
 	_check(await _until(func(): return host_office.depart_countdown < OfficeLobby.DEPART_COUNTDOWN \
 		and guest_office.depart_countdown < OfficeLobby.DEPART_COUNTDOWN),
 		"the countdown did not start on both screens")
+	# 다 탔는데 떠나지 못하면 까닭을 그대로 알린다. 사무실을 아직 못 띄운 사람을 캐릭터를 안 고른
+	# 사람이라고 하지 않는다.
+	var ready: Dictionary = host.session._lobby_ready.duplicate()
+	host.session._lobby_ready.erase(guest_id)
+	host_office._update_departure(0.0)
+	_check(host_office._depart_hud.text == "입장 중인 팀원이 있습니다",
+		"a teammate whose office is not up yet is announced as: %s" % host_office._depart_hud.text)
+	host.session._lobby_ready = ready
+	var worn: Dictionary = host.session._characters.duplicate()
+	host.session._characters.erase(guest_id)
+	host_office._update_departure(0.0)
+	_check(host_office._depart_hud.text == "아직 캐릭터를 고르는 팀원이 있습니다",
+		"a teammate who has not picked is announced as: %s" % host_office._depart_hud.text)
+	host.session._characters = worn
 	var arriving := await _until(func() -> bool:
 		return host._arrival != null and is_instance_valid(host._arrival) and host._arrival.active \
 			and guest._arrival != null and is_instance_valid(guest._arrival) and guest._arrival.active, 3600)

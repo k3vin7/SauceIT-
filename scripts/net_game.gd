@@ -134,7 +134,9 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## 64: grunts that are never overripe are summoned as their own kind (`MayoTutorial.KIND_FRESH_GRUNT`).
 ## 65: five standing chili dogs precede Texas Fair vendor reinforcements in the replicated roster.
 ## 66: expanded fair roster, indexed updates and reliable retirement of fair enemies.
-const PROTOCOL_VERSION := 66
+## 67: a bottle raised off a wall squirts the way it points, which every peer works out itself, and the
+## Tomatina status carries which refuge has healed the party.
+const PROTOCOL_VERSION := 67
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -231,7 +233,9 @@ signal intro_skipped(transition_id: int)
 
 enum SessionPhase { OFFLINE, TRUCK, LOADING, STAGE, RESULT }
 const BUSY_PREFIX := "mayo1-busy:"
-const LOAD_TIMEOUT := 20.0
+## 이 시간 안에 로딩을 마치지 못한 사람이 있으면 모두 사무실로 돌아온다. 느린 PC에서 셰이더까지
+## 새로 만드는 첫 로딩이 걸리지 않게 넉넉히 둔다.
+const LOAD_TIMEOUT := 60.0
 const STAGE_LOAD_FAILED := "stage scene could not be loaded"
 const STAGE_LOAD_TIMEOUT := "stage loading timed out; returned to truck"
 
@@ -490,6 +494,9 @@ func begin_join_room(address: String, port := DEFAULT_PORT, code := "") -> bool:
 	_refused_busy = false
 	_refused_full = false
 	_refused_version = false
+	# 출발 번호는 방마다 방장이 센다. 혼자서나 다른 방에서 센 번호를 들고 들어오면 이 방의 출발을
+	# 이미 지난 것으로 알고 흘려버려서, 방장만 로딩에 들어가고 이 사람은 트럭에 남는다.
+	_transition_id = 0
 	var connected := join(address, port)
 	if not connected:
 		lobby_flow = false
@@ -2647,9 +2654,16 @@ func _fail_loading(reason: String) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _loading_failed(transition: int, stage_id: String, reason: String) -> void:
-	if is_server() or session_phase != SessionPhase.LOADING or transition != _transition_id:
+	if is_server() or session_phase not in [SessionPhase.TRUCK, SessionPhase.LOADING]:
 		return
-	_return_after_failed_load(stage_id, reason)
+	if transition != _transition_id:
+		# 이 출발을 따라가지 못하고 트럭에 남아 있었다(단계만 `_sync_lobby`로 LOADING이 됐을 수 있다).
+		# 방장은 실패하면서 준비 표시를 모두 지웠으니 다시 알린다. 그러지 않으면 그 방은 다시는
+		# 출발하지 못한다.
+		session_phase = SessionPhase.TRUCK
+		report_lobby_initialized()
+	elif session_phase == SessionPhase.LOADING:
+		_return_after_failed_load(stage_id, reason)
 
 
 func _return_after_failed_load(stage_id: String, reason: String) -> void:

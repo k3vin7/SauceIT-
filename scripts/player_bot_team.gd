@@ -7,6 +7,7 @@ var autoplay := false
 var brains := {}
 var route: Array[Dictionary] = []
 var route_index := 0
+var _shutting := false
 var elapsed := 0.0
 var finished := false
 var events: Array[Dictionary] = []
@@ -67,6 +68,7 @@ func _physics_process(delta: float) -> void:
 				_stop(peer)
 		return
 	elapsed += delta
+	_shutting = autoplay and _shut_refuge()
 	if autoplay:
 		_advance_route()
 	for peer in brains:
@@ -105,6 +107,21 @@ func _physics_process(delta: float) -> void:
 		_hud_clock = 0.25
 		_update_hud()
 
+## A refuge heals behind shut doors, so an automatic party shuts them once everybody is in.
+## True until it has healed.
+func _shut_refuge() -> bool:
+	var room := TomatinaMap.safe_room_at(StreetMap.cell_at(world._local.player.global_position))
+	if room <= world._tomatina_healed_room or room > world._tomatina_checkpoint:
+		return false
+	for shooter in world._shooters.values():
+		if world.needs_regroup(shooter.player) \
+				and TomatinaMap.safe_room_at(StreetMap.cell_at(shooter.player.global_position)) != room:
+			return false
+	for door in world._refuge_doors:
+		if door.room_index == room and door.opened:
+			door.try_toggle()
+	return true
+
 func _advance_route() -> void:
 	if route_index >= route.size() or world._horde_spawned:
 		return
@@ -113,8 +130,8 @@ func _advance_route() -> void:
 		if route_index >= route.size():
 			return
 		var point: Dictionary = route[route_index]
-		if int(point.safe) >= 0 and world._tomatina_checkpoint < int(point.safe):
-			return # Never bypass a regroup checkpoint just by fighting past it.
+		if int(point.safe) >= 0 and world._tomatina_healed_room < int(point.safe):
+			return # Never bypass a regroup checkpoint, or its heal, just by fighting past it.
 		var reached := _flat_distance(at, point.at) <= 3.5
 		var passed := false
 		if route_index + 1 < route.size():
@@ -214,6 +231,12 @@ func _think(shooter, brain: Dictionary) -> void:
 		return
 	if autoplay and world._horde_spawned:
 		_finale(shooter, brain)
+		return
+	if _shutting:
+		# Everybody stays clear of the doorways, or the doors cannot shut.
+		brain.state = "대피소 문 닫기"
+		var room: Rect2i = TomatinaMap.safe_rooms()[world._tomatina_checkpoint]
+		_steer(shooter, brain, TomatinaMap.at_cell(Vector2(room.position) + Vector2(room.size) * 0.5), 2.8)
 		return
 	var goal := _formation_goal(shooter, brain)
 	if autoplay and brain.slot == 0:

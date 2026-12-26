@@ -131,7 +131,10 @@ func check_character(variant: int, enemy: MayoEnemy, mate) -> void:
 			world._apply_nozzle_sway(me)
 			check(me.weapon_sway.transform.basis.get_euler().x > aimed + 0.5, label + "the own view does not show it")
 			await check_shots(plane, label)
+			await check_spread(label)
+		await check_direction(case[1], plane, label)
 		wall.free()
+	await check_low(near, who)
 	await settle(0.0)
 	check(motion.tuck < 0.5, who + "the bottle does not come down again")
 
@@ -159,6 +162,91 @@ func check_character(variant: int, enemy: MayoEnemy, mate) -> void:
 		wall.free()
 	world.tomato_action(me.peer_id, 10)
 	finished += 1
+
+
+## 낮은 카운터에 붙으면 소스통은 서도 소스는 조준점으로 나간다. 그 바로 뒤가 벽이면 벽처럼 들린다.
+func check_low(plane: float, who: String) -> void:
+	var counter := box(Vector3(5, 1.1, 0.6), Vector3(0, DECK.y + 0.55, plane - 0.3))
+	for pitch: float in [0.0, -35.0, 35.0]:
+		var label := who + "counter pitch %d: " % int(pitch)
+		await settle(pitch)
+		check(me.attack_direction.dot(me.view_direction) > 0.999, label + "the aim is raised")
+		if pitch == 0.0:
+			check(motion.tuck > 0.0, label + "the bottle goes through the counter")
+		me.sauce = 1.0
+		me.points.clear()
+		Input.action_press("fire_mayo")
+		for _i in 14:
+			me.player.global_position = DECK + Vector3.UP * 1.285
+			me.player.velocity = Vector3.ZERO
+			me.aim_pitch = deg_to_rad(pitch)
+			await physics_frame
+			await process_frame
+		Input.action_release("fire_mayo")
+		check(not me.points.is_empty(), label + "no sauce came out")
+		if pitch == 0.0:
+			var furthest := plane
+			for point in me.points:
+				furthest = minf(furthest, point.position.z)
+			check(furthest < plane - 0.7, label + "the sauce does not cross the counter")
+		me.player.reset_state()
+	var wall := box(Vector3(5, 4, WALL), Vector3(0, DECK.y + 2.0, plane - 0.1 - WALL * 0.5))
+	await settle(0.0)
+	check(me.attack_direction.y > me.view_direction.y + 0.3, who + "a wall behind a counter does not raise the aim")
+	wall.free()
+	counter.free()
+
+
+## 들린 소스통의 소스는 조준점이 아니라 노즐이 보는 쪽으로 나간다. 쏘는 동안에도 소스통은 들린 채이고,
+## 내 화면의 소스통도 같은 쪽을 본다.
+func check_direction(pitch: float, plane: float, label: String) -> void:
+	await settle(pitch)
+	var held: float = motion.tuck
+	me.sauce = 1.0
+	me.points.clear()
+	Input.action_press("fire_mayo")
+	for _i in 14:
+		me.player.global_position = DECK + Vector3.UP * 1.285
+		me.player.velocity = Vector3.ZERO
+		me.aim_pitch = deg_to_rad(pitch)
+		await physics_frame
+		await process_frame
+	Input.action_release("fire_mayo")
+	check(motion.tuck > held - 0.1, label + "firing brings the bottle down")
+	check(world.part_launch_origin(me, me.sauce_part).z > plane, label + "firing puts the nozzle in the wall")
+	check(not me.points.is_empty(), label + "no sauce came out")
+	if me.points.is_empty():
+		return
+	var sauce: Vector3 = me.points.back().launch_direction
+	var off := rad_to_deg(sauce.angle_to(world._world_nozzle_forward(me)))
+	check(off < 6.0, label + "the sauce leaves %.0f degrees off the nozzle" % off)
+	check(sauce.y > me.view_direction.y + 0.3, label + "the sauce does not go up with the bottle")
+	var own := rad_to_deg((-me.weapon_sway.global_basis.z).angle_to(me.attack_direction))
+	check(own < 8.0, label + "the own bottle points %.0f degrees off" % own)
+	me.player.reset_state()
+
+
+## 선 소스통에서도 3갈래는 벌어지고, 곧은 부품의 탄도 위로 나간다.
+func check_spread(label: String) -> void:
+	me.sauce_part = world.SauceParts.Part.FAN
+	me.sauce = 1.0
+	await settle(0.0)
+	Input.action_press("fire_mayo")
+	for _i in 6:
+		await physics_frame
+	Input.action_release("fire_mayo")
+	var lanes: Array = me.side_points
+	check(lanes.size() == 2 and not lanes[0].is_empty() and not lanes[1].is_empty(), label + "the side strands are missing")
+	if lanes.size() == 2 and not lanes[0].is_empty() and not lanes[1].is_empty():
+		var open := rad_to_deg(lanes[0].back().launch_direction.angle_to(lanes[1].back().launch_direction))
+		check(open > 20.0, label + "the three strands are only %.0f degrees wide" % open)
+	for part: int in [world.SauceParts.Part.CANNON, world.SauceParts.Part.SNIPER, world.SauceParts.Part.BURST, world.SauceParts.Part.ARC]:
+		me.sauce_part = part
+		await settle(0.0)
+		var way: Vector3 = world._part_aim_direction(me, world.part_launch_origin(me, part))
+		check(way.y > 0.8, label + "part %d shoots at %.0f degrees" % [part, rad_to_deg(asin(way.y))])
+	me.sauce_part = world.SauceParts.Part.STANDARD
+	me.player.reset_state()
 
 
 ## 얇은 벽에 붙어 쏜 줄기와 부품의 탄은 벽 너머로 가지 않는다.

@@ -23,6 +23,8 @@ const ARC_WIDTH_AT_METRE := 9.0
 const ARC_WIDTH_MIN := 1.3
 const ARC_WIDTH_MAX := 4.0
 const TOMATO_PATH_REFRESH_MS := 100
+## Cosine of 8 degrees. A bottle raised off a wall by more than this no longer hits what the crosshair is on.
+const STILL_ON_CROSSHAIR := 0.99
 
 var world: Node3D
 var _aim_left := 0.0
@@ -72,12 +74,13 @@ func _update_aim_feedback() -> void:
 			reticle.effective_range = false
 		return
 	var origin: Vector3 = shooter.muzzle.global_position
-	var direction: Vector3 = shooter.attack_direction
+	var direction: Vector3 = shooter.view_direction
 	if reticle != null:
 		reticle.effective_range = world._input_enabled and world.has_sauce_bottle(shooter.peer_id) and not world.is_cinematic_active() \
 			and not shooter.player.is_incapacitated() and not shooter.player.is_wiping() \
 			and world._refuge_shop_room < 0 and shooter.sauce > 0.0 \
 			and world.selected_item_slot(shooter.peer_id) == 0 and world._hose_slot_of(shooter.peer_id) < 0 \
+			and shooter.attack_direction.dot(direction) > STILL_ON_CROSSHAIR \
 			and _aim_within_range(shooter, origin, direction)
 	_update_arc(origin, direction)
 

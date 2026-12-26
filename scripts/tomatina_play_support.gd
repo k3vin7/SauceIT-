@@ -18,6 +18,7 @@ var _duck_left := 0.0
 var _last_down := false
 var _distress := {}
 var _seen_room := -1
+var _seen_heal := -1
 var _radio
 var _radio_frame := Rect2()
 var _radio_left := 0.0
@@ -133,6 +134,7 @@ func play_chime(event: int) -> void:
 
 func reset_party_alerts() -> void:
 	_seen_room = -1
+	_seen_heal = -1
 	_armor_state = 0
 	_radio_left = 0.0
 	_distress.clear()
@@ -151,11 +153,17 @@ func _watch_party(delta: float) -> void:
 			_radio.hide()
 		return
 	var room := TomatinaMap.safe_room_at(StreetMap.cell_at(world._local.player.global_position))
-	if room > _seen_room and room <= world._tomatina_checkpoint and is_instance_valid(world._health_hud):
-		_seen_room = room
-		play_chime(Chime.CHECKPOINT)
-		var services := ["회복 완료 · 세척과 보급 후 시장으로 이동하세요", "주민과 대화하고 장비를 정비하세요", "마지막 보급 지점 · 교회 광장 진입 준비"]
-		world._health_hud.notify_action("%s · %s" % [L10n.t(TomatinaMap.safe_room_names()[room]), L10n.t(services[room])], Color("91e6d0"))
+	if is_instance_valid(world._health_hud):
+		if room > _seen_heal and room <= world._tomatina_healed_room:
+			_seen_heal = room
+			_seen_room = room
+			play_chime(Chime.RESCUE)
+			var services := ["세척과 보급 후 시장으로 이동하세요", "주민과 대화하고 장비를 정비하세요", "마지막 보급 지점 · 교회 광장 진입 준비"]
+			world._health_hud.notify_action(L10n.t("%s · 회복 완료 · %s") % [L10n.t(TomatinaMap.safe_room_names()[room]), L10n.t(services[room])], Color("91e6d0"))
+		elif room > _seen_room and room <= world._tomatina_checkpoint:
+			_seen_room = room
+			play_chime(Chime.CHECKPOINT)
+			world._health_hud.notify_action(L10n.t("%s · 문을 닫으면 체력이 회복돼요") % L10n.t(TomatinaMap.safe_room_names()[room]), Color("91e6d0"))
 	var boss = world._press_king
 	var armor := 0
 	if is_instance_valid(boss) and boss.is_alive():

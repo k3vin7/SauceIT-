@@ -780,8 +780,10 @@ func _update_departure(delta: float) -> void:
 		_depart_fired = false
 		if standing > 0 and standing < total:
 			message = L10n.t("트럭 탑승 %d / %d — 모두 타면 출발합니다") % [standing, total]
-		elif standing > 0:
+		elif standing > 0 and not session.all_characters_chosen():
 			message = "아직 캐릭터를 고르는 팀원이 있습니다"
+		elif standing > 0:
+			message = "입장 중인 팀원이 있습니다"
 	if _depart_hud != null:
 		_depart_hud.text = message
 		_depart_hud.visible = message != "" and not is_map_open()
