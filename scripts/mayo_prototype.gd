@@ -7,6 +7,7 @@ var _drink_sips: Dictionary = {}
 var office_balance := 0
 
 const StreamVisualScript := preload("res://scripts/stream_visual.gd")
+const OfficeMirror := preload("res://scripts/office_mirror.gd")
 const FloorScript := preload("res://scripts/floor_contamination.gd")
 const PlayerScript := preload("res://scripts/player_controller.gd")
 const WallScript := preload("res://scripts/contaminable_object.gd")
@@ -1701,6 +1702,7 @@ var _enabled_stage_occlusion := false
 var _enemy_visual_lod_cursor := 0
 var _enemy_visual_lod_credit := 0.0
 var _ribbons_dirty := false
+var _reflected_air: StreamVisual
 var _ribbon_point_pool: Array[RibbonPoint] = []
 var _ribbon_points_used := 0
 var _stream_ray := PhysicsRayQueryParameters3D.new()
@@ -1792,6 +1794,7 @@ func _ready() -> void:
 		# The lobby hands movement over only after its room and sauce are ready.
 		await warm_stage_materials()
 	load_complete = true
+	RenderingServer.frame_pre_draw.connect(_finish_sauce_draw)
 	if staged_loading:
 		set_process(true)
 
@@ -1945,7 +1948,8 @@ func _physics_process(delta: float) -> void:
 		if debug_profile_enabled:
 			debug_timings_us.emit_follow += Time.get_ticks_usec() - step_started
 			step_started = Time.get_ticks_usec()
-		_sauce_parts.advance_projectiles(delta, _is_authority())
+		# Render the trails after this frame's recoil and character pose.
+		_sauce_parts.advance_projectiles(delta, _is_authority(), false)
 		_sauce_parts.advance_coins(delta, _is_authority())
 	if debug_profile_enabled:
 		debug_timings_us["projectiles" if _sauce_parts != null else "emit_follow"] += +			Time.get_ticks_usec() - step_started
@@ -2323,6 +2327,17 @@ func _bottle_sweep_origin(shooter: Shooter, launch: Vector3) -> Vector3:
 
 func _first_person_tip(shooter: Shooter, part: int) -> Vector3:
 	return shooter.weapon_sway.to_global(shooter.viewmodel_muzzle.position + Vector3.FORWARD * SauceParts.tip_reach(part))
+
+
+## The pose that actually appears in a camera can advance after the physics
+## tick that launched a shot. This offset must never affect the hit sweep.
+func visible_nozzle_tip(shooter: Shooter, part: int, first_person: bool) -> Vector3:
+	if first_person:
+		return _first_person_tip(shooter, part)
+	var tip := part_launch_origin(shooter, part)
+	if is_instance_valid(shooter.character_part_tip) and shooter.character_part_shown == part:
+		tip = shooter.character_part_tip.to_global(Vector3.FORWARD * SauceParts.tip_reach(part))
+	return _display_shift(shooter) * tip
 
 
 ## The straight parts leave from the bottle, off to the side of the eyes, so
@@ -3076,8 +3091,10 @@ func _process(_delta: float) -> void:
 			var ribbon_us := Time.get_ticks_usec() - ribbon_started
 			debug_timings_us.ribbon_update += ribbon_us
 			render_started += ribbon_us
-	# Only the short nozzle connection follows render-rate viewmodel motion.
-	_update_nozzle_visual(_local)
+	elif _first_person and _local.was_firing and _local.nozzle == Nozzle.STREAM:
+		# The camera bottle can move between simulation ticks. Its bridge is
+		# part of the air mesh, whereas the landing and shadow stay put.
+		_update_visuals(_local, true)
 	if debug_profile_enabled:
 		debug_timings_us.render_script += Time.get_ticks_usec() - render_started
 		debug_timings_us.floor_upload = _floor.grid.upload_time_us
@@ -3597,6 +3614,10 @@ func apply_look(relative: Vector2) -> void:
 ## Only the local player's own capsule is hidden in first person. Everyone
 ## else's stays visible in both modes -- that is the whole point of them.
 func set_first_person(enabled: bool) -> void:
+	if enabled != _first_person:
+		_ribbons_dirty = true
+		if is_instance_valid(_reflected_air):
+			_reflected_air.hide()
 	_first_person = enabled
 	for shooter in _shooters.values():
 		# The capsule remains a hidden paint/collision proxy. The authored mesh is
@@ -3613,6 +3634,8 @@ func set_first_person(enabled: bool) -> void:
 			shooter.first_person_arms.hide()
 		var has_character_muzzle := is_instance_valid(shooter.character_muzzle)
 		if shooter == _local:
+			if embedded and is_instance_valid(shooter.air_visual):
+				shooter.air_visual.layers = OfficeMirror.VIEWMODEL_MASK if enabled else 1
 			shooter.muzzle = shooter.viewmodel_muzzle if enabled \
 				or not has_character_muzzle else shooter.character_muzzle
 		else:
@@ -3861,6 +3884,8 @@ func _build_world() -> void:
 	_camera = Camera3D.new()
 	_camera.name = "ThirdPersonCamera"
 	_camera.current = not embedded
+	if embedded:
+		_camera.set_cull_mask_value(OfficeMirror.AVATAR_LAYER, false)
 	_camera.fov = camera_fov
 	_rendered_fov = camera_fov
 	_camera.near = 0.05
@@ -4255,6 +4280,8 @@ func _build_shooter_visuals(shooter: Shooter) -> void:
 	var material := SAUCE_STREAM_MATERIALS[shooter.sauce_kind]
 	shooter.air_visual = _make_stream_visual("AirRibbon" + suffix, material)
 	shooter.air_visual.smooth_centres = true
+	if embedded and shooter.is_local and _first_person:
+		shooter.air_visual.layers = OfficeMirror.VIEWMODEL_MASK
 	shooter.nozzle_visual = _make_stream_visual("NozzleRibbon" + suffix, material, 4)
 	shooter.nozzle_visual.draw_caps = false
 	shooter.landing_visual = _make_stream_visual("LandingRibbon" + suffix, material)
@@ -5390,9 +5417,8 @@ func _set_embedded_mirror_layer(shooter: Shooter, visual: Node3D = null) -> void
 		return
 	if visual == null:
 		visual = shooter.player_visual
-	var layer := 1 << (preload("res://scripts/office_mirror.gd").AVATAR_LAYER - 1)
 	for mesh: GeometryInstance3D in visual.find_children("*", "GeometryInstance3D", true, false):
-		mesh.layers = layer if _first_person else 1
+		mesh.layers = OfficeMirror.AVATAR_MASK if _first_person else 1
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
@@ -5623,6 +5649,8 @@ func _build_weapon(shooter: Shooter) -> void:
 	sway.add_child(tube)
 	if shooter.spray:
 		shooter.spray.fit_tube(tube)
+	if embedded:
+		_set_item_layers(tube, OfficeMirror.VIEWMODEL_MASK)
 	_paint_viewmodel_bottle(shooter)
 	var contents_node := tube.find_child("*SauceFill*", true, false)
 	if contents_node is MeshInstance3D:
@@ -12032,7 +12060,7 @@ func _trim_safety_cap(shooter: Shooter = null) -> void:
 		shooter.points.pop_front()
 
 
-func _update_visuals(shooter: Shooter = null) -> void:
+func _update_visuals(shooter: Shooter = null, air_only := false) -> void:
 	if shooter == null:
 		shooter = _local
 	if shooter.air_visual == null:
@@ -12081,7 +12109,8 @@ func _update_visuals(shooter: Shooter = null) -> void:
 				end.path.clear()
 		var near_contact := _near_floor_stream_contact(shooter, camera_position, camera_forward) if local_view else null
 		var cover_close_root := near_contact != null or (end != null and end.anchor != null and end.floor_contact)
-		var lane := _lane_ribbons(shooter, camera_position, cover_close_root, true)
+		var lane := _lane_ribbons(shooter, camera_position, cover_close_root, true,
+			RibbonPass.AIR_ONLY if air_only else RibbonPass.FULL)
 		var airborne: Array = lane[PointPhase.AIR]
 		if near_contact != null:
 			var strip := _floor_nozzle_strip(shooter, near_contact)
@@ -12114,11 +12143,56 @@ func _update_visuals(shooter: Shooter = null) -> void:
 		shooter.nozzle_ribbon_ends.clear()
 	var thickness := strand_thickness * (SauceParts.THREE_WAY_SCALE if _is_three_way(shooter) else 1.0)
 	shooter.air_visual.update_ribbon(air_segments, camera_position, camera_forward, thickness)
+	if air_only:
+		return
 	shooter.landing_visual.update_ribbon(landing_segments, camera_position, camera_forward, thickness, 0.004)
 	shooter.shadow_visual.update_ribbon(shadow_segments, camera_position, camera_forward,
 		thickness * 0.72, 0.012)
-	if shooter != _local:
-		_update_nozzle_visual(shooter)
+
+
+## Skeleton modifiers and bone attachments settle after _process. Join the
+## short world-space ends here so teammates and third person see that pose.
+func _finish_sauce_draw() -> void:
+	if not is_inside_tree() or not is_processing() or _local == null:
+		return
+	if is_instance_valid(_sauce_parts):
+		_sauce_parts.draw_projectiles()
+	for shooter: Shooter in _shooters.values():
+		if shooter.was_firing or (shooter.nozzle_visual != null and shooter.nozzle_visual.visible):
+			_update_nozzle_visual(shooter)
+
+
+## The camera bottle and the life-size bottle can be over a metre apart.
+## Reuse the same simulated points and impacts, but never reflect the camera
+## offsets, close-floor substitute or recoil of the first-person ribbon.
+func draw_sauce_reflection(camera: Camera3D) -> void:
+	if is_instance_valid(_sauce_parts):
+		_sauce_parts.draw_projectiles(camera)
+	var strands: Array = []
+	if _local != null and _first_person and is_instance_valid(_local.air_visual):
+		_ribbon_points_used = 0
+		_for_each_lane(_local, _append_reflected_lane.bind(strands, camera.global_position))
+	if strands.is_empty():
+		if is_instance_valid(_reflected_air):
+			_reflected_air.hide()
+		return
+	if not is_instance_valid(_reflected_air):
+		_reflected_air = _make_stream_visual("ReflectedAirRibbon", _local.air_visual.ribbon_material)
+		_reflected_air.layers = OfficeMirror.AVATAR_MASK
+		_reflected_air.smooth_centres = true
+	_reflected_air.set_ribbon_material(_local.air_visual.ribbon_material)
+	var thickness := strand_thickness * (SauceParts.THREE_WAY_SCALE if _is_three_way(_local) else 1.0)
+	_reflected_air.update_ribbon(strands, camera.global_position, -camera.global_basis.z, thickness)
+
+
+func _append_reflected_lane(strands: Array, eye: Vector3) -> void:
+	if _local.points.is_empty():
+		return
+	var air: Array = _lane_ribbons(_local, eye, false, true, RibbonPass.REFLECTION)[PointPhase.AIR]
+	var bridge := _nozzle_segments(_local, eye, true)
+	if not bridge.is_empty() and not _join_nozzle_path(bridge[0], air):
+		air.append(bridge[0])
+	strands.append_array(air)
 
 
 const CLOSE_FLOOR_STREAM_REACH := 0.65
@@ -12209,33 +12283,40 @@ func _released_nozzle_path(end: NozzleRibbonEnd, tick: int) -> Array:
 
 ## A tapered visual connection from the recoiling nozzle to the newest sauce.
 ## Never added to the simulation, so recoil cannot move hits or extend range.
-func _nozzle_segments(shooter: Shooter, camera_position: Vector3) -> Array:
+func _nozzle_segments(shooter: Shooter, camera_position: Vector3, reflected := false) -> Array:
 	if not shooter.was_firing or shooter.nozzle != Nozzle.STREAM or shooter.points.is_empty():
 		return []
 	if not is_instance_valid(shooter.weapon_sway) or not is_instance_valid(shooter.muzzle):
 		return []
 	var tail: MayoPoint = shooter.points.back()
-	var local_view := shooter == _local and _first_person
+	var local_view := shooter == _local and _first_person and not reflected
 	# No tethers to an earlier squirt, an old point waiting at the cap, or a
 	# fading stain. A freshly landed point can close the gap against a nearby wall.
 	if tail.burst_index != shooter.burst_index or tail.age > 0.08 \
 			or (tail.phase == PointPhase.LANDING and tail.landing_age > 0.001) \
 			or _is_near_camera(tail, camera_position, local_view):
 		return []
+	var tip := visible_nozzle_tip(shooter, shooter.sauce_part, local_view)
 	var forward := -shooter.weapon_sway.global_basis.z if local_view else _world_nozzle_forward(shooter)
-	var tip := _first_person_tip(shooter, shooter.sauce_part) if local_view else part_launch_origin(shooter, shooter.sauce_part)
 	var tail_drawn := _ribbon_point_position(tail, local_view)
 	var gap := tip.distance_to(tail_drawn)
-	if gap > 0.8 or gap < 0.001:
+	if gap < 0.001:
+		return []
+	# The camera's tube is closer to the eye than the rig's. A fresh sample
+	# projected along that sight line can be more than 0.8 m away even when
+	# it has barely left the real nozzle. Only reject a detached sample.
+	if gap > 0.8 and (not local_view or tail.position.distance_squared_to(
+			part_launch_origin(shooter, shooter.sauce_part)) > 0.8 ** 2):
 		return []
 	var bend := tip + forward * minf(0.06, gap * 0.3)
 	var nozzle_width := clampf(bottle_radius * 0.32 / maxf(strand_thickness, 0.001), 0.05, 1.0)
+	var tail_width := _strand_width(tail)
 	var segment: Array = []
 	for index in 4:
 		var t := 1.0 - float(index) / 3.0
 		var point := RibbonPoint.new()
 		point.position = tip.lerp(bend, t).lerp(bend.lerp(tail_drawn, t), t)
-		point.width_scale = lerpf(nozzle_width, 0.62 if tail.range_scale > 1.0 else 1.0, t)
+		point.width_scale = lerpf(nozzle_width, tail_width, t)
 		segment.push_back(point)
 	return [segment]
 
@@ -12246,8 +12327,15 @@ func _update_nozzle_visual(shooter: Shooter) -> void:
 	if shooter == _local and _first_person:
 		shooter.nozzle_visual.hide()
 		return
-	shooter.nozzle_visual.update_ribbon(_nozzle_segments(shooter, _camera.global_position),
-		_camera.global_position, -_camera.global_basis.z, strand_thickness)
+	var segments := _nozzle_segments(shooter, _camera.global_position)
+	if _is_three_way(shooter):
+		var centre := shooter.points
+		for lane in shooter.side_points:
+			shooter.points = lane
+			segments.append_array(_nozzle_segments(shooter, _camera.global_position))
+		shooter.points = centre
+	var thickness := strand_thickness * (SauceParts.THREE_WAY_SCALE if _is_three_way(shooter) else 1.0)
+	shooter.nozzle_visual.update_ribbon(segments, _camera.global_position, -_camera.global_basis.z, thickness)
 
 
 ## True for points sitting on top of the camera, which in first person would
@@ -12288,6 +12376,14 @@ func _ribbon_point_position(point: MayoPoint, local_view: bool) -> Vector3:
 
 
 const RIBBON_SHADOW := 2
+enum RibbonPass { FULL, AIR_ONLY, REFLECTION }
+
+
+func _strand_width(point: MayoPoint) -> float:
+	var width := 0.62 if point.range_scale > 1.0 else 1.0
+	if point.phase == PointPhase.AIR:
+		width *= lerpf(0.36, 1.0, smoothstep(0.0, 0.72, point.distance_travelled))
+	return width
 
 
 func _segments_for_phase(phase: PointPhase, camera_position: Vector3, shooter: Shooter = null,
@@ -12302,20 +12398,21 @@ func _shadow_segments(camera_position: Vector3, shooter: Shooter = null) -> Arra
 ## Build all three views of a lane in the same pass. The mesh consumes the
 ## pooled render samples synchronously, so the next shooter can reuse them.
 func _lane_ribbons(shooter: Shooter, camera_position: Vector3, cover_close_root := false,
-		reuse_points := false) -> Array:
+		reuse_points := false, draw_pass := RibbonPass.FULL) -> Array:
 	var segments := [[], [], []]
 	var phase_run: Array = []
 	var shadow_run: Array = []
 	var previous: MayoPoint = null
-	var local_view := shooter == _local and _first_person
+	var local_view := shooter == _local and _first_person and draw_pass != RibbonPass.REFLECTION
+	var air_only := draw_pass != RibbonPass.FULL
 	for point in shooter.points:
-		if _is_near_camera(point, camera_position, local_view):
+		if (air_only and point.phase != PointPhase.AIR) or _is_near_camera(point, camera_position, local_view):
 			phase_run = []
 			shadow_run = []
 			previous = null
 			continue
 		var breaks := previous == null or previous.burst_index != point.burst_index or point.severed
-		if breaks:
+		if breaks and not air_only:
 			shadow_run = []
 			segments[RIBBON_SHADOW].push_back(shadow_run)
 		if breaks or previous.phase != point.phase:
@@ -12325,8 +12422,9 @@ func _lane_ribbons(shooter: Shooter, camera_position: Vector3, cover_close_root 
 		var fade := 1.0
 		if point.phase == PointPhase.LANDING:
 			fade -= clampf(point.landing_age / landing_transition_time, 0.0, 1.0)
-		shadow_run.push_back(_ribbon_sample(Vector3(point.position.x, 0.0, point.position.z), fade, fade,
-			reuse_points))
+		if not air_only:
+			shadow_run.push_back(_ribbon_sample(Vector3(point.position.x, 0.0, point.position.z), fade, fade,
+				reuse_points))
 
 		var covered := cover_close_root and point.phase == PointPhase.AIR and point.burst_index == shooter.burst_index \
 			and point.age <= CLOSE_FLOOR_STREAM_AGE and point.distance_travelled <= CLOSE_FLOOR_STREAM_REACH
@@ -12335,10 +12433,7 @@ func _lane_ribbons(shooter: Shooter, camera_position: Vector3, cover_close_root 
 			continue
 		if phase_run.is_empty():
 			segments[point.phase].push_back(phase_run)
-		var width := 0.62 if point.range_scale > 1.0 else 1.0
-		if point.phase == PointPhase.AIR:
-			width *= lerpf(0.36, 1.0, smoothstep(0.0, 0.72, point.distance_travelled))
-		phase_run.push_back(_ribbon_sample(_ribbon_point_position(point, local_view), width * fade, fade,
+		phase_run.push_back(_ribbon_sample(_ribbon_point_position(point, local_view), _strand_width(point) * fade, fade,
 			reuse_points))
 	return segments
 
@@ -17337,8 +17432,7 @@ func _update_mirror_item(peer: int, shooter: Shooter) -> void:
 	var copy = _mirror_items.get(peer)
 	var wanted := embedded and is_instance_valid(source) and _holds_in_view(shooter)
 	if is_instance_valid(source):
-		_set_item_layers(source, 1 << (preload("res://scripts/player_viewmodel_arms.gd").VIEWMODEL_LAYER - 1)
-			if wanted else 1)
+		_set_item_layers(source, OfficeMirror.VIEWMODEL_MASK if wanted else 1)
 	if not wanted:
 		if is_instance_valid(copy):
 			copy.hide()
@@ -17349,7 +17443,7 @@ func _update_mirror_item(peer: int, shooter: Shooter) -> void:
 		copy = source.duplicate()
 		copy.set_meta(&"source", source.get_instance_id())
 		add_child(copy)
-		_set_item_layers(copy, 1 << (preload("res://scripts/office_mirror.gd").AVATAR_LAYER - 1))
+		_set_item_layers(copy, OfficeMirror.AVATAR_MASK)
 		_mirror_items[peer] = copy
 	copy.show()
 	if source.has_meta(&"drink"):
@@ -17470,6 +17564,8 @@ func _update_item_views() -> void:
 				# nothing in the first-person bottle's space.
 				shooter.part_tip = SauceParts.build_tip(shooter.sauce_part,
 					shooter.weapon_sway, shooter.viewmodel_muzzle.position)
+				if embedded:
+					_set_item_layers(shooter.part_tip, OfficeMirror.VIEWMODEL_MASK)
 		_update_character_part_tip(shooter)
 		_update_held_item_view(peer, shooter)
 		var selected := selected_item_slot(peer)

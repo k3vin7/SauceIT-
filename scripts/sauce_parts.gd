@@ -3,6 +3,7 @@ extends Node3D
 ## (`_build_world`), 모든 스테이지와 사무실이 같이 쓴다. 처음에는 토마티나 피난처 상점용이라
 ## `tomatina_sauce_parts.gd`였다(2026-12-14 공통 부품으로 옮김).
 
+const OfficeMirror := preload("res://scripts/office_mirror.gd")
 enum Part { STANDARD, FAN, FOCUS, BURST, ARC, CANNON, SNIPER }
 
 ## 번호는 `Part`와 같다. 이름만 바뀐 것: FAN은 3갈래 노즐, ARC는 박격포 캡이다.
@@ -427,10 +428,10 @@ func reset() -> void:
 	for id in _coins.keys():
 		_remove_coin(id)
 	for shot in _projectiles:
-		_release_projectile(shot.node)
+		_release_trail(shot)
 	_projectiles.clear()
 	for trace in _close_impact_ribbons:
-		_release_projectile(trace.node)
+		_release_trail(trace)
 	_close_impact_ribbons.clear()
 	_rolled_deaths.clear()
 	var victims = world.get("_victims")
@@ -449,15 +450,8 @@ func show_volley(peer: int, part: int, sauce: int, origin: Vector3, forward: Vec
 		draw_from := Vector3.INF, sweep_from := Vector3.INF) -> void:
 	var profile: Dictionary = PROJECTILES[part]
 	var draw_offset := draw_from - origin if draw_from.is_finite() else Vector3.ZERO
-	var material: ShaderMaterial = world.SAUCE_STREAM_MATERIALS[sauce]
-	var ribbon: StreamVisual
-	if _free_projectile_ribbons.is_empty():
-		ribbon = StreamVisual.new()
-		ribbon.setup(material, PROJECTILE_RIBBON_POINTS)
-		add_child(ribbon)
-	else:
-		ribbon = _free_projectile_ribbons.pop_back()
-		ribbon.set_ribbon_material(material)
+	var personal: bool = world.embedded and draw_from.is_finite() and world._local != null and peer == world._local.peer_id
+	var ribbon := _take_ribbon(world.SAUCE_STREAM_MATERIALS[sauce], OfficeMirror.VIEWMODEL_MASK if personal else 1)
 	# `head` is the simulated tip. The ribbon follows behind it for display.
 	# The mortar carries real speed in the direction vector. Cannon and sniper
 	# carry a small shake marker instead, so their launch speeds stay constant.
@@ -469,10 +463,62 @@ func show_volley(peer: int, part: int, sauce: int, origin: Vector3, forward: Vec
 		"launch_velocity": launch_velocity,
 		"shake": shake,
 		"pierce_limit": SNIPER_PIERCE + (1 if part == Part.SNIPER and shake >= SHAKE_THRESHOLD - 0.001 else 0),
-		"head": origin, "origin": origin, "age": 0.0, "draw_offset": draw_offset}
+		"head": origin, "origin": origin, "age": 0.0, "draw_offset": draw_offset,
+		"mounted": sweep_from.is_finite(), "body_offset": Vector3.ZERO}
 	if sweep_from.is_finite():
 		shot["sweep_from"] = sweep_from
 	_projectiles.append(shot)
+
+
+func _take_ribbon(material: Material, mask: int) -> StreamVisual:
+	var ribbon: StreamVisual
+	if _free_projectile_ribbons.is_empty():
+		ribbon = StreamVisual.new()
+		ribbon.setup(material, PROJECTILE_RIBBON_POINTS)
+		add_child(ribbon)
+	else:
+		ribbon = _free_projectile_ribbons.pop_back()
+		ribbon.set_ribbon_material(material)
+	ribbon.layers = mask
+	return ribbon
+
+
+## Only a shot using the owner's camera offset needs a second view. Keep
+## one simulated projectile, including when it hits on the very first tick.
+func draw_projectiles(camera: Camera3D = null) -> void:
+	for shot in _projectiles:
+		if camera == null or shot.node.layers == OfficeMirror.VIEWMODEL_MASK:
+			_draw_projectile(shot, PROJECTILES[shot.part].gravity, camera)
+	for trace in _close_impact_ribbons:
+		if camera == null or trace.node.layers == OfficeMirror.VIEWMODEL_MASK:
+			_draw_close_impact(trace, camera)
+
+
+## Keep only the attached end on the current pose. Once the last section
+## leaves the mouth the saved offsets fade out without chasing the player.
+func _trail_offset(record: Dictionary, reflected: bool, attached: bool) -> Vector3:
+	if attached and record.mounted:
+		var shooter = world.shooter_for(record.peer)
+		if shooter != null and shooter.sauce_part == record.part and is_instance_valid(shooter.character_muzzle):
+			var personal: bool = not reflected and shooter == world._local and world._first_person
+			var tip: Vector3 = world.visible_nozzle_tip(shooter, record.part, personal)
+			if reflected:
+				record.body_offset = tip - record.origin
+			else:
+				record.draw_offset = tip - record.origin
+	return record.body_offset if reflected else record.draw_offset
+
+
+func _reflected_trail(record: Dictionary) -> StreamVisual:
+	if record.get("reflection") == null:
+		record.reflection = _take_ribbon(record.node.ribbon_material, OfficeMirror.AVATAR_MASK)
+	return record.reflection
+
+
+func _release_trail(record: Dictionary) -> void:
+	if record.get("reflection") != null:
+		_release_projectile(record.reflection)
+	_release_projectile(record.node)
 
 
 func _release_projectile(ribbon: StreamVisual) -> void:
@@ -483,18 +529,23 @@ func _release_projectile(ribbon: StreamVisual) -> void:
 		ribbon.queue_free()
 
 
-func _draw_projectile(shot: Dictionary, gravity: float) -> void:
+func _draw_projectile(shot: Dictionary, gravity: float, reflection: Camera3D = null) -> void:
 	var age: float = shot.age
 	if age <= 0.0:
 		return
-	var ribbon: StreamVisual = shot.node
-	var camera: Camera3D = world._camera
+	var ribbon: StreamVisual = shot.node if reflection == null else _reflected_trail(shot)
+	var camera: Camera3D = world._camera if reflection == null else reflection
 	var head: Vector3 = shot.head
 	var velocity: Vector3 = shot.velocity
 	var profile: Dictionary = PROJECTILE_RIBBONS[shot.part]
 	var trail_seconds := minf(age, float(profile.length) / maxf(velocity.length(), 0.01))
+	var draw_offset := _trail_offset(shot, reflection != null, age <= trail_seconds)
 	var strand_width: float = world.strand_thickness * float(profile.width)
-	var bend := strand_width * float(profile.bend)
+	# A full-sized mortar or cannon trail can be wider than its first step.
+	# Let it clear the tube before it expands and bends back across itself.
+	var extension := smoothstep(0.0, 3.0 * strand_width, trail_seconds * velocity.length())
+	strand_width *= lerpf(0.26, 1.0, extension)
+	var bend := strand_width * float(profile.bend) * extension * extension
 	var sections: Array = profile.sections
 	var side := velocity.normalized().cross(Vector3.UP)
 	var segment: Array = _projectile_segments[0]
@@ -503,8 +554,10 @@ func _draw_projectile(shot: Dictionary, gravity: float) -> void:
 		var back_time := trail_seconds * progress
 		# Draw only the part of the trail that has already left the muzzle.
 		var point_age := age - back_time
-		var offset: Vector3 = shot.draw_offset * (1.0 - smoothstep(0.0, DRAW_BLEND, point_age))
+		var offset := draw_offset * (1.0 - smoothstep(0.0, DRAW_BLEND, point_age))
 		var position := head - velocity * back_time + Vector3.DOWN * (0.5 * gravity * back_time ** 2)
+		if point_age == 0.0:
+			position = shot.origin
 		position += offset + side * (sin(progress * TAU) * bend)
 		segment[i].position = position
 		segment[i].width_scale = sections[i]
@@ -520,41 +573,47 @@ func _hold_close_impact(shot: Dictionary, at: Vector3, normal: Vector3) -> bool:
 	var touch := at + normal * 0.012
 	if muzzle.distance_squared_to(touch) <= 0.0001:
 		return false
-	var trace := {
-		"node": shot.node, "part": shot.part, "muzzle": muzzle, "contact": touch,
-		"remaining": CLOSE_IMPACT_DRAW_TIME,
-	}
-	_close_impact_ribbons.append(trace)
-	_draw_close_impact(trace)
+	# Transfer the shot to the short-lived impact list with both camera roots.
+	shot.muzzle = muzzle
+	shot.contact = touch
+	shot.remaining = CLOSE_IMPACT_DRAW_TIME
+	_close_impact_ribbons.append(shot)
 	return true
 
 
-func _draw_close_impact(trace: Dictionary) -> void:
+func _draw_close_impact(trace: Dictionary, reflection: Camera3D = null) -> void:
 	var profile: Dictionary = PROJECTILE_RIBBONS[trace.part]
 	var sections: Array = profile.sections
 	var segment: Array = _projectile_segments[0]
 	var contact: Vector3 = trace.contact
-	var muzzle: Vector3 = trace.muzzle
+	var muzzle: Vector3 = trace.origin + _trail_offset(trace, reflection != null, true)
+	if reflection == null:
+		trace.muzzle = muzzle
 	var fade := smoothstep(0.0, 0.65, float(trace.remaining) / CLOSE_IMPACT_DRAW_TIME)
 	for index in PROJECTILE_RIBBON_POINTS:
 		var progress := float(index) / float(PROJECTILE_RIBBON_POINTS - 1)
 		segment[index].position = contact.lerp(muzzle, progress)
 		segment[index].width_scale = float(sections[index]) * fade
-	var ribbon: StreamVisual = trace.node
-	var camera: Camera3D = world._camera
+	var ribbon: StreamVisual = trace.node if reflection == null else _reflected_trail(trace)
+	var camera: Camera3D = world._camera if reflection == null else reflection
 	var width: float = world.strand_thickness * float(profile.width) * 0.62
+	width = minf(width, muzzle.distance_to(contact) * 0.6)
 	ribbon.update_ribbon(_projectile_segments, camera.global_position, -camera.global_basis.z, width)
 
 
-func advance_projectiles(delta: float, authority: bool) -> void:
+func advance_projectiles(delta: float, authority: bool, draw_now := true) -> void:
+	_step_projectiles(delta, authority)
+	if draw_now:
+		draw_projectiles()
+
+
+func _step_projectiles(delta: float, authority: bool) -> void:
 	for i in range(_close_impact_ribbons.size() - 1, -1, -1):
 		var trace: Dictionary = _close_impact_ribbons[i]
 		trace.remaining = float(trace.remaining) - delta
 		if trace.remaining <= 0.0:
-			_release_projectile(trace.node)
+			_release_trail(trace)
 			_close_impact_ribbons.remove_at(i)
-		else:
-			_draw_close_impact(trace)
 	if _projectiles.is_empty():
 		return
 	var space := get_world_3d().direct_space_state
@@ -567,7 +626,6 @@ func advance_projectiles(delta: float, authority: bool) -> void:
 	for i in range(_projectiles.size() - 1, -1, -1):
 		var shot: Dictionary = _projectiles[i]
 		var profile: Dictionary = PROJECTILES[shot.part]
-		var ribbon: StreamVisual = shot.node
 		var from: Vector3 = shot.head
 		var gravity: float = profile.gravity
 		shot.velocity += Vector3.DOWN * gravity * delta
@@ -615,13 +673,11 @@ func advance_projectiles(delta: float, authority: bool) -> void:
 					shot.damage_scale = float(shot.get("damage_scale", 1.0)) * SNIPER_PIERCE_FALLOFF
 					shot.head = hit.position
 					shot.age = float(shot.age) + delta
-					_draw_projectile(shot, gravity)
 					continue
 		elif shot.left > 0.0:
 			shot.head = to
 			shot.age = float(shot.age) + delta
-			_draw_projectile(shot, gravity)
 			continue
 		if hit.is_empty() or not _hold_close_impact(shot, hit.position, hit.normal):
-			_release_projectile(ribbon)
+			_release_trail(shot)
 		_projectiles.remove_at(i)

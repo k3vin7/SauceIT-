@@ -975,6 +975,8 @@ func _build_range() -> void:
 		_range_world.office_balance = session.team_money
 		_range_world.outfits = (session.team.get("outfits", {}) as Dictionary).duplicate(true)
 	add_child(_range_world)
+	var mirror := _room.get_node(PracticeRange.MIRROR_PATH) as OfficeMirror
+	mirror.drawing_reflection.connect(_range_world.draw_sauce_reflection)
 	vending.setup(self, _range_world, _room.get_node("Annex/Hub/Vending"))
 	_range_world.embedded_body_splats.connect(_send_range_body_splats)
 

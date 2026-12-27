@@ -30,6 +30,9 @@ func _run() -> void:
 			break
 		await process_frame
 	if office.in_range():
+		var mirror := office._room.get_node(PracticeRange.MIRROR_PATH) as OfficeMirror
+		_check(mirror.drawing_reflection.is_connected(office.range_world().draw_sauce_reflection),
+			"the office mirror does not request the range's body-space stream")
 		await _check_parts(office.range_world())
 	else:
 		failures.append("the office did not hand over the armed player")
@@ -51,6 +54,9 @@ func _check_parts(world) -> void:
 	var camera: Camera3D = world._camera
 	world.set_first_person(true)
 	_check((camera.cull_mask & mirror_mask) == 0, "office camera renders the mirror-only layer")
+	var tube: Node3D = shooter.weapon_sway.get_node("ProductionSauceTube")
+	for mesh in tube.find_children("*", "GeometryInstance3D", true, false):
+		_check(mesh.layers == OfficeMirror.VIEWMODEL_MASK, "the camera bottle is reflected a second time")
 	for part in range(1, Parts.CATALOG.size()):
 		_check(world.buy_or_equip_sauce_part(shooter.peer_id, part), "could not equip part %d" % part)
 		await process_frame
@@ -62,8 +68,9 @@ func _check_parts(world) -> void:
 			_check(mesh.layers == mirror_mask and (mesh.layers & camera.cull_mask) == 0,
 				"body fitting for part %d leaks into the first-person view" % part)
 		for mesh: GeometryInstance3D in shooter.part_tip.find_children("*", "GeometryInstance3D", true, false):
-			_check(mesh.is_visible_in_tree() and (mesh.layers & camera.cull_mask) != 0,
-				"first-person fitting for part %d is hidden" % part)
+			_check(mesh.is_visible_in_tree() and (mesh.layers & camera.cull_mask) != 0
+				and mesh.layers == OfficeMirror.VIEWMODEL_MASK,
+				"first-person fitting for part %d is hidden or leaks into the mirror" % part)
 
 	world.set_first_person(false)
 	await process_frame

@@ -52,9 +52,9 @@ func _run() -> void:
 			await physics_frame
 		Input.action_release("fire_mayo")
 		await process_frame
-		# `process_frame` comes before the frame's own `_process`, so the points have already moved
-		# on from what was last drawn. Draw them where they are now, then look.
-		scene._update_visuals(scene._local)
+		# process_frame is emitted before the world uploads this tick's ribbons.
+		# Compare the current samples with their own mesh bounds after _process.
+		await create_timer(0.0).timeout
 
 		_check(scene._points.size() > 0, "%s: nothing was fired, so this case tests nothing" % label)
 

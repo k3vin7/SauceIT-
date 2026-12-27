@@ -1,7 +1,13 @@
 extends MeshInstance3D
 
+## The reflected view needs its own camera-facing stream, after the character's
+## animated hand and nozzle sockets have settled for this frame.
+signal drawing_reflection(camera: Camera3D)
+
 const AVATAR_LAYER := 18
 const SURFACE_LAYER := 19
+const AVATAR_MASK := 1 << (AVATAR_LAYER - 1)
+const VIEWMODEL_MASK := 1 << (preload("res://scripts/player_viewmodel_arms.gd").VIEWMODEL_LAYER - 1)
 const MAX_DISTANCE := 13.0
 const CAMERA_CLIP := 0.015
 const MIN_RENDER_WIDTH := 576
@@ -38,6 +44,7 @@ func _ready() -> void:
 		set_physics_process(false)
 		return
 	layers = 1 << (SURFACE_LAYER - 1)
+	process_priority = 1 # Read this frame's eye after the player's camera update.
 	_reflection = SubViewport.new()
 	# Keep the render target at the glass's aspect ratio.
 	_reflection.size = _render_size(MIN_RENDER_WIDTH)
@@ -47,9 +54,10 @@ func _ready() -> void:
 	_camera = Camera3D.new()
 	_camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	_camera.set_cull_mask_value(SURFACE_LAYER, false)
-	_camera.set_cull_mask_value(preload("res://scripts/player_viewmodel_arms.gd").VIEWMODEL_LAYER, false)
+	_camera.cull_mask &= ~VIEWMODEL_MASK
 	_reflection.add_child(_camera)
 	_camera.make_current()
+	RenderingServer.frame_pre_draw.connect(_prepare_reflection)
 
 	var glass := StandardMaterial3D.new()
 	glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -128,6 +136,11 @@ func _process(delta: float) -> void:
 	var offset := Vector2(relative.dot(frame.x), -relative.dot(frame.y)) * projected
 	_camera.set_frustum(_half_size.y * 2.0 * projected, offset, near, near + 25.0)
 	_reflection.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+
+func _prepare_reflection() -> void:
+	if is_inside_tree() and _visible_last_frame and _reflection.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
+		drawing_reflection.emit(_camera)
 
 
 func _stop_reflection() -> void:
