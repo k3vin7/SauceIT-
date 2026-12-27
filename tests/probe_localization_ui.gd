@@ -246,8 +246,10 @@ func _check_board(shop: RefugeShop) -> void:
 		fair.missions = 0
 		fair.pending_mission = 0
 		board.select(1)
-		_check(board.status.visible and board.status.text == Language.t("중앙 보급대에 보고 필요")
+		_check(board.status.visible and board.status.text == Language.t("작전판에서 완료 보고 필요")
 			and board.status.get_visible_line_count() == board.status.get_line_count(), "missing report notice")
+		_check(board.report_hint.text == Language.t("생존 팀원이 모두 돌아오면 작전판에서 보고하세요.")
+			and board._text_width(board.report_hint) <= board.report_hint.size.x, "missing report instructions")
 		_read(board, "pending report")
 		fair.pending_mission = -1
 		board.refresh()

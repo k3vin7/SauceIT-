@@ -10,7 +10,10 @@ ROOT = Path(__file__).resolve().parent
 ART = runpy.run_path(str(ROOT.parent / "Stage3_TexasFair_build.py"))
 box, beam, mesh, disk, column = (ART[name] for name in ("box", "beam", "mesh", "disk", "column"))
 district, placement = ART["district"], ART["placement"]
-POT_EXTENSION = .08
+# Shorten just the straight wall. The lip, grips, contents and ladle move
+# together with the rim, without flattening the bottom or the handles.
+POT_RIM_HEIGHT = 1.50
+POT_EXTENSION = POT_RIM_HEIGHT - 1.917
 POT_WIDTH_SCALE = .82
 POT_MESHES = {"Stockpot", "StewSurface", "StewGarnish"}
 ART["PALETTE"].update({
@@ -45,7 +48,7 @@ def stockpot():
                     beam((side * .91, z, 1.63), (side * 1.23, z, 1.67), .067, "kitchen_stainless", 6)
                 beam((side * 1.23, -.31, 1.67), (side * 1.23, .31, 1.67), .072, "iron", 6)
         # The lid leans against the side, with its lower edge resting on the floor.
-        with placement(-1.04, -.55, 0, -18):
+        with placement(-1.04, -.55, -.23, -18):
             beam((-.19, 0, .82), (.07, 0, 1.04), .77, "kitchen_rim", 14, end_radius=.73)
             beam((.21, -.18, 1.07), (.21, .18, 1.07), .06, "iron", 6)
         # Ladle bowl sits in the stew; the wooden handle rests on the rim.

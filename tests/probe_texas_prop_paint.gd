@@ -55,6 +55,25 @@ func _run() -> void:
 			0:
 				_mark("Workbench", Vector3(-15, 1.08, 128.95), Vector3.FORWARD)
 				_mark("Cot blanket", Vector3(10, .905, 130.1), Vector3.UP)
+				# A deleted receiver can still block the spray even when the
+				# player capsule walks through the space it once occupied.
+				for y in [.7, 1.13, 1.25, 2.87]:
+					_check(_cast(Vector3(5.5, y, 128), Vector3(5.5, y, 123)).is_empty(),
+						"Spray hit the removed shelter desk at y=%s" % y)
+				# Neither the old overhead plates nor the posts may catch sauce.
+				for center: Vector3 in [Vector3(-7, 3.82, 110.83), Vector3(7, 4.29, 110.81),
+						Vector3(14.5, 5.2, 133.7), Vector3(-10.1, 2., 110.83),
+						Vector3(9.7, 2.55, 110.81), Vector3(16.6, 3.8, 133.7)]:
+					_check(_cast(center + Vector3.BACK * .45, center + Vector3.FORWARD * .45).is_empty(),
+						"Spray hit a removed shelter sign at %s" % center)
+				var antenna := _cast(Vector3(9.7, 2., 111.26), Vector3(9.7, 2., 110.2))
+				_check(not antenna.is_empty() and absf(antenna.position.z - 110.364) < .025,
+					"Spray should reach the radio antenna behind the removed post")
+				var pot := Fair.FAIR_REFUGE.STOCKPOT_AT
+				var clear := pot + Vector3.UP * (Fair.FAIR_REFUGE.STOCKPOT_HEIGHT + .11)
+				_check(_cast(clear + Vector3.BACK * 1.4, clear).is_empty(), "Old pot rim still caught spray")
+				var rim := pot + Vector3.UP * (Fair.FAIR_REFUGE.STOCKPOT_HEIGHT - .04)
+				_check(not _cast(rim + Vector3.BACK * 1.4, rim).is_empty(), "Lowered pot missing spray contact")
 				var seat: Transform3D = district.pose(district.benches[0])
 				_mark("Slatted seat", seat * Vector3(-.7, .625, .11), Vector3.UP)
 				_mark("Cup on bench", seat * Vector3(.7, .901, .11), Vector3.UP)

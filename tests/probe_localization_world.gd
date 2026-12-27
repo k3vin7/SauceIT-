@@ -6,6 +6,7 @@ const Drink := preload("res://scripts/office_drink.gd")
 const Sign := preload("res://scripts/world_sign.gd")
 const Texas := preload("res://scripts/texas_fair.gd")
 const Refuge := preload("res://scripts/texas_fair_refuge.gd")
+const FacilityHud := preload("res://scripts/texas_refuge_labels.gd")
 const Dialogue := preload("res://scripts/doctor_dialogue.gd")
 const Advance := preload("res://scripts/cutscene_text_advance.gd")
 
@@ -64,7 +65,12 @@ func _missions(fair: SignWorld) -> void:
 		_caption(prompt)
 		_check(prompt.begins_with(key) and prompt.contains(Language.t(Texas.TARGETS[i][1])), "target %d" % i)
 	fair.pending_mission = 1
-	_caption(fair.action_prompt("texas_fair", Texas.HUB_SUPPLY))
+	for kind in ["fair_stew", "stew_full", "fair_report", "fair_wait"]:
+		var hint := fair.action_prompt(kind, 0)
+		_caption(hint)
+		_check(hint.begins_with(key) == (kind in ["fair_stew", "fair_report"]), "wrong prompt key " + kind)
+	_check(fair.action_prompt("texas_fair", Texas.HUB_SUPPLY).contains(Language.t("마요네즈 보충")),
+		"mission report replaced the tins")
 	_caption(fair.action_prompt("shop", 1))
 	var map_hint := fair.action_prompt("fair_board", -1)
 	_caption(map_hint)
@@ -143,7 +149,9 @@ func _run() -> void:
 	shelter.talk(11)
 	var panel := shelter._talk
 	var labels: Array[Label3D] = []
-	var map_signs := [Sign.mount(fair, "텍사스 작전판", Vector3.ZERO, Vector2(5.32, 1.19))]
+	var facilities := FacilityHud.new()
+	layer.add_child(facilities)
+	var map_signs: Array[Label3D] = []
 	for i in Texas.MISSION_COUNT:
 		map_signs.append(Sign.mount(fair, Texas.TARGETS[i][1], Vector3.ZERO, Texas.FAIR_REFUGE.BOARD_CAPTION_SIZE))
 	for caption: String in Texas.MENU_CAPTIONS.values():
@@ -191,6 +199,12 @@ func _run() -> void:
 		_check(advance.text == Language.t("Space / E · %s") % Language.t("안내 닫기"), "stale cutscene prompt")
 		_check(direction.text == Language.t("%s 방향") % Language.t("중앙 대피소"), "stale directional sign")
 		_check(direction.get_aabb().size.x <= 3.22, "direction too wide")
+		_check(facilities.labels.size() == 4, "missing floating facility labels")
+		for line in facilities.labels:
+			_caption(line.text)
+			_check(line.text == Language.t(line.source) and line.get_line_count() == 1
+				and line.size.x > 0. and line.size.x <= FacilityHud.MAX_WIDTH + 1.,
+				"stale or oversized shelter label " + line.text)
 		for sign: Sign in map_signs:
 			_caption(sign.tr(sign.text))
 			var extent := sign.get_aabb().size

@@ -17,8 +17,6 @@ const BOARD_TOP := Vector3(6.5, .19, 2.35)
 const BOARD_EDGE := BOARD_DESK.z + BOARD_TOP.z * .5
 const BOARD_CENTER := BOARD_DESK + Vector3(0, 2.355, -1.42)
 const BOARD_SIZE := Vector3(5.82, 1.95, .14)
-const BOARD_TITLE := BOARD_DESK + Vector3(0, 4.29, -.19)
-const BOARD_TITLE_SIZE := Vector2(5.6, 1.32)
 # Printed pins and notices are in sector order, relative to the desk.
 const BOARD_MAP := Rect2(-2.46, 1.485, 2.61, 1.74)
 const PRINT_Z := -1.304
@@ -28,7 +26,6 @@ const PIN_WIDTH := .247
 const BOARD_NOTES := [Vector2(1.44, 2.89), Vector2(1.44, 2.35), Vector2(1.44, 1.81)]
 const BOARD_NOTE_SIZE := Vector3(2.04, .415, .06)
 const BOARD_CAPTION_SIZE := Vector2(1.92, .216)
-const REPORT_TOP := Vector3(4.77, .17, 2)
 const FRAME := Color("#3c5357")
 const CANVAS := Color("#a9a082")
 const WOOD := Color("#805e45")
@@ -46,7 +43,19 @@ const SERVING_AT := Vector3(-7, 0, 111)
 const SERVING_EDGE := SERVING_AT.z + SERVING_COUNTER_DEPTH * .5
 const SERVING_STAFF := [4, 5]
 const STOCKPOT_RADIUS := .80
+const STOCKPOT_HEIGHT := 1.50 # RationStation build: height of the lip, excluding the ladle.
 const STOCKPOT_COUNTER_GAP := .06
+const STOCKPOT_AT := SERVING_AT + Vector3(
+	-(SERVING_COUNTER_WIDTH / 2.0 + STOCKPOT_RADIUS + STOCKPOT_COUNTER_GAP), .052, 0)
+const STEW_AT := STOCKPOT_AT + Vector3.UP * (STOCKPOT_HEIGHT - .195)
+# HUD anchors only. No boards, lettering meshes or paint surfaces at these points.
+const NAME_LIFT := Vector3.UP * 3.90
+const FACILITIES: Dictionary[String, Vector3] = {
+	"식수 · 배식": SERVING_AT + NAME_LIFT,
+	"텍사스 작전판": BOARD_DESK + NAME_LIFT,
+	"소스 파츠 작업대": SHOP + NAME_LIFT,
+	"응급 처치 · 휴식": Vector3(14.5, 0, 130) + NAME_LIFT,
+}
 const PEOPLE := [
 	["정비 담당", "Vendor", 2, Vector3(-20.2, .095, 129.4), 144.0,
 		"작업대에서 해금한 소스 파츠를 사거나 바꿔 끼울 수 있어요."],
@@ -57,15 +66,15 @@ const PEOPLE := [
 	["대피한 관람객", "Grandfather", 2, Vector3(18.4, .095, 112.5), -18.0,
 		"무전기가 돌아오면 코튼 볼 쪽에 구조 요청을 보낼 수 있을 겁니다."],
 	["배식 담당", "Cook", 2, Vector3(-8.6, .095, 108.85), 0.0,
-		"따뜻한 물이 얼마 안 남았어요. 먼저 아이들부터 챙길게요."],
+		"다쳤어요? 옆에 있는 국통에서 스튜 한 그릇 드세요. 기운이 날 거예요."],
 	["주방 보조", "Vendor", 1, Vector3(-5, .095, 108.8), 13.0,
 		"밖에서 쓸 수 있는 밀봉 물통을 찾으면 여기로 가져와 주세요."],
 	["아이를 데려온 관람객", "Woman", 1, Vector3(-7.2, .095, 113.85), 180.0,
 		"아이랑 안쪽에 있을게요. 입구를 비워둬야 다른 사람도 들어올 수 있어요."],
-	["푯말을 보는 아이", "Boy", 2, Vector3(-5.2, .095, 113.45), -140.0,
+	["배식을 기다리는 아이", "Boy", 2, Vector3(-5.2, .095, 113.45), -140.0,
 		"저쪽에 종이로 만든 놀이공원 지도가 있어요."],
 	["접수 담당", "Man", 2, Vector3(10.9, .095, 109.2), -15.0,
-		"구역에서 돌아온 팀은 가운데 보급대에 보고해 주세요."],
+		"팀원들이 다 돌아오면 여기 작전판에서 임무 완료를 보고해 주세요."],
 	["지도 앞의 관람객", "Girl", 3, Vector3(10.5, .095, 113), -135.0,
 		"빅 텍스 아저씨는 여기서도 보였으면 좋겠어요."],
 	["수송 자원봉사자", "Man", 1, Vector3(-9.05, .095, 131.68), -26.0,
@@ -120,9 +129,6 @@ func build(fair) -> void:
 		fair._box(furniture, Vector3(x, .82, 133.12), Vector3(3.1, 1.6, 1.65), FRAME, true)
 		fair._box(furniture, Vector3(x, 1.68, 133.12), Vector3(3.25, .16, 1.75), WOOD)
 		fair._box(furniture, Vector3(x, 2.05, 133.12), Vector3(1.2, .58, .82), CRATE)
-	var sign := SIGN.mount(self, "소스 파츠 작업대", station + Vector3(0, 2.94, .75), Vector2(5.2, .43))
-	sign.rotation.y = PI
-	sign.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 	for x: float in [10, 13.5, 17, 20.5]:
 		var cot := Vector3(x, 0, 130)
@@ -134,7 +140,6 @@ func build(fair) -> void:
 		for side: float in [-1.0, 1.0]:
 			fair._box(furniture, cot + Vector3(side * .66, .24, -1.45), Vector3(.12, .49, .16), FRAME)
 			fair._box(furniture, cot + Vector3(side * .66, .24, 1.45), Vector3(.12, .49, .16), FRAME)
-	_counter_sign(fair, furniture, "응급 처치 · 휴식", Vector3(14.5, 5.2, 133.7), Vector2(4.4, .77))
 	fair._box(furniture, Vector3(15.25, 1.72, 132.96), Vector3(14.55, 2.4, .15), Color("#879588"))
 	for x: float in [7.98, 12.83, 17.68, 22.52]:
 		fair._box(furniture, Vector3(x, 1.48, 132.96), Vector3(.13, 2.96, .19), FRAME)
@@ -238,7 +243,6 @@ func _build_common_area(fair, furniture: StaticBody3D) -> void:
 		Vector3(SERVING_COUNTER_WIDTH, worktop_thickness, SERVING_COUNTER_DEPTH), WOOD, true)
 	fair._box(furniture, serving + Vector3(0, .43, .8), Vector3(5.6, .49, .035), MAROON)
 	_build_ration_station(fair, furniture, serving)
-	_counter_sign(fair, furniture, "식수 · 배식", Vector3(-7, 3.82, 110.83), Vector2(6.4, 1.32))
 
 	var coordination := BOARD_DESK
 	fair._box(furniture, coordination + Vector3.UP * .93, BOARD_TOP, WOOD, true)
@@ -264,8 +268,6 @@ func _build_common_area(fair, furniture: StaticBody3D) -> void:
 			note + Vector3(0, -.025, .038), BOARD_CAPTION_SIZE, Color("293e3b"))
 		caption.visibility_range_end = 15.
 		caption.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_counter_sign(fair, furniture, "텍사스 작전판", BOARD_TITLE, BOARD_TITLE_SIZE)
-	_build_report_desk(fair, furniture)
 	_build_supplies(furniture)
 
 
@@ -292,48 +294,24 @@ func _build_print(fair, furniture: StaticBody3D) -> void:
 		number.visibility_range_end = 12.
 
 
-func _counter_sign(fair, furniture: StaticBody3D, text: String, at: Vector3, size: Vector2) -> void:
-	fair._box(furniture, at, Vector3(size.x, size.y, .39), Color("19363c"))
-	fair._box(furniture, at + Vector3.DOWN * size.y * .5, Vector3(size.x + .06, .08, .43), CRATE)
-	for side: float in [-1, 1]:
-		var height := at.y - 1.02
-		fair._box(furniture, at + Vector3(side * (size.x * .5 - .1), -height * .5, 0),
-			Vector3(.092, height, .092), FRAME)
-		var label := SIGN.mount(self, text, at + Vector3.BACK * side * .211, size - Vector2(.28, .13))
-		label.rotation.y = PI if side < 0 else 0.0
-		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-
-
-func _build_report_desk(fair, furniture: StaticBody3D) -> void:
-	var at: Vector3 = fair.art.get_node("HubSupply").position
-	at.y = 0.0
-	fair._box(furniture, at + Vector3.UP * .55, Vector3(4.5, 1.01, 1.81), BLUE, true)
-	fair._box(furniture, at + Vector3.UP * 1.135, REPORT_TOP, WOOD, true)
-	for side: float in [-1, 1]:
-		fair._box(furniture, at + Vector3(0, .57, side * .92), Vector3(3.96, .6, .046), MAROON)
-		fair._box(furniture, at + Vector3(0, .815, side * .95), Vector3(3.96, .07, .02), CRATE)
-	fair._box(furniture, at + Vector3(-.22, 1.235, 0), Vector3(1.88, .03, 1.31), Color("efdbb5"))
-	for i in 5:
-		fair._box(furniture, at + Vector3(-.22, 1.26, -.42 + .19 * i), Vector3(1.56, .018, .036), BLUE)
-	fair._box(furniture, at + Vector3(1.43, 1.35, .53), Vector3(.74, .26, .51), FRAME)
-	fair._box(furniture, at + Vector3(1.63, 1.875, .41), Vector3(.054, .79, .054), FRAME)
-	for i in 3:
-		var x := -1.55 + .48 * i
-		fair._box(furniture, at + Vector3(x, 1.38, -.5), Vector3(.35, .32, .35), [BLUE, CRATE, MAROON][i])
-		fair._box(furniture, at + Vector3(x, 1.56, -.5), Vector3(.33, .044, .33), CANVAS)
-	_counter_sign(fair, furniture, fair.TARGETS[fair.HUB_SUPPLY][1], at + Vector3.UP * 2.87, Vector2(2.92, .50))
+## Aim at the soup but end the visibility ray on the near side of the rim,
+## so the cylinder cannot obscure its own contents.
+static func stew_point(at: Vector3) -> Vector3:
+	var offset := at - STOCKPOT_AT
+	offset.y = 0.
+	if absf(at.y - SHOP_FRONT.y) > 1.0 or offset.length_squared() > (STOCKPOT_RADIUS + SHOP_REACH) ** 2:
+		return Vector3.INF
+	return STEW_AT + offset.normalized() * (STOCKPOT_RADIUS + .04)
 
 
 func _build_ration_station(fair, furniture: StaticBody3D, serving: Vector3) -> void:
-	var stockpot_at := serving + Vector3(
-		-(SERVING_COUNTER_WIDTH / 2.0 + STOCKPOT_RADIUS + STOCKPOT_COUNTER_GAP), .052, 0)
 	var kitchen := (load(RATIONS_KIT) as PackedScene).instantiate() as Node3D
 	kitchen.name = "RationStation"
 	furniture.add_child(kitchen)
 	var positions := {
-		&"Stockpot": stockpot_at,
-		&"StewSurface": stockpot_at,
-		&"StewGarnish": stockpot_at,
+		&"Stockpot": STOCKPOT_AT,
+		&"StewSurface": STOCKPOT_AT,
+		&"StewGarnish": STOCKPOT_AT,
 		&"CannedRations": serving + Vector3(-1.5, SERVING_COUNTER_TOP + .002, -.17),
 		&"ServingTrays": serving + Vector3(2.24, SERVING_COUNTER_TOP + .002, .24),
 	}
@@ -347,13 +325,14 @@ func _build_ration_station(fair, furniture: StaticBody3D, serving: Vector3) -> v
 	_add_kitchen_simmer(stew)
 
 	var hit := CollisionShape3D.new()
+	hit.name = "StockpotCollision"
 	var shape := CylinderShape3D.new()
 	shape.radius = STOCKPOT_RADIUS
-	shape.height = 1.98
+	shape.height = STOCKPOT_HEIGHT
 	hit.shape = shape
-	hit.position = stockpot_at + Vector3.UP * (shape.height / 2.0)
+	hit.position = STOCKPOT_AT + Vector3.UP * (shape.height / 2.0)
 	furniture.add_child(hit)
-	_add_kitchen_steam(kitchen, stockpot_at + Vector3.UP * 1.90)
+	_add_kitchen_steam(kitchen, STEW_AT + Vector3.UP * .10)
 
 
 func _add_kitchen_simmer(stew: MeshInstance3D) -> void:
@@ -485,16 +464,11 @@ func _pin_at(hit: Vector3) -> int:
 func board_point(eye: Vector3, aim: Vector3) -> Vector3:
 	if aim.z >= -.25:
 		return Vector3.INF
-	# Close to the table the map, the heading and the papers can each fill
-	# the view. Test their own planes instead of widening the NPC aim cone.
+	# Only the desk and its printed contents accept input, never floating HUD text.
 	if aim.y < -.01:
 		var top := eye + aim * ((1.05 - eye.y) / aim.y)
 		if absf(top.x - BOARD_DESK.x) <= BOARD_TOP.x * .5 and absf(top.z - BOARD_DESK.z) <= BOARD_TOP.z * .5:
 			return top
-	elif aim.y > .01:
-		var title := eye + aim * ((BOARD_TITLE.z - eye.z) / aim.z)
-		if absf(title.x - BOARD_TITLE.x) <= BOARD_TITLE_SIZE.x * .5 and absf(title.y - BOARD_TITLE.y) <= BOARD_TITLE_SIZE.y * .5:
-			return title
 	# The raised number blocks and the paper are on distinct planes.
 	# Even at the ends of the desk the exposed wheel belongs to Midway.
 	var front := eye + aim * ((BOARD_DESK.z + PIN_FACE_Z - eye.z) / aim.z)

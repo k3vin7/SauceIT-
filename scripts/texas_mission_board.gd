@@ -1,5 +1,5 @@
 extends ColorRect
-## Local briefing at the map desk. The separate supply desk still owns reports.
+## Local briefing. Once a mission is complete, interact with the desk to report.
 signal close_requested
 
 const Fair := preload("res://scripts/texas_fair.gd")
@@ -207,7 +207,7 @@ func refresh() -> void:
 	var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
 	_write(close_button, L10n.t("닫기  [%s / Esc]") % key, 23, 16)
 	_write(instructions, L10n.t("구역 선택  ·  클릭 또는 1~4"), 24)
-	var hint := fair.extraction_hint() if fair.missions == Fair.ALL_MISSIONS else L10n.t("생존 팀원 모두 복귀 후 중앙 보급대에 보고하세요.")
+	var hint := fair.extraction_hint() if fair.missions == Fair.ALL_MISSIONS else L10n.t("생존 팀원이 모두 돌아오면 작전판에서 보고하세요.")
 	_write(report_hint, hint.replace("\n", "  ·  "), 24)
 	for n in zones.size():
 		# Measure against the maximum plaque before sizing it to the translation.
@@ -234,7 +234,7 @@ func refresh() -> void:
 	elif selected == 4 and fair.missions != Fair.ALL_MISSIONS:
 		caption = "잠김 · 1~3구역 완료 보고 필요"
 	elif fair.pending_mission >= 0:
-		caption = "중앙 보급대에 보고 필요"
+		caption = "작전판에서 완료 보고 필요"
 	action.disabled = not fair.can_track_sector(selected)
 	action.mouse_default_cursor_shape = CURSOR_ARROW if action.disabled else CURSOR_POINTING_HAND
 	action.accessibility_name = L10n.t(caption)

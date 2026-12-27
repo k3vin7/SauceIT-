@@ -98,9 +98,17 @@ func _check_doors() -> void:
 
 
 func _check_interior() -> void:
-	var desk := Vector3(5.5, Y, 123)
-	_aisle(Vector3(5.5, Y, 120), desk)
-	_check(fair.near_target(desk) == Fair.HUB_SUPPLY, "Report desk not reachable")
+	for x: float in [3.5, 5.5, 7.5]:
+		_aisle(Vector3(x, Y, 120), Vector3(x, Y, 130))
+		_check(fair.near_target(Vector3(x, Y, 125.5)) == -1, "Removed desk still active")
+	var desk := Vector3(Hall.BOARD_DESK.x, Y, Hall.BOARD_EDGE + .85)
+	_aisle(Vector3(desk.x, Y, 129), desk)
+	_check(fair.board_in_reach(desk), "Report board not reachable")
+	var pot := Vector3(Hall.STOCKPOT_AT.x, Y, Hall.STOCKPOT_AT.z + 1.75)
+	_aisle(Vector3(pot.x, Y, 120), pot)
+	_check(Hall.stew_point(pot).is_finite(), "Stockpot not reachable")
+	var supply := Vector3(fair.points[Fair.HUB_SUPPLY].x, Y, Hall.SERVING_EDGE + .9)
+	_check(fair.near_target(supply) == Fair.HUB_SUPPLY, "Shelf refill not reachable")
 	_aisle(Vector3(Hall.SHOP_FRONT.x, Y, 120), Vector3(Hall.SHOP_FRONT.x, Y, Hall.SHOP_FRONT.z))
 	_check(fair.refuge_shop_in_reach(Hall.SHOP_FRONT), "Workshop not reachable")
 	_check(Hall.PEOPLE.size() == 18, "Shelter roster changed")

@@ -23,6 +23,7 @@ func _run() -> void:
 	space = fair.get_world_3d().direct_space_state
 	ray.collision_mask = 3
 	var args := OS.get_cmdline_user_args()
+	var exit_code := 0
 	for id in Fair.SECTORS.NAMES.size():
 		if not args.is_empty() and not args.has(str(id)):
 			continue
@@ -38,12 +39,15 @@ func _run() -> void:
 		data.shape.set_faces(data.triangles)
 		if data.triangles.is_empty() or ResourceSaver.save(data, Faces.PATH % sector, ResourceSaver.FLAG_COMPRESS) != OK:
 			push_error("Could not write district %d" % sector)
-			quit(1)
-			return
+			exit_code = 1
+			break
 		print("PROP_PAINT district=%d triangles=%d covered=%d cells=%d" % [
 			sector, data.triangles.size()/3, covered, data.cells.size()])
 		data = null
-	quit()
+	space = null
+	fair.queue_free()
+	await process_frame
+	quit(exit_code)
 
 
 func _collect() -> void:

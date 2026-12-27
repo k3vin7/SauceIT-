@@ -60,7 +60,8 @@ const LOAD_BATCH_SIZE := 128
 const COUNTER_REACH := 1.5
 const PICKUP_REACH := 1.65
 const PORTAL_AREA := Vector2(SECTORS.FRAME_WIDTH - .82, .84)
-const HUB_SUPPLY := 6
+const Objectives := preload("res://scripts/texas_objectives.gd")
+const HUB_SUPPLY := Objectives.HUB_SUPPLY
 const EXTRACTION := 7
 const MISSION_DIRECTIONS := ["서쪽 · 급수 설비", "북쪽 · 발전기", "동쪽 · 휴대 무전기"]
 const MISSION_COUNT := len(MISSION_DIRECTIONS)
@@ -73,11 +74,10 @@ const TARGETS := [
 	["StadiumHotDogs", "핫도그 매대 상자 수색"],
 	["StadiumDrinks", "맥주 매대 아이스박스 수색"],
 	["StadiumCart", "판매 카트 아이스박스 수색"],
-	["HubSupply", "대피소 보급품 확인"],
+	["HubSupply", "마요네즈 보충"],
 	["StadiumExit", "코튼 볼에서 구조 요청"],
 ]
 
-const Objectives := preload("res://scripts/texas_objectives.gd")
 var objectives: Objectives
 var art: Node3D
 var paint_targets: Array[ContaminableObject] = []
@@ -1047,11 +1047,17 @@ func action_prompt(kind: String, index: int, co_op := false, confirmed := false)
 			return _interact_text("[E]  소스 파츠 바꾸기")
 		"fair_board":
 			return _interact_text("[E]  작전판 보기")
+		"fair_report":
+			return _interact_text("[E]  미션 완료 보고")
+		"fair_wait":
+			return L10n.t("생존 팀원 복귀 대기 중")
+		"fair_stew":
+			return _interact_text("[E]  스튜 먹기 · 체력 모두 회복")
+		"stew_full":
+			return L10n.t("체력이 가득 찼어요")
 		"texas_fair":
 			if index >= TARGETS.size():
 				return objectives.prompt(index)
-			if index == HUB_SUPPLY and pending_mission >= 0:
-				return _interact_text("[E]  미션 완료 보고")
 			return _interact_text("[E]  %s") % L10n.t(TARGETS[index][1])
 		"survivor":
 			return _interact_text("[E]  대화 · %s") % L10n.t(FAIR_REFUGE.PEOPLE[index][0])
@@ -1182,7 +1188,7 @@ func objective_text() -> String:
 	if missions == ALL_MISSIONS:
 		return extraction_hint(stream_sectors and active_sector == 0)
 	if pending_mission >= 0:
-		return _interact_text("%s 완료\n생존 팀원 전원 중앙 대피소 복귀\n보급대에서 [E] 보고") % L10n.t(mission_title(pending_mission + 1))
+		return _interact_text("%s 완료\n생존 팀원 전원 중앙 대피소 복귀\n작전판에서 [E] 보고") % L10n.t(mission_title(pending_mission + 1))
 	if stream_sectors and active_sector > 0:
 		var mission := active_sector - 1
 		var task: String = L10n.t(mission_title(active_sector)) if (missions & (1 << mission)) == 0 else L10n.t("완료 · 중앙 대피소로 돌아가기")

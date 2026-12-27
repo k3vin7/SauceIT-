@@ -21,6 +21,7 @@ const TRANSMITTING := RADIO << 1
 const BAR := TRANSMITTING << 1
 const SECONDS_PER_BAR := 3.0
 const SIGNAL_RADIUS := 6.0
+const HUB_SUPPLY := 6
 const PEN_ACTION := 8
 const BELL_ACTION := 9
 const PEN_AT := Vector3(-43, 1.55, 24.4)
@@ -200,10 +201,6 @@ func action_point(index: int, at := Vector3.INF) -> Vector3:
 			# A ray ending there intermittently hits the box's own lid.
 			point = fair.points[index] + Vector3.UP * .08
 			half = Vector2(.72, .4)
-		6:
-			point = fair.points[index]
-			const TOP := preload("res://scripts/texas_fair_refuge.gd").REPORT_TOP
-			half = Vector2(TOP.x, TOP.z) * .5
 		7:
 			point = fair.points[index]
 			half = Vector2(1.36, .8)
@@ -217,6 +214,13 @@ func action_point(index: int, at := Vector3.INF) -> Vector3:
 
 func in_reach(index: int, at: Vector3) -> bool:
 	var gap := at - action_point(index, at)
+	if index == HUB_SUPPLY:
+		# The stacked tins are behind the counter. Measure reach from its front.
+		const Hall := preload("res://scripts/texas_fair_refuge.gd")
+		gap.z = at.z - global_position.z - Hall.SERVING_EDGE
+		if gap.z < 0.:
+			return false
+		gap.x = maxf(0., absf(gap.x) - 1.)
 	return absf(at.y - global_position.y - MayoPlayer.CAPSULE_HEIGHT * .5) <= 1.0 \
 		and gap.x * gap.x + gap.z * gap.z <= USE_REACH * USE_REACH
 

@@ -108,7 +108,14 @@ func _exercise_quests() -> void:
 		var revisited_curbs := fair._sector_entries.get_node("PlantingCurbs") as MeshInstance3D
 		_check(revisited_curbs.mesh == original_mesh and _curb_shape(revisited_curbs) == original_shape,
 			"Returning to a sector rebuilt the curb resources")
-		await _interact(world, Fair.HUB_SUPPLY)
+		player.global_position = Vector3(Refuge.BOARD_DESK.x, Refuge.SHOP_FRONT.y, Refuge.BOARD_EDGE + .85)
+		await physics_frame
+		world.debug_set_aim(0., 0.)
+		_check(world.texas_fair_context().get("kind") == "fair_report", "Board did not offer a report")
+		var interact := InputEventAction.new()
+		interact.action = &"interact"
+		interact.pressed = true
+		world._unhandled_input(interact)
 		_check(fair.pending_mission < 0 and fair.missions == (1 << sector) - 1, "Report did not advance quest bits")
 		if sector == 1 and guest_slot >= 0:
 			if not await _travel(world, 1):
@@ -510,7 +517,7 @@ func _check_barricade_health_bar(world) -> void:
 
 
 func _approach(target: int) -> float:
-	if target in [Fair.HUB_SUPPLY, Fair.EXTRACTION]:
+	if target == Fair.EXTRACTION:
 		return 2.1
 	return 1.7 if target in [3, 4, 5, Fair.Objectives.BELL_ACTION] else 1.2
 
@@ -628,6 +635,12 @@ func _check_refuge_workbench(world, fair: Fair, player: MayoPlayer) -> void:
 	_check(stew.material_override is ShaderMaterial and steam.emitting
 		and rations.has_node("CannedRations") and rations.has_node("ServingTrays"),
 		"The kitchen should have canned supplies and a simmering stockpot")
+	var cylinder := interior.get_node("ShelterFurniture/StockpotCollision") as CollisionShape3D
+	var shape := cylinder.shape as CylinderShape3D
+	var broth := stew.to_global(stew.get_aabb().get_center())
+	_check(broth.distance_to(Refuge.STEW_AT) < .01 and absf(steam.global_position.y - broth.y - .10) < .01
+		and absf(cylinder.global_position.y + shape.height * .5 - broth.y - .195) < .01
+		and shape.height <= 1.51, "Stockpot, stew, steam and collision do not agree")
 	for district in range(1, 5):
 		var arrival := Sectors.arrival(0, district, 0)
 		var crossing := Vector3(arrival.x, arrival.y, Sectors.SIDE_DOOR_Z)
@@ -879,6 +892,53 @@ func _check_guest_board(guest: MayoPlayer) -> void:
 		"Guest selection altered host objectives, votes or progress")
 
 
+func _check_guest_shelter(id: int, host: MayoPlayer, guest: MayoPlayer) -> void:
+	var fair: Fair = server_world._texas_fair
+	var remote: Fair = client_world._texas_fair
+	var pending := fair.progress_state()
+	var hp := host.health
+	var shooter = server_world._shooters[id]
+	host.teleport_to(Vector3(0, Refuge.SHOP_FRONT.y, 140))
+	host.health = 71.
+	guest.health = 33.
+	shooter.sauce = .37
+	var flavour: int = shooter.sauce_kind
+	var here := Vector3(Refuge.STOCKPOT_AT.x, Refuge.SHOP_FRONT.y, Refuge.STOCKPOT_AT.z + 1.8)
+	guest.teleport_to(here)
+	var local: MayoPlayer = client_world._local.player
+	_check(await _until(func(): return local.global_position.distance_to(here) < .2 and local.health == 33. \
+		and remote.pending_mission == 1, 240), "Guest never received the kitchen position and health")
+	client_world.debug_set_aim(0., -26.)
+	_check(client_world.texas_fair_context().get("kind") == "fair_stew", "No meal for guest before reporting")
+	var use := InputEventAction.new()
+	use.action = &"interact"
+	use.pressed = true
+	client_world._unhandled_input(use)
+	_check(await _until(func(): return guest.health == guest.max_health and local.health == local.max_health,
+		180), "Guest meal not replicated")
+	_check(host.health == 71. and is_equal_approx(shooter.sauce, .37) and shooter.sauce_kind == flavour
+		and fair.progress_state() == pending and remote.progress_state() == pending,
+		"Guest meal affected another player, sauce or mission")
+	var desk := Vector3(Refuge.BOARD_DESK.x, Refuge.SHOP_FRONT.y, Refuge.BOARD_EDGE + .88)
+	guest.teleport_to(desk)
+	_check(await _until(func(): return remote.board_in_reach(local.global_position) \
+		and not client_world._fair_team_in_shelter(), 180), "Missing guest check-in position")
+	client_world.debug_set_aim(0., 0.)
+	_check(client_world.texas_fair_context().get("kind") == "fair_wait", "Report offered before host returned")
+	client_world._net.request_context_action("fair_report", 1)
+	await _wait(15)
+	_check(fair.progress_state() == pending, "Client bypassed living party requirement")
+	host.teleport_to(Vector3(0, Refuge.SHOP_FRONT.y, 120))
+	host.health = hp
+	_check(await _until(func(): return client_world.texas_fair_context().get("kind") == "fair_report", 180),
+		"Guest could not report after host returned")
+	client_world._unhandled_input(use)
+	_check(await _until(func(): return fair.missions == 2 and fair.pending_mission < 0 \
+		and remote.progress_state() == fair.progress_state(), 240), "Guest report was not replicated")
+	_check(client_world.texas_fair_context().get("kind") == "fair_board",
+		"Guest did not regain map access after reporting")
+
+
 func _exercise_network() -> void:
 	server_world = _make_world("ServerView", "World")
 	client_world = _make_world("ClientView", "World")
@@ -996,6 +1056,7 @@ func _exercise_network() -> void:
 	var shelf: PackedByteArray = server_world._texas_fair._prop_paint[0].snapshot_cells(5)
 	_check(not shelf.is_empty() and client_world._texas_fair._prop_paint[0].snapshot_cells(5) == shelf,
 		"Changing districts lost the shared prop stain")
+	await _check_guest_shelter(guest_id, host, guest)
 	server_world._net.set_debug_mode(true)
 	if not await _until(func(): return client_world._net.debug_active(), 240):
 		_check(false, "The guest did not receive debug access")

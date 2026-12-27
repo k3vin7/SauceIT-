@@ -4290,6 +4290,10 @@ func _build_crosshair() -> void:
 	_health_hud = HealthHudScript.new() as HealthHud
 	_health_hud.world = self
 	_health_hud.set_frame(_view_layout)
+	if is_instance_valid(_texas_fair):
+		var facilities := preload("res://scripts/texas_refuge_labels.gd").new()
+		facilities.world = self
+		layer.add_child(facilities)
 	layer.add_child(_health_hud)
 	# Under the crosshair, in the corner the bars and the map leave free.
 	_key_legend = KeyLegendScript.new()
@@ -13644,6 +13648,35 @@ func _fair_board_hit(at: Vector3) -> Vector3:
 		hall.global_basis.inverse() * -_aim_basis(_local).z)
 
 
+func _fair_team_in_shelter() -> bool:
+	for teammate: Shooter in _shooters.values():
+		if teammate.player.state != MayoPlayer.State.DEAD \
+				and not _texas_fair.contains_refuge_player(teammate.player.global_position):
+			return false
+	return true
+
+
+func _fair_stew_in_reach(shooter: Shooter) -> bool:
+	var at := shooter.player.global_position
+	if _texas_fair.active_sector != 0 or not _texas_fair.contains_refuge_player(at):
+		return false
+	var hall := _texas_fair._refuge_interior
+	var rim := TexasFair.FAIR_REFUGE.stew_point(hall.to_local(at))
+	return rim.is_finite() and _fair_unobstructed(shooter, hall.to_global(rim))
+
+
+## The tins and the cook share a counter. Looking down at the stack refills
+## the bottle, looking across it keeps the conversation available.
+func _fair_aims_at_tins() -> bool:
+	var at := _local.player.global_position
+	if not _texas_fair.objectives.in_reach(TexasFair.HUB_SUPPLY, at):
+		return false
+	var point := _texas_fair.points[TexasFair.HUB_SUPPLY]
+	var stack := AABB(point - Vector3(1.1, .40, .7), Vector3(2.2, .72, 1.2))
+	var eye := player_eye_position(_local)
+	return stack.intersects_ray(eye, -_aim_basis(_local).z) != null and _fair_unobstructed(_local, point)
+
+
 func _advance_board_pose(delta: float) -> void:
 	# The close-wall pose raises the bottle across the posted briefing.
 	# Lower only the local presentation, keeping the simulated nozzle intact.
@@ -13672,7 +13705,20 @@ func texas_fair_context() -> Dictionary:
 	if item < 0 and fair.active_sector == 0 and fair.contains_refuge_player(at):
 		var hit := _fair_board_hit(at)
 		if hit.is_finite() and _fair_unobstructed(_local, hall.to_global(hit)):
+			if fair.pending_mission >= 0:
+				return {"kind": "fair_report" if _fair_team_in_shelter() else "fair_wait", "id": fair.pending_mission}
 			return {"kind": "fair_board", "id": hall.board_sector(hit)}
+		# At the corner of the counter both are in reach. Prefer a direct
+		# hit on the tins to the wider aiming tolerance for the pot.
+		if _fair_aims_at_tins():
+			if _local.sauce >= .999 and _local.sauce_kind == STATION_SAUCES[0]:
+				return {}
+			return {"kind": "texas_fair", "id": TexasFair.HUB_SUPPLY}
+		if _fair_stew_in_reach(_local):
+			var pot := hall.to_global(TexasFair.FAIR_REFUGE.STEW_AT)
+			if (-_aim_basis(_local).z).dot(player_eye_position(_local).direction_to(pot)) >= .72:
+				var full_health := _local.player.health >= _local.player.max_health
+				return {"kind": "stew_full" if full_health else "fair_stew", "id": 0}
 		var person := fair.refuge_survivor_near(at, facing)
 		var shop_point := fair.shop_point(at)
 		var shop := fair.refuge_shop_in_reach(at) and _fair_looking_at(at, shop_point, facing) \
@@ -13695,7 +13741,7 @@ func texas_fair_context() -> Dictionary:
 	if not counter.is_empty() and _wants_station_refill(counter):
 		return {"kind": "refill", "counter": counter}
 	var target := fair.near_target(at)
-	if target >= 0:
+	if target >= 0 and target != TexasFair.HUB_SUPPLY:
 		var point := fair.objectives.action_point(target, at)
 		if _fair_looking_at(at, point, facing) and _fair_unobstructed(_local, point):
 			return {"kind": "texas_fair", "id": target}
@@ -13730,7 +13776,7 @@ func _use_fair_context(target: Dictionary) -> void:
 			_texas_fair.talk_to_refuge_survivor(id)
 		"loot":
 			_start_local_loot_hold(id)
-		"floor_item", "fair_sector", "texas_fair", "pickup":
+		"floor_item", "fair_sector", "texas_fair", "fair_stew", "fair_report", "pickup":
 			if _is_authority():
 				perform_context_action(_local.peer_id, kind, id)
 			else:
@@ -16226,25 +16272,38 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 	var state := texas_fair_state()
 	if target < TexasFair.MISSION_COUNT:
 		state.x = _texas_fair.missions | ((target + 1) << TexasFair.MISSION_COUNT)
-	elif target == TexasFair.HUB_SUPPLY and _texas_fair.pending_mission >= 0:
-		for teammate: Shooter in _shooters.values():
-			if teammate.player.state != MayoPlayer.State.DEAD \
-					and not _texas_fair.contains_refuge_player(teammate.player.global_position):
-				return
-		state.x = _texas_fair.missions | (1 << _texas_fair.pending_mission)
 	else:
-		# The refuge supply can be used again. Concessions are shared loot.
+		# The kitchen tins are reusable. Only stadium concessions are shared loot.
 		var sauce := int([2, 0, 1, 0][target - 3])
-		var heal_at_refuge := target == TexasFair.HUB_SUPPLY and shooter.player.health < shooter.player.max_health
-		if not heal_at_refuge and shooter.sauce >= 0.999 and shooter.sauce_kind == STATION_SAUCES[sauce]:
+		if shooter.sauce >= 0.999 and shooter.sauce_kind == STATION_SAUCES[sauce]:
 			return
 		apply_refill(peer, sauce)
-		if target == TexasFair.HUB_SUPPLY:
-			shooter.player.heal_to_full()
 		if _net.is_online():
 			_net.broadcast_refill(peer, sauce)
-		if target < TexasFair.HUB_SUPPLY:
-			state.y |= 1 << (target - 3)
+		if target == TexasFair.HUB_SUPPLY:
+			return
+		state.y |= 1 << (target - 3)
+	_commit_fair_state(state)
+
+
+func _use_fair_shelter(shooter: Shooter, kind: String, id: int) -> void:
+	if not is_instance_valid(_texas_fair) or _stage_clear_emitted or _fair_pending_sector >= 0 \
+			or shooter.player.state != MayoPlayer.State.NORMAL or shooter.player.health <= 0.:
+		return
+	if kind == "fair_stew":
+		# Health travels in the normal player snapshot. No refill or shared
+		# objective event, even when a report is pending.
+		if id == 0 and shooter.player.health < shooter.player.max_health and _fair_stew_in_reach(shooter):
+			shooter.player.heal_to_full()
+		return
+	if id < 0 or id != _texas_fair.pending_mission or not _fair_team_in_shelter() \
+			or not _texas_fair.board_in_reach(shooter.player.global_position):
+		return
+	var board := _texas_fair._refuge_interior.to_global(TexasFair.FAIR_REFUGE.BOARD_CENTER)
+	if not _fair_unobstructed(shooter, board):
+		return
+	var state := texas_fair_state()
+	state.x = _texas_fair.missions | (1 << id)
 	_commit_fair_state(state)
 
 
@@ -16277,6 +16336,9 @@ func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 	if not _stage_input_enabled or is_cinematic_active():
 		return
 	var shooter: Shooter = _shooters[peer]
+	if kind == "fair_stew" or kind == "fair_report":
+		_use_fair_shelter(shooter, kind, target_id)
+		return
 	if kind == "loot":
 		if map_kind == MapKind.TOMATINA and searching_peer(target_id) != 0:
 			return

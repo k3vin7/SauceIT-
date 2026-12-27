@@ -3,6 +3,7 @@ extends SceneTree
 ## Do not drive the keyboard, mouse, or a player's desktop.
 const Fair := preload("res://scripts/texas_fair.gd")
 const Hall := Fair.FAIR_REFUGE
+const FacilityHud := preload("res://scripts/texas_refuge_labels.gd")
 const Doors := Fair.SECTORS
 const Task := Fair.Objectives
 const Board := preload("res://scripts/texas_mission_board.gd")
@@ -254,6 +255,41 @@ func _board_pose(near: Vector3) -> void:
 	world.set_first_person(first)
 
 
+func _facility_names() -> void:
+	var names := world._hud_layer.get_node("ShelterFacilities") as FacilityHud
+	var hall := fair._refuge_interior
+	for sign: Label3D in hall.find_children("*", "Label3D", true, false):
+		_check(not Hall.FACILITIES.has(sign.text), "Physical nameplate survived " + sign.text)
+	var first: bool = world._first_person
+	world.set_first_person(true)
+	for view in [
+			[Vector3(0, Y, 131), Vector3(0, 2.5, 111), ["식수 · 배식", "텍사스 작전판"]],
+			[Vector3(0, Y, 109), Vector3(0, 2.5, 130), ["소스 파츠 작업대", "응급 처치 · 휴식"]],
+			[Vector3(7, Y, Hall.BOARD_EDGE + .82), Hall.FACILITIES["텍사스 작전판"], []],
+			# From the end of the counter the board is still visible beyond the serving area.
+			[Vector3(-12.55, Y, 112.73), Hall.FACILITIES["식수 · 배식"], ["텍사스 작전판"]],
+			[Vector3(-12.55, Y, 112.73), Hall.STEW_AT, []],
+			[Vector3(0, Y, 139), Vector3(0, 3, 111), []]]:
+		player.teleport_to(view[0])
+		var aim: Vector3 = world.player_eye_position(world._local).direction_to(view[1])
+		world.debug_set_aim(rad_to_deg(atan2(-aim.x, -aim.z)), rad_to_deg(asin(aim.y)))
+		for frame in 4:
+			await physics_frame
+		# process_frame fires before the HUD updates its screen positions.
+		await process_frame
+		await process_frame
+		var shown := []
+		for line in names.labels:
+			if not line.is_visible_in_tree():
+				continue
+			shown.append(line.source)
+			var screen: Vector2 = world._camera.unproject_position(hall.to_global(line.anchor))
+			_check(absf(line.get_rect().get_center().x - screen.x) <= 1. and line.get_rect().end.y < screen.y
+				and line.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Unanchored facility " + line.source)
+		_check(shown == view[2], "Wrong floating names " + str(shown))
+	world.set_first_person(first)
+
+
 func _board() -> void:
 	var front := Vector3(Hall.BOARD_DESK.x, Y, Hall.BOARD_EDGE)
 	var near := front + Vector3.BACK * .85
@@ -355,7 +391,10 @@ func _board() -> void:
 	for i in Hall.BOARD_NOTES.size():
 		var note: Vector2 = Hall.BOARD_NOTES[i]
 		_aim_at_board(Hall.BOARD_DESK + Vector3(note.x, note.y, -1.27), i + 1)
-	_aim_at_board(Hall.BOARD_TITLE, 0)
+	var old_title := Hall.BOARD_DESK + Vector3(0., 4.29, -.19)
+	var sight: Vector3 = world.player_eye_position(world._local).direction_to(old_title)
+	_check(not fair._refuge_interior.board_point(world.player_eye_position(world._local), sight).is_finite(),
+		"Old sign above map still takes input")
 	_aim_at_board(Hall.BOARD_DESK + Vector3(0, 1.05, 0), 0)
 	world.debug_set_aim(0., 0.)
 	# This input map belongs only to the headless scene. No user config is saved.
@@ -373,6 +412,19 @@ func _board() -> void:
 	_check(board.selected == 3, "Viewport did not deliver sector shortcut")
 	_tap(KEY_G)
 	_check(not board.visible, "Rebound key failed to close map")
+	var desk := player.global_position
+	var hp := player.health
+	player.health = 47.
+	var meal := _face(Hall.STEW_AT + Vector3.BACK * 1.8, Hall.STEW_AT)
+	_check(meal.get("kind") == "fair_stew" and world.texas_fair_hint(meal).begins_with("[G]")
+		and fair.action_prompt("fair_report", 0).begins_with("[G]"), "Rebound shelter prompts ignored")
+	_tap(KEY_E)
+	_check(player.health == 47., "Old interaction key served stew")
+	_tap(KEY_G)
+	_check(player.health == player.max_health, "Rebound key did not serve stew")
+	player.health = hp
+	player.global_position = desk
+	world.debug_set_aim(0., 0.)
 	InputMap.action_erase_events("interact")
 	for binding in original:
 		InputMap.action_add_event("interact", binding)
@@ -428,6 +480,91 @@ func _workbench() -> void:
 	world._local.aim_pitch = 0
 	_use()
 	_check(not world._refuge_shop.visible, "Stale prompt opened shop after turning away")
+
+
+func _shelter_service() -> void:
+	var before := fair.progress_state()
+	var pot := Hall.STEW_AT
+	var near := pot + Vector3.BACK * 1.85
+	var peer := player.peer_id
+	var old := Vector3(5.5, Y, 125.5)
+	world._local.sauce_kind = world.STATION_SAUCES[2]
+	world._local.sauce = .23
+	player.health = 31.
+	var pending := Vector2i(2 << Fair.MISSION_COUNT, (Task.OPEN | Task.BELL | Task.CLEAR) << 3)
+	world.apply_texas_fair_state(pending)
+	_check(_clear(old) and _face(old, Hall.BOARD_CENTER).is_empty(), "Ghost desk or prompt")
+	world.perform_context_action(peer, "fair_report", 1)
+	world.perform_context_action(peer, "texas_fair", Fair.HUB_SUPPLY)
+	_check(fair.progress_state() == pending and player.health == 31. and world._local.sauce < .3,
+		"Old desk still supplies or reports")
+	_check(_face(near + Vector3.BACK, pot).get("kind") != "fair_stew", "Distant stew prompt")
+	world.perform_context_action(peer, "fair_stew", 0)
+	_check(player.health == 31., "Host allowed distant healing")
+	_check(_face(near, near + Vector3.BACK).is_empty(), "Stew behind player")
+	_use()
+	_check(player.health == 31., "Stale stew prompt healed")
+	_face(near, pot)
+	world._local.aim_pitch = 1.1
+	_check(world.texas_fair_context().is_empty(), "Stew on the ceiling")
+	var wall := StaticBody3D.new()
+	world.add_child(wall)
+	fair._box(wall, Vector3(pot.x, 1.5, pot.z + 1.1), Vector3(2, 3, .06), Color.TRANSPARENT, true)
+	await physics_frame
+	_check(_face(near, pot).is_empty(), "Stew prompt through wall")
+	world.perform_context_action(peer, "fair_stew", 0)
+	_check(player.health == 31., "Host healed through wall")
+	wall.free()
+	await physics_frame
+	var character: int = world._local.character_index
+	for index in world.PLAYER_CHARACTER_SIZE_MULTIPLIERS.size():
+		world._local.character_index = index
+		var at := pot + Vector3.BACK.rotated(Vector3.UP, -index * .52) * 1.75
+		var target := _face(at, pot)
+		_check(_clear(at) and target.get("kind") == "fair_stew" and world.texas_fair_hint(target)
+			== Fair._interact_text("[E]  스튜 먹기 · 체력 모두 회복"), "Missing pot prompt %d" % index)
+		_use()
+		_check(player.health == player.max_health and world._local.sauce_kind == world.STATION_SAUCES[2]
+			and is_equal_approx(world._local.sauce, .23) and fair.progress_state() == pending,
+			"Stew changed bottle or quest, or did not heal %d" % index)
+		var full: Dictionary = world.texas_fair_context()
+		_check(full.get("kind") == "stew_full" and world.texas_fair_hint(full) == Language.t("체력이 가득 찼어요"),
+			"Full health still offers a meal")
+		_use()
+		player.health = 31.
+	world._local.character_index = character
+	_face(near, pot)
+	player.state = MayoPlayer.State.DEAD
+	world.perform_context_action(peer, "fair_stew", 0)
+	_check(player.health == 31. and world.texas_fair_context().is_empty(), "Stew revived a dead player")
+	player.state = MayoPlayer.State.NORMAL
+	var tins := fair.points[Fair.HUB_SUPPLY]
+	var corner := Vector3(-11.24, Y, Hall.SERVING_EDGE + .80)
+	_check(_face(corner, pot).get("kind") == "fair_stew", "Cannot use pot from the counter corner")
+	var left_tin := tins + Vector3.LEFT * .98
+	_face(corner, left_tin)
+	world._local.aim_pitch = asin(world.player_eye_position(world._local).direction_to(left_tin).y)
+	_check(world.texas_fair_context().get("id") == Fair.HUB_SUPPLY, "Pot stole a direct hit on the tins")
+	_face(Vector3(tins.x, Y, Hall.SERVING_EDGE + .85), tins)
+	world._local.aim_pitch = asin(world.player_eye_position(world._local).direction_to(tins).y)
+	_check(world.texas_fair_context().get("id") == Fair.HUB_SUPPLY, "Cannot select tins beside pot")
+	_use()
+	_check(world._local.sauce == 1. and world._local.sauce_kind == world.STATION_SAUCES[0]
+		and player.health == 31. and fair.progress_state() == pending, "Refill reported or healed")
+	var desk := Vector3(Hall.BOARD_DESK.x, Y, Hall.BOARD_EDGE + .85)
+	var report := _face(desk, Hall.BOARD_CENTER)
+	_check(report.get("kind") == "fair_report" and world.texas_fair_hint(report)
+		== Fair._interact_text("[E]  미션 완료 보고"), "Board does not take reports")
+	world.perform_context_action(peer, "fair_report", 2)
+	_check(fair.progress_state() == pending, "Accepted a stale report ID")
+	_use()
+	_check(fair.progress_state() == Vector2i(2, pending.y) and player.health == 31.
+		and world.texas_fair_context().get("kind") == "fair_board", "Board report did not restore map access")
+	_use()
+	_check(world._fair_board.visible and world._fair_board.count.text.ends_with("1/3"), "Report not on map")
+	world._close_fair_board()
+	world.apply_texas_fair_state(before)
+	player.heal_to_full()
 
 
 func _conversations() -> void:
@@ -636,11 +773,12 @@ func _run() -> void:
 	player = world._local.player
 	player.debug_invincible = true
 	player.set_physics_process(false)
+	await _facility_names()
 	await _board()
 	_workbench()
 	_conversations()
 	await _speaker_turns()
-	_task(Fair.HUB_SUPPLY, Vector3.FORWARD, 2.12)
+	await _shelter_service()
 	_counters()
 	_search_body()
 	for sector in range(1, 5):
