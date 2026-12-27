@@ -1,6 +1,7 @@
 extends Node3D
 
 const ASSET_ROOT := "res://assets/characters/Stage3_FairLivestock/"
+const Motion := preload("res://scripts/cast_motion.gd")
 # The cattle make a one-way trip on three separate tracks through the gate.
 # The smaller animals keep walking their own paddock loops.
 const FEED_SECONDS := 3.0
@@ -38,6 +39,9 @@ class Animal:
 	var elevation: float
 	var duration := 0.0
 	var leg_durations := PackedFloat32Array()
+	var individuality := 0
+	var next_gesture := 0.
+	var resting := false
 
 var _animals: Array[Animal] = []
 var _elapsed := 0.0
@@ -66,12 +70,19 @@ func _ready() -> void:
 			animal.model.name = "%s_%02d" % [species, index + 1]
 			add_child(animal.model)
 			animal.player = animal.model.find_children("*", "AnimationPlayer", true, false)[0]
+			var bank := Motion.library("Fair_"+species) as Motion
+			bank.install(animal.model,animal.player,{
+				&"Idle": bank.get_animation(Motion.REST),
+				&"Forage": bank.get_animation(Motion.ACTION)
+			})
+			animal.individuality = index
+			animal.next_gesture = 1. + .73 * index
+			animal.player.animation_set_next(&"Forage",&"Idle")
+			animal.player.playback_default_blend_time = .13
 			animal.speed = float(WALK_SPEED[species]) * (1.0 - .07 * (index % 3))
 			animal.pause = float(FORAGE_TIME[species]) * (1.0 + .09 * index)
 			animal.elevation = .022 if species == "Chicken" else .045
-			for clip in [&"Walk", &"Forage"]:
-				assert(animal.player.has_animation(clip), "Livestock clip missing: " + String(clip))
-				animal.player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+			animal.player.get_animation(&"Walk").loop_mode = Animation.LOOP_LINEAR
 			for point in animal.points.size():
 				var distance := animal.points[point].distance_to(animal.points[(point + 1) % animal.points.size()])
 				var duration := distance / animal.speed
@@ -120,9 +131,17 @@ func _place(animal: Animal) -> void:
 		heading = lerp_angle(heading, turn, smoothstep(0.0, TURN_TIME, rest))
 	animal.model.position = Vector3(ground.x, animal.elevation, ground.y)
 	animal.model.rotation.y = heading
-	var clip := &"Walk" if walking else &"Forage"
-	if animal.player.current_animation != clip:
-		animal.player.play(clip, .16)
+	if walking:
+		animal.resting = false
+		if animal.player.current_animation != &"Walk":
+			animal.player.play(&"Walk", .16,1.-.07*(animal.individuality%3))
+	elif not animal.resting:
+		animal.resting = true
+		var notice := (leg+animal.individuality)%3 != 1
+		var length := animal.pause + TURN_TIME
+		animal.player.play(&"Forage" if notice else &"Idle",.16,maxf(1.,2./length))
+		if not notice:
+			animal.player.seek(fposmod(animal.phase,4.))
 
 
 func _place_cow(animal: Animal) -> void:
@@ -140,6 +159,13 @@ func _place_cow(animal: Animal) -> void:
 	animal.model.position = Vector3(at.x, .12, at.y)
 	animal.model.rotation.y = atan2(direction.x, direction.y)
 	var walking := t > 0. and t < 1.
-	var clip := &"Walk" if walking else &"Forage"
-	if animal.player.current_animation != clip:
-		animal.player.play(clip, .12, distance / (FEED_SECONDS * WALK_SPEED.Cow) if walking else 1.)
+	if walking:
+		if animal.player.current_animation != &"Walk":
+			animal.player.play(&"Walk",.12,distance/(FEED_SECONDS*WALK_SPEED.Cow))
+		animal.next_gesture = _elapsed + .14*animal.individuality
+	elif _elapsed >= animal.next_gesture:
+		animal.player.play(&"Forage",.12)
+		animal.next_gesture = _elapsed + (5.1 if t>=1. else 9.2) + animal.individuality*.69
+	elif not animal.player.is_playing() or animal.player.current_animation == &"Walk":
+		animal.player.play(&"Idle",.12)
+		animal.player.seek(fposmod(animal.phase,4.))

@@ -3,6 +3,7 @@ extends Node3D
 const HUMANS := preload("res://scripts/human_models.gd")
 const Dialogue := preload("res://scripts/survivor_dialogue.gd")
 const Turn := preload("res://scripts/texas_survivor_turn.gd")
+const Serving := preload("res://scripts/texas_serving_motion.gd")
 const SHOP := Vector3(-15, 0, 130)
 const SHOP_TOP := Vector3(8.8, .28, 2.1)
 const SHOP_EDGE := SHOP.z - SHOP_TOP.z * .5
@@ -102,6 +103,8 @@ var board_pins := PackedVector2Array()
 var _printed_atlas: Atlas
 var _performers: Array[AnimationPlayer] = []
 var _turns: Array[Turn] = []
+var _serving: Serving
+var _at_counter := false
 
 var _talk: Dialogue
 var _talk_left := 0.0
@@ -177,7 +180,7 @@ func build(fair) -> void:
 		_batch_furniture(furniture)
 	for index in PEOPLE.size():
 		var entry: Array = PEOPLE[index]
-		var guest := HUMANS.make(entry[1], entry[2])
+		var guest := HUMANS.make(entry[1], entry[2], "Fair_%02d" % (index+1))
 		guest.name = "ShelterSurvivor%d" % index
 		guest.position = entry[3]
 		guest.rotation_degrees.y = entry[4]
@@ -185,13 +188,11 @@ func build(fair) -> void:
 		var helmet := guest.find_child("FireHelmet", true, false) as Node3D
 		if helmet != null:
 			helmet.visible = index in VOLUNTEER_HELMETS
-		var mug := guest.find_child("BeerMug", true, false) as Node3D
-		if mug != null:
-			mug.visible = index in [12, 13]
+		# The seated replies use both hands. The shared Sip mug stays stowed.
 		var child := HUMANS.is_child(entry[1])
 		if index in SEATED:
-			# The bench top is at .71. Let the knees clear its front edge.
-			guest.position.y = .81 - 1.26 * guest.scale.y if child else -.411
+			# The motion includes the hip drop and is fitted to the .71 m bench.
+			guest.position.y = 0.
 			guest.position.x += signf(-guest.position.x) * (.46 if child else .32)
 		var player := guest.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		_performers.append(player)
@@ -200,6 +201,9 @@ func build(fair) -> void:
 		_turns.append(turn)
 		_play_survivor(index, false)
 		player.advance(fmod(.83 * index, player.current_animation_length))
+	_serving = Serving.new()
+	add_child(_serving)
+	_serving.setup(_performers[4],_performers[7],STEW_AT)
 
 
 func _batch_furniture(furniture: StaticBody3D) -> void:
@@ -441,6 +445,8 @@ func _play_survivor(index: int, speaking: bool) -> void:
 	if index in SEATED:
 		clip = "SeatedTalk" if speaking else "Seated"
 	var speed := 1.0 if speaking else .90 + .043 * (index % 6)
+	if speaking and _serving and index in [4,7]:
+		_serving.cancel()
 	player.play(clip, .18 if player.is_playing() else 0.0, speed)
 
 
@@ -599,6 +605,9 @@ func dismiss() -> void:
 
 func leave_sector() -> void:
 	dismiss()
+	_at_counter = false
+	if _serving:
+		_serving.cancel()
 	# Processing stops outside the shelter. Don't resume an old step on re-entry.
 	for turn in _turns:
 		if turn.active:
@@ -606,6 +615,13 @@ func leave_sector() -> void:
 
 
 func update_listener(at: Vector3, enabled: bool, eye_offset := 0.) -> void:
+	if enabled and _serving:
+		var distance := Vector2(at.x+8.6,at.z-SERVING_EDGE).length()
+		if distance > 8.:
+			_at_counter = false
+		elif distance < 4.5 and not _at_counter and _talking_to < 0 and at.z >= SERVING_EDGE-.2:
+			_at_counter = true
+			_serving.begin()
 	if _talking_to < 0:
 		return
 	var offset := at - talk_point(_talking_to)

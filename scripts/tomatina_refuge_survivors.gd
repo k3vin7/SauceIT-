@@ -23,13 +23,9 @@ const NEARBY_REFRESH := 0.20
 const ANIMATION_DISTANCE_SQUARED := 24.0 ** 2
 const BENCH_SIZE := Vector3(1.83, 0.57, 0.76)
 const BENCH_CENTRE := Vector3(0, 0.285, -0.16)
-const WRAPS := {
-	"wrist": ["Fore.R", 0.15, 0.095, 0.11],
-	"arm": ["Upper.L", 0.17, 0.121, 0.16],
-	"knee": ["Shin.R", 0.035, 0.201, 0.23],
-	"head": ["Head", 0.35, 0.25, 0.064],
-	"shoulder": ["Upper.R", 0.075, 0.143, 0.15],
-	"ankle": ["Shin.L", 0.28, 0.165, 0.15],
+const WRAP_BONE := {
+	"wrist": "Fore.R", "arm": "Upper.L", "knee": "Shin.R",
+	"head": "Head", "shoulder": "Upper.R", "ankle": "Shin.L",
 }
 const CUES := DOCTOR.VoiceCue
 const SAUCE_REACTIONS := {
@@ -125,7 +121,7 @@ const PEOPLE := [
 class SauceTarget extends TomatinaVictimCorpse:
 	var survivor_id: int
 	var wrap: MeshInstance3D
-
+	var wrap_bone := -1
 	# Seat poses expose knees, hair and bandages beyond the generic capsules.
 	# Fit one convex hull per existing hit bone in bind space. Keep the
 	# capsule if a costume has no usable skin data for that bone.
@@ -157,10 +153,11 @@ class SauceTarget extends TomatinaVictimCorpse:
 					if groups.has(bone):
 						groups[bone].append(skin.get_bind_pose(bind) * points[i])
 		if is_instance_valid(wrap):
-			var attachment := wrap.get_parent() as BoneAttachment3D
-			var injured := skeleton.find_bone(attachment.bone_name)
-			if groups.has(injured):
-				groups[injured].append_array(wrap.transform * wrap.mesh.get_faces())
+			if groups.has(wrap_bone):
+				# The bandage is now an authored skinned mesh. Its bind-space
+				# vertices are in the skeleton frame, not an attachment frame.
+				var inverse := skeleton.get_bone_global_rest(wrap_bone).affine_inverse()
+				groups[wrap_bone].append_array(inverse * wrap.mesh.get_faces())
 		for i in _hit_bones.size():
 			var vertices: PackedVector3Array = groups[_hit_bones[i]]
 			if vertices.size() < 8:
@@ -188,15 +185,10 @@ class Survivor extends Node3D:
 	var person: Dictionary
 	var room_index: int
 	var skeleton: Skeleton3D
-	var body_bone: int
-	var breath_axis: Vector3
-	var breath_rest: Quaternion
+	var animation: AnimationPlayer
 	var head_bone: int
 	var mouth_bone: int
-	var head_rest: Quaternion
 	var mouth_rest: Vector3
-	var eyes: Array[int] = []
-	var eye_open := .74
 	var phase := 0.0
 	var replying := 0.0
 	var sauce_target: SauceTarget
@@ -209,12 +201,17 @@ class Survivor extends Node3D:
 	func in_reach(at: Vector3) -> bool:
 		return talk_point().distance_squared_to(at) <= TALK_REACH * TALK_REACH
 
+	func reply(duration: float) -> void:
+		replying = duration
+		animation.play(&"SeatedTalk",.12)
+		animation.seek(0.)
+
 	func stop_reply() -> void:
 		if replying > 0.0:
 			replying = 0.0
-			skeleton.set_bone_pose_scale(mouth_bone, mouth_rest)
-
-
+			animation.play(&"Seated",.17)
+			animation.seek(fposmod(phase,animation.current_animation_length))
+			animation.advance(0.)
 var world: Node3D
 var people: Array[Survivor] = []
 var _room_people: Dictionary[int, PackedInt32Array] = {}
@@ -367,12 +364,12 @@ static func _bake_bench(kit_x: float) -> ArrayMesh:
 	return REFUGE.commit_colored_mesh(surface, true)
 
 
-func _build_guest(survivor: Survivor, side: int) -> void:
+func _build_guest(survivor: Survivor, _side: int) -> void:
+	var id := "Shelter_%02d" % (HUMAN_CAST.REFUGE_CAST.keys().find(survivor.person.name)+1)
 	var identity: Array = HUMAN_CAST.REFUGE_CAST[survivor.person.name]
-	var stern: bool = survivor.person.get("stern_face", false)
-	var guest := HUMANS.make(identity[0], identity[1])
+	var guest := HUMANS.make(identity[0], identity[1], id)
 	guest.name = "Guest_" + String(survivor.person.name)
-	guest.position = Vector3(0, -.484, -.13)
+	guest.position = Vector3(0, .015, -.13)
 	for prop_name in ["BeerMug", "FireHelmet"]:
 		var prop := guest.find_child(prop_name, true, false) as Node3D
 		if prop != null:
@@ -414,72 +411,20 @@ func _build_guest(survivor: Survivor, side: int) -> void:
 		mesh.set_surface_override_material(surface, material)
 	survivor.add_child(guest)
 	var animation := guest.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	animation.stop()
-	var skeleton := guest.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	animation.play(&"Seated")
+	animation.seek(fposmod(survivor.phase,animation.current_animation_length),true)
+	var skeleton := guest.find_child("Skeleton3D", true, false) as Skeleton3D
+	survivor.animation = animation
 	survivor.skeleton = skeleton
-	survivor.body_bone = skeleton.find_bone("Body")
-	var body_axes := skeleton.get_bone_global_rest(survivor.body_bone).basis.get_rotation_quaternion()
-	survivor.breath_axis = body_axes.inverse() * Vector3.RIGHT
-	survivor.breath_rest = skeleton.get_bone_rest(survivor.body_bone).basis.get_rotation_quaternion() \
-		* Quaternion(survivor.breath_axis, deg_to_rad(10.0))
 	survivor.head_bone = skeleton.find_bone("Head")
 	survivor.mouth_bone = skeleton.find_bone("Mouth")
-	var dressing: Array = WRAPS[survivor.person.injury]
-	var bone_name: String = dressing[0]
-	var injured := "L" if bone_name.ends_with(".L") else "R"
-	for leg in ["L", "R"]:
-		var leg_relax := 3.0 * posmod(side + survivor.room_index, 3)
-		# The cushion top is at .633. Extend a bandaged leg and level each sole.
-		var resting_leg: bool = leg == injured and bone_name.begins_with("Shin.")
-		var bend := 83.0 if resting_leg else 84.9
-		var reach := 16.0 if resting_leg else leg_relax
-		HUMANS.bend(skeleton, skeleton.find_bone("Thigh." + leg), -bend)
-		HUMANS.bend(skeleton, skeleton.find_bone("Shin." + leg), bend - reach)
-		HUMANS.bend(skeleton, skeleton.find_bone("Foot." + leg), reach)
-		HUMANS.bend(skeleton, skeleton.find_bone("Upper." + leg), -23.0 if leg == injured else -10.0 - leg_relax)
-		HUMANS.bend(skeleton, skeleton.find_bone("Fore." + leg), -51.0 if leg == injured else -26.0 - leg_relax)
-		var eye := skeleton.find_bone("Eye." + leg)
-		var eye_scale := skeleton.get_bone_pose_scale(eye)
-		survivor.eyes.append(eye)
-		survivor.eye_open = .57 if stern else .74
-		eye_scale.y = survivor.eye_open
-		skeleton.set_bone_pose_scale(eye, eye_scale)
-		if stern:
-			var brow := skeleton.find_bone("Brow." + leg)
-			var brow_frame := skeleton.get_bone_global_rest(brow)
-			var axes := brow_frame.basis.get_rotation_quaternion()
-			var slope := Quaternion(Vector3.BACK, signf(brow_frame.origin.x) * deg_to_rad(16.0))
-			var rest := skeleton.get_bone_pose_rotation(brow)
-			skeleton.set_bone_pose_rotation(brow, rest * axes.inverse() * slope * axes)
-			var parent_axes := skeleton.get_bone_global_rest(survivor.head_bone).basis.inverse()
-			skeleton.set_bone_pose_position(brow, skeleton.get_bone_pose_position(brow)
-				+ parent_axes * Vector3(0.0, -.036, .015))
-	HUMANS.bend(skeleton, survivor.body_bone, 9.0 if side == 0 else 13.0)
-	HUMANS.bend(skeleton, survivor.head_bone, 6.0 if side == 0 else 11.0)
-	survivor.head_rest = skeleton.get_bone_pose_rotation(survivor.head_bone)
 	survivor.mouth_rest = skeleton.get_bone_pose_scale(survivor.mouth_bone)
-	survivor.mouth_rest.y = .19 if stern else .38
-	skeleton.set_bone_pose_scale(survivor.mouth_bone, survivor.mouth_rest)
-	var attachment := BoneAttachment3D.new()
-	attachment.bone_name = bone_name
-	skeleton.add_child(attachment)
-	var gauze := CylinderMesh.new()
-	gauze.top_radius = dressing[2] * 0.97
-	gauze.bottom_radius = dressing[2]
-	gauze.height = dressing[3]
-	gauze.radial_segments = 20 if survivor.person.injury == "head" else 12
-	gauze.material = REFUGE.finish(Color("ddd5b6"))
-	var wrap := MeshInstance3D.new()
+	var wrap := skeleton.get_node(id+"_prop") as MeshInstance3D
 	wrap.name = "GauzeWrap"
-	wrap.mesh = gauze
-	wrap.position.y = dressing[1]
-	if survivor.person.injury == "head":
-		wrap.scale.z = 0.91
-		wrap.position.z = -0.025
-	attachment.add_child(wrap)
 	if survivor.sauce_target != null:
 		survivor.sauce_target.wrap = wrap
-
+		survivor.sauce_target.wrap_bone = skeleton.find_bone(WRAP_BONE[survivor.person.injury])
 
 func build_dialogue(layer: CanvasLayer) -> void:
 	var dialogue := preload("res://scripts/survivor_dialogue.gd").new()
@@ -570,7 +515,7 @@ func talk(index: int) -> bool:
 	_pending_thanks = false
 	_thanks.hide()
 	_seconds = clampf(3.4 + _line.text.length() * 0.082, 4.0, 8.0)
-	survivor.replying = minf(_seconds - 1.0, 1.2 + _line.text.length() * 0.055)
+	survivor.reply(minf(_seconds - 1.0, 1.2 + _line.text.length() * 0.055))
 	survivor.phase = 0.0
 	_panel.show()
 	_play_voice(survivor, cue, 1.0 if _page <= 0 else 0.98)
@@ -597,7 +542,7 @@ func say(index: int, text: String, cue: int, room_wide := false) -> void:
 	_pending_thanks = false
 	_thanks.hide()
 	_seconds = clampf(3.4 + text.length() * 0.082, 4.0, 11.0 if room_wide else 8.0)
-	survivor.replying = minf(_seconds - 1.0, 1.2 + text.length() * 0.055)
+	survivor.reply(minf(_seconds - 1.0, 1.2 + text.length() * 0.055))
 	survivor.phase = 0.0
 	_panel.show()
 	_play_voice(survivor, cue, 1.0)
@@ -674,7 +619,7 @@ func _play_pending_thanks() -> void:
 		return
 	_pending_thanks = false
 	var survivor := people[_active]
-	survivor.replying = 1.4
+	survivor.reply(1.4)
 	_play_voice(survivor, survivor.person.thanks_voice, 1.02)
 
 
@@ -713,25 +658,16 @@ func _process(delta: float) -> void:
 				_nearby.append(survivor)
 	for survivor in _nearby:
 		survivor.phase += delta
-		var breathing := sin(survivor.phase * (2.05 + 0.32 * survivor.room_index))
-		survivor.skeleton.set_bone_pose_rotation(survivor.body_bone, survivor.breath_rest \
-			* Quaternion(survivor.breath_axis, breathing * deg_to_rad(1.35)))
-		var blink_time := fmod(survivor.phase, 3.86 + .21 * survivor.room_index)
-		var opening := smoothstep(.012, .105, absf(blink_time - .12))
-		for eye in survivor.eyes:
-			var eye_scale := Vector3(1, lerpf(.055, survivor.eye_open, opening), 1)
-			survivor.skeleton.set_bone_pose_scale(eye, eye_scale)
+		# Keep the existing distance gate. A single evaluation feeds the drawn
+		# pose, speech target and the stain colliders in the same frame.
+		survivor.animation.advance(delta)
 		if survivor.replying > 0.0:
 			if survivor.replying <= delta:
 				survivor.stop_reply()
 			else:
 				survivor.replying -= delta
-				var jaw := survivor.mouth_rest
-				var syllable := pow(maxf(0.0, sin(survivor.phase * 16.0)), .72)
-				jaw.y += .32 * syllable
-				survivor.skeleton.set_bone_pose_scale(survivor.mouth_bone, jaw)
-		survivor.skeleton.set_bone_pose_rotation(survivor.head_bone,
-			survivor.head_rest * Quaternion(survivor.breath_axis,
-				-.085 + .044 * sin(survivor.phase * 6.5) if survivor.replying > 0.0
-				else breathing * .023 + (.06 * sin(survivor.phase * 1.7) if survivor.room_index == 2 else 0.0)))
+				var jaw := survivor.skeleton.get_bone_pose_scale(survivor.mouth_bone)
+				var syllable := pow(maxf(0.0,sin(survivor.phase*16.0)),.72)
+				jaw.y = maxf(jaw.y, survivor.mouth_rest.y + .32*syllable)
+				survivor.skeleton.set_bone_pose_scale(survivor.mouth_bone,jaw)
 		survivor.sauce_target.update_character_collision()

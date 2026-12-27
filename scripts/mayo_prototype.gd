@@ -1830,7 +1830,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(_texas_fair):
 		if _is_authority() and not _fair_door_votes.is_empty():
 			_prune_fair_door_votes()
-		if _texas_fair._refuge_interior.is_visible_dialogue():
+		if _texas_fair._refuge_interior.is_visible_dialogue() or _texas_fair._refuge_interior.is_visible_in_tree():
 			_texas_fair._refuge_interior.update_listener(_texas_fair.to_local(_local.player.global_position),
 				_fair_input_available(), player_eye_offset(_local))
 	var step_started := frame_started
