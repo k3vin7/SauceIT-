@@ -54,7 +54,7 @@ func _rebuild() -> void:
 func refresh_pose(hose_nozzle:Node3D) -> void:
 	var hose:=is_instance_valid(hose_nozzle)
 	var bottle:bool=shooter.weapon.visible and not hose
-	visible=shooter.is_local and world._first_person and shooter.player.state==MayoPlayer.State.NORMAL and not world.is_cinematic_active() and not world.tomatina_supply_intro_active()
+	visible = world.first_person_hands_visible(shooter)
 	if not visible:
 		return
 	if not is_instance_valid(_source) or not shooter.player_visual.is_ancestor_of(_source):

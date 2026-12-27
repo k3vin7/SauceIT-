@@ -17587,6 +17587,11 @@ func apply_player_motion_state(data: PackedFloat64Array) -> void:
 					motion.reach_left = remaining
 
 
+func first_person_hands_visible(shooter: Shooter) -> bool:
+	return shooter == _local and _first_person and shooter.player.state != MayoPlayer.State.DEAD \
+		and not is_cinematic_active()
+
+
 ## The camera's bottle and arms have their own presentation transform.
 ## The character's authored socket supplies the simulated muzzle.
 func first_person_visual_transform(shooter: Shooter) -> Transform3D:
@@ -17599,13 +17604,20 @@ func first_person_visual_transform(shooter: Shooter) -> Transform3D:
 	visual.basis = visual.basis.scaled_local(Vector3.ONE * viewmodel_scale * 0.94)
 	if shooter.spray:
 		visual = shooter.spray.rebound(visual,bottle_length,camera_motion_scale)
+	# Keep the grip intact through a slip or knockdown. The replicated tilt
+	# reverses as the player stands, so no separate recovery timer is needed.
+	if shooter.player.state != MayoPlayer.State.NORMAL:
+		var drop := smoothstep(0., 1., shooter.player.fall_tilt()) * camera_motion_scale
+		var sway := shooter.player.stumble_wobble() * camera_motion_scale
+		var roll := .19 * drop * shooter.player.fall_direction + .09 * sway
+		visual.origin += Vector3(.039 * drop - .026 * sway, -.121 * drop, .035 * drop)
+		visual.basis = Basis.from_euler(Vector3(-.17 * drop, 0., roll)) * visual.basis
 	return visual
 
 
 func _sync_camera_viewmodel() -> void:
 	if not is_instance_valid(_camera):
 		return
-	var supply_shot := tomatina_supply_intro_active() or plaza_briefing_active()
 	for shooter: Shooter in _shooters.values():
 		if not is_instance_valid(shooter.weapon_sway):
 			continue
@@ -17620,8 +17632,8 @@ func _sync_camera_viewmodel() -> void:
 			if shooter.weapon_sway.get_parent() != shooter.camera_viewmodel:
 				shooter.weapon_sway.reparent(shooter.camera_viewmodel, false)
 			shooter.camera_viewmodel.transform = first_person_visual_transform(shooter)
-			shooter.camera_viewmodel.visible = _first_person and shooter.weapon.visible \
-				and _hose_slot_of(shooter.peer_id) < 0 and not supply_shot
+			shooter.camera_viewmodel.visible = first_person_hands_visible(shooter) \
+				and shooter.weapon.visible and _hose_slot_of(shooter.peer_id) < 0
 			if is_instance_valid(shooter.first_person_arms):
 				if shooter.first_person_arms.get_parent() != _camera:
 					shooter.first_person_arms.reparent(_camera, false)
