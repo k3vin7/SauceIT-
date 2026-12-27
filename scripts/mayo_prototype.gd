@@ -20,6 +20,7 @@ const BodyContaminationScript := preload("res://scripts/body_contamination.gd")
 const VisorScript := preload("res://scripts/visor_contamination.gd")
 const VisorOverlayScript := preload("res://scripts/visor_overlay.gd")
 const HealthHudScript := preload("res://scripts/health_hud.gd")
+const MissionHud := preload("res://scripts/mission_hud.gd")
 const RescueHudScript := preload("res://scripts/rescue_hud.gd")
 const MinimapScript := preload("res://scripts/minimap.gd")
 const KeyLegendScript := preload("res://scripts/key_legend.gd")
@@ -1255,10 +1256,10 @@ var _footstep_voice: AudioStreamPlayer3D
 var _completion_emitted := false
 var _stage_roster_initialized := false
 var _stage_clear_emitted := false
-var _stage_objective: Label
+var _stage_objective: Control
 var _objective_phase := ""
 var _objective_pulse: Tween
-var _objective_card: PanelContainer
+var _objective_card: Control
 var _refuge_status_label: Label
 
 # --- La Tomatina (stage 2) ------------------------------------------------------
@@ -4319,19 +4320,13 @@ func _build_crosshair() -> void:
 		_rescue_hud.world = self
 		_rescue_hud.set_frame(_view_layout)
 		layer.add_child(_rescue_hud)
-		_objective_card = PanelContainer.new()
-		_objective_card.theme = UI.theme()
-		_objective_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_objective_card.position = _view_layout.position + Vector2(20.0, 18.0)
-		_objective_card.add_theme_stylebox_override("panel",
-			UI.box(Color(0.08, 0.13, 0.16, 0.93), UI.EDGE, 10, 14.0))
-		_hud_layer.add_child(_objective_card)
-		var objective_content := VBoxContainer.new()
-		objective_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		objective_content.custom_minimum_size.x = 318.0
-		_objective_card.add_child(objective_content)
-		var festival := map_kind == MapKind.TOMATINA and not practice_range
-		if festival:
+		if map_kind == MapKind.TOMATINA and not practice_range:
+			_objective_card = PanelContainer.new()
+			_objective_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var objective_content := VBoxContainer.new()
+			objective_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			objective_content.custom_minimum_size.x = 318.0
+			_objective_card.add_child(objective_content)
 			var blank := StyleBoxEmpty.new()
 			blank.content_margin_top = 30
 			blank.content_margin_bottom = 8
@@ -4340,19 +4335,21 @@ func _build_crosshair() -> void:
 			_objective_card.add_theme_stylebox_override("panel",blank)
 			_objective_card.draw.connect(preload("res://scripts/hud_art.gd").mission.bind(_objective_card))
 			_objective_card.resized.connect(_objective_card.queue_redraw)
-		else:
-			objective_content.add_child(UI.eyebrow("임무 목표"))
-		_stage_objective = Label.new()
-		_stage_objective.name = "StageObjective"
-		_stage_objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_stage_objective.add_theme_font_size_override("font_size", 19)
-		objective_content.add_child(_stage_objective)
-		_refuge_status_label = UI.eyebrow("", UI.GOLD)
-		if festival:
+			_stage_objective = Label.new()
+			_stage_objective.name = "StageObjective"
+			_stage_objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_stage_objective.add_theme_font_size_override("font_size", 19)
 			_stage_objective.add_theme_color_override("font_color",Color("291b24"))
-			_refuge_status_label.add_theme_color_override("font_color",Color("a22918"))
-		_refuge_status_label.hide()
-		objective_content.add_child(_refuge_status_label)
+			objective_content.add_child(_stage_objective)
+			_refuge_status_label = UI.eyebrow("", Color("a22918"))
+			_refuge_status_label.hide()
+			objective_content.add_child(_refuge_status_label)
+		else:
+			_stage_objective = MissionHud.new()
+			_objective_card = _stage_objective
+		_objective_card.theme = UI.theme()
+		_objective_card.position = _view_layout.position + Vector2(20.0, 18.0)
+		_hud_layer.add_child(_objective_card)
 		if map_kind in [MapKind.TOMATINA, MapKind.TEXAS_FAIR]:
 			_build_refuge_shop_panel()
 
@@ -9305,10 +9302,9 @@ func _update_stage_objective(alive := -1) -> void:
 	if practice_range:
 		# 사무실의 안내판이 같은 자리에 있다(`OfficeLobby`): 이 판은 띄우지 않는다.
 		_objective_card.hide()
-		_refuge_status_label.hide()
 		return
 	if is_instance_valid(_texas_fair):
-		_stage_objective.text = _texas_fair.objective_text()
+		_stage_objective.show_fair(_texas_fair)
 		return
 	if map_kind == MapKind.TOMATINA:
 		var objective := ""
@@ -9381,7 +9377,7 @@ func _update_stage_objective(alive := -1) -> void:
 		for enemy in _enemies:
 			if is_instance_valid(enemy) and enemy.is_alive():
 				alive += 1
-	_stage_objective.text = L10n.t("목표 · 남은 적 %d명 처치") % alive
+	_stage_objective.present(L10n.t("목표 · 남은 적 %d명 처치") % alive)
 
 
 ## One caption, to everybody. Only the line's index travels: the text itself is a

@@ -3,6 +3,7 @@ extends SceneTree
 ## Check the live Controls at 125% UI scale, including text assembled by scripts.
 const Language := preload("res://scripts/i18n/language.gd")
 const Board := preload("res://scripts/texas_mission_board.gd")
+const MissionHud := preload("res://scripts/mission_hud.gd")
 const DISPLAY := Vector2i(1536, 864)
 var failures := {}
 var korean := RegEx.new()
@@ -125,6 +126,62 @@ func _check_results() -> void:
 		await _settle()
 
 
+func _check_tracker(hud: MissionHud, fair: Board.Fair) -> void:
+	const Task := Board.Fair.Objectives
+	fair.stream_sectors = true
+	var original_height := 0.
+	# [reported, awaiting, tracking, in sector, mechanism bits]
+	for state in [[0, -1, 0, 0, 0], [2, -1, 0, 0, 0], [0, -1, 2, 0, 0],
+			[0, -1, 1, 0, 1], [0, -1, 3, 0, 4], [0, -1, 0, 2, Task.OPEN],
+			[0, 0, 0, 0, 0], [0, 1, 0, 2, 0], [0, 2, 0, 0, 0],
+			[7, -1, 0, 0, 0], [7, -1, 4, 0, Task.RADIO | Task.BAR],
+			[7, -1, 0, 4, 0], [7, -1, 0, 4, Task.RADIO | 3 * Task.BAR]]:
+		fair.missions = state[0]
+		fair.pending_mission = state[1]
+		fair.tracked_sector = state[2]
+		fair.active_sector = state[3]
+		fair.objectives.bits = state[4]
+		hud.show_fair(fair)
+		await _settle()
+		_read(hud, "mission HUD")
+		var expected := fair.objective_text()
+		var shown := PackedStringArray()
+		var bottom := 0.
+		for label: Label in hud.get_children():
+			if not label.visible:
+				continue
+			shown.append(label.text)
+			_check(hud.get_global_rect().encloses(label.get_global_rect()) and label.position.y >= bottom,
+				"overlapping mission HUD " + label.text)
+			_check(label.get_line_count() == label.get_visible_line_count(), "clipped HUD " + label.text)
+			bottom = label.get_rect().end.y
+		_check(hud.visible and "\n".join(shown) == expected and hud.size.x <= MissionHud.MAX_WIDTH
+			and hud.size.y <= DISPLAY.y * .32, "stale or oversized HUD " + expected)
+		if fair.pending_mission >= 0 and expected.contains("[E]"):
+			_check(hud.rows[1].get_line_count() == 1, "report key wrapped away from the action " + expected)
+		if state == [0, -1, 0, 0, 0]:
+			original_height = hud.size.y
+			_check(hud._destinations == PackedInt32Array([1, 2, 3]), "wrong destination numbers")
+		if state == [2, -1, 0, 0, 0]:
+			_check(hud.size.y < original_height and hud._destinations == PackedInt32Array([1, 3]),
+				"finished mission renumbered remaining destinations or left an empty row")
+		if state == [0, -1, 2, 0, 0]:
+			_check(hud._destinations.is_empty() and hud.rows[1].get_theme_font_size("font_size")
+				> hud.rows[0].get_theme_font_size("font_size"), "action lost emphasis after tracking")
+			_check(hud.size.x == maxf(hud.title.get_rect().end.x,
+				maxf(hud.rows[0].get_rect().end.x, hud.rows[1].get_rect().end.x)),
+				"tracked objective kept blank space from the destination list")
+	hud.present(Language.t("목표 · 남은 적 %d명 처치") % 120)
+	await _settle()
+	_check(hud.title.text == Language.t("임무 목표") and hud.rows[0].text.contains("120")
+		and hud.rows[0].get_line_count() == hud.rows[0].get_visible_line_count(), "generic mission HUD")
+	fair.stream_sectors = false
+	fair.missions = 0
+	fair.tracked_sector = 0
+	fair.active_sector = 0
+	fair.objectives.bits = 0
+
+
 func _check_board(shop: RefugeShop) -> void:
 	var fair := shop._texas_fair
 	const Task := Board.Fair.Objectives
@@ -134,8 +191,12 @@ func _check_board(shop: RefugeShop) -> void:
 	var board := Board.new()
 	shop._hud_layer.add_child(board)
 	board.open(fair)
+	var hud := MissionHud.new()
+	shop._hud_layer.add_child(hud)
 	for code in Language.NAMES:
 		Language.apply(code)
+		await _check_tracker(hud, fair)
+		hud.hide()
 		await _settle()
 		_check(board.heading.text == Language.t("텍사스 작전판"), "board title did not refresh")
 		_check(board.shelter.text == Language.t(Board.Fair.SECTORS.NAMES[0]), "shelter caption did not refresh")
