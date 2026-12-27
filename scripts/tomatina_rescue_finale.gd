@@ -7,6 +7,7 @@ const Tomato := preload("res://scripts/tomatina_enemy_rig.gd")
 const TIP := Vector3(-2.05, 1.63, .16)
 const SPRAY := 2.35
 var evacuees: Array[Node3D] = []
+var _crew: Array[AnimationPlayer] = []
 var attackers: Array[Tomato] = []
 var jet: MeshInstance3D
 var foam: MultiMeshInstance3D
@@ -71,6 +72,9 @@ func _guest(role: String, clip: String, at: Vector3, yaw: float, crew: bool) -> 
 		guest.find_child("FireHelmet",true,false).hide()
 		guest.find_child("BeerMug",true,false).hide()
 	var animation := guest.find_child("AnimationPlayer",true,false) as AnimationPlayer
+	if crew:
+		_crew.append(animation)
+		animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	animation.play(clip)
 	animation.seek(.13*evacuees.size(),true)
 	return guest
@@ -94,6 +98,23 @@ func _span(pipe: Node3D, a: Vector3, b: Vector3) -> void:
 		Vector3(1,a.distance_to(b),1)),(a+b)*.5)
 
 func sample(t: float, camera: Camera3D) -> void:
+	for i in _crew.size():
+		# The guide waves through the evacuees. The hose operator braces before
+		# the jet opens, then keeps both hands on the existing coupling.
+		var start := .26 if i==0 else .06
+		var player := _crew[i]
+		var action := &"Brace" if i==0 else &"Guide"
+		var local := t-start
+		if local < 0.:
+			action = &"Wait"
+			local = t
+		elif local < 2.:
+			action = &"Respond"
+		else:
+			local -= 2.
+		if player.current_animation != action:
+			player.play(action)
+		player.seek(fposmod(local,player.current_animation_length),true)
 	for i in evacuees.size():
 		var run := clampf((t-.28*i)/2.55,0.,1.)
 		evacuees[i].position = Vector3(3.2+i*.84,0,-1.9-i*.6).lerp(Vector3(-3.65,0,-3.4-i*.52),run)

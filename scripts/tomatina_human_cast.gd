@@ -27,6 +27,7 @@ static func firefighter(guide := false) -> Node3D:
 	var scene := preload("res://assets/characters/Stage2_RescueCrew/Stage2_RescueCrew_Woman.glb") if guide else preload("res://assets/characters/Stage2_RescueCrew/Stage2_RescueCrew_Man.glb")
 	var actor := scene.instantiate() as Node3D
 	actor.set_meta(&"human_role", "Firefighter")
+	preload("res://scripts/human_models.gd").ensemble(actor,"Crew_Woman" if guide else "Crew_Man")
 	return actor
 
 

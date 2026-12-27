@@ -218,6 +218,7 @@ var _depart_sign: Label3D
 var _depart_hud: Label
 var _depart_fired := false
 var _doctor_position := Vector3.INF
+var _projection: AnimationPlayer
 var _workbench_position := Vector3.INF
 var _bench_layer: CanvasLayer
 var _bench_money: Label
@@ -661,6 +662,9 @@ func talk_to_doctor() -> String:
 func doctor_say(line: String, voice: int) -> void:
 	if _doctor_dialogue == null:
 		return
+	if is_instance_valid(_projection):
+		_projection.play(&"Act",.1)
+		_projection.seek(0.)
 	_doctor_line = line
 	_layout_doctor_dialogue()
 	_doctor_dialogue.modulate.a = 1.0
@@ -1289,6 +1293,7 @@ func _build_truck() -> void:
 	_room = ROOM_SCENE.instantiate() as Node3D
 	_room.name = "Room"
 	add_child(_room)
+	_install_projection(_room.get_node("DoctorHologram"))
 	_fit_room_signs()
 	var screen := _room.get_node_or_null("MapScreen/Screen") as MeshInstance3D
 	if screen != null:
@@ -1690,6 +1695,24 @@ func _apply_layout() -> void:
 			* OfficeDecor.transform_of(id, float(at[0]), float(at[1]), int(at[2]))
 	_read_targets()
 	_push_out_local()
+
+
+func _install_projection(projector: Node3D) -> void:
+	# Only replace the projected light. Keep the original movable furniture,
+	# emitter, collision, labels, and sauce receivers.
+	projector.get_node("Doctor").hide()
+	projector.get_node("Beam").hide()
+	var light := Node3D.new()
+	light.name = "Projection"
+	projector.add_child(light)
+	const Motion := preload("res://scripts/cast_motion.gd")
+	var bank := Motion.library("Office_Doctor") as Motion
+	_projection = bank.standalone(light)
+	for mesh: MeshInstance3D in light.find_children("*","MeshInstance3D",true,false):
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_projection.playback_default_blend_time = .12
+	_projection.animation_set_next(&"Act",&"Idle")
+	_projection.play(&"Idle")
 
 
 ## 옮길 수 있는 가구에 붙은 안내 자리. 배치가 바뀔 때마다 다시 읽는다.

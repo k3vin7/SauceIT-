@@ -7,9 +7,11 @@ const ROOT := "res://assets/characters/Stage2_FestivalGuest/Stage2_FestivalGuest
 const INES_MODEL := "res://assets/characters/Stage2_Ines/Stage2_Ines.glb"
 const ROLES := ["Man", "Woman", "Boy", "Girl", "Grandmother", "Grandfather", "Cook", "Vendor"]
 const CHILD_SCALE := .71
+const Motion := preload("res://scripts/cast_motion.gd")
+const WITNESSES := ["Boy1", "Girl2", "Grandmother1", "Grandmother3", "Grandfather3", "Cook1"]
 
 
-static func make(role: String, look := 1) -> Node3D:
+static func make(role: String, look := 1, resident := "") -> Node3D:
 	assert(role in ROLES or role == "Ines")
 	assert(look >= 1 and look <= 3)
 	var suffix := "" if role == "Man" and look == 1 else "_" + role
@@ -28,7 +30,51 @@ static func make(role: String, look := 1) -> Node3D:
 			prop.hide()
 	actor.set_meta(&"human_role", role)
 	actor.set_meta(&"human_look", look)
+	if resident.is_empty():
+		ensemble(actor, role if role == "Ines" else role+str(look))
+	else:
+		_resident(actor,resident)
 	return actor
+
+
+static func ensemble(actor: Node3D, id: String) -> void:
+	var player := actor.find_child("AnimationPlayer",true,false) as AnimationPlayer
+	var group := Motion.library("Guest_"+id) as Motion
+	var personal := ""
+	if id in WITNESSES:
+		personal = "Crowd_"+id
+	elif id.begins_with("Crew_"):
+		personal = id
+	var clips := {}
+	for key in group.get_animation_list():
+		clips[key] = group.get_animation(key)
+	if not personal.is_empty():
+		var role := Motion.library(personal) as Motion
+		role.attach(actor)
+		for key in clips:
+			clips[key] = role.native(clips[key])
+		clips[&"Respond"] = group.native(role.get_animation(Motion.ACTION))
+		clips[&"Wait"] = group.native(role.get_animation(Motion.REST))
+		actor.set_meta(&"cast_gesture",personal)
+	group.install(actor,player,clips)
+
+
+static func _resident(actor: Node3D, id: String) -> void:
+	var player := actor.find_child("AnimationPlayer",true,false) as AnimationPlayer
+	var role := Motion.library(id) as Motion
+	var seated := role.seat_height > 0.
+	var still := &"Seated" if seated else &"Idle"
+	var reply := &"SeatedTalk" if seated else &"Talk"
+	var clips := {}
+	clips[still] = role.get_animation(Motion.REST)
+	clips[reply] = role.get_animation(Motion.ACTION)
+	if role.has_animation(&"Serve"):
+		clips[&"Serve"] = role.get_animation(&"Serve")
+	role.install(actor,player,clips,false)
+	# Hold a conversation without repeating the large hand gesture.
+	player.animation_set_next(reply,still)
+	if clips.has(&"Serve"):
+		player.animation_set_next(&"Serve",still)
 
 
 static func is_child(role: String) -> bool:

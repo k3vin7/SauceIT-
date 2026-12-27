@@ -43,16 +43,27 @@ class Guest:
 	var action: String
 	var escape: Vector3
 	var at_square: bool
+	var witness_at := -1.
 
 class Toss:
 	var thrower: Guest
 	var receiver: Guest
+	var plaza := false
 	var release_time: float
 	var hit_time: float
 	var from: Vector3
 	var contact: Vector3
 	var splash: Array[MeshInstance3D] = []
 	var smear: Node3D
+
+	# Plaza.blend frames 21 and 35 are the hand and cheek contacts.
+	# Preserve both original flight durations and the attack cut.
+	func pose_time(time: float) -> float:
+		if time <= release_time:
+			return 20./24. + time - release_time
+		if time >= hit_time:
+			return 34./24. + time - hit_time
+		return lerpf(20./24.,34./24.,inverse_lerp(release_time,hit_time,time))
 
 var world
 var active := true
@@ -69,6 +80,7 @@ var guests: Array[Guest] = []
 var tosses: Array[Toss] = []
 var incoming_tosses: Dictionary = {}
 var outgoing_tosses: Dictionary = {}
+var watched_toss: Toss
 var victim: Guest
 var fallen_victim: MeshInstance3D
 var runner: Guest
@@ -416,6 +428,7 @@ func _build_square() -> void:
 	_add_guest(square, Vector3(8.5, 0, -5.5), -.65, "Cheer", .26, Vector2(.85, -.6))
 	_add_guest(square, Vector3(-.09, 0, -8.5), .6, "Throw", 1.05, Vector2(-.15, -1))
 	_add_toss(pitcher, onlooker, 7.82, 8.49)
+	watched_toss = tosses.back()
 	_add_toss(close_pitcher, victim, 9.52, 10.11)
 	crate_monster = _add_intro_tomato(IntroTomatoRig.BRUTE, 1.06, IntroTomatoRig.BRUTE_HEIGHT)
 	truck_monster = _add_intro_tomato(IntroTomatoRig.BRUTE, 1.37, IntroTomatoRig.BRUTE_HEIGHT)
@@ -438,7 +451,21 @@ func _add_guest(anchor: Vector3, offset: Vector3, yaw: float, action: String, ph
 	var index := guests.size()
 	var role := HUMAN_CAST.crowd_role(index)
 	var look := 1 if index == 14 else 1 + posmod(index * 7 + index / 3, 3)
+	# The six witnesses use their approved appearances. The throwers, victim
+	# and rescue roles still have the same places in the shot and toss list.
+	if index == 7:
+		look = 3
+	elif index == 19:
+		look = 1
 	guest.actor = HUMAN_CAST.firefighter() if action == "Hose" else HUMANS.make(role, look)
+	var gesture: String = guest.actor.get_meta(&"cast_gesture","")
+	match gesture:
+		"Crowd_Girl2": guest.witness_at = .12
+		"Crowd_Grandmother3": guest.witness_at = .69
+		"Crowd_Boy1": guest.witness_at = 1.70
+		"Crowd_Grandfather3": guest.witness_at = 2.24+33./24.
+		"Crowd_Cook1": guest.witness_at = 4.05
+		"Crowd_Grandmother1": guest.witness_at = 7.82
 	party.add_child(guest.actor)
 	guest.start = anchor + offset
 	guest.start.y = TomatinaMap.ground_height(guest.start) + offset.y
@@ -490,18 +517,20 @@ func _add_toss(thrower: Guest, receiver: Guest, releases: float, hits: float) ->
 	toss.receiver = receiver
 	toss.release_time = releases
 	toss.hit_time = hits
+	toss.plaza = thrower.at_square and thrower.animation.has_animation(&"PlazaThrow") \
+		and receiver.animation.has_animation(&"PlazaHit")
 	outgoing_tosses[thrower] = toss
 	incoming_tosses[receiver] = toss
 	var direction := receiver.start - thrower.start
 	thrower.yaw = atan2(direction.x, direction.z)
 	thrower.actor.rotation.y = thrower.yaw
-	_pose_guest(thrower, "Throw", THROW_RELEASE)
+	_pose_guest(thrower, "PlazaThrow" if toss.plaza else "Throw", 20./24. if toss.plaza else THROW_RELEASE)
 	thrower.skeleton.force_update_all_bone_transforms()
 	toss.from = _held_tomato_at(thrower)
 	receiver.actor.rotation.y = receiver.yaw
-	_pose_guest(receiver, "TomatoHit", 0.0)
+	_pose_guest(receiver, "PlazaHit" if toss.plaza else "TomatoHit", 34./24. if toss.plaza else 0.)
 	receiver.skeleton.force_update_all_bone_transforms()
-	var cheek := Vector3(.105, 2.37, .225)
+	var cheek := Vector3(.083, 2.293, .238) if toss.plaza else Vector3(.105, 2.37, .225)
 	toss.contact = _head_transform(receiver) * cheek
 	for index in 18:
 		var piece := MeshInstance3D.new()
@@ -544,13 +573,14 @@ func _animate_tosses(time: float) -> void:
 		var tomato := thrower.tomato
 		if thrower.actor.visible:
 			var local_time := time - toss.release_time
-			tomato.visible = local_time >= -THROW_RELEASE and time < toss.hit_time
+			tomato.visible = local_time >= (-20./24. if toss.plaza else -THROW_RELEASE) and time < toss.hit_time
 			if tomato.visible:
 				if local_time < 0.0:
 					tomato.global_position = _held_tomato_at(thrower)
 				else:
 					var flight := clampf(inverse_lerp(toss.release_time, toss.hit_time, time), 0.0, 1.0)
-					tomato.global_position = toss.from.lerp(toss.contact, flight) + Vector3.UP * sin(flight * PI) * .64
+					var arc := 4.*flight*(1.-flight) if toss.plaza else sin(flight * PI)
+					tomato.global_position = toss.from.lerp(toss.contact, flight) + Vector3.UP * arc * .64
 				tomato.rotation = Vector3(local_time * 15, local_time * 3, 0)
 		var receiver := toss.receiver
 		var impact := time - toss.hit_time
@@ -583,6 +613,23 @@ func _pose_guest(guest: Guest, action: String, time: float) -> void:
 		guest.mug.visible = action == "Sip"
 	if is_instance_valid(guest.tomato):
 		guest.tomato.visible = action == "Throw"
+
+
+func _plaza_pose(guest: Guest, toss: Toss, time: float) -> bool:
+	if not toss or not toss.plaza:
+		return false
+	var t := toss.pose_time(time)
+	if t < 0. or t > 71./24.:
+		return false
+	if guest == toss.thrower:
+		_pose_guest(guest,"PlazaThrow",t)
+	elif guest == toss.receiver:
+		_pose_guest(guest,"PlazaHit",t)
+	elif guest == runner and guest.animation.has_animation(&"PlazaFollow"):
+		_pose_guest(guest,"PlazaFollow",t)
+	else:
+		return false
+	return true
 
 
 func _animate_crowd(time: float) -> void:
@@ -626,10 +673,15 @@ func _animate_crowd(time: float) -> void:
 				if run < struggle:
 					_pose_guest(guest, "Stumble", run)
 				else:
-					_pose_guest(guest, "Panic", (run - struggle) * 1.52 + guest.phase)
+					_pose_guest(guest, "Panic", (run - struggle) * HUMANS.panic_speed(actor,5.3) + guest.phase)
 				actor.rotation.y = lerp_angle(guest.yaw, escape_yaw, smoothstep(-.26, .18, run))
 				var sprint := (1.65 * minf(run, struggle) + 5.3 * maxf(0, run - struggle))
 				actor.position += heading * (.55 + sprint)
+		elif guest.at_square and _plaza_pose(guest, watched_toss if guest == runner else \
+				(incoming if incoming else outgoing), time):
+			continue
+		elif guest.witness_at >= 0. and time >= guest.witness_at and time < guest.witness_at+2.:
+			_pose_guest(guest,"Respond",time-guest.witness_at)
 		elif incoming != null and time >= incoming.hit_time:
 			var reaction := time - incoming.hit_time
 			if reaction < 33.0 / 24.0:
@@ -637,6 +689,8 @@ func _animate_crowd(time: float) -> void:
 			else:
 				_pose_guest(guest, "Cheer", reaction - 33.0 / 24.0)
 			actor.position += actor.basis.z.normalized() * (-.28 * sin(clampf(reaction * 1.6, 0, 1) * PI))
+		elif guest.witness_at >= 0. and absf(time-guest.witness_at-1.) < 1.36:
+			_pose_guest(guest,"Wait",time+guest.phase)
 		elif outgoing != null:
 			var release_sample := time - outgoing.release_time + THROW_RELEASE
 			var visible_throw := release_sample >= 0.0 and release_sample < THROW_PERIOD
