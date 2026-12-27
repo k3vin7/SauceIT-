@@ -174,7 +174,8 @@ func _probe_part_sauce(scene, landing: Vector3) -> void:
 	var parts := preload("res://scripts/sauce_parts.gd")
 	for enemy in scene._enemies:
 		enemy.global_position = Vector3(4000.0, -300.0, 4000.0)
-	var target := _grunt(scene, landing + Vector3(-1.0, 0.5, 0.0))
+	# The spawner adds the grunt's own stand height to the floor position.
+	var target := _grunt(scene, landing + Vector3.LEFT)
 	target.max_health = 200.0
 	var shooter = scene._local
 	for part in [parts.Part.ARC, parts.Part.CANNON]:
@@ -186,6 +187,7 @@ func _probe_part_sauce(scene, landing: Vector3) -> void:
 			var effect := scene._blast_effects.back() as Node3D
 			var hit_flash := scene._blast_hits.back() as MeshInstance3D
 			shooter.sauce_kind = sauce
+			shooter.burst_index += 1  # Distinct pulls must not deduplicate their floor paint.
 			scene._sauce_parts.show_volley(shooter.peer_id, part, sauce, landing + Vector3.UP, Vector3.DOWN)
 			var shot: Dictionary = scene._sauce_parts._projectiles.pop_back()
 			scene._sauce_parts._release_projectile(shot.node)
@@ -196,13 +198,17 @@ func _probe_part_sauce(scene, landing: Vector3) -> void:
 				shot, parts.PROJECTILES[part], shooter, true)
 			var label := "part %d, sauce %d" % [part, sauce]
 			_check(target.health < target.max_health, "%s did not deal splash damage" % label)
-			var enemy_code: int = scene._splat_code(scene.SPLAT_ENEMY, sauce)
-			var floor_code: int = scene._splat_code(scene.SPLAT_FLOOR, sauce)
-			var splat_codes := PackedInt32Array()
-			for index in range(0, scene._pending_splats.size(), 4):
-				splat_codes.append(scene._pending_splats[index])
-			_check(splat_codes.has(enemy_code) and splat_codes.has(floor_code),
-				"%s repainted the splash in a different sauce" % label)
+			# A splat also encodes a position-dependent brush above the sauce bits.
+			var surfaces := PackedInt32Array()
+			for index in range(0, scene._pending_splats.size(), scene.SPLAT_STRIDE):
+				var code: int = scene._pending_splats[index]
+				var surface: int = code & scene.SPLAT_SURFACE_MASK
+				if surface == scene.SPLAT_ENEMY or surface == scene.SPLAT_FLOOR:
+					surfaces.append(surface)
+					var kind: int = (code >> scene.SPLAT_SAUCE_SHIFT) & ContaminationGrid.KIND_MASK
+					_check(kind == sauce, "%s repainted surface %d with sauce %d" % [label, surface, kind])
+			_check(surfaces.has(scene.SPLAT_ENEMY) and surfaces.has(scene.SPLAT_FLOOR),
+				"%s did not paint both the enemy and the floor" % label)
 			var speck_count := posmod(scene._speck_cursor - first_speck, scene._specks.size())
 			var expected_specks := 0
 			for offset in speck_count:

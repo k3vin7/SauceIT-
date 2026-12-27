@@ -9,8 +9,8 @@ extends "res://tests/probe_lobby_flow.gd"
 #   3. a guest refills at a supply station
 #   4. a grunt kill and a floor splat reach the guest in a distant safe room
 #   5. the party regroups and a guest rescues a downed teammate
-#   6. the last guest leaves, and a new player joins at the safe point
-#   7. a guest powers the generator, another takes a fire hose
+#   6. a guest powers the generator and the hose unlocks after the defence
+#   7. the last guest leaves and a late join remains locked out
 # and every screen agrees on everybody's position, health and sauce after each.
 #
 #   godot --headless --path . --script res://tests/probe_tomatina_party_sync.gd -- --players=4
@@ -375,6 +375,9 @@ func _run() -> void:
 	var hoser := _id(hoser_index)
 	_place(hoser, TomatinaMap.at_cell(host_world.TOMATINA_HOSES[0]) + Vector3.UP * 1.28)
 	await _physics(6)
+	# Exercise the guest's early request before advancing the defence clock.
+	_check(not host_world._hose_ready(), "hose was available at generator startup")
+	_check(not worlds[sessions[hoser_index]]._hose_ready(), "guest saw water before the defence ended")
 	sessions[hoser_index].request_context_action("hose", 0)
 	await _physics(20)
 	_check(host_world._hose_slot_of(hoser) < 0, "guest %d took a hose before the water came on" % hoser_index)

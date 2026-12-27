@@ -22,6 +22,7 @@ var failures: Array[String] = []
 class DebugMenuFixture extends Node:
 	var session: Node
 	var current_space: Node
+	var save_store := SauceSaveStore.new()
 	var closed := 0
 
 	func _close_options() -> void:
@@ -1292,6 +1293,10 @@ func _probe_sauce_parts(scene, player: MayoPlayer) -> void:
 		"first shop sold a later part")
 	_check(scene.buy_or_equip_sauce_part(player.peer_id, parts.Part.FAN) and shooter.coins == 350,
 		"three-way purchase did not debit $50 from the wallet")
+	# Aim down the aisle. The shop wall can be only 18 cm beyond the muzzle.
+	# A nearly vertical point-blank correction hides the horizontal fan angle.
+	var before_fan := Vector2(shooter.aim_yaw,shooter.aim_pitch)
+	scene.debug_set_aim(180.,0.)
 	# 3갈래: 덩어리가 아니라 기본 줄기 세 가닥이 15°씩 벌어져 나가고, 소스는 두 배로 든다.
 	shooter.points.clear()
 	shooter.sauce = 1.0
@@ -1324,6 +1329,7 @@ func _probe_sauce_parts(scene, player: MayoPlayer) -> void:
 		"a shaken three-way squirt did not close to 6 degrees, or flew faster: %.1f" % tight)
 	shooter.bottle_boosting = false
 	shooter.bottle_boost_strength = 0.0
+	scene.debug_set_aim(rad_to_deg(before_fan.x),rad_to_deg(before_fan.y))
 	for i in 30:
 		scene._advance_strand(shooter, 0.05)
 	scene.buy_or_equip_sauce_part(player.peer_id, parts.Part.STANDARD)
