@@ -12900,6 +12900,9 @@ func _note_stream_contact(enemy: MayoEnemy, at: Vector3, normal: Vector3,
 		_spawn_impact_spray(at, normal, direction, true, shooter, 1.6 if first else 1.0, true, sauce)
 		_enemy_impact_clock[key] = impact_min_interval
 	if first:
+		if _texas_encounters and enemy is TexasFairEncounters.PopLote:
+			var tint := SAUCE_TINTS[sauce if sauce >= 0 else shooter.sauce_kind]
+			_texas_encounters.offer_splash(enemy,at,tint,shooter.player_visual)
 		if _is_authority() and shooter.is_local and _crosshair is Crosshair:
 			(_crosshair as Crosshair).confirm_impact(false)
 		_play_contact_accent(first_contact_sound, at, 1.0, 2.0)

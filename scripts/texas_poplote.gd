@@ -80,7 +80,12 @@ func _advance_special(_delta: float, _target: MayoPlayer) -> Dictionary:
 
 func _present_motion(step: Vector3, delta: float, _rushing: bool) -> void:
 	if elapsed >= _end:
-		_animator.advance(Vector2(step.x, step.z).length() / WALK_SPEED)
+		var distance := Vector2(step.x, step.z).length()
+		_still_for = _still_for + delta if distance < delta * .06 else 0.
+		var clip := &"Idle" if _still_for > .45 else &"Waddle"
+		if _animator.current_animation != clip:
+			_animator.play(clip, .09)
+		_animator.advance(delta if clip == &"Idle" else distance / WALK_SPEED)
 	elif not authority and is_shaking() and encounters.world._stage_input_enabled:
 		_set_time(elapsed + delta)
 

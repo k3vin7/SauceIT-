@@ -33,6 +33,7 @@ var age: float
 var limit := DROPS.size()
 var consumed := 0
 var _batch: MultiMesh
+var _release_points: PackedVector3Array
 var _moving := true
 var _dust: Dust
 var _context
@@ -52,6 +53,8 @@ func start(id: int, at: Vector3, yaw: float, seconds: float, district: int) -> v
 
 
 func _make_batch() -> void:
+	var bank := preload("res://scripts/cast_motion.gd").library("TX_PopLote")
+	_release_points = bank.get(&"release_points")
 	var model: MeshInstance3D = load("res://assets/enemies/Stage3_PopLote/Popcorn.scn").instantiate()
 	_batch = MultiMesh.new()
 	_batch.transform_format = MultiMesh.TRANSFORM_3D
@@ -206,7 +209,7 @@ func _draw(previous: float, refresh := true) -> void:
 			continue
 		var radius: float = row[4]
 		var u := minf(t / flight, 1.)
-		var p: Vector3 = row[1].lerp(row[2], u)
+		var p := _release_points[i].lerp(row[2], u)
 		p.y += (radius + _floor_lift) * u + ARC * t * maxf(0., flight - t)
 		var bounce := clampf((t - flight) / .21, 0., 1.)
 		var roll := clampf((t - flight - .21) / .12, 0., 1.)
@@ -218,7 +221,7 @@ func _draw(previous: float, refresh := true) -> void:
 		# One burst per handful. Flakes rustle on contact without popping again.
 		if i % 4 == 0 or i >= FIRST_SINGLE:
 			if previous < released:
-				_play_pop(i, to_global(row[1]), false)
+				_play_pop(i, to_global(_release_points[i]), false)
 			if previous < released + flight and age >= released + flight:
 				_play_pop(i, landing(i), true)
 	if _batch.visible_instance_count != released_count:

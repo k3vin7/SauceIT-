@@ -1,6 +1,7 @@
 extends Node3D
 
 const Enemy := preload("res://scripts/texas_fair_enemy.gd")
+const SauceCatch := preload("res://scripts/texas_sauce_catch.gd")
 const MissionRoutes := preload("res://scripts/texas_fair_routes.gd")
 const Footprint := preload("res://scripts/texas_fair_attack_footprint.gd")
 const Chili := preload("res://scripts/texas_chili.gd")
@@ -531,6 +532,32 @@ func _emit(cue: int, at: Vector3, direction: Vector3, duration: float) -> void:
 	world._net.broadcast_combat_warning(at, direction, duration, cue)
 
 
+func offer_splash(source: PopLote, at: Vector3, tint: Color, runner: Node3D) -> void:
+	# Use the live roster. Never summon an enemy or delay an attack to stage
+	# the gag. Prefer Flop, the burger in the fair shot, among close mouths.
+	var guest: Enemy
+	var best := INF
+	for candidate in world._enemies:
+		var bun := candidate as Enemy
+		if not is_instance_valid(bun) or not bun._burger or not bun.is_alive() or not bun.is_visible_in_tree() \
+				or not bun.near_visuals or bun._drive_remaining > 0. or bun._preparing > 0. or bun._remote_rushing \
+				or bun._burger.current_animation not in [&"Flutter",&"Idle"]:
+			continue
+		var flat := Vector2(bun.global_position.x-at.x,bun.global_position.z-at.z)
+		if flat.length_squared() > 4.2**2 or absf(bun.global_position.y-at.y) > 2.75:
+			continue
+		var score := flat.length_squared() + (0. if bun._burger.get_parent().name == &"Flop" else 4.)
+		if score < best and _clear_line(at,bun.global_position,source):
+			guest = bun
+			best = score
+	if not guest:
+		return
+	var dollop := SauceCatch.new()
+	guest._attack_pose.add_child(dollop)
+	var eyes := runner.find_child("Skeleton3D",true,false) as Skeleton3D if runner else null
+	dollop.start(guest._burger,at,tint,source._animator.get_parent().find_child("Skeleton3D",true,false),eyes)
+
+
 func start_poplote(enemy: Enemy) -> void:
 	var feet := enemy.global_position - Vector3.UP * enemy.stand_height()
 	_emit(POP_START, feet, Vector3(enemy.roster_index, enemy.facing_yaw,
@@ -589,8 +616,7 @@ func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> voi
 		if index >= 0 and index < world._enemies.size():
 			var enemy := world._enemies[index] as Enemy
 			if is_instance_valid(enemy) and enemy.is_alive():
-				if present or enemy.role == R.CHILI:
-					enemy.show_attack_pose(duration)
+				enemy.show_attack_pose(duration)
 				if present:
 					world._play_combat_warning(at, 196.0 + enemy.role * 6.0, duration, CREATURE_WINDUP_SOUND)
 		return

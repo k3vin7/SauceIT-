@@ -5,23 +5,25 @@ uniform bool vertex_pigment = true;
 uniform float heat : hint_range(0,1) = 0.0;
 uniform float pressure : hint_range(0,1) = 0.0;
 uniform float bite : hint_range(0,1) = 0.0;
+uniform float split = 1.0;
+uniform vec3 blisters = vec3(0.0);
 
 void vertex() {
 	// Only blister vertices carry an offset. Keep the dough and axle fixed.
 	float stage = CUSTOM0.w;
 	float t = clamp((pressure - .09 * stage) / (.68 + .07 * stage), 0., 1.);
-	float swell = t * (2. - t);
+	float swell = max(t * (2. - t), blisters[clamp(int(stage), 0, 2)]);
 	NORMAL = normalize(mix(NORMAL, CUSTOM1.xyz, swell));
 	VERTEX += CUSTOM0.xyz * swell;
 	// Match the two radial weight bands in the Blender rig.
 	vec2 axle = VERTEX.yz - vec2(.59554, .014448);
 	// Each blister follows its root, even when the cap extends over the jaw.
 	float r = CUSTOM1.w > 0.0 ? CUSTOM1.w : length(axle);
-	float jaw = 1.0 - .57 * bite * (1.0 - smoothstep(.252, .432, r));
-	float split = 1.0 + .27 * bite * smoothstep(.446, .551, r);
+	float jaw = 1.0 - .53 * bite * (1.0 - smoothstep(.252, .432, r));
+	float width = mix(1.0, split, smoothstep(.446, .551, r));
 	VERTEX.y = .59554 + axle.x * jaw;
-	VERTEX.x *= split;
-	NORMAL = normalize(NORMAL / vec3(split, jaw, 1.0));
+	VERTEX.x *= width;
+	NORMAL = normalize(NORMAL / vec3(width, jaw, 1.0));
 }
 
 void fragment() {

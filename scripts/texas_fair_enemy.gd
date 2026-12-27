@@ -40,6 +40,10 @@ var _burger: AnimationPlayer
 var _chili: AnimationPlayer
 var _remote_travel_left := 0.0
 var _remote_rushing := false
+var _still_for := 0.0
+var _snap_frame := -1.0
+var _snap_lead := .42
+var _was_rushing := false
 
 
 func build_fair(mesh: Mesh, shape: Shape3D, cell_size: float, brush_radius: float, rig: Node3D = null) -> void:
@@ -78,6 +82,17 @@ func build_fair(mesh: Mesh, shape: Shape3D, cell_size: float, brush_radius: floa
 	if rig:
 		_attack_pose.add_child(rig)
 		_piece = rig.find_children("*", "MeshInstance3D", true, false)[0]
+		var bank := CastMotion.library("TX_" + String(rig.name)) as CastMotion
+		var action := &"SnapRush" if role == Role.BURGER else &"ChiliLob"
+		if role == Role.POPLOTE:
+			action = &"Shake"
+		var clips := {action: bank.get_animation(&"Act"), &"Idle": bank.get_animation(&"Idle")}
+		if role == Role.BURGER:
+			# Fair.blend, relative to the splash at frame offset 22.
+			clips[&"Catch"] = bank.timed(&"Catch",PackedVector2Array([
+				Vector2.ZERO,Vector2(7.,7./24.),Vector2(12.,12./24.),Vector2(18.,18./24.),
+				Vector2(23.,23./24.),Vector2(29.,29./24.),Vector2(37.,37./24.),Vector2(48.,49./24.)]))
+		bank.install(rig, rig.get_node("AnimationPlayer"), clips)
 		EnemyInk.apply(rig, true)
 	else:
 		_piece = MeshInstance3D.new()
@@ -276,6 +291,10 @@ func launch_drive(origin: Vector3, footprint: Vector3) -> void:
 func show_attack_pose(windup: float) -> void:
 	if _donut:
 		_donut.wind_up(windup)
+	elif _burger:
+		_snap_lead = maxf(windup, .01)
+		_snap_frame = 0.
+		_show_snap()
 	elif _chili and _chili.current_animation != &"ChiliLob":
 		_play_lob(0.)
 
@@ -289,22 +308,61 @@ func _play_lob(seconds: float) -> void:
 		_chili.seek(seconds, true)
 
 
+func _show_snap() -> void:
+	if _burger.current_animation != &"SnapRush":
+		_burger.play(&"SnapRush")
+	_burger.speed_scale = 0.
+	_burger.seek(_snap_frame / 24., true)
+
+
+func _clap() -> void:
+	# A close target or a wall can end the rush on its very first tick.
+	# Close the jaw on that tick, then let Flop's second clap play out.
+	_was_rushing = false
+	_snap_frame = 22.
+	_show_snap()
+
+
+func _advance_snap(delta: float, rushing: bool) -> bool:
+	if rushing:
+		_was_rushing = true
+		_snap_frame = minf(20., maxf(13., _snap_frame) + delta * 22.)
+	elif _was_rushing:
+		_clap()
+		return true
+	elif _snap_frame < 0.:
+		return false
+	elif _snap_frame < 13.:
+		_snap_frame = minf(13., _snap_frame + 13. * delta / _snap_lead)
+	else:
+		# A blocked lane still finishes the anticipation and settles.
+		_snap_frame += delta * 32.
+		if _snap_frame >= 48.:
+			_snap_frame = -1.
+			return false
+	_show_snap()
+	return true
+
+
 func _present_motion(step: Vector3, delta: float, rushing: bool) -> void:
 	if _donut:
 		_donut.roll(step, delta)
-	elif _chili:
-		if _chili.current_animation == &"ChiliLob":
-			return
-		if _chili.current_animation != &"Waddle":
-			_chili.play(&"Waddle")
-		var speed := Vector2(step.x, step.z).length() / maxf(delta, .001)
-		_chili.speed_scale = clampf(speed / CHILI_SPEED, .2, 1.12)
-	elif _burger:
-		var clip := &"SnapRush" if rushing else &"Flutter"
-		if _burger.current_animation != clip:
-			_burger.play(clip, .07)
-		var speed := Vector2(step.x, step.z).length() / maxf(delta, .001)
-		_burger.speed_scale = 1.0 if rushing else clampf(speed / BURGER_SPEED, .2, 1.1)
+		return
+	if _chili and _chili.current_animation == &"ChiliLob":
+		return
+	if _burger and _advance_snap(delta, rushing):
+		return
+	if _burger and _burger.current_animation == &"Catch" and _burger.is_playing():
+		return
+	var speed := Vector2(step.x, step.z).length() / maxf(delta, .001)
+	_still_for = _still_for + delta if speed < .06 else 0.
+	var animator := _chili if _chili else _burger
+	var clip := &"Waddle" if _chili else &"Flutter"
+	if _still_for > .34:
+		clip = &"Idle"
+	if animator.current_animation != clip:
+		animator.play(clip, .075)
+	animator.speed_scale = 1. if clip == &"Idle" else clampf(speed / move_speed, .20, 1.12)
 
 
 func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
@@ -333,6 +391,7 @@ func _advance_gait(step: Vector3, walking: bool, delta: float) -> void:
 		if _drive_remaining <= .001:
 			_drive_remaining = 0.0
 			if _burger:
+				_clap()
 				hold_attack(.55, .95)
 			else:
 				encounters.burst_donut(self)

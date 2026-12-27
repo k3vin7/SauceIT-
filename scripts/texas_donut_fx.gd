@@ -2,6 +2,8 @@ extends RefCounted
 
 const INK := preload("res://assets/enemies/Stage3_JamRoll/jam.gdshader")
 const RADIUS := .62
+const Motion := preload("res://scripts/cast_motion.gd")
+const FLAVOURS := ["TX_JamRoll", "TX_CookieRoll", "TX_MapleRoll"]
 const PALETTES := [
 	[Color("f65785"), Color("a11035"), Color("ffb853"), Color("fff2cf"), Color("54e8ca")],
 	[Color("763d2c"), Color("351b26"), Color("ffe4ad"), Color("b36a45"), Color("fff3d9")],
@@ -9,23 +11,43 @@ const PALETTES := [
 ]
 var _piece: MeshInstance3D
 var _ink: ShaderMaterial
-var _center: Vector3
 var _spin := 0.0
 var _pressure := 0.0
 var _left := 0.0
 var _duration := 0.0
 var _trail: CPUParticles3D
 var _idle_time := 0.0
+var _player: AnimationPlayer
+var _skeleton: Skeleton3D
+var _blisters: PackedFloat32Array
+var _hub: int
+var _jaw: int
+var _split: int
+var _pastry: int
 
 
 func setup(piece: MeshInstance3D, flavour := 0) -> void:
 	_piece = piece
-	_center = piece.mesh.get_aabb().get_center()
 	piece.extra_cull_margin = .5
 	_ink = ShaderMaterial.new()
 	_ink.shader = INK
 	_ink.set_shader_parameter("vertex_pigment", true)
 	piece.set_surface_override_material(0, _ink)
+	var bank := Motion.library(FLAVOURS[flavour]) as Motion
+	var stage := Node3D.new()
+	stage.name = "RollingRig"
+	stage.rotation.y = PI
+	piece.get_parent().add_child(stage)
+	_player = bank.standalone(stage)
+	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	_skeleton = stage.get_node("Skeleton3D")
+	_hub = _skeleton.find_bone("Hub")
+	_pastry = _skeleton.find_bone("Pastry")
+	_jaw = _skeleton.find_bone("Jaw")
+	_split = _skeleton.find_bone("Split")
+	_blisters = bank.pressure
+	_idle_time = fposmod(piece.get_instance_id() % 997 * .037, 4.)
+	roll(Vector3.ZERO, 0.)
 	if DisplayServer.get_name() != "headless":
 		# One reusable world-space trail. Keep it off the spinning mesh.
 		_trail = CPUParticles3D.new()
@@ -54,6 +76,7 @@ func setup(piece: MeshInstance3D, flavour := 0) -> void:
 func wind_up(duration: float) -> void:
 	_left = duration
 	_duration = duration
+	roll(Vector3.ZERO, 0.)
 
 
 func set_pressure(progress: float) -> void:
@@ -66,34 +89,40 @@ func set_pressure(progress: float) -> void:
 func roll(step: Vector3, delta: float) -> void:
 	var travel := Vector2(step.x, step.z).length()
 	_spin = fposmod(_spin + travel / RADIUS, TAU)
-	var angle := _spin
-	var lean := .044 * sin(angle)
-	var yaw := 0.0
-	var squash := 1.0
-	var bite := .5 - .5 * cos(angle)
-	var heat := .08 + .08 * _pressure if travel > 9.0 * delta else 0.0
-	if _left > 0.0:
+	var frame := -1.
+	var heat := .08 + .08 * _pressure if travel > 9. * delta else 0.
+	if _left > 0.:
 		_left = maxf(0., _left - delta)
-		var t := 1.0 - _left / _duration
-		var weight := sin(PI*t) ** 2
-		bite = weight * (.5 - .5 * cos(3.0 * TAU * t))
-		angle += TAU * 2.0 * t*t
-		squash -= .16 * weight
-		lean = weight * (.23 + .11*sin(6.*TAU*t))
-		yaw = -.94 * smoothstep(0., .15, t) * (1.0-t) ** 2
-		heat = t * (.60 + .35*sin(t*TAU*4.))
-	elif travel < .001:
-		_idle_time = fmod(_idle_time + delta, 1.5)
-		# Two short bites with a pause, independent of the roll angle.
-		var pulse := clampf((_idle_time - .20) / .98, 0.0, 1.0)
-		bite = pow(absf(sin(pulse * TAU)), 4.0)
+		var t := 1. - _left / _duration
+		frame = 17. * t
+		heat = t * (.60 + .35 * sin(t * TAU * 4.))
+	elif _pressure > 0.:
+		frame = 17. + 31. * _pressure
+	else:
+		_idle_time = fposmod(_idle_time + delta, 4.)
+	var clip := &"Idle" if frame < 0. else &"Act"
+	if _player.current_animation != clip:
+		_player.play(clip)
+	_player.seek(_idle_time if frame < 0. else frame / 24., true)
+	# The skinned rig supplies the axle, jaw, sidewalls and flavour-specific
+	# debris. Keep the original pastry with its custom pressure and paint data.
+	var hub := _skeleton.get_bone_global_pose(_hub)
+	var tip := _skeleton.get_bone_pose_rotation(_pastry).get_euler().x
+	if frame >= 17.:
+		# Replace only the studio revolution with the actual distance rolled.
+		tip *= 1. - smoothstep(17., 20., frame)
+	var basis := _skeleton.get_parent_node_3d().basis * hub.basis * Basis(Vector3.RIGHT, _spin + tip)
+	var pivot := _skeleton.get_parent_node_3d().basis * hub.origin
+	_piece.transform = Transform3D(basis, pivot - basis * Vector3.UP * RADIUS)
 	_ink.set_shader_parameter("heat", heat)
-	_ink.set_shader_parameter("bite", bite)
-	var stretch := 1.0 / sqrt(squash)
-	var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, -lean) \
-			* Basis.from_scale(Vector3(stretch, squash, stretch)) * Basis(Vector3.LEFT, angle)
-	var pivot := Vector3.UP * (_center.y * squash)
-	_piece.transform = Transform3D(basis, pivot - basis * _center)
+	_ink.set_shader_parameter("bite", clampf((1. - _skeleton.get_bone_pose_scale(_jaw).y) / .53, 0., 1.))
+	_ink.set_shader_parameter("split", _skeleton.get_bone_pose_scale(_split).x)
+	var swell := Vector3.ZERO
+	if frame >= 0.:
+		var i := mini(int(frame), 47)
+		for j in 3:
+			swell[j] = lerpf(_blisters[3*i+j], _blisters[3*i+3+j], frame-i)
+	_ink.set_shader_parameter("blisters", swell)
 	if _trail:
 		_trail.emitting = travel > delta * 9. or (_left > 0. and _left < _duration * .67)
 
