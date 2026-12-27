@@ -24,6 +24,7 @@ const MissionHud := preload("res://scripts/mission_hud.gd")
 const RescueHudScript := preload("res://scripts/rescue_hud.gd")
 const MinimapScript := preload("res://scripts/minimap.gd")
 const KeyLegendScript := preload("res://scripts/key_legend.gd")
+const CastSpray := preload("res://scripts/cast_spray.gd")
 const PLAYER_CHARACTERS: Array[PackedScene] = [
 	preload("res://assets/players/SquadRig/Player1.tscn"),
 	preload("res://assets/players/SquadRig/Player2.tscn"),
@@ -241,6 +242,7 @@ class Shooter:
 	var player_collision: CollisionShape3D
 	var body_mesh: MeshInstance3D
 	var player_visual: Node3D
+	var spray: CastSpray
 	var camera_viewmodel: Node3D
 	var first_person_arms: Node3D
 	var procedural_motion: SkeletonModifier3D
@@ -3053,6 +3055,11 @@ func _process(_delta: float) -> void:
 	for shooter in _shooters.values():
 		_update_fallen_body(shooter)
 		_update_player_animation(shooter)
+		if shooter.spray:
+			var spraying: bool = shooter.was_firing and shooter.nozzle == Nozzle.STREAM
+			var equipped: bool = shooter.player.state == MayoPlayer.State.NORMAL and selected_item_slot(shooter.peer_id) == 0 \
+				and has_sauce_bottle(shooter.peer_id) and _hose_slot_of(shooter.peer_id) < 0
+			shooter.spray.advance(_delta, equipped, spraying)
 		_update_visor(shooter)
 		_update_sauce_look(shooter)
 		if is_instance_valid(shooter.procedural_motion):
@@ -5296,6 +5303,9 @@ func _build_player_visual(shooter: Shooter) -> void:
 	visual.rotation.y = PI
 	shooter.player.add_child(visual)
 	shooter.player_visual = visual
+	shooter.spray = visual.spray
+	if is_instance_valid(shooter.weapon_sway):
+		shooter.spray.fit_tube(shooter.weapon_sway.get_node("ProductionSauceTube"))
 	visual.visible = not shooter.is_local or not _first_person or embedded
 
 	var players := visual.find_children("*", "AnimationPlayer", true, false)
@@ -5333,6 +5343,7 @@ func _build_player_visual(shooter: Shooter) -> void:
 			tube.scale = Vector3.ONE * (1.05 / 1.2)
 			tube.rotation.x = PI * .5
 			grip.add_child(tube)
+			shooter.spray.fit_tube(tube)
 			grip.hide()
 			shooter.character_muzzle.hide()
 	Cosmetics.dress(visual, outfit_for(index))
@@ -5458,6 +5469,7 @@ func set_character_variant(peer_id: int, requested_index: int) -> void:
 		shooter.player.remove_child(shooter.player_visual)
 		shooter.player_visual.queue_free()
 	shooter.player_visual = null
+	shooter.spray = null
 	shooter.procedural_motion = null
 	shooter.face_anchor = null
 	shooter.visor_hitbox = null
@@ -5534,16 +5546,22 @@ func _update_player_animation(shooter: Shooter) -> void:
 	elif shooter.player.state == MayoPlayer.State.NORMAL \
 			and Vector2(shooter.player.velocity.x, shooter.player.velocity.z).length_squared() > 0.01:
 		desired = shooter.run_animation if shooter.player.is_running() else shooter.walk_animation
-	var backing := desired == shooter.walk_animation and _hose_slot_of(shooter.peer_id) >= 0 \
-		and shooter.player.velocity.dot(shooter.player.global_basis.z) > 0.25
-	player.speed_scale = -1.0 if backing else 1.0
+	var moving := desired == shooter.walk_animation or desired == shooter.run_animation
+	var backing := moving and shooter.player.velocity.dot(shooter.player.global_basis.z) > 0.25
+	var speed := Vector2(shooter.player.velocity.x,shooter.player.velocity.z).length()
+	var reference := 10.4 if desired == shooter.run_animation else 5.2
+	player.speed_scale = (speed / reference) * (-1. if backing else 1.) if moving else 1.
 	if desired == shooter.player_animation_name:
 		return
 	shooter.player_animation_name = desired
 	if shooter == _local and is_instance_valid(shooter.weapon):
 		shooter.weapon.visible = _first_person and shooter.player.state != MayoPlayer.State.DEAD \
 			and (_tutorial == null or _tutorial.has_bottle(shooter.peer_id))
+	var same_step := moving and player.current_animation in [shooter.walk_animation,shooter.run_animation]
+	var phase := player.current_animation_position / player.current_animation_length if same_step else 0.
 	player.play(desired, .1, 1.0, backing)
+	if same_step:
+		player.seek(phase * player.current_animation_length)
 
 
 func _update_character_gauge(shooter: Shooter) -> void:
@@ -5603,6 +5621,8 @@ func _build_weapon(shooter: Shooter) -> void:
 	# weapon axis; at this length the visible tip offset stays inside the strand.
 	tube.rotate_object_local(Vector3.UP, deg_to_rad(7.0))
 	sway.add_child(tube)
+	if shooter.spray:
+		shooter.spray.fit_tube(tube)
 	_paint_viewmodel_bottle(shooter)
 	var contents_node := tube.find_child("*SauceFill*", true, false)
 	if contents_node is MeshInstance3D:
@@ -17577,6 +17597,8 @@ func first_person_visual_transform(shooter: Shooter) -> Transform3D:
 	if shooter == _local and _fair_board_lower > 0.:
 		visual.origin.y -= .285 * smoothstep(0., 1., _fair_board_lower)
 	visual.basis = visual.basis.scaled_local(Vector3.ONE * viewmodel_scale * 0.94)
+	if shooter.spray:
+		visual = shooter.spray.rebound(visual,bottle_length,camera_motion_scale)
 	return visual
 
 

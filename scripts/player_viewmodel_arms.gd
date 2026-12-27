@@ -90,8 +90,11 @@ func refresh_pose(hose_nozzle:Node3D) -> void:
 			hand=to_local(marker.global_position)
 			close=1
 		elif bottle:
-			hand=sway.origin+frame*Grasp.wrist(j==0)*size
-			close=1
+			var pressure: float = shooter.spray.pressure if shooter.spray else 0.
+			var wrist := Grasp.wrist(j==0)
+			wrist.x *= 1.-.081*pressure
+			hand=sway.origin+frame*wrist*size
+			close=1.+.085*pressure
 		elif j==1 and is_instance_valid(item):
 			hand=to_local(item.global_position)+Vector3(.192,-.076,.155)
 			if tomato:

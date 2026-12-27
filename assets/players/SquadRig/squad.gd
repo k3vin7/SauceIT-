@@ -1,7 +1,10 @@
 extends Node3D
-## Godot owns all motion. The GLB only supplies the neutral weighted mesh.
-## Reference: nobrakesgames.itch.io/human (3D grab/carry premise).
-## Timing, counter-swing, landing compression and delayed drag are original.
+## Baked acting and planted steps, with live arm IK supplied by the shooter.
+const Motion := preload("res://scripts/cast_motion.gd")
+const Spray := preload("res://scripts/cast_spray.gd")
+var performance: Motion
+var spray: Spray
+const STEP_SPEED := 5.2
 @export var variant := 0
 var rig: Skeleton3D
 var animator: AnimationPlayer
@@ -18,10 +21,14 @@ static var materials := {}
 func _enter_tree() -> void:
 	if is_instance_valid(rig):
 		return
-	rig = find_children("*", "Skeleton3D", true, false)[0]
+	performance = Motion.library("P%d" % (variant+1)) as Motion
+	rig = performance.attach($Model)
+	spray = Spray.new(performance,rig,variant)
 	for j in rig.get_bone_count():
 		by_name[String(rig.get_bone_name(j))] = j
 	for part: MeshInstance3D in rig.find_children("*","MeshInstance3D",true,false):
+		if Motion.is_decoration(part):
+			continue
 		for k in part.mesh.get_surface_count():
 			var base := part.mesh.surface_get_material(k) as StandardMaterial3D
 			if base == null:
@@ -42,79 +49,71 @@ func _enter_tree() -> void:
 	add_child(animator)
 	if not libraries.has(variant):
 		var lib := AnimationLibrary.new()
-		for label in ["Idle","Walk","Run","Death","Jump"]:
-			lib.add_animation(label,_clip(label))
+		for label in ["Idle","Walk","Run"]:
+			lib.add_animation(label,_grounded(label))
+		for label in ["Death","Jump"]:
+			lib.add_animation(label,performance.native(_airborne(label),"Model/"))
 		libraries[variant] = lib
 	animator.add_animation_library("",libraries[variant])
 	animator.play("Idle")
 	time = variant * .41
+	animator.seek(time,true)
 	blink_at = time + 1.1 + .52 * variant
 	process_priority = 3
 
-func _clip(label: String) -> Animation:
+func _grounded(label: String) -> Animation:
+	var still := label == "Idle"
+	var clip := performance.get_animation(&"Idle" if still else &"Stride").duplicate() as Animation
+	if label == "Run":
+		clip = Motion.retime(clip,PackedVector2Array([Vector2.ZERO,Vector2(clip.length*24.,clip.length*.5)]),true)
+	# The study is filmed with a bottle in hand. Give empty hands a natural
+	# counter-swing in the lobby and when putting the bottle away. Equipped
+	# wrists are solved from the live prop after this layer.
+	for track in range(clip.get_track_count()-1,-1,-1):
+		var key := String(clip.track_get_path(track).get_subname(0))
+		if key.begins_with("SauceTube") or (key.begins_with("mixamorig_") and not key.ends_with("Head") \
+				and not key.ends_with("Leg") and not key.ends_with("Foot") and not key.ends_with("Cuff")):
+			clip.remove_track(track)
+	for side in ["Left","Right"]:
+		var s := 1. if side == "Left" else -1.
+		var start := str(get_path_to(rig),":mixamorig_",side)
+		var arm := clip.add_track(Animation.TYPE_ROTATION_3D)
+		var fore := clip.add_track(Animation.TYPE_ROTATION_3D)
+		clip.track_set_path(arm,NodePath(start+"Arm"))
+		clip.track_set_path(fore,NodePath(start+"ForeArm"))
+		for i in 25:
+			var phase := float(i)/24.
+			var swing := -s*sin(phase*TAU) * (.034 if still else (.71 if label=="Run" else .50))
+			clip.rotation_track_insert_key(arm,phase*clip.length,Quaternion.from_euler(Vector3(swing,0,s*.045)))
+			clip.rotation_track_insert_key(fore,phase*clip.length,Quaternion(Vector3.RIGHT,-.08 if still else -.46-.13*absf(swing)))
+	return clip
+
+
+func _airborne(label: String) -> Animation:
 	var clip := Animation.new()
-	var run := label == "Run"
-	var idle := label == "Idle"
 	var dead := label == "Death"
-	var jump := label == "Jump"
-	clip.length = float({"Idle":2.7,"Walk":.62,"Run":.403,"Death":.64,"Jump":.39}[label])
-	if not dead and not jump:
-		clip.loop_mode = Animation.LOOP_LINEAR
+	clip.length = .64 if dead else .39
 	var tracks := {}
 	var core := String(rig.get_bone_name(rig.get_bone_parent(rig.find_bone("mixamorig_Head"))))
 	for sample in 25:
 		var t := sample / 24.0
-		var phase := TAU * t
-		var weight := 0.0 if idle or jump or dead else (1.0 if run else .64)
-		var lift := .5 - .5 * cos(phase * 2.0)
 		var fall := smoothstep(.08,.79,t) if dead else 0.0
-		var air := smoothstep(0,.61,t) if jump else 0.0
-		var bounce := .006*(1.0-cos(phase)) if idle else weight*(lift*(.13 if run else .046)-.024)
-		var roll := .043*weight*cos(phase)
-		var tilt := .098*weight + .16*air - fall*1.49
-		if dead:
-			bounce = fall * float([.05,-.04,.11,.28][variant]) + .09*sin(PI*t*5)*fall*(1-t)
-		var values := {core:Vector3(tilt,.116*sin(phase)*weight,roll),
-			"mixamorig_Head":Vector3(.019*sin(phase),-.037*sin(phase)*weight,-roll*.6)}
-		values["height"] = Vector3(.034*weight*cos(phase),.53+bounce,0)
-		for sign_side in [-1,1]:
-			var sign_f := float(sign_side)
-			var prefix := "mixamorig_Left" if sign_side==1 else "mixamorig_Right"
-			var swing := sign_f*cos(phase)*weight
-			var fold := maxf(0,-sign_f*sin(phase))*weight
-			var knee := .10*weight + 1.26*fold + air*(.93+.32*sign_f)
-			var hip := -swing*.71 - knee*.5 - tilt*(1-fall)
-			# Trousers follow a fraction of thigh rotation. A full turn would
-			# sweep the broad denim cuffs into the belly during a run.
-			values[prefix+"Cuff"] = Vector3(clampf(hip*.24,-.22,.18),0,sign_f*fall*.11)
-			values[prefix+"UpLeg"] = Vector3(hip,0,sign_f*fall*.23)
+		var air := 0. if dead else smoothstep(0,.61,t)
+		var tilt := .16*air - fall*1.49
+		var bounce := fall * float([.05,-.04,.11,.28][variant]) + .09*sin(PI*t*5)*fall*(1-t) if dead else 0.
+		var values := {core: Vector3(tilt,0,0), "mixamorig_Head":Vector3(.019*sin(TAU*t),0,0),
+				"height":Vector3(0,.53+bounce,0)}
+		for side in ["Left","Right"]:
+			var s := 1. if side=="Left" else -1.
+			var prefix: String = "mixamorig_"+side
+			var knee := air*(.93+.32*s)
+			var hip := -knee*.5 - tilt*(1-fall)
+			values[prefix+"Cuff"] = Vector3(clampf(hip*.24,-.22,.18),0,s*fall*.11)
+			values[prefix+"UpLeg"] = Vector3(hip,0,s*fall*.23)
 			values[prefix+"Leg"] = Vector3(knee,0,0)
-			var rocker := .24*fold - .21*swing*pow(absf(cos(phase)),3)
-			values[prefix+"Foot"] = Vector3(-hip-knee-tilt*(1-fall)+rocker,0,0)
-			var track_name := prefix+"Foot"
-			var ankle := rig.get_bone_rest(by_name[track_name]).origin
-			if not dead and not jump:
-				# Keep the broad sole planted through stance. Roll from the
-				# heel to the ball, then lift the toes clear on recovery.
-				var trunk := Basis.from_euler(values[core])
-				var upper := trunk*Basis.from_euler(values[prefix+"UpLeg"])
-				var calf := upper*Basis.from_euler(values[prefix+"Leg"])
-				var at:Vector3 = values["height"]+trunk*rig.get_bone_rest(by_name[prefix+"UpLeg"]).origin
-				at += upper*rig.get_bone_rest(by_name[prefix+"Leg"]).origin+calf*ankle
-				var sole := calf*Basis.from_euler(values[prefix+"Foot"])
-				var floor_y := sole_height(sole,variant)
-				var clearance := (.155 if run else .145)*fold
-				if run:
-					clearance += .048*pow(absf(cos(phase)),6)
-				ankle += calf.inverse()*Vector3.UP*(floor_y+clearance-at.y)
-			# Jump and death reset the stance offset when crossfading.
-			if sample==0:
-				var n := clip.add_track(Animation.TYPE_POSITION_3D)
-				tracks[track_name+"Pos"]=n
-				clip.track_set_path(n,NodePath(str(get_path_to(rig))+":"+track_name))
-			clip.position_track_insert_key(tracks[track_name+"Pos"],t*clip.length,ankle)
-			values[prefix+"Arm"] = Vector3(.86*swing+.04*sin(phase)*float(idle),0,sign_f*(.045+air*.54+fall*.75))
-			values[prefix+"ForeArm"] = Vector3(-.08-.43*weight-.33*air,0,0)
+			values[prefix+"Foot"] = Vector3(-hip-knee-tilt*(1-fall),0,0)
+			values[prefix+"Arm"] = Vector3(0,0,s*(.045+air*.54+fall*.75))
+			values[prefix+"ForeArm"] = Vector3(-.08-.33*air,0,0)
 		for key: String in values:
 			var pos := key=="height"
 			if not tracks.has(key):
@@ -126,7 +125,6 @@ func _clip(label: String) -> Animation:
 			else:
 				clip.rotation_track_insert_key(tracks[key],t*clip.length,Quaternion.from_euler(values[key]))
 	return clip
-
 # Local contact points from the heel, flat sole and curved front edge.
 static func sole_height(axes: Basis, index: int) -> float:
 	var length := float([.46,.442,.48,.512][index])
@@ -146,6 +144,11 @@ func _process(delta:float) -> void:
 	var state := animator.assigned_animation
 	for side in ["Left","Right"]:
 		preload("grasp.gd").smooth_arm(rig,"mixamorig_"+side)
+	if state != "Jump" and state != "Death":
+		# Carry a little of the last stride into the airborne follow-through.
+		gait = 1.0 if state == &"Run" else (.55 if state == &"Walk" else 0.)
+		last_y = global_position.y
+		return
 	var dead := state=="Death"
 	var blink := smoothstep(-.09,0,time-blink_at)*(1.0-smoothstep(.015,.14,time-blink_at))
 	if time>blink_at+.16:
@@ -157,8 +160,7 @@ func _process(delta:float) -> void:
 		_pose("Lid"+side,Vector3((angle+PI*.5)*blink,0,0))
 		_pose("Look"+side,Vector3(.026*sin(time*2.5),.066*sin(time*1.7),0))
 		rig.set_bone_pose_scale(by_name["Look"+side],Vector3.ONE*(1-.28*blink))
-	var energy := 1.0 if state=="Run" else (.55 if state=="Walk" else .0)
-	gait=lerpf(gait,energy,1-exp(-dt*14))
+	gait *= exp(-dt*14.)
 	var phase := TAU*animator.current_animation_position/maxf(.01,animator.current_animation_length)
 	var up := global_position.y if is_inside_tree() else 0.0
 	var vertical := clampf((up-last_y)/maxf(.001,dt),-6,6) if last_y!=0 else 0.0

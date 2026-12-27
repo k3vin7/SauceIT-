@@ -78,6 +78,8 @@ func _run() -> void:
 		"bottle sprays during pickup")
 	shooter.firing = false
 	world._advance_strand(shooter, 0.3)
+	# The render pass puts the bottle back after the physics timer expires.
+	world._apply_nozzle_sway(shooter)
 	check(shooter.bottle_pickup_left == 0.0 and is_zero_approx(shooter.weapon_sway.position.y),
 		"pickup pose did not settle")
 	check(not world.refill_for(1, -2) and not world.refill_for(1, 3), "invalid sauce choice accepted")

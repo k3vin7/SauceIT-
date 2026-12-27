@@ -39,9 +39,14 @@ func _run() -> void:
 	scene._update_sauce_look(shooter)
 	_check(is_equal_approx(shooter.bottle_contents.scale.y, viewmodel_full_scale.y * 0.5),
 		"the first-person SauceFill does not show half a tank")
-	_check(is_equal_approx(shooter.character_gauge.scale.z,
-		shooter.character_gauge_scale.z * 0.5),
-		"the third-person SauceFill does not show half a tank")
+	# Both bottles now use the same tube asset. Its long axis is local +Y,
+	# even when the hand turns the bottle horizontal.
+	var gauge: MeshInstance3D = shooter.character_gauge
+	var axis: Vector3 = shooter.character_muzzle.global_position - shooter.character_bottle_origin.global_position
+	_check(absf(gauge.global_basis.y.normalized().dot(axis.normalized())) > .999,
+		"the third-person SauceFill is not aligned with the nozzle")
+	_check(gauge.scale.is_equal_approx(shooter.character_gauge_scale * Vector3(1, .5, 1)),
+		"the third-person SauceFill does not show half a tank at full width")
 	shooter.sauce = 1.0
 	scene._update_sauce_look(shooter)
 

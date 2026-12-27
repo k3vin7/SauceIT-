@@ -19,6 +19,7 @@ var bones := {}
 var previous_slot := -1
 var equip_left := 0.0
 var feet := {}
+var _stride_yaw := 0.
 var grip := [0.0,0.0]
 var look_up := 0.0
 
@@ -157,6 +158,7 @@ func _process_modification() -> void:
 		look_up=0.0
 		tuck=0.0
 		raised=0.0
+		_stride_yaw = 0.
 		feet.clear()
 		return
 	if shooter.was_firing and not previous_fire:
@@ -171,6 +173,12 @@ func _process_modification() -> void:
 	var hoses:Array[Transform3D]=world.hose_grip_poses(shooter)
 	var bottle:bool=slot==0 and world.has_sauce_bottle(peer) and world._hose_slot_of(peer)<0
 	var aiming:bool=bottle and body.state==MayoPlayer.State.NORMAL and body.wipe_timer<=0 and reach_left<=0
+	var pressure := 0.
+	if aiming and shooter.spray:
+		var standing: bool = shooter.player_animation.assigned_animation == &"Idle"
+		shooter.spray.act(sk,standing)
+		pressure = shooter.spray.pressure
+	_follow_stride(sk,body.velocity,shooter.player_animation,dt)
 	var elevation:float=maxf(0.0,world.effective_aim_pitch(shooter)) if aiming else 0.0
 	look_up=lerpf(look_up,elevation,1.0-exp(-dt*19.0)) if aiming else 0.0
 	var head:int=bones["Head"]
@@ -254,7 +262,9 @@ func _process_modification() -> void:
 			at=hoses[j].origin
 			grabbing=true
 		elif bottle:
-			at=sk.to_global(pose*Grasp.wrist(j==0))
+			var wrist := Grasp.wrist(j==0)
+			wrist.x *= 1.-.081*pressure
+			at=sk.to_global(pose*wrist)
 			frame=pose.basis*Grasp.palm_frame(j==0)
 			grabbing=true
 		elif j==1 and is_instance_valid(held):
@@ -345,7 +355,7 @@ func _process_modification() -> void:
 			if j==1 and reach_left>0:
 				elbow=elbow.lerp(shoulder.lerp(dest,.5)+Vector3(-.07,-.05,0),reach_weight())
 			Grasp.fit(sk,side,shoulder,elbow,dest,frame)
-		Grasp.curl(sk,side,blend,bottle and not wipe and not (j==1 and reach_left>0))
+		Grasp.curl(sk,side,blend*(1.+.085*pressure),bottle and not wipe and not (j==1 and reach_left>0))
 		if punching:
 			jab.tuck_thumb(sk, side)
 		if body.state==MayoPlayer.State.NORMAL:
@@ -583,7 +593,9 @@ func _wipe_elbow(shoulder: Vector3, dest: Vector3, s: float) -> Vector3:
 	if reach<.001:
 		return shoulder
 	var along:=(dest-shoulder)/reach
-	var k:=maxf(1.0,reach/(WIPE_BEND*(upper+fore)))
+	# Leave elbow clearance while the chest turns under the wiping hand.
+	var bend := .855 if shooter.character_index==0 else WIPE_BEND
+	var k:=maxf(1.0,reach/(bend*(upper+fore)))
 	var a:=upper*k
 	var b:=fore*k
 	var x:=(a*a+reach*reach-b*b)/(2.0*reach)
@@ -632,6 +644,47 @@ func _solve(upper_name: String, middle_name: String, end_name: String, target_wo
 	pose.origin = end_point
 	pose.basis = end_basis
 	skeleton.set_bone_global_pose(end, pose)
+
+## The clip runs backwards when backing up. Turn the planted step into the
+## local direction of travel while the torso, grip and aim remain independent.
+func _follow_stride(sk: Skeleton3D, velocity: Vector3, player: AnimationPlayer, dt: float) -> void:
+	var yaw := 0.
+	if player.assigned_animation in [&"Walk", &"Run"]:
+		var travel := sk.global_basis.orthonormalized().inverse() * velocity
+		if player.speed_scale < 0.:
+			travel = -travel
+		yaw = atan2(travel.x, maxf(.001,travel.z)) * smoothstep(.1,.65,Vector2(travel.x,travel.z).length())
+	_stride_yaw = lerpf(_stride_yaw,yaw,1.-exp(-dt*23.))
+	if absf(_stride_yaw) < .001:
+		return
+	turn_steps(sk,bones,_stride_yaw)
+
+
+static func turn_steps(sk: Skeleton3D, ids: Dictionary, yaw: float) -> void:
+	var step := Basis(Vector3.UP,yaw)
+	var stance := Basis(Vector3.UP,yaw*.53)
+	for side in ["Left","Right"]:
+		var hip: int = ids[side+"UpLeg"]
+		var cuff: int = ids[side+"Cuff"]
+		var foot: int = ids[side+"Foot"]
+		# Keep a staggered stance on a sidestep. Turning the entire hip by
+		# 90 degrees would put the two legs one behind the other.
+		var anchor := sk.get_bone_global_rest(hip).origin
+		var offset := stance*anchor - step*anchor
+		var shoe := sk.get_bone_global_pose(foot).basis
+		var pose := sk.get_bone_global_pose(hip)
+		pose.origin = step*pose.origin + offset
+		pose.basis = step*pose.basis
+		sk.set_bone_global_pose(hip,pose)
+		# Follow the same 24% thigh weighting used when authoring the shorts.
+		var root := sk.get_bone_parent(hip)
+		var waist := sk.get_bone_global_pose(root)*sk.get_bone_global_rest(root).affine_inverse()
+		var thigh := pose*sk.get_bone_global_rest(hip).affine_inverse()
+		sk.set_bone_global_pose(cuff,waist.interpolate_with(thigh,.24)*sk.get_bone_global_rest(cuff))
+		var ankle := sk.get_bone_global_pose(foot)
+		ankle.basis = stance*shoe
+		sk.set_bone_global_pose(foot,ankle)
+
 
 func _ground_foot(side: String, dt: float, speed: float) -> void:
 	var body = shooter.player
