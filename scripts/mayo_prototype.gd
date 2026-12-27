@@ -1593,6 +1593,7 @@ var _juice_kick_clock: Dictionary = {}
 
 ## A spit in flight. `spitter` is who fired it, and is null on a client, where
 ## the lump is drawn and lands on nothing -- see `_advance_spits`.
+const SpitMotion := preload("res://scripts/tomatina_spit_motion.gd")
 class Spit:
 	var position := Vector3.ZERO
 	var velocity := Vector3.ZERO
@@ -1600,6 +1601,7 @@ class Spit:
 	var spitter: MayoEnemy
 	var lob := false
 	var mesh: MeshInstance3D
+	var jet: SpitMotion
 var _spits: Array = []
 var _spit_material: StandardMaterial3D
 ## The stage's own dice: the burst scatter and the juice drops. Seeded from the
@@ -8524,6 +8526,21 @@ func show_spit(origin: Vector3, velocity: Vector3, seconds: float, lob := false)
 	_add_spit(origin, velocity, seconds, _press_king if lob else null, lob)
 
 
+## The replicated launch only contains a position. Locate the visible nozzle
+## without changing the owner, exclusion list or hit logic on guests.
+func _nearby_spitter(origin: Vector3) -> MayoEnemy:
+	var nearest: MayoEnemy
+	var best := 1.5 * 1.5
+	for actor in _enemies:
+		if actor.kind != MayoEnemy.EnemyKind.KETCHUP_SPITTER or not actor.is_alive():
+			continue
+		var gap := (actor.global_position + Vector3.UP * (actor.height * .3)).distance_squared_to(origin)
+		if gap < best:
+			best = gap
+			nearest = actor
+	return nearest
+
+
 func _add_spit(origin: Vector3, velocity: Vector3, seconds: float, spitter: MayoEnemy,
 		lob := false) -> void:
 	var spit := Spit.new()
@@ -8549,6 +8566,12 @@ func _add_spit(origin: Vector3, velocity: Vector3, seconds: float, spitter: Mayo
 	add_child(mesh)
 	mesh.global_position = origin
 	spit.mesh = mesh
+	if not lob:
+		var source := spitter if spitter else _nearby_spitter(origin)
+		if source and source.near_visuals and source._produce_player and source.is_visible_in_tree():
+			var rig := source._produce_player.get_parent().get_node("Skeleton3D") as Skeleton3D
+			spit.jet = SpitMotion.new()
+			spit.jet.start(rig,mesh,origin)
 	_spits.push_back(spit)
 
 
@@ -8578,6 +8601,8 @@ func _advance_spits(delta: float) -> void:
 		spit.position = hit["position"] if landed else to
 		if is_instance_valid(spit.mesh):
 			spit.mesh.global_position = spit.position
+			if is_instance_valid(spit.jet) and not landed:
+				spit.jet.place(spit.position)
 		if landed:
 			# The splash everyone sees, off their own dice like a burst's pieces.
 			_blast_fragments(spit.position, PressKing.LOB_SPLASH_RADIUS if spit.lob else 0.6)
@@ -15821,6 +15846,8 @@ func _add_cheese_thread(index: int, from: Vector3, to: Vector3) -> CheeseThread:
 	var thread := CheeseThread.new()
 	add_child(thread)
 	thread.caster = enemy_at(index)
+	if is_instance_valid(thread.caster):
+		thread.caster.show_cheese_cast(CheeseThread.WINDUP)
 	thread.configure(from, to)
 	_cheese_threads[index] = thread
 	return thread

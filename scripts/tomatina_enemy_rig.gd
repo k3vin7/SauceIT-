@@ -1,5 +1,9 @@
 extends Node3D
 
+const Motion := preload("res://scripts/cast_motion.gd")
+const FACES := ["","Fan","Plum","Lean","Ribbed"]
+const FOLLOW_THROUGH := .58
+
 const GRUNT := preload("res://assets/enemies/Stage2_TomatoEnemies/TomatoGrunt.glb")
 const GRUNTS: Array[PackedScene] = [
 	GRUNT,
@@ -30,6 +34,13 @@ var _clip := &""
 var _phase := -1.0
 var _blisters := PackedInt32Array()
 var _pulse := 0.0
+var _idle_time := 0.
+var _last_step := -1
+var _enabled := true
+var _payload_joint := -1
+var _release: Transform3D
+var _resting := false
+var _accent: MeshInstance3D
 
 
 func build(model: PackedScene, body_radius: float, soles: float) -> void:
@@ -43,13 +54,14 @@ func build(model: PackedScene, body_radius: float, soles: float) -> void:
 	_skeleton = scene.find_child("Skeleton3D", true, false) as Skeleton3D
 	_skin = scene.find_child("Skin", true, false) as MeshInstance3D
 	_payload = scene.find_child("PayloadFruit", true, false) as MeshInstance3D
+	_install(scene,model)
 	_skin.set_meta(&"tomatina_bind_radius", body_radius)
 	_skin.custom_aabb = _skin.get_aabb().grow(0.33)
 	if model == OVERRIPE:
 		for i in 5:
 			_blisters.append(_skeleton.find_bone("Blister%d" % i))
 		_pulse = fmod(float(get_instance_id()), TAU)
-	set_process(not _blisters.is_empty())
+	set_process(false)
 	if _payload != null:
 		# This mesh becomes a different, independently painted actor on release.
 		_payload.set_meta(&"cosmetic", true)
@@ -57,7 +69,41 @@ func build(model: PackedScene, body_radius: float, soles: float) -> void:
 			AABB(Vector3(-1.10, 0.0, -3.6), Vector3(2.2, 2.65, 2.3)))
 	if _player != null:
 		_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-		sample(&"Idle", 0.0)
+		_idle_time = fposmod(float(get_instance_id()%997)*.037,4.)
+		rest(0.)
+
+
+func _install(scene: Node3D, model: PackedScene) -> void:
+	var role := "Toma_Grunt"
+	if model == BRUTE:
+		role = "Toma_Brute"
+	elif model == OVERRIPE:
+		role = "Toma_Ripe"
+	elif model == BOWLER:
+		role = "Toma_Barrel"
+	else:
+		role += FACES[GRUNTS.find(model)]
+	var bank := Motion.library(role) as Motion
+	var act := bank.get_animation(Motion.ACTION)
+	var clips := {&"Idle":bank.get_animation(Motion.REST)}
+	if model == BOWLER:
+		# Preserve the exact hand-off point used by the physics projectile.
+		_payload_joint = _skeleton.find_bone("Payload")
+		_player.play(&"Roll")
+		_player.seek(_player.get_animation(&"Roll").length,true)
+		_release = _skeleton.get_bone_global_pose(_payload_joint)
+		_player.stop()
+		clips[&"Roll"] = act
+		clips[&"Regrow"] = act
+	elif model == OVERRIPE:
+		clips[&"Fuse"] = act
+	else:
+		clips[&"Prepare"] = act
+		clips[&"Contact"] = act
+		if model == BRUTE:
+			clips[&"Windup"] = act
+	bank.install(scene,_player,clips)
+	_accent = _skeleton.get_node_or_null(role+"_accent")
 
 
 # Grunt exits use the original mesh and pigment at bind pose. The tumble,
@@ -80,19 +126,31 @@ func has_clip(clip: StringName) -> bool:
 
 
 func set_pulsing(enabled: bool) -> void:
-	set_process(enabled and not _blisters.is_empty())
+	_enabled = enabled
+	set_process(enabled and (_resting or not _blisters.is_empty()))
+
+
+func rest(delta: float) -> void:
+	_last_step = Engine.get_process_frames()
+	_idle_time = fposmod(_idle_time+delta,4.)
+	var tick := floorf(_idle_time*24.)
+	sample(&"Idle",tick/96.)
 
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
+	# Remote replicas and sleeping crowd members may not receive a movement
+	# step every frame. Keep the idle clock alive without advancing it twice.
+	if _resting and _last_step != Engine.get_process_frames():
+		rest(delta)
+	if _blisters.is_empty() or _resting or _clip == &"Fuse":
+		return
 	# Separate from distance-driven crawl so the pockets keep pulsing at rest.
-	_pulse = fmod(_pulse + delta * (17.0 if _clip == &"Fuse" else 6.8), TAU)
+	_pulse = fmod(_pulse + delta*6.8, TAU)
 	for i in _blisters.size():
 		var wave := 0.5 + 0.5 * sin(_pulse + i * 1.37)
 		var size := 0.88 + 0.46 * wave * wave
-		if _clip == &"Fuse":
-			size += _phase * 0.38
 		_skeleton.set_bone_pose_scale(_blisters[i], Vector3.ONE * size)
 
 
@@ -103,11 +161,28 @@ func sample(clip: StringName, phase: float) -> void:
 		_skeleton.reset_bone_poses()
 		_player.play(clip)
 		_clip = clip
+		_resting = clip == &"Idle"
+		set_pulsing(_enabled)
+		if _accent:
+			_accent.visible = clip in [&"Contact",&"Windup",&"Fuse",&"Roll",&"Regrow"]
 	_phase = phase
-	_player.seek(_player.get_animation(clip).length * phase, true)
+	var at := _player.get_animation(clip).length*phase
+	match clip:
+		&"Prepare": at = 13.*phase/24.
+		&"Contact":
+			if source_model != OVERRIPE:
+				at = lerpf(13.,48.,phase)/24.
+		&"Windup": at = 25.*phase/24.
+		&"Fuse": at = 27.*phase/24.
+		&"Roll": at = 23.*phase/24.
+		&"Regrow":
+			at = (lerpf(23.,34.,phase/.24) if phase<.24 else lerpf(34.,48.,(phase-.24)/.76))/24.
+	_player.seek(at,true)
 	if _payload != null:
-		# The new fruit stays buried inside the lid early in Regrow.
-		_payload.visible = clip != &"Regrow" or phase > 0.46
+		if clip == &"Roll" and phase>.78:
+			var from := _skeleton.get_bone_global_pose(_payload_joint)
+			_skeleton.set_bone_global_pose(_payload_joint,from.interpolate_with(_release,smoothstep(.78,1.,phase)))
+		_payload.visible = clip != &"Regrow" or at > 35./24.
 
 
 func reset_pose() -> void:
@@ -116,6 +191,8 @@ func reset_pose() -> void:
 		_player.stop()
 		_clip = &""
 		_skeleton.reset_bone_poses()
+		if _accent:
+			_accent.hide()
 	if _payload != null:
 		_payload.hide()
 

@@ -61,7 +61,9 @@ func _run() -> void:
 	var to_body: Transform3D = enemy.global_transform.affine_inverse()
 	var drawn := AABB()
 	var drawn_started := false
-	for node in enemy._visual_root.find_children("*", "MeshInstance3D", true, false):
+	# Crumbs leaving the hands have no hurtbox. Their bind-space bounds are
+	# deliberately larger than the actor.
+	for node in enemy._visual_meshes():
 		var mesh_node := node as MeshInstance3D
 		if mesh_node.mesh == null:
 			continue
@@ -155,13 +157,17 @@ func _run() -> void:
 	_check(String(enemy._walk_animation).ends_with("Crawl")
 			and String(enemy._attack_animation).ends_with("Attack_GroundSlam"),
 		"the crawler did not bind Crawl and the hand-slam attack")
-	_check(enemy._idle_animation == enemy._walk_animation,
-		"the crawler idle is not holding the first planted Crawl pose")
+	var rest := enemy._animation_player.get_animation(enemy._idle_animation)
+	_check(enemy._idle_animation != enemy._walk_animation and rest.loop_mode == Animation.LOOP_LINEAR
+			and is_equal_approx(rest.length, 4.) and rest.get_track_count() > 0,
+		"the crawler needs an independent, looping planted idle")
 	_check(not ("_death_animation" in enemy),
 		"a Death clip is bound again: it fights the node fall the corpse is on")
-	var visual_meshes := enemy._visual_root.find_children(
-		"*", "MeshInstance3D", true, false)
-	_check(not visual_meshes.is_empty(), "the hamburger monster imported no meshes")
+	var visual_meshes := enemy._visual_meshes()
+	_check(visual_meshes.size() == 2, "the hamburger monster must keep both painted meshes")
+	var crumbs := enemy._visual_root.find_child("Street_Burger_accent", true, false) as MeshInstance3D
+	_check(crumbs and not visual_meshes.has(crumbs) and crumbs.material_overlay == null,
+		"the slam crumbs should be separate from the paint surface")
 	for visual_mesh in visual_meshes:
 		_check((visual_mesh as MeshInstance3D).material_overlay != null,
 			"a hamburger mesh is missing the sauce-contamination overlay")
@@ -676,7 +682,7 @@ func _run() -> void:
 	doomed.build(scene.body_cell_size, scene.contamination_brush_radius, Color("4d3f6b"))
 	await physics_frame
 	var rest_places := {}
-	for node in doomed._visual_root.find_children("*", "MeshInstance3D", true, false):
+	for node in doomed._visual_meshes():
 		var mesh_node := node as MeshInstance3D
 		var carried: ShaderMaterial = mesh_node.material_overlay
 		_check(carried != null, "a mesh lost its sauce overlay")
@@ -688,7 +694,7 @@ func _run() -> void:
 				% mesh_node.name)
 		if held != null:
 			rest_places[mesh_node.name] = Transform3D(held as Transform3D)
-	var mesh_count := doomed._visual_root.find_children("*", "MeshInstance3D", true, false).size()
+	var mesh_count := doomed._visual_meshes().size()
 	_check(mesh_count > 0 and rest_places.size() == mesh_count,
 		"only %d of %d meshes carry a rest pose" % [rest_places.size(), mesh_count])
 
@@ -704,7 +710,7 @@ func _run() -> void:
 			await physics_frame
 		await process_frame
 		var into_doomed := doomed.global_transform.affine_inverse()
-		for node in doomed._visual_root.find_children("*", "MeshInstance3D", true, false):
+		for node in doomed._visual_meshes():
 			var mesh_node := node as MeshInstance3D
 			if not rest_places.has(mesh_node.name):
 				continue

@@ -10,6 +10,10 @@ static func apply(visual: Node3D, vertex_pigment := false) -> void:
 	for piece: MeshInstance3D in visual.find_children("*", "MeshInstance3D", true, false):
 		if piece.mesh == null:
 			continue
+		# Studio accents have their own sRGB vertex colours. The food GLBs
+		# use linear COLOR_0 and a fruit gloss that would bleach the crumbs.
+		if piece.get_meta(&"cast_layer","") == "accent":
+			continue
 		for surface in piece.mesh.get_surface_count():
 			var source := piece.get_active_material(surface) as BaseMaterial3D
 			if source == null or source.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:

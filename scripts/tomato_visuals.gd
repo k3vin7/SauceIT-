@@ -217,51 +217,33 @@ static func ball(radius: float) -> Node3D:
 	return _finish_rigid(root, key)
 
 
-## The spitter: a ketchup bottle with a head and a nozzle.
+## The bottle and the skewer are still centred on the original primitive
+## collider. Their animated models face +Z and were authored from the floor.
 static func spitter(radius: float, height: float) -> Node3D:
-	var root := Node3D.new()
-	root.name = "KetchupSpitterVisual"
-	var key := Vector4(2.0, radius, height, 0.0)
-	if _rigid_meshes.has(key):
-		return _finish_rigid(root, key)
-	var body_height := height * 0.62
-	_cylinder(root, "Body", Vector3(0.0, -height * 0.5 + body_height * 0.5, 0.0), radius,
-		body_height, BOTTLE)
-	var label_y := -height * 0.5 + body_height * 0.49
-	_cylinder(root, "PaperLabel", Vector3(0.0, label_y, 0.0), radius * 1.01,
-		body_height * 0.40, EYE_WHITE)
-	var badge := _sphere(root, "LabelTomato", Vector3(0.0, label_y, -radius * 0.99),
-		radius * 0.23, TOMATO)
-	badge.scale.z = 0.20
-	var head_y := -height * 0.5 + body_height + radius * 0.55
-	_sphere(root, "Head", Vector3(0.0, head_y, 0.0), radius * 0.62, TOMATO, 0.55)
-	_cylinder(root, "Nozzle", Vector3(0.0, head_y, -radius * 0.7), radius * 0.16, radius * 0.6, CAP,
-		Vector3(deg_to_rad(90.0), 0.0, 0.0))
-	_eyes(root, radius * 0.62, head_y, 0.0, "aim")
-	return _finish_rigid(root, key)
+	var model := _actor("Toma_Spitter","KetchupSpitterVisual",height*.5)
+	model.scale = Vector3(radius/.9,height/3.2,radius/.9)
+	return model
 
 
-## The crawler: tomato, mozzarella, basil, tomato, mozzarella -- a caprese skewer
-## of capsules, head at the front.
 static func caprese(segment_radius: float, count: int, spacing: float) -> Node3D:
-	var root := Node3D.new()
-	root.name = "CapreseCrawlerVisual"
-	var key := Vector4(3.0, segment_radius, float(count), spacing)
-	if _rigid_meshes.has(key):
-		return _finish_rigid(root, key)
-	var colors := [TOMATO, MOZZARELLA, BASIL]
-	var total := spacing * float(count - 1)
-	for index in count:
-		var z := -total * 0.5 + spacing * float(index)
-		var color: Color = colors[index % colors.size()]
-		var r := segment_radius * (1.0 if index > 0 else 1.15)
-		_sphere(root, "Segment%d" % index, Vector3(0.0, 0.0, z), r, color, 0.5 if index % 3 != 1 else 0.3)
-	# A thread of mozzarella along the spine, so the chain reads as one animal.
-	_capsule(root, "Spine", Vector3(0.0, 0.0, -total * 0.5), Vector3(0.0, 0.0, total * 0.5),
-		segment_radius * 0.3, MOZZARELLA)
-	_eyes(root, segment_radius * 1.15, 0.0, -total * 0.5, "stalk")
-	return _finish_rigid(root, key)
+	var model := _actor("Toma_Caprese","CapreseCrawlerVisual",segment_radius)
+	model.scale = Vector3(segment_radius/.6,segment_radius/.6,spacing*(count-1)/3.8)
+	return model
 
+
+static func _actor(id: String, label: String, floor_offset: float) -> Node3D:
+	const Motion := preload("res://scripts/cast_motion.gd")
+	var bank := Motion.library(id) as Motion
+	var model := Node3D.new()
+	model.name = label
+	model.rotation.y = PI
+	model.position.y = -floor_offset
+	var player := bank.standalone(model)
+	player.animation_set_next(&"Act",&"Idle")
+	player.playback_default_blend_time = .11
+	player.play(&"Idle")
+	player.seek(fposmod(float(model.get_instance_id()%997)*.053,4.))
+	return model
 
 static func _finish_rigid(root: Node3D, key: Vector4) -> Node3D:
 	var mesh := _rigid_meshes.get(key) as ArrayMesh

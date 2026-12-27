@@ -109,6 +109,10 @@ static func make_visual() -> Node3D:
 		return null
 	var visual := _model_scene.instantiate() as Node3D
 	visual.rotation.y = PI
+	var bank := CastMotion.library("Toma_King") as CastMotion
+	var slam := bank.timed(&"Slam",PackedVector2Array([Vector2.ZERO,Vector2(24.,SLAM_IMPACT),
+		Vector2(48.,SLAM_LENGTH)]))
+	bank.install(visual,rig_player(visual),{&"Idle":bank.get_animation(&"Idle"),&"Slam":slam})
 	EnemyInk.apply(visual)
 	return visual
 
@@ -152,7 +156,8 @@ func build_press_king(cell_size: float, brush_radius: float) -> void:
 	# but preserve the model's volume and bone lengths throughout the death.
 	var collapse := _rig_player.get_animation(&"Collapse").duplicate() as Animation
 	for track in range(collapse.get_track_count()-1,-1,-1):
-		if collapse.track_get_type(track) == Animation.TYPE_SCALE_3D:
+		if collapse.track_get_type(track) == Animation.TYPE_SCALE_3D \
+				and not CastMotion._is_effect(String(collapse.track_get_path(track).get_subname(0))):
 			collapse.remove_track(track)
 	var library := _rig_player.get_animation_library(&"").duplicate() as AnimationLibrary
 	library.remove_animation(&"Collapse")
@@ -173,6 +178,8 @@ func build_press_king(cell_size: float, brush_radius: float) -> void:
 func _build_sauce_surfaces() -> void:
 	_skeleton = _visual_root.find_children("*", "Skeleton3D", true, false).front() as Skeleton3D
 	for view: MeshInstance3D in _visual_root.find_children("*", "MeshInstance3D", true, false):
+		if CastMotion.is_decoration(view):
+			continue
 		var surface := SauceSurface.new()
 		surface.mesh = view
 		var weights: PackedFloat32Array = view.mesh.surface_get_arrays(0)[Mesh.ARRAY_WEIGHTS]
