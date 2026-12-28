@@ -32,8 +32,7 @@ func _ready() -> void:
 		line.mouse_filter = MOUSE_FILTER_IGNORE
 		line.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
 		line.add_theme_color_override("font_color", Tracker.WHITE)
-		line.add_theme_color_override("font_outline_color", Tracker.WHITE)
-		line.add_theme_constant_override("outline_size", 1)
+		Tracker.Lettering.heading(line)
 		line.add_theme_color_override("font_shadow_color", Tracker.INK)
 		line.add_theme_constant_override("shadow_outline_size", 9)
 		line.add_theme_constant_override("shadow_offset_x", 0)

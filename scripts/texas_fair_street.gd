@@ -3,6 +3,7 @@ extends Node3D
 ## One authored district. The ribbons use the same centre lines as the
 ## planting clearances. The plaza slab under them is the walking surface.
 const Gate := preload("res://scripts/texas_fair_shortcuts.gd")
+const PropMetal := preload("res://scripts/prop_metal.gd")
 const BRASS := Color("efb957")
 const IVORY := Color("f0dab2")
 const IRON := Color("394548")
@@ -84,7 +85,9 @@ func _ready() -> void:
 	var details := MultiMeshInstance3D.new()
 	details.name = "StreetFurniture"
 	details.multimesh = batch
-	details.material_override = finish
+	var hardware := ShaderMaterial.new()
+	hardware.shader = preload("res://assets/props/Stage3_TexasFair/fair_furniture.gdshader")
+	details.material_override = hardware
 	add_child(details)
 
 
@@ -115,6 +118,8 @@ func register_surfaces(fair: Node3D) -> void:
 
 func _part(at: Vector3, size: Vector3, yaw: float, tint: Color, solid := false) -> void:
 	_parts.append(Transform3D(Basis(Vector3.UP, yaw).scaled_local(size), at))
+	if tint == IRON or tint == BRASS:
+		tint.a = PropMetal.FAIR_METAL
 	_colors.append(tint)
 	if solid:
 		_solids.append([at, size, yaw])
@@ -180,10 +185,7 @@ func _reservoir(at: Vector3) -> void:
 	shell.bottom_radius = 3.5
 	shell.radial_segments = 16
 	shell.rings = 0
-	var finish := StandardMaterial3D.new()
-	finish.albedo_color = _tint
-	finish.roughness = .82
-	shell.material = finish
+	shell.material = PropMetal.solid(_tint, 0.58)
 	tank.mesh = shell
 	tank.position = at + Vector3.UP * 4.1
 	add_child(tank)

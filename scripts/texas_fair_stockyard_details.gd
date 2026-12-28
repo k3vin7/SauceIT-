@@ -24,6 +24,7 @@ const FRONT := Vector3(PI * .5, 0, 0)
 
 
 func _build() -> void:
+	_metal_colors.assign([IRON, STEEL])
 	for item in grain_banks:
 		_grain(pose(item))
 	for item in wind_pumps:

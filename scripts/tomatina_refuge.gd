@@ -22,7 +22,7 @@ var doors: Array[Door] = []
 var _plaster := finish(Color("c3ae92"))
 var _masonry := finish(Color("776b5b"))
 var _timber := finish(Color("523c32"))
-var _steel := finish(Color("26373a"))
+var _steel := preload("res://scripts/prop_metal.gd").solid(Color("26373a"))
 var _enamel := finish(Color("e9d8ac"))
 static var _vertex_color_finishes: Array[StandardMaterial3D] = [null, null]
 
@@ -243,16 +243,15 @@ func _build_door(door: Door, slide_side: float, exterior: Array, interior: Array
 	door.configure(blocker, leaf, slide_side)
 
 
-static func finish(color: Color, metallic := 0.0) -> StandardMaterial3D:
+static func finish(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = 0.86
-	material.metallic = metallic
 	return material
 
 
 static func box(parent: Node3D, title: String, at: Vector3, size: Vector3,
-		material: StandardMaterial3D, solid := false) -> void:
+		material: Material, solid := false) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	mesh.material = material

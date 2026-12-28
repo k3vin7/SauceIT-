@@ -69,8 +69,12 @@ func run() -> void:
 	_check(absf(lying.y - TomatinaMap.ground_height(lying)) < 0.6, "the necklace is not on the ground: %s" % [lying])
 	if floor_items.items.has(necklace):
 		var view: Node3D = floor_items.items[necklace].view
-		_check(not view.has_node("Glint") and view.get_child(0).get_active_material(0).emission_enabled,
-			"floor loot should highlight the mesh without a floating marker")
+		var chain := view.get_child(0).get_active_material(0) as ShaderMaterial
+		var gem := view.get_child(2).get_active_material(0) as StandardMaterial3D
+		_check(not view.has_node("Glint") and chain != null
+			and chain.shader == preload("res://scripts/prop_metal.gd").SHADER
+			and chain.get_shader_parameter("pickup") and gem != null and gem.emission_enabled,
+			"floor loot should highlight both chain and gem without a floating marker")
 	_check(_noticed(world, "칸이 꽉 차 옆에 두었어요"), "no full-slots notice: %s" % [world._health_hud.feedback_rows])
 	_check(world.floor_item_state().size() == 5, "the floor state is %d numbers" % world.floor_item_state().size())
 

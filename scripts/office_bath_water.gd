@@ -50,6 +50,8 @@ func _init(surface: MeshInstance3D) -> void:
 	var material := surface.material_override.duplicate() as ShaderMaterial
 	var spout := surface.to_local((surface.get_node("../Cascade") as Node3D).global_position)
 	material.set_shader_parameter("heights", _texture)
+	material.set_shader_parameter("simulated_surface", true)
+	material.set_shader_parameter("pool_size", _size)
 	material.set_shader_parameter("inlet", Vector2(spout.x, spout.z))
 	surface.material_override = material
 

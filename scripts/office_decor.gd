@@ -725,11 +725,10 @@ void fragment() {
 	return material
 
 
-static func _mat(color: Color, roughness := 0.75, metallic := 0.0) -> StandardMaterial3D:
+static func _mat(color: Color, roughness := 0.75) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = roughness
-	material.metallic = metallic
 	return material
 
 
@@ -905,7 +904,7 @@ static func _potted_tree(root: Node3D) -> void:
 
 
 static func _floor_lamp(root: Node3D) -> void:
-	var metal := _mat(Color("3b3f45"), 0.5)
+	var metal := preload("res://scripts/prop_metal.gd").solid(Color("3b3f45"))
 	_add(root, _cyl(0.17, 0.19, 0.04), Vector3(0, 0.02, 0), metal)
 	_add(root, _cyl(0.018, 0.018, 1.42), Vector3(0, 0.75, 0), metal)
 	_add(root, _cyl(0.12, 0.22, 0.3), Vector3(0, 1.58, 0), _glow(Color("f6e3b4"), 0.6))
@@ -1006,9 +1005,9 @@ static func _statue(root: Node3D) -> void:
 	var stone := _mat(Color("8d8a84"), 0.9)
 	_add(root, _box(Vector3(0.9, 0.62, 0.9)), Vector3(0, 0.31, 0), stone)
 	_add(root, _box(Vector3(0.96, 0.06, 0.96)), Vector3(0, 0.64, 0), stone)
-	_add(root, _box(Vector3(0.6, 0.16, 0.01)), Vector3(0, 0.34, 0.456), _mat(Color("c9a447"), 0.35, 0.45))
+	_add(root, _box(Vector3(0.6, 0.16, 0.01)), Vector3(0, 0.34, 0.456), preload("res://scripts/prop_metal.gd").solid(Color("c9a447")))
 	_text(root, "위대한 소세지 박사", Vector3(0, 0.34, 0.463), 28, 0.0024, Color("3a2a10"))
-	var gold := _mat(Color("ffc93c"), 0.28, 0.45)
+	var gold := preload("res://scripts/prop_metal.gd").solid(Color("ffc93c"))
 	var body := CapsuleMesh.new()
 	body.radius = 0.24
 	body.height = 1.3

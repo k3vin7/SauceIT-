@@ -13,6 +13,7 @@ const FLOOR_SCALE := 1.8
 const GLINT_SIZE := 0.12
 const GLINT_HEIGHT := 0.9
 
+const PropMetal := preload("res://scripts/prop_metal.gd")
 const GOLD := Color("d8b445")
 
 
@@ -100,7 +101,11 @@ static func scale_for_floor(view: Node3D) -> void:
 ## 각 모형의 재질은 build()에서 따로 만들므로 손에 든 물건과 공유되지 않는다.
 static func highlight_floor_item(view: Node3D) -> void:
 	for part: MeshInstance3D in view.get_children():
-		var material := part.get_active_material(0) as StandardMaterial3D
+		var finish := part.get_active_material(0)
+		if finish is ShaderMaterial and finish.shader == PropMetal.SHADER:
+			finish.set_shader_parameter("pickup", true)
+			continue
+		var material := finish as StandardMaterial3D
 		material.rim_enabled = true
 		material.rim = 0.85
 		material.rim_tint = 0.35
@@ -159,11 +164,11 @@ static func glint_texture() -> ImageTexture:
 	return _glint_cache
 
 
-static func _box(view: Node3D, size: Vector3, at: Vector3, color: Color, shiny := false) -> void:
+static func _box(view: Node3D, size: Vector3, at: Vector3, color: Color, metal := false) -> void:
 	var part := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = size
-	box.material = _material(color, shiny)
+	box.material = PropMetal.solid(color) if metal else _material(color)
 	part.mesh = box
 	part.position = at
 	view.add_child(part)
@@ -189,7 +194,7 @@ static func _ring(view: Node3D, inner: float, outer: float, at: Vector3, color: 
 	torus.outer_radius = outer
 	torus.rings = 24
 	torus.ring_segments = 6
-	torus.material = _material(color, true)
+	torus.material = PropMetal.solid(color)
 	part.mesh = torus
 	part.position = at
 	view.add_child(part)
@@ -199,5 +204,4 @@ static func _material(color: Color, shiny := false) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = 0.35 if shiny else 0.8
-	material.metallic = 0.5 if shiny else 0.0
 	return material

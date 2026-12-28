@@ -1,13 +1,9 @@
 [gd_resource type="SphereMesh" format=3 uid="uid://drgba051i7ipi"]
 
-[ext_resource type="Shader" uid="uid://bbdjvnklrq38a" path="res://assets/cartoon/water_effect.gdshader" id="1"]
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_water"]
-render_priority = 0
-shader = ExtResource("1")
+[ext_resource type="ShaderMaterial" path="res://assets/cartoon/shower_water.tres" id="1"]
 
 [resource]
-material = SubResource("ShaderMaterial_water")
+material = ExtResource("1")
 radius = 0.013
 height = 0.14
 radial_segments = 8

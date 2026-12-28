@@ -4,6 +4,7 @@ const Cast := preload("res://scripts/tomatina_human_cast.gd")
 ## 사람 모델은 공통 파일에서 만든다. 구조대 소방관만 토마티나 배역 파일(`Cast.firefighter`)에 있다.
 const HUMANS := preload("res://scripts/human_models.gd")
 const Tomato := preload("res://scripts/tomatina_enemy_rig.gd")
+const WaterSpray := preload("res://scripts/water_spray.gd")
 const TIP := Vector3(-2.05, 1.63, .16)
 const SPRAY := 2.35
 var evacuees: Array[Node3D] = []
@@ -40,22 +41,22 @@ func build(engine: Node3D, muted: bool) -> void:
 	for offset: float in [.035,.19,.68]:
 		var end := TIP-Vector3(offset,offset*.12,0)
 		_span(_pipe(.116, Color("edaa37") if offset == .19 else Color("788b98")),end-Vector3(.065,.008,0),end)
-	jet = _pipe(.112,Color("89eaff"))
+	jet = WaterSpray.make_flow("RescueHose", .092, .193, 7.6, 0.)
+	add_child(jet)
 	foam = MultiMeshInstance3D.new()
 	var drop := SphereMesh.new()
 	drop.radius = .064
 	drop.height = .128
 	drop.radial_segments = 6
 	drop.rings = 3
-	var white := StandardMaterial3D.new()
-	white.albedo_color = Color("dfffff")
-	white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	drop.material = white
+	drop.material = WaterSpray.DROPLET_MESH.material
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.mesh = drop
 	batch.instance_count = 128
 	foam.multimesh = batch
+	foam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	foam.hide()
 	add_child(foam)
 	if not muted:
 		sound = AudioStreamPlayer.new()
@@ -128,14 +129,18 @@ func sample(t: float, camera: Camera3D) -> void:
 		if not sprayed and sound:
 			sound.play()
 		sprayed = true
-		end = TIP.lerp(end,clampf(fire*4,.001,1.))
-		_span(jet,TIP,end)
+		var reach := clampf(fire * 4., .001, 1.)
+		end = TIP.lerp(end, reach)
+		var rise := .17 * reach * reach
+		WaterSpray.aim(jet, TIP, end, rise)
 		for i in foam.multimesh.instance_count:
 			var u := fposmod(t*2.8+i*.618,1.)
 			var angle := i*2.13+t*6
 			var burst := i%3 == 0
 			var spread := u*1.38 if burst else .09+u*.15
 			var point := end if burst else TIP.lerp(end,u)
+			if not burst:
+				point.y += rise * 4. * u * (1. - u)
 			point += Vector3(u if burst else 0.,sin(angle),cos(angle))*spread
 			foam.multimesh.set_instance_transform(i,Transform3D(Basis.IDENTITY,point))
 	for i in attackers.size():

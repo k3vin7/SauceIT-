@@ -1,10 +1,15 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://scripts/texas_fair_promenade.gd" id="1_root"]
+[ext_resource type="Script" path="res://scripts/texas_waterworks.gd" id="1_root"]
 
 [node name="EsplanadeDetails" type="Node3D"]
 script = ExtResource("1_root")
 sector = 1
 umbrellas = PackedVector3Array(-111, 151, 0, -94, 87, 20)
 beds = PackedVector3Array(-123, 150, 0, -53, 103, 15)
-pallets = PackedVector3Array(-129, 99, 0)
+pallets = PackedVector3Array(-136.1, 99.2, -8)
+attractions = PackedVector3Array(-63, 135.5, 0, -78.8, 134.3, -90, -125.1, 128.75, 90, -125, 117, 90, -128, 87.6, 0)
+valve_sites = PackedVector3Array(-58.25, 141.64, 0, -80.25, 141.64, 0, -119.08, 130.95, 90, -119.08, 117.15, 90, -122, 89.25, 0)
+reservoirs = PackedVector4Array(-36.5, 135.4, 2.7, 9.3, -59, 131.1, 1.93, 7.3, -65.6, 131.2, 1.91, 8.6, -73.55, 133.65, 2.28, 8.3, -125.9, 123, 1.68, 7.7, -118.8, 85.5, 2.07, 7.6)
+hall_inlet = Vector2(-125.3, 104.5)
+lounge = Vector3(-76, 94, 0)

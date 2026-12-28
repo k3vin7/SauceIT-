@@ -1,8 +1,16 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_back, depth_draw_never;
 
-// 0: shower particles, 1: coherent jet, 2: airborne mist, 3: airborne droplets.
+// 0: shower particles, 1: coherent jet, 2: mist, 3: airborne droplets,
+// 4: a pool (optionally with simulated waves), 5: a vertical sheet.
 uniform int flow_type = 1;
+uniform bool simulated_surface = false;
+uniform sampler2D heights : hint_default_black, filter_nearest, repeat_disable;
+uniform vec2 inlet = vec2(0.0);
+uniform vec2 pool_size = vec2(1.0);
+uniform bool round_pool = false;
+varying vec2 pool;
+varying float lift;
 uniform float start_radius = 0.05;
 uniform float end_radius = 0.23;
 uniform float spread_distance = 8.0;
@@ -45,7 +53,15 @@ void vertex() {
 	total_distance = 0.0;
 	back_distance = 0.0;
 	droplet_opacity = 1.0;
-	if (flow_type != 0) {
+	pool = VERTEX.xz;
+	lift = 0.0;
+	if (flow_type == 4) {
+		if (simulated_surface) {
+			ivec2 grid = textureSize(heights, 0) - ivec2(1);
+			lift = texelFetch(heights, ivec2(round(UV * vec2(grid))), 0).r;
+		}
+		VERTEX.y += clamp(lift, -0.12, 0.09) + 0.004 * sin(pool.y * 4.0 + pool.x * 3.0 + TIME * 1.7);
+	} else if (flow_type >= 1 && flow_type <= 3) {
 		float along = VERTEX.y + 0.5;
 		float seed = 0.0;
 		float turn = 0.0;
@@ -106,7 +122,34 @@ void fragment() {
 	vec3 half_vector = normalize(VIEW + normalize(vec3(-0.4, 0.67, 0.53)));
 	float flash = pow(max(dot(normal, half_vector), 0.0), 28.0);
 	vec3 pale_water = vec3(0.90, 0.96, 0.98);
-	if (flow_type == 0) {
+	if (flow_type == 4) {
+		// Distances are in metres so a small tub and a long midway pool
+		// have the same ripples. Keep the colour of the floor visible.
+		vec2 edge = pool_size * 0.5 - abs(pool);
+		float bank = round_pool ? pool_size.x * 0.5 - length(pool) : min(edge.x, edge.y);
+		vec2 p = pool + vec2(sin(pool.y * 2.5 + TIME), cos(pool.x * 3.0 - TIME * 1.4)) * 0.09;
+		float wave = stream_noise(p * 1.42 + vec2(0.0, TIME * 0.63), 61.0);
+		float fleck = stream_noise(p * vec2(2.8, 7.3) + vec2(TIME * 0.4, -TIME), 51.0);
+		float rim = 1.0 - smoothstep(0.012, 0.046, abs(bank - 0.081 + (wave - 0.5) * 0.15));
+		float bubbles = smoothstep(0.68, 0.89, fleck * 0.48 + wave * 0.52);
+		float crest = smoothstep(0.005, 0.045, lift);
+		float foam = max(crest, max(rim * 0.8, bubbles));
+		if (simulated_surface) {
+			float radius = length((pool - inlet) * vec2(0.82, 1.0)) + (wave - 0.5) * 0.09;
+			float ring = 1.0 - smoothstep(0.0, 0.11, fract(radius * 3.1 - TIME));
+			foam = max(foam, (1.0 - smoothstep(0.18, 1.4, radius)) * (0.76 * ring + 0.24));
+		}
+		vec4 froth = whitewater(pale_water, foam, flash, fresnel);
+		vec3 clear = pale_water * vec3(0.31, 0.76, 0.89) * (0.82 + 0.25 * wave);
+		ALBEDO = mix(clear, froth.rgb, clamp(foam + fresnel * 0.45 + flash * 0.16, 0.0, 1.0));
+		ALPHA = mix(0.47 + 0.23 * fresnel, froth.a, foam);
+	} else if (flow_type == 5) {
+		float ridges = stream_noise(vec2(UV.x * 14.0, UV.y * 2.1 - TIME * 8.0), 14.0);
+		float air = smoothstep(0.30, 0.79, ridges);
+		vec4 sheet = whitewater(pale_water, air, flash, fresnel);
+		ALBEDO = sheet.rgb;
+		ALPHA = sheet.a * (0.69 + air * 0.27);
+	} else if (flow_type == 0) {
 		float aeration = stream_noise(vec2(UV.x * 7.0, UV.y * 3.2 - TIME * 2.3), 7.0);
 		float bubbles = smoothstep(0.27, 0.74, aeration);
 		vec4 water = whitewater(pale_water, bubbles, flash, fresnel);

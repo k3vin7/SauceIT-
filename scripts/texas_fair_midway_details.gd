@@ -21,6 +21,7 @@ const FACE := Vector3(PI * .5, 0, 0)
 
 
 func _build() -> void:
+	_metal_colors.assign([STEEL])
 	for i in game_rows.size():
 		_games(pose(game_rows[i]), i)
 	for i in grandstands.size():

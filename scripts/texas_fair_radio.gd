@@ -62,10 +62,13 @@ func _panel(at: Vector3, size: Vector3, tint: Color) -> void:
 	var view := MeshInstance3D.new()
 	var shape := BoxMesh.new()
 	shape.size = size
-	var finish := StandardMaterial3D.new()
-	finish.albedo_color = tint
-	finish.roughness = .86
 	view.mesh = shape
-	view.material_override = finish
+	if tint == IRON or tint == BRASS:
+		view.material_override = preload("res://scripts/prop_metal.gd").solid(tint)
+	else:
+		var finish := StandardMaterial3D.new()
+		finish.albedo_color = tint
+		finish.roughness = .86
+		view.material_override = finish
 	view.position = at
 	add_child(view)

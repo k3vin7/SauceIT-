@@ -120,6 +120,15 @@ func _snout(animal: Animal) -> Vector3:
 
 func feed_cows(instant: bool) -> void:
 	_feed_at = _elapsed - (FEED_SECONDS if instant else 0.)
+	_update_cows()
+
+
+func reset_cows() -> void:
+	_feed_at = INF
+	_update_cows()
+
+
+func _update_cows() -> void:
 	for animal in _animals:
 		if animal.cow:
 			_place_cow(animal)

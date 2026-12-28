@@ -55,7 +55,7 @@ static func contains(sector: int, position: Vector3) -> bool:
 	return Geometry2D.is_point_in_polygon(Vector2(position.x, position.z), playable_outline(sector))
 
 
-static func build(parent: Node3D, sector: int) -> void:
+static func build(parent: Node3D, sector: int, palette: Material) -> void:
 	var boundary := StaticBody3D.new()
 	boundary.name = "GardenFenceBoundary"
 	boundary.collision_layer = ACTOR_MASK
@@ -88,55 +88,49 @@ static func build(parent: Node3D, sector: int) -> void:
 		var panels := maxi(1, roundi(length / PANEL_LENGTH))
 		var spacing := length / panels
 		var panel_basis := Basis(Vector3.UP, angle).scaled_local(Vector3(spacing / PANEL_LENGTH, 1, 1))
-		var road_cut := _road_cut(sector, start, finish)
-		var first_rubble := panels
-		var after_rubble := panels
-		if road_cut != Vector2.ZERO:
-			var center_distance := start.distance_to(road_cut)
-			first_rubble = clampi(floori((center_distance - 11.0) / spacing), 0, panels)
-			after_rubble = clampi(ceili((center_distance + 11.0) / spacing), 0, panels)
-		_add_fence_panels(parent, mesh, panel_basis, start, direction, panels, 0, first_rubble)
-		_add_fence_panels(parent, mesh, panel_basis, start, direction, panels, after_rubble, panels)
-	_add_rubble_batches(parent, rubble_placements(sector))
+		var span := _road_span(sector, start, finish, panels)
+		_add_fence_panels(parent, mesh, panel_basis, start, direction, panels, 0, span.x)
+		_add_fence_panels(parent, mesh, panel_basis, start, direction, panels, span.y, panels)
+	_add_barricade_batches(parent, barricade_placements(sector), palette)
 
 
-static func rubble_placements(sector: int) -> Dictionary:
+static func barricade_placements(sector: int) -> Dictionary:
 	var batches := {}
 	var outline := playable_outline(sector)
 	for index in outline.size():
 		var start := outline[index]
 		var finish := outline[(index + 1) % outline.size()]
-		var cut := _road_cut(sector, start, finish)
-		if cut == Vector2.ZERO:
-			continue
 		var direction := finish - start
 		var length := direction.length()
 		var panels := maxi(1, roundi(length / PANEL_LENGTH))
-		var spacing := length / panels
-		var center := start.distance_to(cut)
-		var first := clampi(floori((center - 11.0) / spacing), 0, panels)
-		var after := clampi(ceili((center + 11.0) / spacing), 0, panels)
-		var at := start + direction * ((first + after) * .5 / panels)
-		var heading := atan2(-direction.y, direction.x)
-		var anchor := Transform3D(Basis(Vector3.UP, heading), Vector3(at.x, .08, at.y))
-		for piece in BARRICADE.pile((after - first) * spacing, false, index + sector * 29):
-			if not batches.has(piece.mesh):
-				batches[piece.mesh] = []
-			batches[piece.mesh].append(anchor * Transform3D(Basis.from_euler(piece.rotation),
-				piece.position) * piece.visual_transform())
+		var span := _road_span(sector, start, finish, panels)
+		if span.x == span.y:
+			continue
+		# The two side courts wind in opposite directions. Face the visitor.
+		var basis := Basis(Vector3.UP, atan2(-direction.y, direction.x))
+		var center := (start + finish) * .5
+		if not contains(sector, Vector3(center.x, 0, center.y) + basis.z):
+			basis = basis.rotated(Vector3.UP, PI)
+		basis = basis.scaled_local(Vector3(length / (panels * PANEL_LENGTH), 1, 1))
+		for i in range(span.x, span.y):
+			var at := start + direction * ((i + .5) / panels)
+			var frame := Transform3D(basis, Vector3(at.x, 0, at.y))
+			BARRICADE.add_panel(batches, frame, i - span.x, span.y - span.x)
 	return batches
 
 
-# The former plaza shortcuts still have pavement. Exchange those fence panels
-# for piled wreckage while following the same continuous actor boundary.
-static func _road_cut(sector: int, start: Vector2, finish: Vector2) -> Vector2:
+# Half-open range of bays on the former roads. Both fence styles use the
+# original continuous boundary, including at the two end posts.
+static func _road_span(sector: int, start: Vector2, finish: Vector2, panels: int) -> Vector2i:
+	var center: float
 	if sector == 0 and (start == Vector2(-70, 173) or start == Vector2(32, 155)):
-		return start.lerp(finish, .5)
-	if sector == 1 and start == Vector2(-148, 94):
-		return Vector2(-148, 120)
-	if sector == 3 and start == Vector2(143, 91):
-		return Vector2(143, 120)
-	return Vector2.ZERO
+		center = start.distance_to(finish) * .5
+	elif (sector == 1 and start == Vector2(-148, 94)) or (sector == 3 and start == Vector2(143, 91)):
+		center = 120. - start.y
+	else:
+		return Vector2i(panels, panels)
+	var spacing := start.distance_to(finish) / panels
+	return Vector2i(maxi(0, floori((center - 11.) / spacing)), mini(panels, ceili((center + 11.) / spacing)))
 
 
 static func _add_fence_panels(parent: Node3D, mesh: Mesh, panel_basis: Basis, start: Vector2,
@@ -155,7 +149,7 @@ static func _add_fence_panels(parent: Node3D, mesh: Mesh, panel_basis: Basis, st
 		parent.add_child(visible_fence)
 
 
-static func _add_rubble_batches(parent: Node3D, batches: Dictionary) -> void:
+static func _add_barricade_batches(parent: Node3D, batches: Dictionary, finish: Material) -> void:
 	if batches.is_empty():
 		return
 	var barricade := Node3D.new()
@@ -171,7 +165,8 @@ static func _add_rubble_batches(parent: Node3D, batches: Dictionary) -> void:
 			batch.set_instance_transform(index, transforms[index])
 		var visual := MultiMeshInstance3D.new()
 		visual.multimesh = batch
-		visual.material_override = BARRICADE.material()
+		visual.name = mesh.resource_name
+		visual.material_override = finish
 		barricade.add_child(visual)
 
 
@@ -181,6 +176,11 @@ static func _get_panel_mesh() -> Mesh:
 	var scene := load(MODEL) as PackedScene
 	var source := scene.instantiate()
 	var panel: MeshInstance3D = source.find_children("*", "MeshInstance3D", true, false)[0]
-	_panel_mesh = panel.mesh
+	# Keep the sandstone and the original imported resource intact.
+	_panel_mesh = panel.mesh.duplicate()
+	for i in _panel_mesh.get_surface_count():
+		var slot := _panel_mesh.surface_get_material(i) as BaseMaterial3D
+		if slot and slot.resource_name in ["Iron", "RaisedIron"]:
+			_panel_mesh.surface_set_material(i, preload("res://scripts/prop_metal.gd").from_surface(slot))
 	source.free()
 	return _panel_mesh

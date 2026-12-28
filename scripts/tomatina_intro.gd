@@ -95,8 +95,8 @@ var truck_monster: IntroTomatoRig
 var truck_grunt: IntroTomatoRig
 var crate_planks: Array[MeshInstance3D] = []
 var hose_cloud: MultiMeshInstance3D
-var water_core := []
-var water_core_material: StandardMaterial3D
+const WaterSpray := preload("res://scripts/water_spray.gd")
+var water_core: MeshInstance3D
 var nozzle: Vector3
 var hose_from: Vector3
 var hose_sections: Array[MeshInstance3D] = []
@@ -777,16 +777,14 @@ func _build_water() -> void:
 		last = point
 	hose_tip = _tube(nozzle - Vector3(.32, .12, .06), nozzle + Vector3(.25, .1, .05),
 		.145, _material(Color("45494b")))
-	water_core_material = _material(Color(.54, .86, .96, .72))
-	water_core_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water_core_material.roughness = .24
+	water_core = WaterSpray.make_flow("FirefighterStream", .072, .047, 9.1, 0.)
+	performers.add_child(water_core)
 	var drop := SphereMesh.new()
 	drop.radius = .046
 	drop.height = .092
 	drop.radial_segments = 7
 	drop.rings = 3
-	drop.material = _material(Color("88d8ef"))
-	drop.material.roughness = .29
+	drop.material = WaterSpray.DROPLET_MESH.material
 	var mesh := MultiMesh.new()
 	mesh.transform_format = MultiMesh.TRANSFORM_3D
 	mesh.mesh = drop
@@ -810,21 +808,13 @@ func _animate_water(time: float) -> void:
 		last = point
 	_place_tube(hose_tip, tip - Vector3(.74,.09,0), tip)
 	hose_cloud.visible = time >= PLAZA_WIDE and time < CRATE_ATTACK - .16
+	water_core.visible = hose_cloud.visible
 	if not hose_cloud.visible:
-		for segment in water_core:
-			segment.hide()
 		return
 	var reach := 1.0 - smoothstep(CRATE_ATTACK - .65, CRATE_ATTACK - .16, time)
 	var sweep := 1.85 + .32 * sin(time * 3.8)
-	var path := PackedVector3Array([nozzle])
-	for section in range(1, 13):
-		var progress := float(section) / 12 * reach
-		path.append(nozzle + Vector3(progress * 9.1, progress * 4.9 - progress * progress * 6.1, progress * sweep))
-	world._lay_segments(water_core, path, water_core_material,
-		func(section: int, steps: int) -> float: return lerpf(.072, .037, float(section) / steps))
-	for segment in water_core:
-		if segment.get_parent() == world:
-			segment.reparent(performers)
+	var end := nozzle + Vector3(9.1, 4.9 - reach * 6.1, sweep) * reach
+	WaterSpray.aim(water_core, nozzle, end, 1.53 * reach * reach)
 	for index in DROP_COUNT:
 		var progress := fposmod(float(index) / DROP_COUNT + time * 1.15, 1) * reach
 		var diff := Vector3(progress * (9.1 + sin(index * 5.5) * 1.5),

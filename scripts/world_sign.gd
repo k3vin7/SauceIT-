@@ -2,6 +2,7 @@
 extends Label3D
 ## Single-sided lettering on the local +Z face of a physical sign.
 ## Authored labels and runtime mounts both use printable sizes in metres.
+const Lettering := preload("res://scripts/fair_lettering.gd")
 @export var face_size := Vector2(1.22, 0.36)
 var _sample := ""
 var _caption := ""
@@ -28,8 +29,7 @@ func _refresh_caption() -> void:
 
 
 static func fit(sign: Label3D, area: Vector2, sample := "") -> void:
-	sign.font = ThemeDB.fallback_font
-	sign.font_size = 64
+	Lettering.print_on(sign)
 	sign.outline_size = 0
 	sign.double_sided = false
 	sign.billboard = BaseMaterial3D.BILLBOARD_DISABLED

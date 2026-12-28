@@ -27,6 +27,7 @@ const WORLD := Transform3D.IDENTITY
 
 
 func _build() -> void:
+	_metal_colors.assign([IRON, BRASS])
 	# Continuous solids behind all four sector doors prevent a jump or
 	# a diagonal squeeze into the unmounted sector on the other side.
 	box(WORLD, Vector3(0, HEIGHT * .5, REAR), Vector3(2 * HALF, HEIGHT, .62), WALL, true)

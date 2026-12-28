@@ -55,6 +55,10 @@ func _run() -> void:
 			0:
 				_mark("Workbench", Vector3(-15, 1.08, 128.95), Vector3.FORWARD)
 				_mark("Cot blanket", Vector3(10, .905, 130.1), Vector3.UP)
+				for side in ["West", "East"]:
+					var cooler := fair._refuge_interior.get_node(
+						"ShelterFurniture/Stage3_ShelterCoolers" + side) as MeshInstance3D
+					_mark("Cooler lid " + side, cooler.to_global(Vector3(-.675, 1.552, 0)), Vector3.UP)
 				# A deleted receiver can still block the spray even when the
 				# player capsule walks through the space it once occupied.
 				for y in [.7, 1.13, 1.25, 2.87]:
@@ -85,6 +89,8 @@ func _run() -> void:
 				var table: Transform3D = district.pose(district.umbrellas[0])
 				_mark("Market box", table * Vector3(.87, 1.41, 0), Vector3.UP)
 				_mark("Drink rim", table * Vector3(-1, 1.19, .43), table.basis.z)
+				_mark("Water main", Vector3(-62.4, 6.04, 140.94), Vector3.UP)
+				_mark("Tank wall", Vector3(-125.9, 3.21, 124.68), Vector3.BACK)
 			2:
 				var tractor: Transform3D = district.pose(district.tractors[0])
 				_mark("Tractor hub", tractor * Vector3(1.92, 1.29, -1.38), tractor.basis.x)

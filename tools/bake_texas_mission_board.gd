@@ -8,7 +8,8 @@ const Paving := preload("res://scripts/texas_fair_paving.gd")
 const OUT := "res://../outputs/texas_atlas/"
 ## Camera and subject offsets from the four live objective markers.
 const SHOTS := [
-	[Vector3(0, 3.85, 12.5), Vector3(0, .7, -5)],
+	# Frame both the pressure dial and the rusted wheel in the wide crop.
+	[Vector3(-8.72, 1.49, -.3), Vector3(-19.08, .69, -7.64)],
 	[Vector3(-14, 1.55, 8.7), Vector3(-6.5, .03, 0)],
 	[Vector3(0, 1.65, 4.3), Vector3(0, 1.05, -6.28)],
 	[Vector3(-11, 3.5, 11.5), Vector3(1, .25, -.2)],
@@ -27,14 +28,34 @@ static func source_versions() -> Dictionary[String, String]:
 		Texas.GARDEN_FENCE.MODEL, Texas.FAIR_WOODLAND.SITES.resource_path, Texas.FAIR_WOODLAND.KIT,
 		Texas.FAIR_WOODLAND.TREE_SHADER.resource_path, Texas.MEADOW_PATH, Texas.GRASS_WIND.resource_path,
 		Texas.FAIR_SURFACE.resource_path, Texas.GROUND_WEIGHTS.resource_path,
+		"res://assets/props/Stage3_TexasFair/texas_prop_toon.gdshaderinc",
+		"res://assets/props/Stage3_TexasFair/fair_furniture.gdshader",
+		"res://assets/cartoon/prop_metal.gdshaderinc",
+		preload("res://scripts/prop_metal.gd").SHADER.resource_path,
+		TomatinaVillageArt.TOON_SHADER.resource_path,
+		Texas.Objectives.Props.WaterSpray.STREAM.resource_path,
+		Texas.Objectives.Props.WaterSpray.FLOW_MESH.resource_path,
+		Texas.Objectives.Props.WaterSpray.IMPACT.resource_path,
+		Texas.Objectives.Props.WaterFx.SPILL.resource_path, Atlas.resource_path,
+		preload("res://scripts/fair_lettering.gd").FACE.resource_path,
+		Texas.Objectives.Waterworks.PLANT.resource_path,
+		Texas.Objectives.Waterworks.PLANT_SHADER.resource_path,
 		Texas.FAIR_SUN_DEPTH.resource_path, Texas.FAIR_SUN_COVERAGE.resource_path,
 		Texas.FAIRGROUND_SHADE.resource_path, Texas.COURT_EDGE_SHADE.resource_path,
 		"res://tools/bake_texas_mission_board.gd",
 	])
 	for species: String in Texas.FAIR_LIVESTOCK.PENS:
 		files.append(Texas.FAIR_LIVESTOCK.ASSET_ROOT + "Stage3_" + species + ".glb")
+	for mesh: Mesh in Texas.GARDEN_FENCE.BARRICADE.MODELS + [
+			Texas.FAIR_REFUGE.COOLERS, Texas.FAIR_REFUGE.KEGS, Texas.FAIR_REFUGE.LAMP]:
+		files.append(mesh.resource_path)
 	for script: Script in [Texas.Layout, Texas.SECTORS, Texas.GARDEN_FENCE, Texas.CURBS, Paving,
-			Texas.MISSION_ROUTES, Texas.Objectives.Props, Texas.FAIR_LIVESTOCK, Texas.FAIR_WOODLAND, Texas.FAIR_MEADOW]:
+			Texas.GARDEN_FENCE.BARRICADE, Texas.FAIR_REFUGE, preload("res://scripts/texas_fair_promenade.gd"),
+			preload("res://scripts/texas_fair_details.gd"), preload("res://scripts/prop_metal.gd"),
+			Texas.MISSION_ROUTES, Texas.Objectives.Props, Texas.Objectives.Waterworks, Texas.Objectives.Order,
+			Texas.SignArt, Texas.Lettering, preload("res://scripts/world_sign.gd"),
+			Texas.Objectives.Props.WaterFx, Texas.Objectives.Props.WaterSpray,
+			Texas.FAIR_LIVESTOCK, Texas.FAIR_WOODLAND, Texas.FAIR_MEADOW]:
 		files.append(script.resource_path)
 	for filename in DirAccess.get_files_at(Texas.SECTORS.MAP_SCENES):
 		if filename.get_extension() != "tscn":
@@ -54,7 +75,7 @@ static func source_versions() -> Dictionary[String, String]:
 		if not FileAccess.file_exists(path):
 			push_error("Missing Texas map source " + path)
 			return {}
-		if path.get_extension() in ["gd", "gdshader", "tscn", "tres"]:
+		if path.get_extension() in ["gd", "gdshader", "gdshaderinc", "tscn", "tres"]:
 			# The same checkout can use LF or CRLF depending on git settings.
 			versions[path] = FileAccess.get_file_as_string(path).replace("\r\n", "\n").sha256_text()
 		else:
@@ -121,10 +142,11 @@ func _run() -> void:
 	for sector in range(1, Texas.SECTORS.NAMES.size()):
 		var perimeter := Node3D.new()
 		_fair.add_child(perimeter)
-		Texas.GARDEN_FENCE.build(perimeter, sector)
-	# No in-world language or streaming distances in the printed map.
+		Texas.GARDEN_FENCE.build(perimeter, sector, _fair._paint["fair_palette"])
+	# Only the ink is language-dependent. Leave the printed medallions
+	# and sign backings attached to their landmark for overview photos.
 	for label in _fair.find_children("*", "Label3D", true, false):
-		label.visible = false
+		label.text = ""
 	for mesh in _fair.find_children("*", "GeometryInstance3D", true, false):
 		mesh.visibility_range_begin = 0.
 		mesh.visibility_range_end = 0.
@@ -142,6 +164,11 @@ func _run() -> void:
 	if _preview:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	var aerial := await _capture("atlas", Vector2i(1728, 1152))
+	var works := _fair._details.get_node("EsplanadeDetails") as Texas.Objectives.Waterworks
+	for joint in works.pipeline():
+		atlas.water_main.append(_uv(works.to_global(joint)))
+	for i in works.valve_sites.size():
+		atlas.valve_taps.append(_uv(works.to_global(works._junction(i))))
 	atlas.hub = _uv(Texas.REFUGE_INTERIOR.get_center())
 	var arch := _fair.art.get_node("FoodStreetArch") as Node3D
 	atlas.entrance = _uv(arch.to_global(Vector3(0, 0, arch.entrance_z)))
@@ -165,6 +192,8 @@ func _run() -> void:
 	desk.hub = atlas.hub
 	desk.entrance = atlas.entrance
 	desk.pins = atlas.pins
+	desk.water_main = atlas.water_main
+	desk.valve_taps = atlas.valve_taps
 	desk.districts = atlas.districts
 	desk.skylines = atlas.skylines
 	desk.map = _texture(await _print_map(atlas, aerial))
@@ -280,6 +309,7 @@ func _print_map(atlas: Atlas, aerial: Image) -> Image:
 				line.append(uv * Vector2(paper.size))
 			ink.draw_polyline(line, Color("fff2c5"), 15., true)
 			ink.draw_polyline(line, Color("873b2c"), 8., true)
+		atlas.draw_water_main(ink, Vector2(paper.size))
 		var hub := atlas.hub * Vector2(paper.size)
 		ink.draw_circle(hub, 32., Color("fff2c5"), true, -1., true)
 		ink.draw_circle(hub, 26., Color("164d49"), true, -1., true)
@@ -339,6 +369,7 @@ func _save(atlas: Atlas, path: String) -> bool:
 			or loaded.pins != atlas.pins or loaded.photos.size() != atlas.photos.size() \
 			or loaded.districts != atlas.districts or loaded.skylines != atlas.skylines \
 			or loaded.routes != atlas.routes or loaded.shortcuts != atlas.shortcuts \
+			or loaded.water_main != atlas.water_main or loaded.valve_taps != atlas.valve_taps \
 			or loaded.entrance != atlas.entrance or loaded.hub != atlas.hub:
 		push_error("Could not read back " + path)
 		return false

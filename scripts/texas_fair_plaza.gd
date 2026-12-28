@@ -30,6 +30,7 @@ const KERNEL := -5
 
 
 func _build() -> void:
+	_metal_colors.assign([METAL, STEEL, IRON, BRASS])
 	super()
 	var center := Vector3(monument.x, 0, monument.y)
 	# The imported plinth has twelve sides with a vertex facing the entrance.
@@ -224,7 +225,7 @@ func _fallen_crate(f: Transform3D, rng: RandomNumberGenerator) -> void:
 			box(f, Vector3(side * .65, .13 + .21 * n, 0), Vector3(.06, .169, .82), OAK)
 			box(f, Vector3(0, .45 + side * .414, -.3 + n * .2), Vector3(1.34, .074, .175), OAK)
 		box(f, Vector3(side * .687, .46, -.02), Vector3(.025, .29, .47), LINEN)
-		box(f, Vector3(side * .705, .46, -.02), Vector3(.016, .12, .35), RED)
+		_star(f.rotated_local(Vector3.UP, side * PI * .5), Vector3(side * .02, .46, .705), .125, NAVY)
 	beam(f, Vector3(-.65, .87, .42), Vector3(.19, .72, .44), .096, BARK)
 	var pile := PackedVector2Array()
 	for i in 34:
@@ -241,13 +242,7 @@ func _fallen_crate(f: Transform3D, rng: RandomNumberGenerator) -> void:
 		var center := Vector3(pos.x, .143 + (.075 if z < .46 else 0.0), pos.y)
 		var turn := Vector3(rng.randf_range(-.9, .9), z * 4, rng.randf_range(-.75, .75))
 		var fruit := f * Transform3D(Basis.from_euler(turn), center)
-		var skin: Color = FRUIT[rng.randi_range(0, 2)]
-		cylinder(fruit, Vector3(0, -.105, 0), .079, .072, skin, Vector3.ZERO, .143)
-		cylinder(fruit, Vector3(0, -.005, 0), .143, .128, skin, Vector3.ZERO, .16)
-		cylinder(fruit, Vector3(0, .096, 0), .16, .074, skin, Vector3.ZERO, .092)
-		beam(fruit, Vector3(0, .13, 0), Vector3(.026, .22, 0), .027, BARK)
-		var leaf := fruit.translated_local(Vector3(.015, .168, 0)).rotated_local(Vector3.RIGHT, -1.29)
-		pennant(leaf, Vector3.LEFT * .042, Vector3.RIGHT * .042, .117, LEAVES[0])
+		_orchard_fruit(fruit, FRUIT[rng.randi_range(0, 2)])
 
 
 func _fallen_bin(f: Transform3D) -> void:

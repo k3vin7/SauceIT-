@@ -50,9 +50,7 @@ const FESTIVAL_ENVIRONMENT := preload("res://assets/cartoon/festival_environment
 const TOMATINA_ENVIRONMENT := preload("res://assets/cartoon/tomatina_environment.tres")
 const TUTORIAL_ENVIRONMENT := preload("res://assets/cartoon/tutorial_environment.tres")
 const FESTIVAL_PROP_SHADER := preload("res://assets/cartoon/festival_prop_toon.tres")
-const HOSE_SHADER := preload("res://assets/cartoon/hose_stream.gdshader")
-const HOSE_IMPACT_FOAM_SHADER := preload("res://assets/cartoon/hose_impact_foam.gdshader")
-const WATER_DROPLET := preload("res://assets/cartoon/water_droplet.tres")
+const PropMetal := preload("res://scripts/prop_metal.gd")
 const SHOWER_WATER := preload("res://assets/cartoon/shower_water.tres")
 const WaterSpray := preload("res://scripts/water_spray.gd")
 const FOOD_BOOTH_SCENES: Array[PackedScene] = [
@@ -121,6 +119,7 @@ signal sauce_stage_changed(peer_id: int, stage: int)
 signal menu_requested
 signal tutorial_completed
 signal stage_cleared
+signal fair_missions_changed
 signal embedded_body_splats(data: PackedInt32Array)
 var sync_embedded_body_splats := false
 var _embedded_body_splats := PackedInt32Array()
@@ -562,6 +561,7 @@ var _fair_guest_wall_start := 0
 var _fair_guest_paint: Dictionary[int, PackedByteArray] = {}
 var _fair_sector_ticket := 0
 var _fair_pending_sector := -1
+var _fair_debug_reset_on_return := -1
 var _fair_door_votes: Dictionary[int, int] = {}
 var _fair_sector_ready: Dictionary[int, bool] = {}
 var _fair_sector_scene: PackedScene
@@ -1405,8 +1405,8 @@ const TOMATINA_HOSES := [
 ## or goes down. The stream leaves under pressure and falls under gravity.
 ## At level aim the flight time stays the same, so speed sets the horizontal reach.
 const HOSE_EXIT_SPEED := 39.0
-const HOSE_AIR_DRAG := 1.0
-const HOSE_GRAVITY := 9.8
+const HOSE_AIR_DRAG := WaterSpray.DRAG
+const HOSE_GRAVITY := WaterSpray.GRAVITY
 const HOSE_TRACE_STEP := 1.0 / 15.0
 const HOSE_MAX_FLIGHT_TIME := 6.0
 const HOSE_RELEASE_SPLASH_TIME := 0.35
@@ -3875,9 +3875,6 @@ func _build_world() -> void:
 		_net.bind(self)
 
 	_net.debug_mode_changed.connect(_clear_disabled_debug_player_options)
-	if is_instance_valid(_texas_fair):
-		_net.debug_mode_changed.connect(_sync_texas_fair_debug_access)
-		_sync_texas_fair_debug_access()
 
 	_local = _create_shooter(1, true)
 	if staged_loading:
@@ -5086,6 +5083,38 @@ func debug_skip_to_refuge(peer: int, room: int) -> bool:
 	return true
 
 
+func debug_texas_mission_names() -> Array:
+	if not is_instance_valid(_texas_fair):
+		return []
+	return FairSectors.NAMES.slice(1, TexasFair.MISSION_COUNT + 1)
+
+
+func can_debug_texas_missions() -> bool:
+	return is_instance_valid(_texas_fair) and _stage_input_enabled and not _stage_clear_emitted \
+		and _fair_pending_sector < 0 and not is_cinematic_active()
+
+
+func debug_set_texas_mission(peer: int, mission: int, complete: bool) -> bool:
+	if not _is_authority() or not is_instance_valid(_net) or not _net.debug_active() \
+			or not _shooters.has(peer) or not can_debug_texas_missions() \
+			or mission < 0 or mission >= TexasFair.MISSION_COUNT:
+		return false
+	# Repeated requests from different peers must never flip a report twice.
+	if ((_texas_fair.missions & (1 << mission)) != 0) == complete:
+		return true
+	if stream_texas_fair_sectors and _texas_fair.active_sector == 4 and not complete:
+		# Keep the stadium accessible if anyone fails to load the shelter.
+		_fair_debug_reset_on_return = mission
+		_begin_fair_sector(0)
+		return true
+	_commit_fair_state(_texas_fair.debug_mission_state(mission, complete))
+	if stream_texas_fair_sectors and _texas_fair.missions == TexasFair.ALL_MISSIONS:
+		_begin_fair_sector(4)
+	elif not complete:
+		_prune_fair_door_votes()
+	return true
+
+
 func debug_player_options(peer: int) -> int:
 	var shooter: Shooter = _shooters.get(peer)
 	return shooter.debug_player_options if shooter != null else 0
@@ -5724,6 +5753,7 @@ func _create_wall(wall_name: String, wall_position: Vector3, wall_size: Vector3,
 	wall.position = wall_position
 	wall.size = wall_size
 	wall.body_color = color
+	wall.metal_finish = color == TomatinaMap.STEEL
 	wall.visible_surface = visible_surface
 	wall.paint_only = paint_only
 	wall.lazy_paint = lazy
@@ -7110,7 +7140,10 @@ func _apply_festival_prop_materials(prop: Node3D) -> void:
 			if source == null or source.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 				continue
 			var toon: ShaderMaterial = _festival_prop_materials.get(source)
-			if toon == null:
+			if toon == null and source.metallic > 0.0:
+				toon = PropMetal.from_surface(source)
+				_festival_prop_materials[source] = toon
+			elif toon == null:
 				toon = ShaderMaterial.new()
 				toon.resource_name = source.resource_name + " (Cel)"
 				toon.shader = FESTIVAL_PROP_SHADER
@@ -9382,7 +9415,7 @@ func _update_stage_objective(alive := -1) -> void:
 		_objective_card.hide()
 		return
 	if is_instance_valid(_texas_fair):
-		_stage_objective.show_fair(_texas_fair)
+		_stage_objective.show_fair(_texas_fair, _local != null and _local.sauce_kind != ContaminationGrid.KIND_MAYO)
 		return
 	if map_kind == MapKind.TOMATINA:
 		var objective := ""
@@ -11079,7 +11112,7 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 	var sauce := shooter.sauce_kind if stored_sauce < 0 else stored_sauce
 	if is_instance_valid(_texas_fair) and surface.has_meta(&"fair_target"):
 		if damaging and _is_authority() and _stage_input_enabled and not _stage_clear_emitted:
-			# The pig's plates judge the sauce itself, so pass its kind on.
+			# Valves and the pig's plates both check which sauce landed.
 			_texas_fair.objectives.hit(self, surface, sauce)
 		return
 	if surface is RefugeSurvivors.SauceTarget:
@@ -11255,7 +11288,7 @@ func _part_projectile_impact(hit: Dictionary, shot: Dictionary, profile: Diction
 	# The mortar's blast replaces the direct hit.
 	if shot.part == SauceParts.Part.ARC:
 		if is_instance_valid(_texas_fair) and target.has_meta(&"fair_target"):
-			_record_splat(target, at, normal, shooter)
+			_record_splat(target, at, normal, shooter, true, sauce)
 		_explode_lob_cap(at + normal * 0.08, shooter, sauce,
 			SauceParts.mortar_charge(shot.launch_velocity))
 		return
@@ -11855,6 +11888,8 @@ func apply_refill(peer_id: int, sauce: int) -> void:
 	shooter.bottle_pickup_left = BOTTLE_PICKUP_SECONDS
 	_apply_nozzle_sway(shooter)
 	_apply_sauce_look(shooter)
+	if shooter == _local and is_instance_valid(_texas_fair) and _texas_fair.active_sector == 1:
+		_update_stage_objective()
 
 
 ## True when the local player is standing at a station, for the HUD prompt.
@@ -14822,10 +14857,11 @@ func _advance_press_king_wave(delta: float) -> void:
 		_press_king_wave_side = (_press_king_wave_side + 1) % TomatinaMap.HORDE_EDGES.size()
 
 
-func _hose_material(color: Color, metallic := 0.0, roughness := 0.6) -> StandardMaterial3D:
+func _hose_material(color: Color, metallic := 0.0, roughness := 0.6) -> Material:
+	if metallic > 0.0:
+		return PropMetal.solid(color, 0.58 if metallic < 0.5 else 1.0)
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
-	material.metallic = metallic
 	material.roughness = roughness
 	return material
 
@@ -15031,30 +15067,7 @@ func _lay_segments(pool: Array, points: PackedVector3Array, material: Material,
 
 func _make_hose_flow(effect_name: String, start_radius: float, end_radius: float,
 		spread_distance: float, fan_widening: float, mist := false) -> MeshInstance3D:
-	var tube := CylinderMesh.new()
-	tube.height = 1.0
-	tube.top_radius = 1.0
-	tube.bottom_radius = 1.0
-	tube.radial_segments = 18
-	tube.rings = 32
-	tube.cap_top = false
-	tube.cap_bottom = false
-	var water := ShaderMaterial.new()
-	water.shader = HOSE_SHADER
-	water.set_shader_parameter("flow_type", 2 if mist else 1)
-	water.set_shader_parameter("start_radius", start_radius)
-	water.set_shader_parameter("end_radius", end_radius)
-	water.set_shader_parameter("spread_distance", spread_distance)
-	water.set_shader_parameter("fan_widening", fan_widening)
-	water.set_shader_parameter("flow_gravity", HOSE_GRAVITY)
-	water.set_shader_parameter("flow_drag", HOSE_AIR_DRAG)
-	water.render_priority = -1 if mist else 0
-	var flow := MeshInstance3D.new()
-	flow.name = effect_name
-	flow.mesh = tube
-	flow.material_override = water
-	flow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	flow.hide()
+	var flow := WaterSpray.make_flow(effect_name, start_radius, end_radius, spread_distance, fan_widening, mist)
 	add_child(flow)
 	return flow
 
@@ -15062,12 +15075,12 @@ func _make_hose_flow(effect_name: String, start_radius: float, end_radius: float
 func _make_hose_droplets() -> MultiMeshInstance3D:
 	var droplets := MultiMesh.new()
 	droplets.transform_format = MultiMesh.TRANSFORM_3D
-	droplets.mesh = WATER_DROPLET
+	droplets.mesh = WaterSpray.DROPLET_MESH
 	droplets.instance_count = 104
 	for i in droplets.instance_count:
 		droplets.set_instance_transform(i, Transform3D.IDENTITY)
 	var water := ShaderMaterial.new()
-	water.shader = HOSE_SHADER
+	water.shader = WaterSpray.STREAM
 	water.set_shader_parameter("flow_type", 3)
 	water.set_shader_parameter("start_radius", 0.22)
 	water.set_shader_parameter("end_radius", 1.23)
@@ -15146,7 +15159,7 @@ func _make_hose_impact_foam() -> MeshInstance3D:
 	surface.size = Vector2(3.2, 3.2)
 	patch.mesh = surface
 	var foam := ShaderMaterial.new()
-	foam.shader = HOSE_IMPACT_FOAM_SHADER
+	foam.shader = WaterSpray.IMPACT
 	foam.render_priority = -2
 	patch.material_override = foam
 	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -16255,6 +16268,10 @@ func _request_fair_sector(peer: int, sector: int) -> void:
 		if teammate.player.state != MayoPlayer.State.DEAD \
 				and _fair_door_votes.get(teammate.peer_id, -1) != sector:
 			return
+	_begin_fair_sector(sector)
+
+
+func _begin_fair_sector(sector: int) -> void:
 	_fair_sector_ready.clear()
 	var ticket := _fair_sector_ticket + 1
 	_net.broadcast_fair_sector_begin(ticket, sector)
@@ -16266,6 +16283,7 @@ func _prune_fair_door_votes() -> void:
 	for peer in _fair_door_votes.keys():
 		var shooter: Shooter = _shooters.get(peer)
 		if shooter == null or shooter.player.state != MayoPlayer.State.NORMAL \
+				or (_fair_door_votes[peer] == 4 and _texas_fair.missions != TexasFair.ALL_MISSIONS) \
 				or _texas_fair.sector_door_near(shooter.player.global_position) != _fair_door_votes[peer]:
 			_fair_door_votes.erase(peer)
 	if _fair_door_votes.size() != previous_size:
@@ -16288,6 +16306,7 @@ func receive_fair_sector_begin(ticket: int, sector: int) -> void:
 	_fair_door_votes.clear()
 	_fair_pending_sector = sector
 	set_gameplay_input_enabled(false)
+	fair_missions_changed.emit()
 	if DisplayServer.get_name() != "headless":
 		var layer := CanvasLayer.new()
 		layer.layer = 90
@@ -16335,6 +16354,10 @@ func _fair_sector_result(ticket: int, timed_out: bool) -> bool:
 			waiting = true
 	if success and waiting:
 		return false
+	if _fair_debug_reset_on_return >= 0:
+		if success:
+			_commit_fair_state(_texas_fair.debug_mission_state(_fair_debug_reset_on_return, false))
+		_fair_debug_reset_on_return = -1
 	_net.broadcast_fair_sector_finish(ticket, success)
 	receive_fair_sector_finish(ticket, success)
 	return true
@@ -16375,6 +16398,7 @@ func receive_fair_sector_finish(ticket: int, loaded: bool) -> void:
 	set_gameplay_input_enabled(true)
 	if loaded and is_instance_valid(_texas_fair):
 		_texas_fair.objectives.arrived()
+	fair_missions_changed.emit()
 
 
 func texas_fair_state() -> Vector2i:
@@ -16383,18 +16407,17 @@ func texas_fair_state() -> Vector2i:
 	return _texas_fair.progress_state()
 
 
-func _sync_texas_fair_debug_access() -> void:
-	_texas_fair.set_debug_access(_net.debug_active())
-
-
 func apply_texas_fair_state(state: Vector2i) -> void:
 	if is_instance_valid(_texas_fair):
+		var reports := _texas_fair.missions
 		var previous := _texas_fair.objectives.bits
 		_texas_fair.apply_state(state.x, state.y)
 		_texas_fair.objectives.play_change(self, previous)
 		if _fair_board != null and _fair_board.visible:
 			_fair_board.refresh()
 		_update_stage_objective()
+		if reports != _texas_fair.missions:
+			fair_missions_changed.emit()
 
 
 func _perform_texas_fair_action(peer: int, target: int) -> void:
@@ -16420,7 +16443,7 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 		return
 	var state := texas_fair_state()
 	if target < TexasFair.MISSION_COUNT:
-		state.x = _texas_fair.missions | ((target + 1) << TexasFair.MISSION_COUNT)
+		state = TexasFair.Objectives.snapshot(_texas_fair.missions, target, _texas_fair.searched, objectives.bits)
 	else:
 		# The kitchen tins are reusable. Only stadium concessions are shared loot.
 		var sauce := int([2, 0, 1, 0][target - 3])
@@ -16451,9 +16474,8 @@ func _use_fair_shelter(shooter: Shooter, kind: String, id: int) -> void:
 	var board := _texas_fair._refuge_interior.to_global(TexasFair.FAIR_REFUGE.BOARD_CENTER)
 	if not _fair_unobstructed(shooter, board):
 		return
-	var state := texas_fair_state()
-	state.x = _texas_fair.missions | (1 << id)
-	_commit_fair_state(state)
+	_commit_fair_state(TexasFair.Objectives.snapshot(_texas_fair.missions | (1 << id), -1,
+		_texas_fair.searched, _texas_fair.objectives.bits))
 
 
 func _commit_fair_state(state: Vector2i) -> void:
@@ -16465,6 +16487,9 @@ func _commit_fair_state(state: Vector2i) -> void:
 func perform_context_action(peer: int, kind: String, target_id: int) -> void:
 	if kind == "debug_refuge":
 		debug_skip_to_refuge(peer, target_id)
+		return
+	if kind == "debug_fair_on" or kind == "debug_fair_off":
+		debug_set_texas_mission(peer, target_id, kind == "debug_fair_on")
 		return
 	if kind == "fair_sector":
 		_request_fair_sector(peer, target_id)

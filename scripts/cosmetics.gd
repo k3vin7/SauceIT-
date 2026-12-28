@@ -75,6 +75,7 @@ const HAT_SCALE_BY_MODEL := {
 	"res://assets/players/Character_4/Character_4.glb": 0.9,
 }
 ## 금속은 반사할 하늘이 없으면 검게 보여서 반만 금속으로 한다.
+const PropMetal := preload("res://scripts/prop_metal.gd")
 const GOLD := Color("ffc93c")
 
 ## 모델(장면 경로) -> [머리 뼈 공간의 모자 자리] 또는 [](잴 수 없음). 한 번만 잰다.
@@ -221,7 +222,7 @@ static func paint_bottle(mesh: MeshInstance3D, skin: String, darken := 0.0) -> v
 			keeper.set_meta(PAINT_META, held)
 
 
-static func _painted_material(source: StandardMaterial3D, surface: int, entry: Array, darken: float) -> StandardMaterial3D:
+static func _painted_material(source: StandardMaterial3D, surface: int, entry: Array, darken: float) -> Material:
 	var material := source.duplicate() as StandardMaterial3D
 	if not entry.is_empty():
 		var tube: Color = entry[2]
@@ -245,6 +246,10 @@ static func _painted_material(source: StandardMaterial3D, surface: int, entry: A
 	if darken > 0.0:
 		material.albedo_color = Color(material.albedo_color.darkened(darken), material.albedo_color.a)
 		material.emission_energy_multiplier *= 0.30
+	# Chrome and gold caps share the prop finish. Preserve the translucent
+	# tube, unpainted model, fluorescent and non-metallic cap materials.
+	if not entry.is_empty() and surface >= CAP_SURFACE and material.metallic >= 0.4:
+		return PropMetal.from_surface(material)
 	return material
 
 
@@ -424,7 +429,7 @@ static func build_hat(id: String) -> Node3D:
 			_part(hat, _cylinder(0.25, 0.25, 0.02), Vector3(0, 0.01, 0), silk)
 			_part(hat, _cylinder(0.153, 0.153, 0.05), Vector3(0, 0.05, 0), _material(Color("b3262e")))
 		"hat_crown":
-			var gold := _material(GOLD, 0.45, 0.28)
+			var gold := PropMetal.solid(GOLD)
 			var ring := _cylinder(0.2, 0.2, 0.12)
 			ring.cap_top = false
 			_part(hat, ring, Vector3(0, 0.06, 0), gold)

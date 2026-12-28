@@ -5,6 +5,9 @@ render_mode specular_disabled, diffuse_lambert;
 // 정점 색 대신 `albedo` 한 색으로 칠한다(CSG 상자에 바로 붙일 수 있게).
 // pattern: 0 단색 / 1 바닥 타일(윗면) / 2 벽 아랫단 널판(옆면) / 3 잔타일(모든 면)
 
+#include "res://assets/cartoon/prop_metal.gdshaderinc"
+
+uniform bool metal_finish = false;
 uniform vec4 albedo : source_color = vec4(0.8, 0.8, 0.8, 1.0);
 uniform vec4 pattern_color : source_color = vec4(0.5, 0.5, 0.5, 1.0);
 uniform int pattern : hint_range(0, 3) = 0;
@@ -54,8 +57,11 @@ void fragment() {
 		color *= mix(0.95, 1.04, office_hash(floor(cell)));
 		color = mix(color, pattern_color.rgb, office_seam(cell, 0.03));
 	}
+	if (metal_finish) {
+		color = prop_metal(color, normal, dot(NORMAL, VIEW));
+	}
 	ALBEDO = color;
-	ROUGHNESS = 1.0;
+	ROUGHNESS = metal_finish ? PROP_METAL_ROUGHNESS : 1.0;
 	EMISSION = color * (0.13 + glow);
 }
 

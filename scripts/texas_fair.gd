@@ -1,6 +1,8 @@
 extends Node3D
 
 const L10n := preload("res://scripts/i18n/language.gd")
+const SignArt := preload("res://scripts/texas_sign_art.gd")
+const Lettering := preload("res://scripts/fair_lettering.gd")
 const FittedLabel := preload("res://scripts/i18n/fitted_label_3d.gd")
 
 ## Names in the baked vendor resource are asset identifiers. Translate the captions only.
@@ -64,7 +66,7 @@ const Objectives := preload("res://scripts/texas_objectives.gd")
 const HUB_SUPPLY := Objectives.HUB_SUPPLY
 const EXTRACTION := 7
 const MISSION_DIRECTIONS := ["서쪽 · 급수 설비", "북쪽 · 발전기", "동쪽 · 휴대 무전기"]
-const MISSION_COUNT := len(MISSION_DIRECTIONS)
+const MISSION_COUNT := Objectives.MISSION_COUNT
 const ALL_MISSIONS := (1 << MISSION_COUNT) - 1
 const REFUGE_INTERIOR := AABB(Vector3(-23.5, -0.5, 105.5), Vector3(47.0, 7.0, 29.0))
 const TARGETS := [
@@ -101,7 +103,6 @@ var tracked_sector := 0
 var searched := 0
 var _gate: AnimatableBody3D
 var _gate_y := 0.0
-var _debug_access := false
 var _paint: Dictionary[String, ShaderMaterial] = {}
 var _art_resources: Dictionary[String, Resource] = {}
 var staged_loading := false
@@ -206,18 +207,21 @@ func build() -> void:
 
 	for entry in TARGETS:
 		points.push_back(_marker(entry[0]).global_position)
-	objectives = Objectives.new()
-	add_child(objectives)
-	objectives.setup(self)
 	_entrance_spawn = _marker("EntranceSpawn").global_position
-	_add_sign("텍사스 주 박람회", _marker("GateSign").global_position, 1.85)
-	_add_sign("박람회 먹거리", _marker("FoodRowSign").global_position, 0.69)
-	_add_sign("텍사스 주 박람회", _marker("FairEntranceSign").global_position, 0.69)
-	_add_sign("대피소", _marker("HubSign").global_position, 1.55, 0., Vector2(10.5, 2.52))
-	_add_sign("코튼 볼", _marker("StadiumSign").global_position, 1.62, -28.0, Vector2(11.4, 2.48))
+	_add_sign("텍사스 주 박람회", _marker("GateSign").global_position, 1.85, 0., Vector2(46., 2.62))
+	_add_sign("박람회 먹거리", _marker("FoodRowSign").global_position, .69, 0., Vector2(15.9, .865))
+	_add_sign("텍사스 주 박람회", _marker("FairEntranceSign").global_position, .69, 0., Vector2(15.9, .865))
+	var hub := _add_sign("대피소", _marker("HubSign").global_position + Vector3.RIGHT * 1.18,
+		1.55, 0., Vector2(7.9, 2.52))
+	SignArt.mount(hub, SignArt.DISTRICT, -5.31, 2.12)
+	var bowl := _add_sign("코튼 볼", _marker("StadiumSign").global_position, 1.43, -28., Vector2(9., 1.89))
+	bowl.position += bowl.basis * Vector3(0, -.245, -.414)
+	SignArt.landmark(bowl, 4, Vector2(12.04, 2.51))
 	_stadium_vendor_signs.append(_add_sign("핫도그", _marker("HotDogSign").global_position, 0.51, 63., Vector2(5.15, .57)))
 	_stadium_vendor_signs.append(_add_sign("시원한 맥주", _marker("BeerSign").global_position, 0.48, -121., Vector2(5.15, .57)))
-	_add_sign("가축관", _marker("LivestockSign").global_position, 0.78)
+	var barn := _add_sign("가축관", _marker("LivestockSign").global_position + Vector3(0, .39, -.355),
+		1.16, 0., Vector2(5.88, 1.54))
+	SignArt.landmark(barn, 2, Vector2(8.9, 2.05))
 	_build_gate()
 	_refuge_interior = FAIR_REFUGE.new()
 	_refuge_interior.name = "CentralRefugeInterior"
@@ -236,6 +240,9 @@ func build() -> void:
 	add_child(_details)
 	for district in _details.get_children():
 		district.register_surfaces(self)
+	objectives = Objectives.new()
+	add_child(objectives)
+	objectives.setup(self, _details.get_node("EsplanadeDetails"))
 	if not has_meta(&"bake_prop_paint"):
 		_register_prop_paint()
 	# One roll per counter for the whole visit. Sector filtering keeps
@@ -455,7 +462,6 @@ func _activate_sector(previous := -1) -> void:
 	# signs belong to the detailed Cotton Bowl interior.
 	for sign in _stadium_vendor_signs:
 		sign.visible = active_sector == 4
-	_set_scene_piece_active(_gate, active_sector == 4)
 	_update_gate()
 	_update_shortcuts()
 	if active_sector == 2:
@@ -516,10 +522,12 @@ func _build_sector_entries() -> void:
 		var at := to_global(SECTORS.door(active_sector, id) + inward * .72 + Vector3.UP * 4.25)
 		var label := _add_sign(SECTORS.NAMES[id], at, .43, rad_to_deg(atan2(inward.x, inward.z)), PORTAL_AREA)
 		label.double_sided = false
+		label.position += label.basis.x * .29
+		SignArt.mount(label, SignArt.DISTRICT + id, -2.23, .665)
 		label.reparent(_sector_entries)
 		_portal_labels.append(label)
 	_refresh_sector_lock()
-	GARDEN_FENCE.build(_sector_entries, active_sector)
+	GARDEN_FENCE.build(_sector_entries, active_sector, _paint["fair_palette"])
 	if active_sector == 0:
 		_curbs.build(_sector_entries, active_sector, art.get_node("BigTexPlaza").curb_paths)
 		_sector_entries.get_node("PlantingCurbs").material_override = _paint["fair_palette"]
@@ -726,7 +734,7 @@ func _build_barricade_paint() -> void:
 	add_child(root)
 	# Keep the wall indices fixed across district transitions and reconnects.
 	for sector in SECTORS.NAMES.size():
-		var batches := GARDEN_FENCE.rubble_placements(sector)
+		var batches := GARDEN_FENCE.barricade_placements(sector)
 		for mesh: Mesh in batches:
 			var faces := mesh.get_faces()
 			for pose: Transform3D in batches[mesh]:
@@ -924,13 +932,12 @@ func _add_sign(text: String, at: Vector3, height: float, heading := 0.0, area :=
 	if sign is FittedLabel:
 		sign.area = area
 	sign.text = text
-	sign.font_size = 64
-	sign.outline_size = 7
-	sign.pixel_size = height / 54.0
+	Lettering.print_on(sign)
+	sign.outline_size = 6
+	sign.pixel_size = height / (Lettering.PRINT_SIZE * .88)
 	sign.modulate = Color("fff2cf")
 	sign.rotation_degrees.y = heading
 	sign.double_sided = true
-	sign.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(sign)
 	sign.global_position = at
 	return sign
@@ -1113,22 +1120,44 @@ func contains_refuge_player(at: Vector3) -> bool:
 
 
 func progress_state() -> Vector2i:
-	# The lower bits are reported missions. The next bits hold an unreported
-	# mission index plus one, so zero still represents the initial state.
 	var steps := objectives.bits if is_instance_valid(objectives) else 0
-	return Vector2i(missions | ((pending_mission + 1) << MISSION_COUNT), searched | (steps << 3))
+	return Objectives.snapshot(missions, pending_mission, searched, steps)
+
+
+## Complete the field work and the report together. A different mission can
+## still be waiting at the board, and stadium loot is independent of reports.
+func debug_mission_state(mission: int, complete: bool) -> Vector2i:
+	var reported := missions
+	var pending := pending_mission
+	var steps := objectives.bits
+	var mask: int = Objectives.MISSION_STEPS[mission]
+	if mission == 0:
+		steps &= ~Objectives.OIL_MASK
+	elif mission == 1:
+		steps &= ~Objectives.PIG_MASK
+	if complete:
+		reported |= 1 << mission
+		if pending == mission:
+			pending = -1
+		steps |= mask
+	else:
+		reported &= ~(1 << mission)
+		# Removing a prerequisite also cancels the stadium transmission.
+		steps &= ~(mask | Objectives.RADIO | Objectives.TRANSMITTING | Objectives.BAR_MASK)
+	return Objectives.snapshot(reported, pending, searched, steps)
 
 
 func apply_state(new_progress: int, new_searched: int) -> void:
+	var previous := missions
 	missions = new_progress & ALL_MISSIONS
-	var awaiting := (new_progress >> MISSION_COUNT) - 1
+	var awaiting := ((new_progress & Objectives.PENDING_MASK) >> MISSION_COUNT) - 1
 	pending_mission = awaiting if awaiting >= 0 and awaiting < MISSION_COUNT \
 			and (missions & (1 << awaiting)) == 0 else -1
 	if not can_track_sector(tracked_sector):
 		tracked_sector = 0
-	searched = new_searched & ALL_MISSIONS
+	searched = new_searched & ((1 << Objectives.SEARCH_BITS) - 1)
 	if is_instance_valid(objectives):
-		objectives.apply(new_searched >> 3)
+		objectives.apply(Objectives.unpack_steps(new_progress, new_searched), previous != missions)
 	_update_gate()
 	_update_shortcuts()
 	_refresh_sector_lock()
@@ -1145,19 +1174,15 @@ func _update_shortcuts() -> void:
 		gate.set_open(opened)
 
 
-func set_debug_access(enabled: bool) -> void:
-	_debug_access = enabled
-	_update_gate()
-
-
 func _update_gate() -> void:
-	# Lift the whole body, including its collider. Debug inspection leaves
-	# mission reports and extraction eligibility untouched.
+	# The shelter door, this collider and extraction all use the same reports.
 	if not is_instance_valid(_gate):
 		return
-	var open := _debug_access or missions == ALL_MISSIONS
+	var open := missions == ALL_MISSIONS
 	_gate.position.y = _gate_y + (8.35 if open else 0.0)
-	_gate.visible = not open and (not stream_sectors or active_sector == 4)
+	# Keep the old, closed physics body out of the newly loaded district even
+	# before the physics server processes the lift on the next tick.
+	_set_scene_piece_active(_gate, not open and (not stream_sectors or active_sector == 4))
 
 
 ## The board stays readable after returning to the shelter mid-transmission.

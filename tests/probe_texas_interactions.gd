@@ -134,9 +134,17 @@ func _map_clicks(board: Board) -> void:
 		_check(changed.is_empty(), "Outdated %s (%s). Rebuild both maps with ./tools/Invoke-GodotCheck.ps1 -Render -Script res://tools/bake_texas_mission_board.gd -ScriptArgs save" %
 			[atlas.resource_path.get_file(), ", ".join(changed.slice(0, 5))])
 	_check(map.map.get_size().aspect() == chart.size.aspect() and map.pins == print_map.pins
+		and map.water_main == print_map.water_main and map.valve_taps == print_map.valve_taps
 		and map.districts == print_map.districts and map.skylines == print_map.skylines
 		and map.hub == print_map.hub and map.entrance == print_map.entrance
 		and map.photos.size() == 4 and print_map.photos.is_empty(), "Texas board resources out of sync")
+	var works := fair._details.get_node("EsplanadeDetails") as Task.Waterworks
+	_check(map.valve_taps.size() == Task.VALVE_COUNT and map.water_main.size() == works.pipeline().size(),
+		"The water main or one of its five taps is missing")
+	for i in map.valve_taps.size():
+		_check((map.valve_taps[i] * chart.size).distance_to(_project(works._junction(i))) < .25
+			and map.water_main.has(map.valve_taps[i]) and map.sector_at(map.valve_taps[i]) == 1,
+			"Outdated water pipe marker %d" % i)
 	_check((map.hub * chart.size).distance_to(_project(Fair.REFUGE_INTERIOR.get_center())) < 1., "Shelter moved")
 	var arch := fair.art.get_node("FoodStreetArch") as Node3D
 	var gate := arch.to_global(Vector3(0, 0, arch.entrance_z))
@@ -192,8 +200,9 @@ func _live_objectives(board: Board) -> void:
 	var half_fed := ordered | (2 << Task.PLATE_SHIFT)
 	var fed := half_fed | (1 << (Task.PLATE_SHIFT + 2))
 	for sample in [
-			[1, 0, [false, false, false], "0/2"],
-			[1, 2, [true, false, true], "1/2"],
+			[1, 0, [false, false, false, false, false], "0/5"],
+			[1, 2, [false, true, false, false, false], "1/5"],
+			[1, 2 | (2 * Task.OIL_UNIT << 8), [false, true, false, false, false], "1/5"],
 			[2, 0, [false, false, false], Language.t("서쪽 돼지 우리에서 돼지 대표에게 말 걸기")],
 			[2, ordered, [false, false, false], "0/2"],
 			[2, half_fed, [false, false, false], "1/2"],
@@ -214,11 +223,15 @@ func _live_objectives(board: Board) -> void:
 			world.apply_texas_fair_state(Vector2i(reported, 0))
 			fair.track_sector(sector)
 			board.select(sector)
-		world.apply_texas_fair_state(Vector2i(reported, sample[1] << 3))
+		world.apply_texas_fair_state(Task.snapshot(reported, -1, 0, sample[1]))
 		var hud: String = world._stage_objective.text
 		_check(board.visible and board.selected == sector and board._finished == sample[2]
 			and board.task.text == Language.t(Fair.mission_title(sector)), "Stale checklist " + str(sample))
 		_check(hud.ends_with(sample[3]) and hud.contains(board.sector_name.text), "Stale tracked HUD " + hud)
+		if sector == 1 and sample[1] & Task.OIL_MASK:
+			_check(hud.contains(board.steps[4].text) and board.steps[4].text.contains("50")
+				and board._coats == PackedInt32Array([0, 4, 0, 0, 2]),
+				"Partly greased valve missing from board or HUD")
 		if sector >= 3 and not board._finished[1]:
 			_check(hud.ends_with(board.steps[1].text), "Different progress on board and HUD " + hud)
 		if sector == 4:
@@ -439,7 +452,7 @@ func _board() -> void:
 	_use()
 	_live_objectives(board)
 	world.apply_texas_fair_state(Vector2i(0, 1 << 3))
-	_check(board._finished == [true, true, false], "Stale valve progress")
+	_check(board._finished == [true, false, false, false, false], "Stale valve progress")
 	var outbound: float = board.chart.route(0).get_baked_length()
 	world.apply_texas_fair_state(Vector2i(1 << Fair.MISSION_COUNT, Task.VALVES << 3))
 	_check(board.chart.route(0).get_baked_length() < outbound, "Map missed the newly opened shortcut")
@@ -609,7 +622,12 @@ func _conversations() -> void:
 		Language.apply(code)
 		_check(world._stage_objective.text == fair.objective_text()
 			and panel.line.text == Language.t(Hall.PEOPLE[1][5]), "Stale mission or dialogue in " + code)
-		for label in fair._portal_labels:
+		for index in fair._portal_labels.size():
+			var label := fair._portal_labels[index]
+			var emblem := label.get_node_or_null("FairMedallion") as Sprite3D
+			_check(emblem != null and emblem.texture == Fair.SignArt.icon(Fair.SignArt.DISTRICT + index + 1)
+				and emblem.position.x + emblem.pixel_size * emblem.texture.get_width() * .5 < label.get_aabb().position.x,
+				"Missing or overlapping door emblem in " + code)
 			var size := label.get_aabb().size
 			_check(size.x > 0. and size.x <= Fair.PORTAL_AREA.x + .03 and size.y <= Fair.PORTAL_AREA.y + .03,
 				"Door lettering exceeds the frame in %s: %s" % [code, size])

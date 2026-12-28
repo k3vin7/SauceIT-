@@ -16,6 +16,8 @@ class RefugeShop extends "res://scripts/mayo_prototype.gd":
 	# Real shop controls and item state, no simulation or player input.
 	func _ready() -> void:
 		process_mode = Node.PROCESS_MODE_DISABLED
+		map_kind = MapKind.TEXAS_FAIR
+		stage_mode = true
 		_local = Shooter.new()
 		_local.coins = 1100
 		_texas_fair = TexasFair.new()
@@ -171,6 +173,30 @@ func _check_tracker(hud: MissionHud, fair: Board.Fair) -> void:
 			_check(hud.size.x == maxf(hud.title.get_rect().end.x,
 				maxf(hud.rows[0].get_rect().end.x, hud.rows[1].get_rect().end.x)),
 				"tracked objective kept blank space from the destination list")
+	# Walk each lamp from unfilled to three coats in every language.
+	fair.active_sector = 1
+	fair.missions = 0
+	fair.tracked_sector = 0
+	fair.pending_mission = -1
+	for index in Task.VALVE_COUNT:
+		var meter_width := 0.
+		for level in Task.Waterworks.COATS:
+			fair.objectives.bits = (1 << index) - 1 | (level * Task.OIL_UNIT << (index * 2))
+			hud.show_fair(fair)
+			await _settle()
+			_read(hud, "water tracker")
+			var row := hud.rows[0]
+			if level == 0:
+				meter_width = row.size.x
+			_check(hud._station == index and hud._level == level and row.size.x == meter_width
+				and row.text == Task.valve_caption(index, level), "stale or moving valve meter")
+			_check(row.get_line_count() == row.get_visible_line_count() and hud.size.x <= MissionHud.MAX_WIDTH
+				and hud.size.y <= DISPLAY.y * .32 and row.get_rect().end.y + 8. <= hud.rows[1].position.y,
+				"overlapping water tracker " + row.text)
+	fair.pending_mission = 0
+	hud.show_fair(fair)
+	_check(hud._station == -1 and not hud.is_processing(), "valve meter survived report")
+	fair.pending_mission = -1
 	hud.present(Language.t("목표 · 남은 적 %d명 처치") % 120)
 	await _settle()
 	_check(hud.title.text == Language.t("임무 목표") and hud.rows[0].text.contains("120")
@@ -219,6 +245,7 @@ func _check_board(shop: RefugeShop) -> void:
 				== board.zones[sector - 1].text, "stale card " + context)
 			_check(board.task.text == Language.t(Board.Fair.mission_title(sector)), "stale task " + context)
 			var card := Board.Fair.Objectives.briefing(sector, 0)
+			_check(board._coats == card.coats, "outdated checklist lamps")
 			for i in card.lines.size():
 				_check(board.steps[i].visible and board.steps[i].text == card.lines[i], "stale step " + context)
 			_check(board.status.visible == board.action.disabled and (not board.action.disabled
@@ -256,6 +283,39 @@ func _check_board(shop: RefugeShop) -> void:
 	board.hide()
 
 
+func _check_texas_debug(shop: RefugeShop) -> void:
+	if not SauceDebug.available():
+		return
+	var office := app.current_space
+	app.current_space = shop
+	shop._texas_fair.missions = 2
+	app._open_options()
+	var picker := app._options_layer.find_child("Language", true, false) as OptionButton
+	var tabs := app._options_layer.find_child("OptionPages", true, false) as TabContainer
+	tabs.current_tab = tabs.get_tab_count() - 1
+	var scroll := tabs.get_current_tab_control() as ScrollContainer
+	var buttons := scroll.find_children("DebugTexasMission*", "CheckButton", true, false)
+	_check(buttons.size() == Board.Fair.MISSION_COUNT, "missing Texas debug toggles")
+	for i in picker.item_count:
+		picker.select(i)
+		picker.item_selected.emit(i)
+		await _settle()
+		_read(app._options_layer, "Texas debug")
+		for sector in range(1, Board.Fair.MISSION_COUNT + 1):
+			var button := scroll.find_child("DebugTexasMission%d" % sector, true, false) as CheckButton
+			if button == null:
+				_check(false, "missing debug sector %d" % sector)
+				continue
+			var caption := Language.t(Board.Fair.SECTORS.NAMES[sector])
+			_check(button.tr(button.text) == caption and button.button_pressed == (sector == 2),
+				"wrong debug mission or check mark " + caption)
+			_check(button.is_visible_in_tree() and scroll.get_global_rect().grow(1).encloses(button.get_global_rect())
+				and button.size.x >= button.get_combined_minimum_size().x, "clipped debug toggle " + caption)
+	app._close_options()
+	app.current_space = office
+	await _settle()
+
+
 func _check_shop(view: SubViewport) -> void:
 	var shop := RefugeShop.new()
 	view.add_child(shop)
@@ -277,6 +337,7 @@ func _check_shop(view: SubViewport) -> void:
 		scroll.scroll_vertical = 0
 	shop._refuge_shop.hide()
 	await _check_board(shop)
+	await _check_texas_debug(shop)
 	shop._texas_fair.free()
 	shop.queue_free()
 	await _settle()
@@ -293,6 +354,8 @@ func _run() -> void:
 	view.add_child(app)
 	await _settle()
 	app._open_options()
+	_check(app._options_layer.find_child("DebugTexasMission*", true, false) == null,
+		"Texas debug toggles appeared on the title screen")
 	var picker := app._options_layer.find_child("Language", true, false) as OptionButton
 	var tabs := app._options_layer.find_child("OptionPages", true, false) as TabContainer
 	for i in picker.item_count:

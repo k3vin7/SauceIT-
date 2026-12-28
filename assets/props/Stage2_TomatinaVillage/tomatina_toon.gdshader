@@ -1,10 +1,13 @@
 shader_type spatial;
 render_mode specular_disabled, diffuse_lambert;
 
+#include "res://assets/cartoon/prop_metal.gdshaderinc"
+
 uniform bool tomato_wall = false;
 uniform bool boundary_wall = false;
 uniform bool festival_before_attack = false;
 uniform vec4 paint_tint : source_color = vec4(1.0);
+varying flat float metal_weight;
 varying vec3 wall_position;
 varying vec3 wall_normal;
 varying vec2 wall_origin;
@@ -12,7 +15,20 @@ varying vec2 local_plan;
 
 #include "res://assets/props/Stage2_TomatinaVillage/tomatina_splatter.gdshaderinc"
 
+// Legacy glTFs pack every material in a single vertex-colour batch.
+// Select the original linear palette bytes before the display conversion.
+float hardware_weight(int key) {
+	// Village chrome, generator frame and motor, scrap steel, truck gunmetal.
+	if (key == 0x788489 || key == 0x383f42 || key == 0x0e1011 ||
+			key == 0x182025 || key == 0x424c4a || key == 0x13191b) {
+		return 1.0;
+	}
+	// Enamel on the water pipe and pump housing.
+	return key == 0x14546b || key == 0x8c140b ? PROP_METAL_PAINT : 0.0;
+}
+
 void vertex() {
+	metal_weight = boundary_wall || tomato_wall ? 0.0 : hardware_weight(prop_swatch(COLOR.rgb));
 	wall_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wall_normal = MODEL_NORMAL_MATRIX * NORMAL;
 	wall_origin = MODEL_MATRIX[3].xz;
@@ -89,7 +105,10 @@ void fragment() {
 	float plane = smoothstep(-0.4, 0.72, normal.y);
 	ALBEDO *= mix(vec3(0.83, 0.84, 0.97), vec3(1.06, 1.01, 0.93), plane);
 	ALBEDO = mix(ALBEDO, vec3(0.049, 0.033, 0.061), rim * 0.40);
-	ROUGHNESS = 1.0;
+	if (metal_weight > 0.0) {
+		ALBEDO = mix(ALBEDO, prop_metal(ALBEDO, normal, dot(NORMAL, VIEW)), metal_weight);
+	}
+	ROUGHNESS = mix(1.0, PROP_METAL_ROUGHNESS, metal_weight);
 	EMISSION = ALBEDO * bounce + vec3(0.047, 0.055, 0.070) * (1.0 - value);
 }
 

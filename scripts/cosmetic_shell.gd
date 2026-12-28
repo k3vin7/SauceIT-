@@ -34,7 +34,7 @@ const SPOT := 0.0005
 const SKIRT_LIFT := 0.002
 
 ## 장갑 모양. 구역마다 [색, 부풀림(m)]; 구역이 없으면 그 구역은 덮지 않는다.
-## finish는 거칠기(셰이더의 `finish`), fabric은 천 무늬, metal은 금속 빛.
+## finish는 거칠기(셰이더의 `finish`), fabric은 천 무늬, metal은 금속 재질인 구역 목록.
 const GLOVES := {
 	"gloves_rubber": {"hand": [Color("ffd23f"), 0.010], "cuff": [Color("ffd23f"), 0.012],
 		"arm": [Color("f4c21f"), 0.012], "finish": 0.22},
@@ -47,7 +47,7 @@ const GLOVES := {
 	"gloves_boxing": {"hand": [Color("d4252b"), 0.055], "cuff": [Color("f6f3ea"), 0.030],
 		"finish": 0.18},
 	"gloves_boxing_gold": {"hand": [Color("ffc93c"), 0.055], "cuff": [Color("2b2b2e"), 0.030],
-		"finish": 0.22, "metal": true},
+		"finish": 0.22, "metal": ["hand"]},
 }
 ## 신발 모양. 구역: 밑창(sole), 윗부분(upper), 앞코(toe), 장화 목(shaft).
 const SHOES := {
@@ -60,7 +60,7 @@ const SHOES := {
 	"shoes_bunny": {"sole": [Color("e8c9d4"), 0.030], "upper": [Color("ffe4ee"), 0.032],
 		"toe": [Color("ffe4ee"), 0.032], "finish": 0.9, "fabric": true, "parts": "bunny"},
 	"shoes_gold": {"sole": [Color("5a3a1a"), 0.012], "upper": [Color("ffc93c"), 0.012],
-		"toe": [Color("ffc93c"), 0.012], "finish": 0.22, "metal": true},
+		"toe": [Color("ffc93c"), 0.012], "finish": 0.22, "metal": ["upper", "toe"]},
 }
 
 ## (메시, 꾸미기 id) -> 껍질 ArrayMesh. 캐릭터마다 메시가 하나라 한 번만 만든다.
@@ -262,7 +262,7 @@ static func shell_mesh(skeleton: Skeleton3D, source: MeshInstance3D, id: String)
 		mesh.surface_set_name(mesh.get_surface_count() - 1, zone)
 		mesh.surface_set_material(mesh.get_surface_count() - 1,
 			material(style[zone][0], float(style.get("finish", 0.5)), bool(style.get("fabric", false)),
-				bool(style.get("metal", false))))
+				zone in style.get("metal", [])))
 	_shells[key] = mesh
 	return mesh
 

@@ -1186,12 +1186,12 @@ func _save_options() -> void:
 	_close_options()
 
 
-func _close_options() -> void:
+func _close_options(resume_game := false) -> void:
 	_save_audio_options()
 	save_store.game_options.end_preview()
 	_clear_ui(_options_layer)
 	_options_layer = null
-	if _options_owns_pause:
+	if _options_owns_pause or (resume_game and _pause_layer != null):
 		_options_owns_pause = false
 		_close_pause()
 	else:

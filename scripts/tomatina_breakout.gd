@@ -3,6 +3,9 @@ extends Node3D
 const SHUTTER_SIZE := Vector3(4.14, 3.52, 0.22)
 const TIMBER := [Color("684336"), Color("7c5140"), Color("725045")]
 const TRUCK_PAINT := Color("879475")
+const CAB_PAINT := Color("b6c3a0")
+const STEEL := Color("3c423d")
+const HUB := Color("969d94")
 
 var solid: ContaminableObject
 var enemy: MayoEnemy
@@ -68,7 +71,6 @@ func _build_shutter() -> void:
 
 func _build_truck(cab: ContaminableObject, art: TomatinaVillageArt) -> void:
 	var half := solid.size * 0.5
-	var steel := Color("3c423d")
 	var cargo_height := solid.size.y - 0.63
 	var panel_y := half.y - cargo_height * 0.5
 	for side: float in [-1.0, 1.0]:
@@ -85,10 +87,10 @@ func _build_truck(cab: ContaminableObject, art: TomatinaVillageArt) -> void:
 		_pieces.append(_box(_boards, Vector3(side * half.x * 0.5, panel_y, -half.z + 0.055),
 			Vector3(half.x - 0.04, cargo_height, 0.11), TRUCK_PAINT.darkened(0.22)))
 		_pieces.append(_box(_boards, Vector3(side * 0.22, panel_y - 0.22, -half.z - 0.045),
-			Vector3(0.09, 0.34, 0.09), steel))
+			Vector3(0.09, 0.34, 0.09), STEEL))
 	_box(_boards, Vector3(0.0, panel_y, half.z - 0.06),
 		Vector3(solid.size.x, cargo_height, 0.12), TRUCK_PAINT)
-	_box(self, Vector3(0.0, -half.y + 0.73, 1.08), Vector3(2.71, 0.28, 6.0), steel)
+	_box(self, Vector3(0.0, -half.y + 0.73, 1.08), Vector3(2.71, 0.28, 6.0), STEEL)
 	var nose := Vector3(0.0, (cab.size.y - solid.size.y) * 0.5, cab.global_position.z - solid.global_position.z)
 	if art != null and art.mesh_for("AmbushTruckCab") != null:
 		var mesh: Mesh = art.mesh_for("AmbushTruckCab")
@@ -96,7 +98,7 @@ func _build_truck(cab: ContaminableObject, art: TomatinaVillageArt) -> void:
 		var fitted := minf(cab.size.x / bounds.size.x, cab.size.z / bounds.size.z)
 		art.film_prop("AmbushTruckCab", self, nose - Vector3.UP * cab.size.y * 0.5, bounds.size * fitted)
 	else:
-		_box(self, nose, cab.size, Color("b6c3a0"))
+		_box(self, nose, cab.size, CAB_PAINT)
 		_box(self, nose + Vector3(0.0, 0.44, cab.size.z * 0.5),
 			Vector3(2.72, 0.92, 0.065), Color("283d43"))
 	var tire := CylinderMesh.new()
@@ -110,7 +112,7 @@ func _build_truck(cab: ContaminableObject, art: TomatinaVillageArt) -> void:
 	hub.bottom_radius = 0.24
 	hub.height = 0.025
 	hub.radial_segments = 10
-	hub.material = _material(Color("969d94"))
+	hub.material = _material(HUB)
 	for side: float in [-1.0, 1.0]:
 		_box(self, Vector3(side * 1.30, -half.y + 0.36, -half.z - 0.025),
 			Vector3(0.36, 0.18, 0.10), Color("993930"))
@@ -248,9 +250,15 @@ func _material(color: Color) -> Material:
 	if _truck:
 		if _truck_finishes.has(color):
 			return _truck_finishes[color]
-		var paint := ShaderMaterial.new()
-		paint.shader = TomatinaVillageArt.TOON_SHADER
-		paint.set_shader_parameter("paint_tint", color)
+		var paint: ShaderMaterial
+		if color in [STEEL, HUB]:
+			paint = preload("res://scripts/prop_metal.gd").solid(color)
+		elif color in [TRUCK_PAINT, TRUCK_PAINT.lightened(0.17), TRUCK_PAINT.darkened(0.22), CAB_PAINT]:
+			paint = preload("res://scripts/prop_metal.gd").solid(color, 0.58)
+		else:
+			paint = ShaderMaterial.new()
+			paint.shader = TomatinaVillageArt.TOON_SHADER
+			paint.set_shader_parameter("paint_tint", color)
 		_truck_finishes[color] = paint
 		return paint
 	var material := StandardMaterial3D.new()

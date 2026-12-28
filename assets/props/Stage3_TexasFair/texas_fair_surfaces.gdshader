@@ -1,6 +1,9 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
+#include "res://assets/cartoon/prop_metal.gdshaderinc"
+#include "res://assets/props/Stage3_TexasFair/texas_prop_toon.gdshaderinc"
+
 #include "res://assets/props/Stage3_TexasFair/texas_fair_bake.gdshaderinc"
 
 uniform vec4 woodland_tint : source_color = vec4(0.40, 0.47, 0.31, 1.0);
@@ -118,6 +121,11 @@ float paving_finish(vec2 plan, vec2 footprint, bool path) {
 int legacy_surface(vec3 swatch) {
 	// Scene bundles built before the floor material flags carry the
 	// original 8-bit swatches in COLOR.rgb and an unset flag.
+	int key = prop_swatch(swatch);
+	// FairTint iron, steel and the canteen stainless palette in existing bundles.
+	if (key == 0x3f4c53 || key == 0x607079 || key == 0xb6bcb9 || key == 0xe2e3d9 || key == 0x929b99) {
+		return PROP_METAL;
+	}
 	ivec3 rgb = ivec3(round(swatch * 255.0));
 	if (all(equal(rgb, ivec3(145, 135, 125)))) {
 		return ASPHALT;
@@ -159,6 +167,12 @@ void vertex() {
 	surface_type = int(round(COLOR.a * 255.0));
 	if (surface_type == 0 && !balloon_breeze) {
 		surface_type = legacy_surface(COLOR.rgb);
+	} else if (surface_type == 255 && !balloon_breeze) {
+		// Older packed FairGear meshes have no type byte (iron, steel, silver).
+		int key = prop_swatch(COLOR.rgb);
+		if (key == 0x354346 || key == 0xaabcbc || key == 0xd2dacf) {
+			surface_type = PROP_METAL;
+		}
 	}
 	if (balloon_breeze) {
 		float reach = smoothstep(0.7, 18.0, VERTEX.y);
@@ -167,19 +181,6 @@ void vertex() {
 	}
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = MODEL_NORMAL_MATRIX * NORMAL;
-}
-
-vec3 display_palette(vec3 swatch) {
-	if (!OUTPUT_IS_SRGB) {
-		return mix(swatch / 12.92, pow((swatch + 0.055) / 1.055, vec3(2.4)),
-			step(vec3(0.04045), swatch));
-	}
-	return swatch;
-}
-
-vec3 base_paint(vec3 swatch) {
-	float brightness = dot(swatch, vec3(0.2126, 0.7152, 0.0722));
-	return mix(swatch, vec3(brightness), 0.17) * 0.61 + vec3(0.021, 0.018, 0.016);
 }
 
 vec3 dusty_paint(vec3 paint) {
@@ -251,10 +252,6 @@ void fragment() {
 		paint *= paving_finish(plan, footprint, false);
 	} else if (ground_facing && hard_ground) {
 		paint *= painted_floor_shade(plan, pixel_width);
-	} else if (surface_type == 3) {
-		float ripples = grain(plan * vec2(0.42, 0.16)) * 0.73
-			+ 0.27 * sin(plan.x * 1.38 + plan.y * 0.57 + TIME * 1.4);
-		paint = mix(paint * 0.74, paint * 1.26 + vec3(0.02, 0.08, 0.10), clamp(ripples, 0.0, 1.0));
 	} else if (surface_type == 4 && abs(normal.y) < 0.40) {
 		vec2 wall = vec2(abs(normal.x) > abs(normal.z) ? world_pos.z : world_pos.x, world_pos.y);
 		paint *= mix(0.87, 1.06, grain(wall * vec2(0.21, 0.23)));
@@ -310,19 +307,21 @@ void fragment() {
 		}
 		paint *= 1.0 - 0.31 * coverage;
 	}
+	if (surface_type == PROP_METAL) {
+		paint = prop_metal(paint, normal, dot(NORMAL, VIEW));
+	}
 	ALBEDO = paint;
-	ROUGHNESS = 1.0;
+	ROUGHNESS = surface_type == PROP_METAL ? PROP_METAL_ROUGHNESS : 1.0;
 	if (surface_type == 7) {
 		EMISSION = swatch * 1.27;
 	} else {
-		EMISSION = paint * (surface_type == 3 ? 0.39 : 0.27);
+		EMISSION = paint * 0.27;
 	}
 }
 
 void light() {
 	float facing = max(dot(NORMAL, LIGHT), 0.0);
-	float band = 0.17 * step(0.04, facing) + 0.30 * step(0.32, facing)
-		+ 0.44 * step(0.63, facing);
+	float band = fair_sun_band(facing);
 	float lit = smoothstep(0.14, 0.82, ATTENUATION);
 	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * band * lit / PI;
 	if (surface_type == 5) {

@@ -126,6 +126,11 @@ func _run() -> void:
 		var mesh := bath.get_node_or_null(effect) as MeshInstance3D
 		_check(mesh != null and mesh.mesh != null and mesh.material_override is ShaderMaterial
 			and mesh.material_override.shader != null and mesh.is_visible_in_tree(), "Missing " + effect)
+		if effect.ends_with("/Water") or effect.ends_with("/Cascade"):
+			var water := mesh.material_override as ShaderMaterial
+			_check(water.shader == preload("res://assets/cartoon/hose_stream.gdshader")
+				and water.get_shader_parameter("flow_type") == (4 if effect.ends_with("/Water") else 5),
+				"Outdated water material in the baked office: " + effect)
 	_check(bath.get_node("Access").has_meta("sauce_pass_through"), "Invisible ramp blocks paint")
 	for pool in ["Hot", "Cold"]:
 		_waves(bath.get_node(pool + "/Water"))

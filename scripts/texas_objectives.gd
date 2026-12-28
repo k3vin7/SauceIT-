@@ -1,38 +1,45 @@
 extends Node3D
-## Only the host accepts hits and advances the timers. The high bits of the
-## existing search-mask snapshot also carry these steps to late joiners.
+## Only the host accepts hits and advances the timers. Late joiners receive
+## all three districts and the stadium in one progress snapshot.
 const L10n := preload("res://scripts/i18n/language.gd")
 const Props := preload("res://scripts/texas_objective_props.gd")
+const Waterworks := preload("res://scripts/texas_waterworks.gd")
 const Herd := preload("res://scripts/texas_fair_livestock.gd")
 const Order := preload("res://scripts/texas_pig_order.gd")
 const VALVE_SOUND := preload("res://assets/audio/combat/hose_open.wav")
 const PEN_SOUND := preload("res://assets/audio/slot/lever.wav")
 const DUCK_SOUND := preload("res://assets/audio/combat/spawn_pop.wav")
 const PRIZE_SOUND := preload("res://assets/audio/slot/win_small.wav")
-# The low bits follow the order of the physical targets. Keep the existing
-# multiplayer layout (two valves, three ducks, five flags, signal level).
-const VALVE_COUNT := len(Props.VALVE_X)
+# The low bits follow the target list. The two bits above the radio flags
+# are the signal level. Each valve owns two more bits for unfinished coats.
+const VALVE_COUNT := len(Waterworks.STATIONS)
 const VALVES := (1 << VALVE_COUNT) - 1
 const DUCKS := ((1 << Props.DUCK_COUNT) - 1) << VALVE_COUNT
 const OPEN := 1 << (VALVE_COUNT + Props.DUCK_COUNT)
 const BELL := OPEN << 1
 const CLEAR := BELL << 1
+const MISSION_STEPS := [VALVES, OPEN | BELL | CLEAR, DUCKS]
 const RADIO := CLEAR << 1
 const TRANSMITTING := RADIO << 1
 const BAR := TRANSMITTING << 1
-## The two signal-level bits. Read and write the level only through this
-## mask: the pig's order lives in the bits above it.
-const BAR_MASK := BAR * 3
-# Zone 2's pig order sits above the two signal-level bits (2026-12-28). Each
-# plate keeps its dish plus one (0 = not ordered yet) and the sauce kind it took
-# plus one. A two-bit counter and a plate index carry the pig's last complaint.
-const MENU_SHIFT := 12
-const PLATE_SHIFT := 20
-const COMPLAINT_SHIFT := 24
-const WRONG_PLATE := 1 << 26
-const STATE_MASK := (WRONG_PLATE << 1) - 1
+const BAR_MASK := 3 * BAR
+const OIL_UNIT := BAR << 2
+const OIL_MASK := ((1 << (VALVE_COUNT * 2)) - 1) * OIL_UNIT
+const OIL_INTERVAL := .20
+# After the valves and ducks come five flags, two radio bits and two
+# partial-coat bits per valve. Each plate needs four menu and two sauce bits.
 const FIRST_PLATE := VALVE_COUNT + Props.DUCK_COUNT
+const MENU_SHIFT := FIRST_PLATE + 5 + 2 + VALVE_COUNT * 2
+const PLATE_SHIFT := MENU_SHIFT + Order.PLATES * 4
+const COMPLAINT_SHIFT := PLATE_SHIFT + Order.PLATES * 2
+const WRONG_PLATE := 1 << (COMPLAINT_SHIFT + 2)
+const STATE_MASK := (WRONG_PLATE << 1) - 1
+const PIG_MASK := STATE_MASK & ~((1 << MENU_SHIFT) - 1)
 const COMPLAINT_GAP_MSEC := 2600
+const MISSION_COUNT := len(MISSION_STEPS)
+const PENDING_MASK := 3 << MISSION_COUNT
+const ORDER_OFFSET := MISSION_COUNT + 2
+const SEARCH_BITS := 3
 const SECONDS_PER_BAR := 3.0
 const SIGNAL_RADIUS := 6.0
 const HUB_SUPPLY := 6
@@ -44,7 +51,7 @@ const USE_REACH := 1.5
 const BELL_AT := Vector3(-41.25, 2.3, 30)
 const SAUCE_LAYER := 1 << 19
 const ISSUES := [
-	"분수에서 물 대신 동전이 나와요.\n제 소원이 환불됐나 봐요.",
+	"녹슨 밸브가 꼼짝도 안 해요!\n파란 관을 따라 마요네즈로 기름칠해 주세요.",
 	"소들이 발전기 앞에 드러누웠어요.\n대표 한 마리가 여물을 요구합니다.",
 	"무전기를 경품으로 걸었더니\n당첨자를 부를 무전기가 없네요.",
 	"구조 신호가 안 잡혀요.\n감자튀김 주문만 세 번 들어왔어요.",
@@ -55,6 +62,8 @@ class Briefing:
 	var lines: Array[String] = []
 	var finished: Array[bool] = []
 	var hint := ""
+	var station := -1
+	var coats := PackedInt32Array()
 
 	func add(text: String, checked := false) -> void:
 		lines.append(text)
@@ -70,16 +79,20 @@ var _herd_left := 0.0
 var _signal_time := 0.0
 var _spray_left := 0.0
 var _complain_at := 0
+var _oil_cooldown := PackedFloat32Array()
 
 
-func setup(stage: Node3D) -> void:
+func setup(stage: Node3D, works: Waterworks) -> void:
 	name = "MissionMechanisms"
 	fair = stage
 	_props = Props.new()
 	add_child(_props)
-	_props.build()
-	for x: float in Props.VALVE_X:
-		_target(Vector3(x, 1.77, 119), Vector3(2.12, 2.12, .56))
+	_props.build(works)
+	_oil_cooldown.resize(VALVE_COUNT)
+	for i in VALVE_COUNT:
+		var valve := works.valve_frame(i)
+		_target(valve.origin, Vector3(2.10, 2.10, .54))
+		targets.back().basis = valve.basis
 	for i in Props.DUCK_COUNT:
 		_target(Props.duck_position(i) + Vector3.UP * 1.09, Vector3(2.16, 2.14, 1.66))
 	_order = Order.new()
@@ -97,6 +110,19 @@ func build_dialogue(layer: CanvasLayer) -> void:
 
 func dialogue_top() -> float:
 	return _order.dialogue_top() if is_instance_valid(_order) else INF
+
+
+## GDScript integers hold all 40 step bits, but each Vector2i component is
+## only 32 bits. Put the order above the reports in x, the other steps above
+## the three loot flags in y. Neither component uses the sign bit.
+static func snapshot(reported: int, pending: int, searched: int, steps: int) -> Vector2i:
+	var reports := reported | ((pending + 1) << MISSION_COUNT)
+	var order := (steps & PIG_MASK) >> MENU_SHIFT
+	return Vector2i(reports | (order << ORDER_OFFSET), searched | ((steps & ~PIG_MASK) << SEARCH_BITS))
+
+
+static func unpack_steps(reports: int, loot: int) -> int:
+	return ((reports >> ORDER_OFFSET) << MENU_SHIFT) | ((loot >> SEARCH_BITS) & ~PIG_MASK)
 
 
 ## The two dishes of the pig's order, -1 before anyone has talked to it.
@@ -147,6 +173,17 @@ func _done(mission: int) -> bool:
 	return fair.pending_mission == mission or (fair.missions & (1 << mission)) != 0
 
 
+static func valve_caption(index: int, level: int) -> String:
+	var site := L10n.t(Waterworks.STATIONS[index])
+	return L10n.t("%s  %d%%") % [site, level * 100 / Waterworks.COATS]
+
+
+static func valve_level(progress: int, index: int) -> int:
+	if progress & (1 << index):
+		return Waterworks.COATS
+	return (progress / (OIL_UNIT << (index * 2))) & 3
+
+
 func refresh(instant := true) -> void:
 	if not is_instance_valid(_props):
 		return
@@ -164,24 +201,40 @@ func refresh(instant := true) -> void:
 	var fed := (bits & BELL) != 0 or _done(1)
 	if instant and fed and is_instance_valid(fair._livestock):
 		fair._livestock.feed_cows(true)
+	var water := VALVES if _done(0) else bits
+	var levels := PackedInt32Array()
+	for i in VALVE_COUNT:
+		levels.append(valve_level(water, i))
 	_props.display(fair.active_sector if fair.stream_sectors else -1,
-		bits & VALVES if not _done(0) else VALVES, (bits & OPEN) != 0 or fed,
+		levels, (bits & OPEN) != 0 or fed,
 		fed, _done(1), (DUCKS if _done(2) else bits & DUCKS) >> VALVE_COUNT,
 		_done(2), (bits & TRANSMITTING) != 0, bars(), instant)
 
 
-func apply(value: int) -> void:
+func apply(value: int, reports_changed := false) -> void:
 	var old := bits
 	bits = value & STATE_MASK
+	if old & PIG_MASK and not bits & PIG_MASK:
+		_complain_at = 0
+		_order.silence()
 	if not bits & RADIO:
 		_signal_time = 0.
+	if not bits & (VALVES | OIL_MASK):
+		_oil_cooldown.fill(0.)
+	if (bits & VALVES) != VALVES:
+		_spray_left = 0.
 	if not bits & BELL:
+		_herd_left = 0.
+		if old & BELL and is_instance_valid(fair._livestock):
+			fair._livestock.reset_cows()
+	elif bits & CLEAR:
 		_herd_left = 0.
 	elif not old & BELL:
 		_herd_left = Herd.FEED_SECONDS
 		if is_instance_valid(fair._livestock):
-			fair._livestock.feed_cows((bits & CLEAR) != 0)
-	refresh(false)
+			fair._livestock.feed_cows(false)
+	# A debug report can skip straight over the animated steps or undo them.
+	refresh(reports_changed or (bits & CLEAR and not old & BELL))
 
 
 func play_change(world, previous: int) -> void:
@@ -191,7 +244,9 @@ func play_change(world, previous: int) -> void:
 		return
 	var added := bits & ~previous
 	if _active(1) and added & VALVES:
-		var index := 0 if added & 1 else 1
+		var index := 0
+		while not (added & (1 << index)):
+			index += 1
 		world._play_combat_warning(targets[index].global_position, 220., .6, VALVE_SOUND)
 	if _active(2) and added & OPEN:
 		world._play_combat_warning(action_point(PEN_ACTION), 168., .5, PEN_SOUND)
@@ -248,7 +303,7 @@ func bars() -> int:
 
 func can_use(index: int) -> bool:
 	match index:
-		0: return false # The second aligned nozzle starts the pump.
+		0: return false # Restoring the last branch starts the main pump.
 		1: return (bits & CLEAR) != 0
 		2: return (bits & DUCKS) == DUCKS
 		7: return (bits & RADIO) == 0
@@ -330,7 +385,11 @@ func hint() -> String:
 	var task := next_step(fair.active_sector)
 	if task.is_empty():
 		return ""
-	return L10n.t(fair.SECTORS.NAMES[fair.active_sector]) + "\n" + task
+	return sector_hint(fair.active_sector, task)
+
+
+func sector_hint(sector: int, instructions: String) -> String:
+	return L10n.t(fair.SECTORS.NAMES[sector]) + "\n" + instructions
 
 
 func next_step(sector: int) -> String:
@@ -341,16 +400,25 @@ func next_step(sector: int) -> String:
 
 ## Build the card and the current HUD instruction from the same snapshot.
 ## A report can arrive without individual target bits on a late join.
-static func briefing(sector: int, progress: int, complete := false) -> Briefing:
+static func briefing(sector: int, progress: int, complete := false, nearby := -1) -> Briefing:
 	var card := Briefing.new()
 	match sector:
 		1:
 			var valves := VALVES if complete else progress & VALVES
-			card.add(L10n.t("서쪽 급수장으로 이동"), valves != 0)
-			card.add(L10n.t("왼쪽 빨간 밸브에 소스 쏘기"), (valves & 1) != 0)
-			card.add(L10n.t("오른쪽 빨간 밸브에 소스 쏘기"), (valves & 2) != 0)
-			if valves != VALVES:
-				card.hint = L10n.t("빨간 밸브에 소스 쏘기  %d/%d") % [_hits(valves), VALVE_COUNT]
+			var most_oil := -1
+			for index in VALVE_COUNT:
+				var done := (valves & (1 << index)) != 0
+				var level := Waterworks.COATS if done else valve_level(progress, index)
+				card.add(valve_caption(index, level), done)
+				card.coats.append(level)
+				if not done and level > most_oil:
+					card.station = index
+					most_oil = level
+			# Focus is local. Two players can be repairing different valves.
+			if card.station >= 0 and nearby >= 0 and nearby < VALVE_COUNT:
+				card.station = nearby
+			if card.station >= 0:
+				card.hint = card.lines[card.station] + "\n" + L10n.t("녹슨 밸브에 마요네즈 뿌리기  %d/%d") % [_hits(valves), VALVE_COUNT]
 		2:
 			var fed := complete or pig_fed(progress)
 			var plates := Order.PLATES if fed else served_count(progress)
@@ -397,14 +465,11 @@ static func _hits(mask: int) -> int:
 
 
 func _commit(world, next: int, water_complete := false) -> void:
-	var state: Vector2i = fair.progress_state()
-	state.y = fair.searched | (next << 3)
-	if water_complete:
-		state.x = fair.missions | (1 << fair.MISSION_COUNT)
-	world._commit_fair_state(state)
+	var pending: int = 0 if water_complete else fair.pending_mission
+	world._commit_fair_state(snapshot(fair.missions, pending, fair.searched, next))
 
 
-func hit(world, body: Node, sauce := -1) -> void:
+func hit(world, body: Node, sauce: int) -> void:
 	var index := int(body.get_meta(&"fair_target"))
 	if index < 0 or index >= targets.size() or targets[index] != body:
 		return
@@ -416,9 +481,22 @@ func hit(world, body: Node, sauce := -1) -> void:
 	var valve := index < VALVE_COUNT
 	if not fair.target_available(0 if valve else 2):
 		return
-	var next := bits | (1 << index)
-	_commit(world, next, valve and (next & VALVES) == VALVES)
+	var next := bits
 	if valve:
+		if sauce != ContaminationGrid.KIND_MAYO or _oil_cooldown[index] > 0.:
+			return
+		# All nozzles and players share the valve's uptake rate. A single
+		# burst of pellets must not count as a full coat.
+		_oil_cooldown[index] = OIL_INTERVAL
+		var unit := OIL_UNIT << (index * 2)
+		if valve_level(bits, index) + 1 < Waterworks.COATS:
+			_commit(world, bits + unit)
+			return
+		next &= ~(3 * unit)
+	next |= 1 << index
+	var restored := valve and (next & VALVES) == VALVES
+	_commit(world, next, restored)
+	if restored:
 		_spray_left = .65
 
 
@@ -454,11 +532,13 @@ func interact(world, index: int) -> void:
 
 
 func advance(delta: float, world) -> void:
+	if _active(1):
+		for i in VALVE_COUNT:
+			_oil_cooldown[i] = maxf(0., _oil_cooldown[i] - delta)
 	if _spray_left > 0. and _active(1):
 		_spray_left -= delta
-		for i in VALVE_COUNT:
-			if bits & (1 << i):
-				_push(world, targets[i].global_position, to_global(Vector3(-102, 1, 119)), 4.0)
+		for x in Props.PUMP_X:
+			_push(world, to_global(Vector3(x, 3.05, 116.2)), to_global(Props.DRAIN), 4.0)
 	if _active(2) and bits & BELL and not bits & CLEAR:
 		_herd_left -= delta
 		if _herd_left <= 0.:

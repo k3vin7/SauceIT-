@@ -1,4 +1,5 @@
 extends SceneTree
+const Spray := preload("res://scripts/water_spray.gd")
 var failures: Array[String] = []
 func _initialize() -> void:
 	MayoTutorial.disabled = true
@@ -36,6 +37,7 @@ func _check_first_person_hose(scene, player: MayoPlayer) -> void:
 	var camera_pose: Basis = scene._camera.global_basis
 	var previous_rumble: float = scene._hose_rumble(shooter)
 	check(jet.visible, "the held hose pose test could not see the jet")
+	check(jet.material_override.shader == Spray.STREAM, "handheld hose lost its water shader")
 	check(not shooter.camera_viewmodel.visible, "the bottle model was drawn over the hose")
 	check(nozzle.get_parent() == scene._camera and arms.to_global(held).distance_to(grip.global_position) < 0.001,
 		"first-person hand and nozzle did not share the rendered camera pose")
@@ -277,6 +279,9 @@ func run() -> void:
 	check(arrival.escape_truck.name == "PartyBongo" and not arrival.escape_truck.visible,"wrong departure vehicle or timing")
 	arrival._process(3.25)
 	check(arrival.rescue.jet.visible and arrival.rescue.attackers[0].position.y>0,"water did not launch tomatoes")
+	check(arrival.rescue.jet.material_override.shader == Spray.STREAM
+		and arrival.rescue.foam.multimesh.mesh.material == Spray.DROPLET_MESH.material,
+		"the rescue film and the handheld hose use different water")
 	check(not cleared[0], "results obscured the rescue")
 	arrival._process(arrival.RESULTS_AT - arrival.escape_elapsed + 0.01)
 	check(cleared[0] and not arrival.escape_finished, "results missing alongside the truck")

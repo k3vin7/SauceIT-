@@ -5,6 +5,9 @@ const Language := preload("res://scripts/i18n/language.gd")
 const Drink := preload("res://scripts/office_drink.gd")
 const Sign := preload("res://scripts/world_sign.gd")
 const Texas := preload("res://scripts/texas_fair.gd")
+const Water := Texas.Objectives.Waterworks
+const Signs := Texas.SignArt
+const MissionHud := preload("res://scripts/mission_hud.gd")
 const Refuge := preload("res://scripts/texas_fair_refuge.gd")
 const FacilityHud := preload("res://scripts/texas_refuge_labels.gd")
 const Dialogue := preload("res://scripts/doctor_dialogue.gd")
@@ -41,6 +44,31 @@ func _check(ok: bool, why: String) -> void:
 func _caption(text: String) -> void:
 	_check(not text.strip_edges().is_empty() and (Language.current == "ko" or korean.search(text) == null)
 		and not text.contains("%s") and not text.contains("%d"), "incomplete text " + text)
+
+
+# Font.has_char() ignores OS fallback. Inspect the resolved glyphs, since
+# missing CJK glyphs can still produce plausible label widths.
+func _glyphs(caption: String, font: Font, size: int) -> void:
+	_caption(caption)
+	var line := TextLine.new()
+	line.add_string(caption, font, size)
+	var glyphs := TextServerManager.get_primary_interface().shaped_text_get_glyphs(line.get_rid())
+	_check(not glyphs.is_empty(), "empty sign " + caption)
+	for glyph in glyphs:
+		_check(glyph.font_rid.is_valid() and glyph.index > 0, "missing glyph on " + caption)
+
+
+func _printed(sign: Label3D) -> void:
+	var caption := sign.tr(sign.text)
+	_glyphs(caption, sign.font, sign.font_size)
+	var bounds := sign.get_aabb()
+	var radius := bounds.position.abs().max(bounds.end.abs())
+	_check(bounds.size.x > 0 and bounds.size.y > 0 and radius.x * 2. <= Texas.PORTAL_AREA.x + .02
+		and radius.y * 2. <= Texas.PORTAL_AREA.y + .02, "outside sign " + caption)
+	var badge := sign.get_node("FairMedallion") as Sprite3D
+	var right := badge.position.x + badge.pixel_size * badge.texture.get_width() * .5
+	_check(right < bounds.position.x and not badge.double_sided and not badge.no_depth_test,
+		"overlapping or detached emblem " + caption)
 
 
 func _missions(fair: SignWorld) -> void:
@@ -151,6 +179,13 @@ func _run() -> void:
 	var labels: Array[Label3D] = []
 	var facilities := FacilityHud.new()
 	layer.add_child(facilities)
+	var tracker := MissionHud.new()
+	layer.add_child(tracker)
+	var signs: Array[Label3D] = []
+	for id in Texas.SECTORS.NAMES.size():
+		var entrance := fair._add_sign(Texas.SECTORS.NAMES[id], Vector3.ZERO, .43, 0., Texas.PORTAL_AREA)
+		Signs.mount(entrance, Signs.DISTRICT + id, -2.23, .665)
+		signs.append(entrance)
 	var map_signs: Array[Label3D] = []
 	for i in Texas.MISSION_COUNT:
 		map_signs.append(Sign.mount(fair, Texas.TARGETS[i][1], Vector3.ZERO, Texas.FAIR_REFUGE.BOARD_CAPTION_SIZE))
@@ -205,6 +240,19 @@ func _run() -> void:
 			_check(line.text == Language.t(line.source) and line.get_line_count() == 1
 				and line.size.x > 0. and line.size.x <= FacilityHud.MAX_WIDTH + 1.,
 				"stale or oversized shelter label " + line.text)
+		for station in Water.STATIONS.size():
+			var name := Language.t(Water.STATIONS[station])
+			var progress := Texas.Objectives.valve_caption(station, Water.COATS)
+			_check(progress.contains(name) and Signs.icon(station) != null, "missing attraction " + name)
+			_glyphs(progress, Texas.Lettering.screen(), 24)
+			var card := Texas.Objectives.briefing(1, 0, false, station)
+			tracker.present(Language.t(Texas.SECTORS.NAMES[1]) + "\n" + card.hint,
+				PackedInt32Array(), false, station, 0)
+			_check(tracker.rows.size() == 2 and tracker.rows[0].text.contains(name)
+				and tracker.rows[0].get_line_count() == 1 and tracker.rows[1].get_line_count() == 1,
+				"wrapped attraction or isolated valve count " + card.hint)
+		for plate in signs:
+			_printed(plate)
 		for sign: Sign in map_signs:
 			_caption(sign.tr(sign.text))
 			var extent := sign.get_aabb().size

@@ -12,7 +12,9 @@ uniform float clean_roughness = 0.92;
 uniform bool paint_only = false;
 uniform sampler2D contour_texture : filter_linear, repeat_disable, hint_default_black;
 uniform bool paved = false;
+#include "res://assets/cartoon/prop_metal.gdshaderinc"
 uniform bool wall_face = false;
+uniform bool metal_finish = false;
 uniform bool festival_before_attack = false;
 uniform sampler2D pavement_mask : filter_nearest, repeat_disable, hint_default_black;
 uniform vec2 pavement_origin;
@@ -111,8 +113,14 @@ void fragment() {
 		}
 		clean = mix(vec3(0.18, 0.135, 0.102), stone, on_street);
 	}
+	// Only the underlying vehicle body is metal. Sauce keeps its own finish.
+	if (metal_finish) {
+		clean = prop_metal(clean, normalize(mat3(INV_VIEW_MATRIX) * NORMAL), dot(NORMAL, VIEW));
+	}
+	float base_roughness = metal_finish ? PROP_METAL_ROUGHNESS : clean_roughness;
 	ALBEDO = clean;
-	ROUGHNESS = clean_roughness;
+	ROUGHNESS = base_roughness;
+	SPECULAR = metal_finish ? 0.0 : 0.5;
 	if (painted) {
 		ivec2 size = textureSize(mask_texture, 0);
 		vec2 at = mask_uv * vec2(size);
@@ -137,8 +145,8 @@ void fragment() {
 		if (wall_face) {
 			EMISSION = paste * (fill * mix(0.045, KETCHUP_COATING_EMISSION, sauces.z));
 		}
-		ROUGHNESS = mix(clean_roughness, ketchup_roughness(fill), fill);
-		SPECULAR = mix(0.5, paved ? 0.29 : KETCHUP_COATING_SPECULAR, fill);
+		ROUGHNESS = mix(base_roughness, ketchup_roughness(fill), fill);
+		SPECULAR = mix(SPECULAR, paved ? 0.29 : KETCHUP_COATING_SPECULAR, fill);
 		ROUGHNESS = mix(ROUGHNESS, 0.13, fill * slick);
 		SPECULAR = mix(SPECULAR, 0.86, fill * slick);
 	}

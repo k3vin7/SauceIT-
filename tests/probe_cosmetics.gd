@@ -95,9 +95,23 @@ func _rules() -> void:
 	finished.push_back("rules")
 
 
+# The character file no longer embeds a bottle. Attach the same separate
+# model the game uses before exercising the outfit and replication paths.
+func _equip_tube(visual: Node3D) -> MeshInstance3D:
+	const Game := preload("res://scripts/mayo_prototype.gd")
+	var rig := visual.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var grip := BoneAttachment3D.new()
+	grip.bone_name = Game.SAUCE_TUBE_SOCKET
+	rig.add_child(grip)
+	var tube := Game.SAUCE_TUBE_SCENE.instantiate()
+	grip.add_child(tube)
+	return tube.find_child("*SauceTube_Bottle*", true, false) as MeshInstance3D
+
+
 func _dressing() -> void:
 	var visual := TruckLobby.CHARACTER_SCENES[3].instantiate() as Node3D
 	root.add_child(visual)
+	var shell := _equip_tube(visual)
 	Cosmetics.dress(visual, {"hat": "hat_crown", "bottle": "bottle_gold"})
 	await process_frame
 	await process_frame
@@ -106,11 +120,11 @@ func _dressing() -> void:
 	var head := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("mixamorig_Head")).origin
 	_check(hat != null and hat.name == "hat_crown" and hat.global_position.y > head.y,
 		"the crown is not above the head: %s vs %s" % [hat.global_position if hat else "none", head])
-	var shell := visual.find_children("*SauceTube_Bottle*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-	var cap := shell.get_surface_override_material(Cosmetics.CAP_SURFACE) as StandardMaterial3D
+	var cap := shell.get_surface_override_material(Cosmetics.CAP_SURFACE) as ShaderMaterial
 	var tube := shell.get_surface_override_material(0) as StandardMaterial3D
 	var source := shell.mesh.surface_get_material(0) as StandardMaterial3D
-	_check(cap != null and cap.albedo_color == Cosmetics.BOTTLES.bottle_gold[3] and tube != null
+	_check(cap != null and cap.shader == Cosmetics.PropMetal.SHADER
+		and cap.get_shader_parameter("base_color") == Cosmetics.BOTTLES.bottle_gold[3] and tube != null
 		and is_equal_approx(tube.albedo_color.a, source.albedo_color.a), "the gold bottle was not painted, or lost its see-through")
 	Cosmetics.dress(visual, {"hat": "hat_party"})
 	await process_frame
@@ -232,12 +246,11 @@ func _party() -> void:
 		"the guest's pick did not settle")
 	await process_frame
 	var host_office := host.current_space as OfficeLobby
+	var guest_body := host_office._occupants[guest_id] as Node3D
+	var shell := _equip_tube(guest_body.get_node("Character") as Node3D)
 	_check(guest.session.request_cosmetic_buy("bottle_glow"), "the guest could not ask to buy a bottle")
 	_check(await _until(func(): return host.session.team_money == 1000 and guest.session.team_money == 1000 \
 		and Cosmetics.outfit_of(guest.session.team, 1) == {"bottle": "bottle_glow"}), "the guest's purchase did not land")
-	var guest_body := host_office._occupants[guest_id] as Node3D
-	var shell := (guest_body.get_node("Character") as Node3D).find_children("*SauceTube_Bottle*", "MeshInstance3D",
-		true, false)[0] as MeshInstance3D
 	var cap := shell.get_surface_override_material(Cosmetics.CAP_SURFACE) as StandardMaterial3D
 	_check(cap != null and cap.albedo_color == Cosmetics.BOTTLES.bottle_glow[3],
 		"the host does not see the guest's glowing bottle")

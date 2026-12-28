@@ -10,7 +10,6 @@ const Controls := preload("res://scripts/game_options.gd")
 
 class District extends Node3D:
 	const SECTORS := preload("res://scripts/texas_fair_sectors.gd")
-	const MISSION_COUNT := 3
 	var pending_mission := -1
 	var missions := 0
 	var searched := 0
@@ -24,9 +23,6 @@ class District extends Node3D:
 
 	func target_available(index: int) -> bool:
 		return active_sector == index + 1 and pending_mission < 0 and (missions & (1 << index)) == 0
-
-	func progress_state() -> Vector2i:
-		return Vector2i(missions | ((pending_mission + 1) << MISSION_COUNT), searched | (objectives.bits << 3))
 
 
 ## The host side of a state commit, as MayoPrototype does it.
@@ -42,7 +38,7 @@ class Host extends Node:
 
 	func _commit_fair_state(state: Vector2i) -> void:
 		var previous: int = fair.objectives.bits
-		fair.objectives.apply(state.y >> 3)
+		fair.objectives.apply(Objectives.unpack_steps(state.x, state.y))
 		fair.objectives.play_change(self, previous)
 		commits += 1
 
@@ -102,7 +98,9 @@ func _run() -> void:
 	var task := Objectives.new()
 	district.objectives = task
 	district.add_child(task)
-	task.setup(district)
+	var works := preload("res://maps/texas_fair/esplanade_details.tscn").instantiate()
+	task.setup(district, works)
+	works.free()
 	task.build_dialogue(layer)
 	# The Dummy audio driver never mixes, so a played stream is still held at
 	# exit. Lines carry their voice cue; the probe checks the cue, not the sound.
@@ -210,10 +208,10 @@ func _run() -> void:
 	var full := task.bits
 	task.apply(0)
 	order.silence()
-	host._commit_fair_state(Vector2i(0, full << 3))
+	host._commit_fair_state(Objectives.snapshot(0, -1, 0, full))
 	_check(order._queue.size() <= 2, "A late join replayed every caption: %d" % (order._queue.size() + 1))
 	_check(task.bits == full and task.near_action(pen) == task.PEN_ACTION, "Late join lost the meal")
-	# The stadium's signal level sits right below the order (bits 10-11).
+	# The stadium signal is independent of both the order and valve coats.
 	for level in 4:
 		task.bits = full | task.RADIO | (level * task.BAR)
 		_check(task.bars() == level, "The pig's order changed the signal level %d" % level)

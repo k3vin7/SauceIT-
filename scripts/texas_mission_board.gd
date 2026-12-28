@@ -3,6 +3,8 @@ extends ColorRect
 signal close_requested
 
 const Fair := preload("res://scripts/texas_fair.gd")
+const Lettering := preload("res://scripts/fair_lettering.gd")
+const Signs := preload("res://scripts/texas_sign_art.gd")
 const Chart := preload("res://scripts/texas_mission_map.gd")
 const L10n := preload("res://scripts/i18n/language.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
@@ -33,6 +35,7 @@ var status: Label
 var instructions: Label
 var report_hint: Label
 var _finished: Array[bool] = []
+var _coats := PackedInt32Array()
 
 
 func _ready() -> void:
@@ -43,6 +46,7 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	sheet.size = SIZE
+	sheet.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(sheet)
 	sheet.draw.connect(_draw_sheet)
 	resized.connect(_fit)
@@ -73,6 +77,8 @@ func _ready() -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	instructions = _label(Rect2(124, 986, 606, 57), Art.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 1)
 	report_hint = _label(Rect2(740, 986, 1110, 57), Color("a4e2c9"), HORIZONTAL_ALIGNMENT_RIGHT)
+	for item in [heading, count, shelter, entrance, sector_name, task, action, close_button] + zones:
+		Lettering.heading(item)
 
 
 func _fit() -> void:
@@ -213,7 +219,8 @@ func refresh() -> void:
 		# Measure against the maximum plaque before sizing it to the translation.
 		zones[n].size = Chart.PLAQUE_SIZE
 		_write(zones[n], L10n.t(Fair.SECTORS.NAMES[n + 1]), 25, Chart.PLAQUE_PADDING)
-	chart.update_state(selected, fair.missions, fair.pending_mission, fair.tracked_sector)
+	var bits := fair.objectives.bits if is_instance_valid(fair.objectives) else 0
+	chart.update_state(selected, fair.missions, fair.pending_mission, fair.tracked_sector, bits & Fair.Objectives.VALVES)
 	shelter.size.x = 236
 	_write(shelter, L10n.t(Fair.SECTORS.NAMES[0]), 22, 10)
 	shelter.size.x = _text_width(shelter) + 10
@@ -226,7 +233,6 @@ func refresh() -> void:
 	_write(task, L10n.t(Fair.mission_title(selected)), 42)
 	_write(issue, L10n.t(Fair.Objectives.ISSUES[i]), 26)
 	var done := i < Fair.MISSION_COUNT and (fair.missions & (1 << i)) != 0
-	var bits := fair.objectives.bits if is_instance_valid(fair.objectives) else 0
 	_show_steps(Fair.Objectives.briefing(selected, bits, done or fair.pending_mission == i))
 	var caption := "추적 해제" if selected == fair.tracked_sector else "목표 추적"
 	if done:
@@ -252,8 +258,10 @@ func refresh() -> void:
 
 func _show_steps(card: Fair.Objectives.Briefing) -> void:
 	_finished = card.finished
+	_coats = card.coats
 	while steps.size() < card.lines.size():
 		var step := _label(Rect2(), INK)
+		Lettering.heading(step)
 		step.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		steps.append(step)
 	var spacing := 201. / maxf(3., card.lines.size())
@@ -262,7 +270,7 @@ func _show_steps(card: Fair.Objectives.Briefing) -> void:
 		step.visible = n < card.lines.size()
 		if step.visible:
 			step.position = Vector2(1381, 643 + spacing * n)
-			step.size = Vector2(438, spacing - 4.)
+			step.size = Vector2(333 if selected == 1 else 438, spacing - 4.)
 			_write(step, card.lines[n], 25)
 
 
@@ -299,7 +307,13 @@ func _draw_sheet() -> void:
 	sheet.draw_dashed_line(Vector2(1328, 630), Vector2(1818, 630), Color("c3a671"), 2., 8.)
 	for n in _finished.size():
 		var at := Vector2(1348, roundf(steps[n].get_rect().get_center().y))
-		sheet.draw_circle(at, 19., GREEN if _finished[n] else Color("f2deb1"), true, -1, true)
+		if selected == 1:
+			sheet.draw_texture_rect(Signs.icon(n), Rect2(at - Vector2(19, 19), Vector2(38, 38)), false)
+			if not _finished[n]:
+				Signs.meter(sheet, Rect2(1726, at.y - 6, 90, 12), _coats[n], Fair.Objectives.Waterworks.COATS, true)
+				continue
+			at.x = 1771
+		sheet.draw_circle(at, 15. if selected == 1 else 19., GREEN if _finished[n] else Color("f2deb1"), true, -1, true)
 		if _finished[n]:
 			Chart.check(sheet, at, Art.PAPER)
 		else:

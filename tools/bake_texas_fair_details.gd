@@ -4,6 +4,7 @@ extends SceneTree
 const SCENE := preload("res://maps/texas_fair/fairgrounds.tscn")
 const HALL := preload("res://maps/texas_fair/compact_refuge.tscn")
 const Sectors := preload("res://scripts/texas_fair_sectors.gd")
+const Fence := preload("res://scripts/texas_fair_garden_fence.gd")
 const OUTPUT := "res://assets/props/Stage3_TexasFair/FairgroundShade.res"
 const COURT_EDGE := "res://assets/props/Stage3_TexasFair/CourtEdgeShade.res"
 const Layout := preload("res://scripts/texas_fair_layout.gd")
@@ -40,6 +41,7 @@ func _bake() -> void:
 	for sector in range(1, Sectors.NAMES.size()):
 		var court := load(Sectors.SCENES + "Court%d.res" % sector) as ArrayMesh
 		_cast_mesh(image, court, Transform3D.IDENTITY)
+		_cast_barriers(image, sector)
 	# The imported pennants, kiosks and trees are still in the original
 	# scene. Bake their actual silhouettes inside this crop as well.
 	var art := preload("res://maps/texas_fair/shared.tscn").instantiate()
@@ -52,6 +54,7 @@ func _bake() -> void:
 	var edge := image.get_region(Rect2i((strip.position - Layout.SHADE_BOUNDS.position) * SAMPLES,
 		strip.size * SAMPLES))
 	_cast_detail(image, plaza, shapes)
+	_cast_barriers(image, 0)
 	scene.free()
 	var hub := preload("res://maps/texas_fair/sector_0.tscn").instantiate()
 	art.add_child(hub)
@@ -94,12 +97,26 @@ func _close_arcade_seams(image: Image) -> void:
 func _cast_detail(image: Image, district: Node, shapes: Dictionary) -> void:
 	district._build()
 	for key: Vector3i in district._tiles:
+		if key.z <= district.FIRST_MODEL:
+			# Elbows, handrails and inflatable rings are not convex. Project
+			# the actual faces so their openings don't cast a solid shadow.
+			var model: Mesh = district._shape(key.z)
+			for piece: Array in district._tiles[key]:
+				_cast_mesh(image, model, piece[0])
+			continue
 		if not shapes.has(key.z):
 			var mesh: Mesh = district._shape(key.z)
 			shapes[key.z] = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		for piece in district._tiles[key]:
 			if piece[0].origin.y >= .12:
 				_project(image, shapes[key.z], piece[0])
+
+
+func _cast_barriers(image: Image, sector: int) -> void:
+	var batches := Fence.barricade_placements(sector)
+	for mesh: Mesh in batches:
+		for frame: Transform3D in batches[mesh]:
+			_cast_mesh(image, mesh, frame)
 
 
 func _cast_imports(image: Image, group: Node) -> void:

@@ -3,12 +3,18 @@ extends Node3D
 ## Static fair furniture. Author district poses in the scene, then batch the
 ## pieces by tile. Only the substantial parts need a solid paint receiver.
 const LETTERING := preload("res://scripts/world_sign.gd")
+const PropMetal := preload("res://scripts/prop_metal.gd")
 const TILE_SIZE := 56.0
+# Reserve -1 through -63 for the generated shapes, including plaza flags.
+const FIRST_MODEL := -64
 @export_range(0, 4) var sector := 0
 
+var _metal_colors: Array[Color] = []
 var _tiles := {}
 var _blocks: Array[Array] = []
 var _counters: Array[Dictionary] = []
+var _models: Array[Mesh] = []
+var _model_finishes: Array[Material] = []
 
 
 func _ready() -> void:
@@ -23,8 +29,11 @@ func _ready() -> void:
 			meshes[key.z] = _shape(key.z)
 		var batch := MultiMesh.new()
 		batch.transform_format = MultiMesh.TRANSFORM_3D
+		var authored := key.z <= FIRST_MODEL
+		# Authored meshes carry their own vertex colours. Pass per-instance
+		# enamel in a separate channel to leave the metal hardware untouched.
 		batch.use_colors = true
-		batch.use_custom_data = key.z >= 0 and not Engine.is_editor_hint()
+		batch.use_custom_data = authored or (key.z >= 0 and not Engine.is_editor_hint())
 		batch.mesh = meshes[key.z]
 		batch.instance_count = pieces.size()
 		var origin := Vector3(key.x * TILE_SIZE, 0, key.y * TILE_SIZE)
@@ -32,13 +41,19 @@ func _ready() -> void:
 			var placement: Transform3D = pieces[i][0]
 			placement.origin -= origin
 			batch.set_instance_transform(i, placement)
-			batch.set_instance_color(i, pieces[i][1])
-			if batch.use_custom_data:
-				batch.set_instance_custom_data(i, pieces[i][2])
+			if authored:
+				batch.set_instance_color(i, Color.WHITE)
+				batch.set_instance_custom_data(i, pieces[i][1])
+			else:
+				batch.set_instance_color(i, pieces[i][1])
+				if batch.use_custom_data:
+					batch.set_instance_custom_data(i, pieces[i][2])
 		var view := MultiMeshInstance3D.new()
 		view.position = origin
 		view.multimesh = batch
-		view.material_override = finish
+		view.material_override = _model_finishes[FIRST_MODEL - key.z] if authored else finish
+		if authored:
+			view.name = "%s_%d_%d" % [batch.mesh.resource_name, key.x, key.y]
 		view.visibility_range_end = 220
 		view.visibility_range_end_margin = 10
 		add_child(view)
@@ -52,7 +67,7 @@ func _build() -> void:
 
 func register_surfaces(fair: Node3D) -> void:
 	for piece in get_children():
-		if piece is MultiMeshInstance3D:
+		if piece is MultiMeshInstance3D and not _models.has(piece.multimesh.mesh):
 			if piece.multimesh.use_custom_data:
 				if not fair._paint.has("fair_cylinders"):
 					var finish: ShaderMaterial = fair._paint["fair_palette"].duplicate()
@@ -153,10 +168,26 @@ func _piece(placement: Transform3D, tint: Color, shape: int) -> void:
 	var key := Vector3i(floori(point.x / TILE_SIZE), floori(point.z / TILE_SIZE), shape)
 	if not _tiles.has(key):
 		_tiles[key] = []
+	# Leave custom shapes (cloth, pennants, popcorn) and authored models
+	# with their own finishes even when they share a hardware colour.
+	if shape >= -1 and tint in _metal_colors:
+		tint.a = PropMetal.FAIR_METAL
 	_tiles[key].append([placement, tint, radii])
 
 
+func model(frame: Transform3D, mesh: Mesh, finish: Material, tint := Color.TRANSPARENT) -> void:
+	# Model slots are local to a district. Both bakers replay the placements.
+	var slot := _models.find(mesh)
+	if slot < 0:
+		slot = _models.size()
+		_models.append(mesh)
+		_model_finishes.append(finish)
+	_piece(frame, tint, FIRST_MODEL - slot)
+
+
 func _shape(kind: int) -> Mesh:
+	if kind <= FIRST_MODEL:
+		return _models[FIRST_MODEL - kind]
 	if kind == -2:
 		# Two faces share the same palette and culling tiles as their supports.
 		var cloth := SurfaceTool.new()

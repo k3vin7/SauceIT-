@@ -8,24 +8,24 @@ const CREAM := Color("fff2cb")
 const RED := Color("ce3f32")
 const GREEN := Color("70f197")
 const PALE := Color("defaf6")
-const WATER := Color("3ec6eb")
+const WaterFx := preload("res://scripts/texas_water_fx.gd")
+const WaterSpray := preload("res://scripts/water_spray.gd")
 const GUARD := preload("res://scripts/stage_boundary.gd")
 const PEN_CLOSED := Vector3(-48.8, .05, 24.34)
 const PEN_BARRIER_Z := 24.0
 const PEN_BARRIER_DEPTH := .35
 const PEN_OPEN_X := -60.94
-const VALVE_X := [-109., -95.]
+const PUMP_X := WaterFx.Works.PUMP_X
+const DRAIN := Vector3(-102, .265, 117.3)
 const DUCK_COUNT := 3
 const SIGNAL_BARS := 3
 
 var _areas: Array[Node3D] = []
 var _finish: Dictionary = {}
-var _streams: Array[Node3D] = []
-var _valve_lights: Array[MeshInstance3D] = []
-var _foam: Array[MeshInstance3D] = []
-var _plug: Node3D
+var _works := WaterFx.new()
 var _pen: Node3D
 var _pen_slide: Tween
+var _motions: Array[Tween] = []
 var _barrier: StaticBody3D
 var _bell: Node3D
 var _power: Node3D
@@ -36,21 +36,22 @@ var _cannon: Node3D
 var _lamps: Array[MeshInstance3D] = []
 var _opened := false
 var _fed := false
-var _clock := 0.
 
 
-func build() -> void:
+func build(layout: WaterFx.Works) -> void:
 	for district: String in ["Water", "Stockyard", "Midway", "CottonBowl"]:
 		var area := Node3D.new()
 		area.name = district
 		add_child(area)
 		_areas.append(area)
-	_pump(_areas[0])
+	_areas[0].add_child(_works)
+	_works.build(self, layout, DRAIN)
 	_stockyard(_areas[1])
 	_prizes(_areas[2])
 	_build_floodlights()
 	var bowl := _areas[3]
-	_cannon = _jet(bowl, CANNON, LANDING, 3.2)
+	_cannon = _pivot(bowl, Vector3.ZERO)
+	WaterSpray.jet(_cannon, CANNON, LANDING, 3.2, .24, 3.42)
 	for i in SIGNAL_BARS:
 		var lamp := _tube(bowl, Vector3(64 + i, 2.9, 16.33), .415, .11, IRON)
 		lamp.rotation.x = PI * .5
@@ -93,8 +94,12 @@ func _pivot(parent: Node3D, at: Vector3) -> Node3D:
 	return root
 
 
-func _material(color: Color) -> StandardMaterial3D:
-	if not _finish.has(color):
+func _material(color: Color) -> Material:
+	if _finish.has(color):
+		return _finish[color]
+	if color == IRON:
+		_finish[color] = preload("res://scripts/prop_metal.gd").solid(color)
+	else:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = color
 		mat.roughness = .8
@@ -140,43 +145,6 @@ func _round(parent: Node3D, at: Vector3, size: Vector3, tint: Color) -> MeshInst
 	var view := _piece(parent, at, mesh, tint)
 	view.scale = size
 	return view
-
-
-func _jet(parent: Node3D, start: Vector3, end: Vector3, rise: float) -> Node3D:
-	var root := _pivot(parent, start)
-	var last := Vector3.ZERO
-	for step in range(1, 13):
-		var u := step / 12.
-		var next := (end - start) * u + Vector3.UP * (4. * rise * u * (1. - u))
-		var diff := next - last
-		var ribbon := _tube(root, (last + next) * .5, .22 + u * .125, diff.length() + .07,
-			PALE if step == 12 else WATER)
-		ribbon.quaternion = Quaternion(Vector3.UP, diff.normalized())
-		last = next
-	for i in 9:
-		var edge := Vector3(cos(i * 2.4), 0, sin(i * 2.4))
-		_foam.append(_round(root, last + edge * (.28 + .14 * i),
-			Vector3(.43, .35, .43), PALE if i % 3 else WATER))
-	return root
-
-
-func _pump(root: Node3D) -> void:
-	for x: float in VALVE_X:
-		var side := signf(x + 102.)
-		var source := Vector3(x, 3.05, 116.2)
-		_streams.append(_jet(root, source, Vector3(-102 + 1.6 * side, .25, 126.), 1.65))
-		_streams.append(_jet(root, source, Vector3(-102, .25, 117.3), 1.35))
-		var light := _tube(root, Vector3(source.x, 1.77, 119.2), .32, .09, GREEN)
-		light.rotation.x = PI * .5
-		_valve_lights.append(light)
-	_plug = _pivot(root, Vector3(-102, .26, 117.3))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 431
-	for i in 35:
-		var at := Vector3(rng.randf_range(-3.1, 3.1), .31, rng.randf_range(-2.55, 2.55))
-		var scale_factor := rng.randf_range(.55, 1.1)
-		_round(_plug, at, Vector3(1.7, 1.6, 1.5) * scale_factor, GOLD if i % 4 == 0 else CREAM)
-		_round(_plug, at + Vector3(.37, .38, .17), Vector3.ONE * scale_factor, CREAM)
 
 
 func _stockyard(root: Node3D) -> void:
@@ -246,21 +214,27 @@ func _prizes(root: Node3D) -> void:
 	_tube(_prize, Vector3(.16, .77, 0), .068, .11, RED)
 
 
-func display(sector: int, valves: int, opened: bool, fed: bool, powered: bool,
+func _motion() -> Tween:
+	var tween := create_tween()
+	_motions.append(tween)
+	return tween
+
+
+func display(sector: int, levels: PackedInt32Array, opened: bool, fed: bool, powered: bool,
 		ducks: int, collected: bool, sending: bool, bars: int, instant: bool) -> void:
+	if instant:
+		# A shot just before a debug reset must not lower the restored target.
+		for tween in _motions:
+			if tween.is_valid():
+				tween.kill()
+		_motions.clear()
+		_bell.rotation.z = 0.
+		_prize.position.y = .57
 	for i in _areas.size():
 		var active := sector == -1 or sector == i + 1
 		_areas[i].visible = active
 		_areas[i].process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
-	for i in _streams.size():
-		_streams[i].visible = ((valves >> (i / 2)) & 1) == (i % 2)
-	for i in _valve_lights.size():
-		_valve_lights[i].visible = (valves & (1 << i)) != 0
-	var pumping := valves == (1 << _valve_lights.size()) - 1
-	if not pumping or instant:
-		_plug.scale = Vector3.ONE * .001 if pumping else Vector3.ONE
-	elif _plug.scale.x > .99:
-		create_tween().tween_property(_plug, "scale", Vector3.ONE * .001, .58)
+	_works.refresh(levels, instant)
 	_barrier.collision_layer = GUARD.GUARD_MASK if not opened else 0
 	if not opened or instant:
 		if _pen_slide and _pen_slide.is_valid():
@@ -270,7 +244,7 @@ func display(sector: int, valves: int, opened: bool, fed: bool, powered: bool,
 		_pen_slide = create_tween()
 		_pen_slide.tween_property(_pen, "position:x", PEN_OPEN_X, .58).set_trans(Tween.TRANS_SINE)
 	if fed and not _fed and not instant:
-		var swing := create_tween().set_trans(Tween.TRANS_SINE)
+		var swing := _motion().set_trans(Tween.TRANS_SINE)
 		for angle: float in [.7, -.54, .4, -.27, .18, 0.]:
 			swing.tween_property(_bell, "rotation:z", angle, .16)
 	_opened = opened
@@ -283,20 +257,12 @@ func display(sector: int, valves: int, opened: bool, fed: bool, powered: bool,
 		if raised or instant:
 			duck.position.y = 1.39 if raised else -.9
 		elif duck.position.y >= 1.38:
-			create_tween().tween_property(duck, "position:y", -.9, .24).set_trans(Tween.TRANS_QUAD)
+			_motion().tween_property(duck, "position:y", -.9, .24).set_trans(Tween.TRANS_QUAD)
 	var won := ducks == (1 << DUCK_COUNT) - 1 and not collected
 	if won and not _prize.visible and not instant:
 		_prize.position.y = 1.5
-		create_tween().tween_property(_prize, "position:y", .57, .43).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		_motion().tween_property(_prize, "position:y", .57, .43).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	_prize.visible = won
 	for i in _lamps.size():
 		_lamps[i].material_override = _material(GREEN if i < bars else (GOLD if i == bars and sending else IRON))
 	_cannon.visible = sending
-	set_process(sector == 1 or sector == -1 or (sector == 4 and sending))
-
-
-func _process(delta: float) -> void:
-	_clock += delta
-	for i in _foam.size():
-		if _foam[i].is_visible_in_tree():
-			_foam[i].position.y = -2.76 + .67 * absf(sin(_clock * 7. + i * 2.4))

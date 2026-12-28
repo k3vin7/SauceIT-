@@ -83,6 +83,8 @@ func set_open(opened: bool) -> void:
 
 func _box(holder: Node3D, at: Vector3, size: Vector3, tint: Color, solid := false) -> MeshInstance3D:
 	var panel := SIGN._panel(holder, at, size, tint)
+	if tint == IRON:
+		panel.material_override = preload("res://scripts/prop_metal.gd").solid(tint)
 	panel.visibility_range_end = 170.0
 	if solid:
 		_solids.append(panel)

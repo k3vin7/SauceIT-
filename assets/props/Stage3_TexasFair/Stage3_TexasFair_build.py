@@ -4186,6 +4186,8 @@ def build_fallen_guests(art,materials):
 
 
 def fair_surface_type(name):
+    if name in ("iron","steel","kitchen_stainless","kitchen_rim","kitchen_shadow"):
+        return 25
     if name.startswith(("grass","lawn")):
         return 8
     if name in ("dust","dirt"):

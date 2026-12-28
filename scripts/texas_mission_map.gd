@@ -8,7 +8,8 @@ const Fair := preload("res://scripts/texas_fair.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 const SIZE := Vector2(1176, 784)
 const PLAQUE_SIZE := Vector2(354, 54)
-const PLAQUE_PADDING := 44.
+const EMBLEM_SPACE := 40.
+const PLAQUE_PADDING := 34. + EMBLEM_SPACE
 const INK := Color("203934")
 const PAPER := Color("fff5d9")
 const GOLD := Color("ffcc50")
@@ -24,6 +25,7 @@ var _selected := 1
 var _reported := 0
 var _pending := -1
 var _tracked := 0
+var _valves := 0
 var _hover := 0
 var _roads: Array[Curve2D] = []
 var _returns: Array[Curve2D] = []
@@ -45,6 +47,7 @@ func _ready() -> void:
 		zone.focus_mode = FOCUS_NONE
 		zone.clip_text = true
 		var empty := StyleBoxEmpty.new()
+		empty.content_margin_left = EMBLEM_SPACE
 		for state in ["normal", "hover", "pressed", "focus"]:
 			zone.add_theme_stylebox_override(state, empty)
 		zone.add_theme_constant_override("outline_size", 1)
@@ -102,11 +105,12 @@ func hover(id: int) -> void:
 		queue_redraw()
 
 
-func update_state(selected: int, reported: int, pending: int, tracked: int) -> void:
+func update_state(selected: int, reported: int, pending: int, tracked: int, valves := 0) -> void:
 	_selected = selected
 	_reported = reported
 	_pending = pending
 	_tracked = tracked
+	_valves = Fair.Objectives.VALVES if _done(0) or pending == 0 else valves
 	for i in zones.size():
 		var zone := zones[i]
 		var font := zone.get_theme_font("font")
@@ -136,6 +140,8 @@ func _draw() -> void:
 		if i != _selected - 1:
 			_road(i)
 	_road(_selected - 1)
+	if _selected == 1:
+		atlas.draw_water_main(self, SIZE, _valves)
 	_draw_shelter()
 	_draw_entrance()
 	for i in zones.size():
@@ -153,12 +159,13 @@ func _draw_shelter() -> void:
 	plaque.shadow_size = 3
 	plaque.shadow_offset = Vector2(0, 4)
 	draw_style_box(plaque, _shelter)
-	var at := _shelter.position + Vector2(27, 25)
-	draw_colored_polygon(PackedVector2Array([at + Vector2(-15, -1), at + Vector2(0, -14),
-		at + Vector2(15, -1)]), PAPER)
-	draw_rect(Rect2(at + Vector2(-11, -2), Vector2(22, 14)), PAPER)
-	draw_line(at + Vector2(-6, 4), at + Vector2(6, 4), RED, 4.)
-	draw_line(at + Vector2(0, -2), at + Vector2(0, 10), RED, 4.)
+	_emblem(_shelter, 0)
+
+
+func _emblem(plate: Rect2, sector: int) -> void:
+	var at := Vector2(plate.position.x + 27., plate.get_center().y)
+	var icon := Fair.SignArt.icon(Fair.SignArt.DISTRICT + sector)
+	draw_texture_rect(icon, Rect2(at - Vector2(17, 17), Vector2(34, 34)), false)
 
 
 func _draw_entrance() -> void:
@@ -232,6 +239,7 @@ func _marker(i: int) -> void:
 	draw_style_box(box, plate)
 	if active:
 		draw_style_box(UI.box(Color.TRANSPARENT, Color("904916"), 6), plate.grow(-5))
+	_emblem(plate, i + 1)
 	draw_circle(at, 12. if active else 8., SHADOW, true, -1., true)
 	var factor := (1.15 if active else .95) + (.08 if hot else 0.)
 	draw_set_transform(at, 0., Vector2.ONE * factor)
@@ -246,9 +254,8 @@ func _marker(i: int) -> void:
 		check(self, Vector2(0, -40), TEAL)
 	else:
 		var glyph := "!" if i == _pending else str(i + 1)
-		var font := get_theme_font("font", "Label")
+		var font := Fair.Lettering.screen()
 		var start := Vector2(-22, -40 + (font.get_ascent(27) - font.get_descent(27)) * .5)
-		draw_string_outline(font, start, glyph, HORIZONTAL_ALIGNMENT_CENTER, 44, 27, 2, INK)
 		draw_string(font, start, glyph, HORIZONTAL_ALIGNMENT_CENTER, 44, 27, INK)
 	if _tracked == i + 1:
 		draw_circle(Vector2(25, -60), 17, INK, true, -1., true)

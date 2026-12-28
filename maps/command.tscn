@@ -9,7 +9,7 @@
 [ext_resource type="PackedScene" path="res://assets/props/Office_Bathhouse/Office_Bathhouse.glb" id="7_sauna"]
 [ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/ceramic.gdshader" id="8_tiles"]
 [ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/fittings.gdshader" id="9_fittings"]
-[ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/spring_water.gdshader" id="10_water"]
+[ext_resource type="Shader" path="res://assets/cartoon/hose_stream.gdshader" id="10_water"]
 [ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/steam.gdshader" id="11_steam"]
 [ext_resource type="Texture2D" path="res://assets/props/Office_Bathhouse/Dawn.svg" id="12_dawn"]
 [ext_resource type="Shader" path="res://assets/props/Office_Bathhouse/curtain.gdshader" id="13_curtain"]
@@ -82,6 +82,7 @@ shader = ExtResource("13_curtain")
 
 [sub_resource type="ShaderMaterial" id="Bath_Gold"]
 shader = ExtResource("2_toon")
+shader_parameter/metal_finish = true
 shader_parameter/albedo = Color(0.956, 0.73, 0.36, 1)
 shader_parameter/glow = 0.15
 
@@ -97,23 +98,19 @@ shader_parameter/glow = 0.15
 
 [sub_resource type="ShaderMaterial" id="Bath_HotPool"]
 shader = ExtResource("10_water")
-shader_parameter/cold = false
-shader_parameter/waterfall = false
+shader_parameter/flow_type = 4
 
 [sub_resource type="ShaderMaterial" id="Bath_HotStream"]
 shader = ExtResource("10_water")
-shader_parameter/cold = false
-shader_parameter/waterfall = true
+shader_parameter/flow_type = 5
 
 [sub_resource type="ShaderMaterial" id="Bath_ColdPool"]
 shader = ExtResource("10_water")
-shader_parameter/cold = true
-shader_parameter/waterfall = false
+shader_parameter/flow_type = 4
 
 [sub_resource type="ShaderMaterial" id="Bath_ColdStream"]
 shader = ExtResource("10_water")
-shader_parameter/cold = true
-shader_parameter/waterfall = true
+shader_parameter/flow_type = 5
 
 [sub_resource type="QuadMesh" id="Bath_Dawn"]
 size = Vector2(6, 2.182)
@@ -164,9 +161,15 @@ shader_parameter/albedo = Color(0.937255, 0.894118, 0.8, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_metal"]
 shader = ExtResource("2_toon")
+shader_parameter/metal_finish = true
 shader_parameter/albedo = Color(0.603922, 0.639216, 0.658824, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_metal_dark"]
+shader = ExtResource("2_toon")
+shader_parameter/metal_finish = true
+shader_parameter/albedo = Color(0.227451, 0.25098, 0.27451, 1)
+
+[sub_resource type="ShaderMaterial" id="Mat_paper_ink"]
 shader = ExtResource("2_toon")
 shader_parameter/albedo = Color(0.227451, 0.25098, 0.27451, 1)
 
@@ -236,6 +239,7 @@ shader_parameter/albedo = Color(0.721569, 0.376471, 0.235294, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_gold"]
 shader = ExtResource("2_toon")
+shader_parameter/metal_finish = true
 shader_parameter/albedo = Color(0.878431, 0.690196, 0.25098, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_rug"]
@@ -904,17 +908,17 @@ material = SubResource("Mat_red")
 [node name="Paper1Line1" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.7, 2.97, 0.172)
 size = Vector3(0.63, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper1Line2" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.7, 2.81, 0.172)
 size = Vector3(0.63, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper1Line3" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.7, 2.65, 0.172)
 size = Vector3(0.63, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper2" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 2.9, 0.16)
@@ -929,17 +933,17 @@ material = SubResource("Mat_yellow")
 [node name="Paper2Line1" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 3.02, 0.172)
 size = Vector3(0.63, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper2Line2" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 2.86, 0.172)
 size = Vector3(0.63, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper2Line3" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 2.7, 0.172)
 size = Vector3(0.63, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper3" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 2.85, 0.16)
@@ -954,17 +958,17 @@ material = SubResource("Mat_cream")
 [node name="Paper3Line1" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 2.97, 0.172)
 size = Vector3(0.7, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper3Line2" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 2.81, 0.172)
 size = Vector3(0.7, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper3Line3" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 2.65, 0.172)
 size = Vector3(0.7, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper4" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.7, 2.9, 0.16)
@@ -979,17 +983,17 @@ material = SubResource("Mat_green")
 [node name="Paper4Line1" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.7, 3.02, 0.172)
 size = Vector3(0.56, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper4Line2" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.7, 2.86, 0.172)
 size = Vector3(0.56, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper4Line3" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.7, 2.7, 0.172)
 size = Vector3(0.56, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper5" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.25, 1.85, 0.16)
@@ -1004,17 +1008,17 @@ material = SubResource("Mat_red")
 [node name="Paper5Line1" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.25, 1.97, 0.172)
 size = Vector3(1.05, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper5Line2" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.25, 1.81, 0.172)
 size = Vector3(1.05, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper5Line3" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.25, 1.65, 0.172)
 size = Vector3(1.05, 0.04, 0.01)
-material = SubResource("Mat_metal_dark")
+material = SubResource("Mat_paper_ink")
 
 [node name="Paper6" type="CSGBox3D" parent="RecordBoard"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.95, 1.85, 0.16)

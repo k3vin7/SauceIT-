@@ -21,6 +21,7 @@ const FACE_BASIS := [
 ## the visible surface.  Ordinary walls keep rendering their generated quads.
 @export var visible_surface := true
 var paint_only := false
+var metal_finish := false
 var lazy_paint := false
 ## Prop-only footprint bevel; ordinary walls retain exact box collision.
 var collision_corner_cut := 0.0
@@ -279,6 +280,8 @@ func _ensure_face(index: int) -> ContaminationGrid:
 	grid.configure(face_extent, cell_size, body_color)
 	grid.material.set_shader_parameter("paint_only", paint_only)
 	grid.material.set_shader_parameter("wall_face", true)
+	if metal_finish and not paint_only:
+		grid.material.set_shader_parameter("metal_finish", true)
 	grids[index] = grid
 	var face := MeshInstance3D.new()
 	face.name = "Face%d" % index

@@ -203,6 +203,8 @@ func _dressing() -> void:
 				var zone := (shell.mesh as ArrayMesh).surface_get_name(surface)
 				named[zone] = true
 				var paint := shell.mesh.surface_get_material(surface) as ShaderMaterial
+				_check(paint != null and paint.get_shader_parameter("metal") ==
+					(id == "gloves_boxing_gold" and zone == "hand"), "%s: %s %s finish" % [tag, id, zone])
 				_check(paint != null and paint.shader == preload("res://assets/players/SquadRig/squad.gdshader")
 					and Color(paint.get_shader_parameter("pigment")) == style[zone][0],
 					"%s: %s %s is not painted in its colour" % [tag, id, zone])
@@ -230,6 +232,10 @@ func _dressing() -> void:
 				"%s: %s is not bound like the body" % [tag, id])
 			var lowest := INF
 			for surface in shell.mesh.get_surface_count():
+				var zone := (shell.mesh as ArrayMesh).surface_get_name(surface)
+				var paint := shell.mesh.surface_get_material(surface) as ShaderMaterial
+				_check(paint != null and paint.get_shader_parameter("metal") ==
+					(id == "shoes_gold" and zone in ["upper", "toe"]), "%s: %s %s finish" % [tag, id, zone])
 				for point: Vector3 in shell.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
 					lowest = minf(lowest, point.y)
 			_check(lowest >= -0.001, "%s: %s goes %.3f m into the floor" % [tag, id, -lowest])
@@ -346,12 +352,12 @@ func _make_app(view_name: String, money := 0) -> SauceApp:
 	root.add_child(viewport)
 	var app := (load("res://app.tscn") as PackedScene).instantiate() as SauceApp
 	app.name = "App"
-	app.save_path_override = "user://probe_gloves_shoes_%s_%d.cfg" % [view_name, Time.get_ticks_usec()]
+	app.save_path_override = "res://tmp/probe_gloves_shoes_%s_%d.cfg" % [view_name, Time.get_ticks_usec()]
 	if money > 0:
 		var store := SauceSaveStore.new(app.save_path_override)
 		var state := store.team_state()
 		OfficeEconomy.add_line(state, "검사 시작 돈", money)
-		store.set_team_state(state)
+		_check(store.set_team_state(state) == OK, "could not create temporary locker save")
 	set_multiplayer(SceneMultiplayer.new(), NodePath("/root/%s/App" % view_name))
 	viewport.add_child(app)
 	return app

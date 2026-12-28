@@ -21,12 +21,14 @@ const BARK := Color("71482d")
 const METAL := Color("434d4c")
 const STEEL := Color("99aba6")
 const SALE := [RED, GREEN, YELLOW, INDIGO]
-const FRUIT := [Color("e8512a"), Color("efac2c"), Color("8ca833")]
+const FRUIT := [Color("ffb465"), Color("ffcf56"), Color("9bb637")]
+const HUSK := Color("78933e")
 const AXLE := Vector3(0, 0, PI * .5)
 const FRONT := Vector3(PI * .5, 0, 0)
 
 
 func _build() -> void:
+	_metal_colors.assign([METAL, STEEL])
 	for item in swags:
 		_crossing(pose(item))
 	for i in grocers.size():
@@ -34,7 +36,7 @@ func _build() -> void:
 	for i in umbrellas.size():
 		_picnic(pose(umbrellas[i]), SALE[(i + sector) % 4])
 	for i in beds.size():
-		_flowers(pose(beds[i]), FRUIT[i % 2], i % 3 == 1)
+		_flowers(pose(beds[i]), Color("e8512a") if i % 2 == 0 else Color("efac2c"), i % 3 == 1)
 	for i in depots.size():
 		_depot(pose(depots[i]), i)
 	for i in trailers.size():
@@ -98,8 +100,30 @@ func _market(f: Transform3D, i: int) -> void:
 		var bin := f.translated_local(Vector3(-1.95 + j * 1.3, 1.2, .97))
 		box(bin, Vector3(0, .12, 0), Vector3(1.17, .24, 1.02), BARK)
 		for n in 6:
-			var at := Vector3((n % 3 - 1) * .355, .31, -.21 if n < 3 else .21)
-			cylinder(bin, at, .18, .29, FRUIT[(j + i) % 3], Vector3(.12, .1, .24), .13)
+			var at := Vector3((n % 3 - 1) * .355, .38, -.21 if n < 3 else .21)
+			var item := bin.translated_local(at)
+			if i % 4 == 2:
+				_sweet_corn(item.rotated_local(Vector3.FORWARD, .12 if n % 2 else -.12))
+			else:
+				var tone: Color = FRUIT[(j + i) % (2 if i % 4 == 0 else 3)]
+				_orchard_fruit(item.rotated_local(Vector3.UP, float(j * 6 + n)), tone)
+
+
+func _sweet_corn(f: Transform3D) -> void:
+	cylinder(f, Vector3(0, .068, 0), .101, .326, Color("ffc533"), Vector3.ZERO, .083)
+	cylinder(f, Vector3(0, .263, 0), .083, .064, Color("ffdc71"), Vector3.ZERO, .051)
+	cylinder(f, Vector3(0, -.085, 0), .078, .164, HUSK, Vector3.ZERO, .113)
+	for side: float in [-1, 1]:
+		cylinder(f, Vector3(side * .109, .029, 0), .062, .26, HUSK, Vector3(0, 0, -.48 * side), .008)
+
+
+func _orchard_fruit(f: Transform3D, skin: Color) -> void:
+	cylinder(f, Vector3(0, -.105, 0), .079, .072, skin, Vector3.ZERO, .143)
+	cylinder(f, Vector3(0, -.005, 0), .143, .128, skin, Vector3.ZERO, .16)
+	cylinder(f, Vector3(0, .096, 0), .16, .074, skin, Vector3.ZERO, .092)
+	beam(f, Vector3(0, .13, 0), Vector3(.026, .22, 0), .027, BARK)
+	var leaf := f.translated_local(Vector3(.015, .168, 0)).rotated_local(Vector3.RIGHT, -1.29)
+	pennant(leaf, Vector3.LEFT * .042, Vector3.RIGHT * .042, .117, Color("486436"))
 
 
 func _picnic(f: Transform3D, tint: Color) -> void:

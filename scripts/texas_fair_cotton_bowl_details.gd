@@ -21,6 +21,7 @@ const LEATHER := Color("964827")
 
 
 func _build() -> void:
+	_metal_colors.assign([STEEL, SILVER, STEEL.darkened(.45)])
 	for i in fan_shops.size():
 		_shop(pose(fan_shops[i]), HOME if i % 2 == 0 else AWAY, i)
 	for i in cookouts.size():

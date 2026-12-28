@@ -1,10 +1,21 @@
 extends SceneTree
 ## Bake the Blender builders' JSON handoff from ../outputs into one surface
-## per stand. Blender -Y faces the customer, Godot +Z faces the customer.
+## per prop. Blender -Y faces the customer, Godot +Z faces the customer.
 func _initialize() -> void:
-	for name in ["Stage3_SauceRack", "Stage3_SaucePumps"]:
-		var source := ProjectSettings.globalize_path("res://../outputs/%s.json" % name)
-		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(source))
+	var gear := OS.get_cmdline_user_args().has("gear")
+	var jobs: Array = []
+	if gear:
+		jobs = JSON.parse_string(FileAccess.get_file_as_string("res://../outputs/Stage3_FairGear.json"))
+	else:
+		for stand in ["Stage3_SauceRack", "Stage3_SaucePumps"]:
+			var source := "res://../outputs/%s.json" % stand
+			jobs.append(JSON.parse_string(FileAccess.get_file_as_string(source)))
+	for data: Dictionary in jobs:
+		var name: String = data.name
+		if name != name.get_file() or not name.begins_with("Stage3_"):
+			push_error("Invalid fair prop name")
+			quit(1)
+			return
 		var mesh := SurfaceTool.new()
 		mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var points := PackedVector3Array()
@@ -28,7 +39,7 @@ func _initialize() -> void:
 		mesh.set_material(finish)
 		var result := mesh.commit()
 		result.resource_name = name
-		var path := "res://assets/props/%s/%s.res" % [name, name]
+		var path := "res://assets/props/%s/%s.res" % ["Stage3_FairGear" if gear else name, name]
 		var error := ResourceSaver.save(result, path, ResourceSaver.FLAG_COMPRESS)
 		if error != OK:
 			push_error(error_string(error))

@@ -9,6 +9,7 @@ const L10n := preload("res://scripts/i18n/language.gd")
 ##   * 게임을 켤 때마다 꺼진 상태로 시작한다(저장하지 않는다).
 ##   * 같이하기에서는 방장이 켠 방에서만, 그 방의 전원이 쓸 수 있다.
 ##   * 팀 돈 +100: 사무실에서. 내 플레이어 옵션과 파츠 바꾸기: 스테이지에서.
+##   * 텍사스 구역별 완료 보고와 초기화는 팀 전체에 적용된다.
 ##
 ## 나중에 통째로 걷어낼 때 지울 것:
 ##   1. 이 파일 `scripts/debug_tools.gd`
@@ -31,6 +32,34 @@ static func available() -> bool:
 	return OS.is_debug_build()
 
 
+static func _add_texas_missions(page: VBoxContainer, space: Node) -> Array[CheckButton]:
+	var buttons: Array[CheckButton] = []
+	if not is_instance_valid(space) or not space.has_method("debug_texas_mission_names"):
+		return buttons
+	var names: Array = space.debug_texas_mission_names()
+	if names.is_empty():
+		return buttons
+	var group := VBoxContainer.new()
+	group.add_theme_constant_override("separation", 6)
+	page.add_child(group)
+	var heading := UI.eyebrow("텍사스 · 미션 완료 보고")
+	heading.add_theme_font_size_override("font_size", 18)
+	group.add_child(heading)
+	var hint := Label.new()
+	hint.text = "모두 켜면 팀 전원이 코튼 볼로 이동합니다.\n끄면 해당 미션이 초기화되고, 경기장에 있던 팀은 대피소로 복귀합니다."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 18)
+	hint.add_theme_color_override("font_color", UI.MUTED)
+	group.add_child(hint)
+	for mission in names.size():
+		var choice := CheckButton.new()
+		choice.name = "DebugTexasMission%d" % (mission + 1)
+		choice.text = names[mission]
+		group.add_child(choice)
+		buttons.append(choice)
+	return buttons
+
+
 ## 옵션 창의 "디버그" 쪽을 채운다.
 static func build_page(page: VBoxContainer, app: Node) -> void:
 	var session: Node = app.get("session")
@@ -49,6 +78,12 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 	status.add_theme_color_override("font_color", UI.GOLD)
 	page.add_child(status)
 	page.add_child(HSeparator.new())
+	var space: Node = app.get("current_space")
+	var missions := _add_texas_missions(page, space)
+	if not missions.is_empty():
+		# Keep the master switch and all three reports together at 720p.
+		page.add_theme_constant_override("separation", 6)
+		note.add_theme_font_size_override("font_size", 17)
 	var money := Button.new()
 	money.name = "DebugMoney"
 	money.custom_minimum_size.y = 40.0
@@ -61,7 +96,6 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 		choice.text = PLAYER_OPTIONS[option]
 		page.add_child(choice)
 		player_options.append(choice)
-	var space: Node = app.get("current_space")
 	var refuge_buttons: Array[Button] = []
 	if is_instance_valid(space) and space.has_method("debug_refuge_names"):
 		var refuge_names: Array = space.debug_refuge_names()
@@ -110,6 +144,12 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 		toggle.set_pressed_no_signal(active)
 		toggle.disabled = guest
 		money.disabled = not (active and in_office)
+		if not missions.is_empty() and is_instance_valid(space):
+			var reports: int = space.texas_fair_state().x
+			var enabled: bool = active and current_space == space and space.can_debug_texas_missions()
+			for mission in missions.size():
+				missions[mission].disabled = not enabled
+				missions[mission].set_pressed_no_signal((reports & (1 << mission)) != 0)
 		var options: int = session.local_debug_player_options()
 		for option in player_options.size():
 			player_options[option].disabled = not (active and in_stage)
@@ -134,6 +174,18 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 	money.pressed.connect(func() -> void:
 		session.request_debug_money(MONEY_STEP)
 		refresh.call())
+	for mission in missions.size():
+		missions[mission].toggled.connect(func(on: bool) -> void:
+			session.request_debug_texas_mission(mission, on)
+			# Guests display the host's confirmed report, including refused clicks.
+			refresh.call())
+	var update_missions := func() -> void:
+		if space._fair_pending_sector >= 0 and page.is_visible_in_tree():
+			app.call("_close_options", true)
+		else:
+			refresh.call()
+	if not missions.is_empty():
+		space.fair_missions_changed.connect(update_missions)
 	for option in player_options.size():
 		player_options[option].toggled.connect(func(on: bool) -> void:
 			if not session.request_debug_player_option(option, on):
@@ -148,6 +200,8 @@ static func build_page(page: VBoxContainer, app: Node) -> void:
 	var preview: Signal = app.get("save_store").game_options.language_previewed
 	preview.connect(refresh)
 	page.tree_exiting.connect(func() -> void:
+		if not missions.is_empty() and is_instance_valid(space) and space.fair_missions_changed.is_connected(update_missions):
+			space.fair_missions_changed.disconnect(update_missions)
 		if preview.is_connected(refresh):
 			preview.disconnect(refresh)
 		if session.debug_mode_changed.is_connected(refresh):

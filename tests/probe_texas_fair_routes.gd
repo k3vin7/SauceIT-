@@ -85,6 +85,8 @@ func _run() -> void:
 				_sweep(player, [Vector2(spawn.x, spawn.z), Vector2(spawn.x, gate_z - 3)])
 			continue
 		_check_loops(fair, player, sector)
+		if sector == 1:
+			_check_waterworks(fair, player)
 		var grid := AStarGrid2D.new()
 		grid.region = Areas[sector]
 		grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -142,6 +144,42 @@ func _check_loops(fair: Fair, player: MayoPlayer, sector: int) -> void:
 	_check(loops.size() == [0, 3, 5, 3][sector], "A mission loop or alternate entrance was removed")
 	for path in loops.values():
 		_sweep(player, path)
+
+
+func _check_waterworks(fair: Fair, player: MayoPlayer) -> void:
+	var works := fair._details.get_node("EsplanadeDetails") as Fair.Objectives.Waterworks
+	var main := works.pipeline()
+	var last := 0
+	for i in Fair.Objectives.VALVE_COUNT:
+		var tap := works._junction(i)
+		var index := main.find(tap)
+		_check(index > last, "Disconnected or out-of-order tap %d" % i)
+		last = index
+		var wheel := fair.objectives.targets[i]
+		_check(wheel.position.is_equal_approx(works.valve_frame(i).origin), "Detached valve %d" % i)
+	# Follow the main from the entrance apron past all five handwheels.
+	# A party must also be able to walk back through the same gaps.
+	_sweep(player, [Vector2(-49.9, 145.7), Vector2(-51., 142.7),
+		Vector2(-58.25, 142.7), Vector2(-80.25, 142.7), Vector2(-108., 142.7),
+		Vector2(-109.5, 139.), Vector2(-117.6, 139.), Vector2(-117.6, 130.95),
+		Vector2(-117.6, 117.15), Vector2(-117.6, 103.), Vector2(-119.6, 102.),
+		Vector2(-128., 102.), Vector2(-128., 94.), Vector2(-128., 90.1),
+		Vector2(-123.5, 90.1), Vector2(-123.5, 92.6)])
+	_sweep(player, [Vector2(-128, 95.), Vector2(-128, 82.)])
+	_sweep(player, [Vector2(-76., 103.), Vector2(-76., 84.)])
+	# Check both detailed and distant geometry, including foliage outside a
+	# wall whose crown used to extend into the room.
+	for path: String in [Fair.SECTORS.SCENES + "Court1.res", Fair.SECTORS.OVERVIEW % 1]:
+		var arrays := (load(path) as ArrayMesh).surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		for i in vertices.size():
+			var at := Vector2(vertices[i].x, vertices[i].z)
+			if not (Rect2(-142.1, 79., 28.2, 16.1).has_point(at) or Rect2(-88.55, 86.9, 25.1, 14.2).has_point(at)):
+				continue
+			if colors[i].to_html(false) in ["657a42", "475e3b", "8b9857", "9b9659", "859653"]:
+				_check(false, "Indoor foliage at %s in %s" % [vertices[i], path])
+				break
 
 
 func _sample(grid: AStarGrid2D, space: PhysicsDirectSpaceState3D, query: PhysicsShapeQueryParameters3D,

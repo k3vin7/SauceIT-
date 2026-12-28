@@ -173,6 +173,7 @@ const SPAWN_OFFSETS := [-2.4, -0.8, 0.8, 2.4]
 const WOOD := Color("b98552")
 const WOOD_DARK := Color("7d5535")
 const METAL := Color("38434c")
+const CHROME := Color("cfd9dc")
 const CREAM := Color("fff2dd")
 const INK := Color("1c262c")
 const LAMP_RED := Color("ff5a48")
@@ -560,7 +561,7 @@ func _build_toasters() -> void:
 		root.transform = Transform3D(turn, at)
 		add_child(root)
 		var shell := _toon(Color("7fcdbb"))
-		var chrome := _toon(Color("cfd9dc"))
+		var chrome := _toon(CHROME)
 		var dark := _toon(Color("26323a"))
 		var size := TOASTER_SIZE
 		_box(root, Vector3(0.0, 0.95, 0.0), Vector3(size.x - 0.02, 1.5, size.z - 0.02), shell)
@@ -1074,7 +1075,7 @@ func _build_projector(at: Vector3) -> void:
 	_rod(body, Vector3(0.0, 0.345, 0.0), 0.55, 0.05, _toon(Color(0.372549, 0.901961, 1.0), 1.0))
 	for x in [-0.615, 0.615]:
 		for z in [-0.615, 0.615]:
-			_box(body, Vector3(x, 0.3, z), Vector3(0.14, 0.24, 0.14), _toon(Color("cfd9dc")))
+			_box(body, Vector3(x, 0.3, z), Vector3(0.14, 0.24, 0.14), _toon(CHROME))
 
 
 # ---------------------------------------------------------------------------
@@ -1346,6 +1347,8 @@ func _toon_own(color: Color, glow := 0.0) -> ShaderMaterial:
 	material.shader = TOON
 	material.set_shader_parameter("albedo", color)
 	material.set_shader_parameter("glow", glow)
+	if color == METAL or color == CHROME:
+		material.set_shader_parameter("metal_finish", true)
 	return material
 
 

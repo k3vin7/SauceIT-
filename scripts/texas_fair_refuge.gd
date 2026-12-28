@@ -33,7 +33,9 @@ const WOOD := Color("#805e45")
 const CRATE := Color("#9c754e")
 const BLUE := Color("#526b74")
 const MAROON := Color("#835049")
-const VILLAGE := preload("res://scripts/tomatina_village_art.gd")
+const KEGS := preload("res://assets/props/Stage3_FairGear/Stage3_ShelterKegs.res")
+const COOLERS := preload("res://assets/props/Stage3_FairGear/Stage3_ShelterCoolers.res")
+const LAMP := preload("res://assets/props/Stage3_FairGear/Stage3_ShelterLamp.res")
 const RATIONS_KIT := "res://assets/props/Stage3_TexasFair/RationStation/Stage3_RationStation.glb"
 const STEW_SHADER := preload("res://assets/props/Stage3_TexasFair/RationStation/stew_surface.gdshader")
 const STEW_SIMMER := preload("res://assets/props/Stage3_TexasFair/RationStation/stew_simmer.wav")
@@ -271,8 +273,7 @@ func _build_common_area(fair, furniture: StaticBody3D) -> void:
 		var caption := SIGN.mount(self, fair.mission_title(i + 1),
 			note + Vector3(0, -.025, .038), BOARD_CAPTION_SIZE, Color("293e3b"))
 		caption.visibility_range_end = 15.
-		caption.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_build_supplies(furniture)
+	_build_supplies(furniture, fair._paint["fair_palette"])
 
 
 func _build_print(fair, furniture: StaticBody3D) -> void:
@@ -402,28 +403,31 @@ func _add_kitchen_steam(kitchen: Node3D, at: Vector3) -> void:
 	steam.visibility_changed.connect(func(): steam.emitting = steam.is_visible_in_tree())
 
 
-func _build_supplies(furniture: StaticBody3D) -> void:
+func _build_supplies(furniture: StaticBody3D, finish: Material) -> void:
 	var props := [
-		["MarketBarrels", Vector3(-21.55, .095, 132.5), Vector3(2.8, 1.52, 2.3), .2],
-		["MarketBarrels", Vector3(21.4, .095, 114.28), Vector3(1.5, 1.17, 1.72), -.8],
-		["TomatoCrateStack", Vector3(-21.4, .095, 114.28), Vector3(2.7, 1.57, 1.52), .05],
-		["TomatoCrateStack", Vector3(6.6, .095, 106.5), Vector3(2.2, 1.23, 1.28), -.18],
-		["FacadeLantern", Vector3(-18.88, 2.0, 106.85), Vector3(.43, .65, .46), 0.0],
-		["FacadeLantern", Vector3(18.88, 2.0, 106.85), Vector3(.43, .65, .46), 0.0],
+		[KEGS, Vector3(-21.55, .095, 132.5), Vector3(2.8, 1.52, 2.3), .2],
+		[KEGS, Vector3(21.4, .095, 114.28), Vector3(1.5, 1.17, 1.72), -.8],
+		[COOLERS, Vector3(-21.4, .095, 114.28), Vector3(2.7, 1.57, 1.52), .05],
+		[COOLERS, Vector3(6.6, .095, 106.5), Vector3(2.2, 1.23, 1.28), -.18],
+		[LAMP, Vector3(-18.88, 2.0, 106.85), Vector3(.43, .65, .46), 0.0],
+		[LAMP, Vector3(18.88, 2.0, 106.85), Vector3(.43, .65, .46), 0.0],
 	]
-	var kit := (load(VILLAGE.KIT_PATH) as PackedScene).instantiate()
-	var finishes := {}
 	for prop: Array in props:
-		var source := kit.find_child(prop[0], true, false) as MeshInstance3D
-		var mesh := source.mesh
+		var mesh: Mesh = prop[0]
 		var bounds := mesh.get_aabb()
 		var target_size: Vector3 = prop[2]
-		var basis := Basis(Vector3.UP, prop[3]).scaled_local(target_size / bounds.size)
+		var model_size := target_size
+		var yaw: float = prop[3]
+		if mesh == KEGS and target_size.z > target_size.x:
+			model_size = Vector3(target_size.z, target_size.y, target_size.x)
+			yaw += PI * .5
+		var basis := Basis(Vector3.UP, yaw).scaled_local(model_size / bounds.size)
 		var foot := bounds.get_center()
 		foot.y = bounds.position.y
 		var instance := MeshInstance3D.new()
 		instance.mesh = mesh
-		instance.material_override = VILLAGE.finish_for(prop[0], finishes)
+		instance.name = mesh.resource_name + ("West" if prop[1].x < 0. else "East")
+		instance.material_override = finish
 		instance.transform = Transform3D(basis, prop[1] - basis * foot)
 		furniture.add_child(instance)
 		if target_size.y > 1.0:
@@ -434,7 +438,6 @@ func _build_supplies(furniture: StaticBody3D) -> void:
 			hit.position = prop[1] + Vector3.UP * target_size.y * .5
 			hit.rotation.y = prop[3]
 			furniture.add_child(hit)
-	kit.free()
 
 
 func _play_survivor(index: int, speaking: bool) -> void:

@@ -1395,6 +1395,18 @@ func request_debug_refuge(room: int) -> bool:
 	return true
 
 
+func request_debug_texas_mission(mission: int, complete: bool) -> bool:
+	if not debug_active() or not _world_ready() or not world.has_method("can_debug_texas_missions") \
+			or not world.can_debug_texas_missions() or mission < 0 or mission >= world.debug_texas_mission_names().size():
+		return false
+	if is_server():
+		return world.debug_set_texas_mission(local_id(), mission, complete)
+	if not _joined:
+		return false
+	request_context_action("debug_fair_on" if complete else "debug_fair_off", mission)
+	return true
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _debug_part(part: int) -> void:
 	if multiplayer.is_server() and debug_active() and _world_ready() \

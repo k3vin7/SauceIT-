@@ -25,9 +25,109 @@ func _make_world(view_name: String, world_name: String):
 func _run() -> void:
 	if OS.get_cmdline_user_args().has("network"):
 		await _exercise_network()
+	elif OS.get_cmdline_user_args().has("debug"):
+		await _exercise_debug_missions()
 	else:
 		await _exercise_quests()
 	_finish()
+
+
+func _exercise_debug_missions() -> void:
+	var world = _make_world("FairView", "World")
+	await physics_frame
+	var fair: Fair = world._texas_fair
+	var net: MayoNet = world._net
+	var player: MayoPlayer = world._local.player
+	player.set_physics_process(false)
+	if not await _travel(world, 2):
+		return
+	var file := "res://tmp/texas_debug_%d.cfg" % Time.get_ticks_usec()
+	var app := (load("res://app.tscn") as PackedScene).instantiate() as SauceApp
+	app.save_path_override = file
+	root.add_child(app)
+	app.session = net
+	app.current_space = world
+	app.flow = SauceApp.Flow.STAGE
+	app._open_options_from_game()
+	var tabs := app._options_layer.find_child("OptionPages", true, false) as TabContainer
+	tabs.current_tab = tabs.get_tab_count() - 1
+	var buttons := tabs.find_children("DebugTexasMission*", "CheckButton", true, false)
+	_check(buttons.size() == 3 and buttons[0].disabled, "Missing or enabled Texas toggles without debug")
+	world.perform_context_action(1, "debug_fair_on", 1)
+	_check(not net.request_debug_texas_mission(1, true) and fair.missions == 0, "Debug-off report accepted")
+	net.set_debug_mode(true)
+	_check(not net.request_debug_texas_mission(-1, true) and not net.request_debug_texas_mission(3, true)
+		and not world.debug_set_texas_mission(999, 1, true), "Invalid debug mission or peer accepted")
+	var task := fair.objectives
+	var lock := fair._refuge_doors.find_child("FinalSectorLock", true, false) as Node3D
+	var shutter := fair.get_node("MissionShortcuts/PowerGate/Shutter") as Node3D
+	fair.track_sector(2)
+	buttons[1].button_pressed = true
+	_check(fair.missions == 2 and fair.tracked_sector == 0 and not shutter.visible
+		and task._props._barrier.collision_layer == 0 and task._props._power.visible
+		and task.bits == (task.OPEN | task.BELL | task.CLEAR), "Power toggle did not open the stockyard")
+	buttons[1].button_pressed = false
+	_check(fair.missions == 0 and shutter.visible and task.bits == 0 and is_inf(fair._livestock._feed_at)
+		and task._props._barrier.collision_layer != 0, "Reset did not restore the pen, cows and shortcut")
+	# A partial order and a complaint about the second plate use the high
+	# bits. Neither district's debug toggle may erase the other one's work.
+	var unfinished := (3 * task.OIL_UNIT << 8) | (2 * task.OIL_UNIT)
+	var order := (1 << task.MENU_SHIFT) | (5 << (task.MENU_SHIFT + 4)) | (2 << task.PLATE_SHIFT) \
+		| (3 << task.COMPLAINT_SHIFT) | task.WRONG_PLATE
+	var combined := task.snapshot(0, -1, 1, unfinished | order)
+	world.apply_texas_fair_state(combined)
+	_check(task.bits == (unfinished | order) and fair.pending_mission == -1
+		and task.served_count(task.bits) == 1, "Snapshot mixed the pig's meal with the waterworks")
+	buttons[0].button_pressed = true
+	buttons[0].button_pressed = false
+	_check(task.bits == order and fair.searched == 1, "Water toggle erased the pig's order or loot")
+	world.apply_texas_fair_state(combined)
+	buttons[1].button_pressed = true
+	buttons[1].button_pressed = false
+	_check(task.bits == unfinished and task.bars() == 0 and task.dishes(task.bits).x == -1,
+		"Power reset kept a meal or erased partial valve progress")
+	buttons[0].button_pressed = true
+	_check(task.bits == task.VALVES and task._props._works._pump.visible, "Water override retained old oil")
+	buttons[0].button_pressed = false
+	_check(task.bits == 0 and not task._props._works._pump.visible and fair.searched == 1,
+		"Water reset retained a repaired valve or erased loot")
+	# A pending water report, one duck hit and a searched stand.
+	var duck := 1 << task.VALVE_COUNT
+	world.apply_texas_fair_state(Vector2i(1 << Fair.MISSION_COUNT, 1 | ((task.VALVES | duck) << 3)))
+	buttons[1].button_pressed = true
+	_check(fair.pending_mission == 0 and task.bits & duck and fair.searched == 1,
+		"Completing power discarded another report, target or loot")
+	buttons[2].button_pressed = true
+	_check(fair.missions == 6 and lock.visible and fair._gate.position.y == fair._gate_y
+		and world._fair_pending_sector < 0, "Two debug reports opened the stadium")
+	buttons[0].button_pressed = true
+	_check(fair.missions == Fair.ALL_MISSIONS and fair.pending_mission == -1 and not lock.visible
+		and world._fair_pending_sector == 4 and not paused and app._options_layer == null,
+		"Last debug toggle did not resume play and start Cotton Bowl travel")
+	_check(not net.request_debug_texas_mission(0, false), "Report changed in transit")
+	var arrived := await _until(func(): return fair.active_sector == 4 and world._fair_pending_sector < 0, 240)
+	_check(arrived and fair.target_available(Fair.EXTRACTION) and fair._gate.position.y > fair._gate_y
+		and not world._stage_clear_emitted and not task.bits & task.RADIO, "Stadium not ready for rescue")
+	if arrived:
+		_check_passage_route(fair, player, 4)
+		await _interact(world, Fair.EXTRACTION)
+		task.advance(3.1, world)
+		_check(task.bars() == 1, "Could not start a real rescue after debug reports")
+		app._open_pause()
+		app._open_options()
+		tabs = app._options_layer.find_child("OptionPages", true, false)
+		tabs.current_tab = tabs.get_tab_count() - 1
+		var reset := tabs.find_child("DebugTexasMission3", true, false) as CheckButton
+		_check(reset.button_pressed, "Reopening options lost a completed report")
+		reset.button_pressed = false
+		_check(not paused and await _until(func(): return fair.active_sector == 0 and world._fair_pending_sector < 0, 240),
+			"Undo in the stadium did not return to the shelter")
+		_check(fair.missions == 3 and fair.searched == 1 and lock.visible and task.bars() == 0
+			and not task.bits & (task.DUCKS | task.RADIO | task.TRANSMITTING)
+			and fair._gate.position.y == fair._gate_y, "Undo did not reset just Midway and the rescue")
+	app.free()
+	if FileAccess.file_exists(file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
 
 
 func _exercise_quests() -> void:
@@ -188,19 +288,44 @@ func _complete_mission(world, mission: int) -> void:
 		_check(not mechanisms.can_use(1), "Generator started before cows moved")
 		mechanisms.advance(4., world)
 	else:
-		for index in ([1, 0] if mission == 0 else [4, 2, 3]):
+		var offset := mechanisms.VALVE_COUNT
+		# Actual firing positions on the path. Testing just in front of each
+		# wheel can miss a lamp or locker in the player's line of sight.
+		var firing_line := [Vector2(-57., 146.8), Vector2(-80.97, 146.38), Vector2(-115.5, 132.),
+			Vector2(-115.4, 117.45), Vector2(-124.2, 93.15)]
+		for index: int in ([3, 1, 4, 0, 2] if mission == 0 else [offset + 2, offset, offset + 1]):
 			var target: StaticBody3D = mechanisms.targets[index]
 			var at := target.global_position
-			var ray := PhysicsRayQueryParameters3D.create(at + Vector3.BACK * 7., at, world.GAMEPLAY_RAY_MASK)
+			var from := at + target.global_basis.z * 7.
+			if mission == 0:
+				var point: Vector2 = firing_line[index]
+				from = Vector3(point.x, 2.24, point.y)
+			var ray := PhysicsRayQueryParameters3D.create(from, at, world.GAMEPLAY_RAY_MASK)
 			ray.exclude = world.sauce_self_exclusions(world._local)
 			var contact: Dictionary = world.cast_sauce_ray(world.get_world_3d().direct_space_state, ray)
 			_check(contact.get("collider") == target, "Sauce could not hit %s: %s" % [target.name, contact])
 			if contact.get("collider") != target:
 				continue
-			world._record_splat(target, contact.position, contact.normal, world._local)
+			if mission == 0:
+				var before := mechanisms.bits
+				world._record_splat(target, contact.position, contact.normal, world._local, true, ContaminationGrid.KIND_MUSTARD)
+				world._record_splat(target, contact.position, contact.normal, world._local, false, ContaminationGrid.KIND_MAYO)
+				_check(mechanisms.bits == before, "Mustard or cosmetic spray greased a valve")
+				for coat in range(1, mechanisms.Waterworks.COATS):
+					for duplicate in 2:
+						world._record_splat(target, contact.position, contact.normal, world._local, true, ContaminationGrid.KIND_MAYO)
+					_check(mechanisms.valve_level(mechanisms.bits, index) == coat
+						and target.collision_layer != 0 and not mechanisms._props._works._water[index].visible,
+						"Invalid uptake at valve %d coat %d" % [index, coat])
+					mechanisms.advance(mechanisms.OIL_INTERVAL + .01, world)
+			world._record_splat(target, contact.position, contact.normal, world._local, true, ContaminationGrid.KIND_MAYO)
 			var after := mechanisms.bits
 			world._record_splat(target, contact.position, contact.normal, world._local)
 			_check(after == mechanisms.bits and after & (1 << index), "Missing or duplicate hit")
+			if mission == 0:
+				_check(mechanisms._props._works._water[index].visible and target.collision_layer == 0
+					and mechanisms._props._works._pump.visible == ((after & mechanisms.VALVES) == mechanisms.VALVES),
+					"Attraction or pump failed at valve %d" % index)
 	if mission != 0:
 		await _interact(world, mission)
 
@@ -264,7 +389,7 @@ func _check_pen_gate(fair: Fair, opened: bool) -> void:
 			"Pen gate outside the fixed fence strip at %s" % box)
 
 
-func _check_barricade_sauce(world, fair: Fair) -> void:
+func _check_barricade_sauce(world, fair: Fair) -> ContaminableObject:
 	var paint := fair.get_node("BarricadePaint")
 	var space := fair.get_world_3d().direct_space_state
 	for x in range(-60, -42):
@@ -275,11 +400,12 @@ func _check_barricade_sauce(world, fair: Fair) -> void:
 		if not is_instance_valid(surface) or surface.get_parent() != paint:
 			continue
 		var index: int = world._walls.find(surface)
-		var mark := surface.paint_mayo(hit.position, hit.normal, ContaminationGrid.KIND_KETCHUP)
-		_check(index >= 0 and mark.x >= 0 and surface.painted_cell_count() > 0,
-			"Barricade mesh did not receive a synchronized sauce stain")
-		return
-	_check(false, "No plaza rubble intercepted a sauce ray")
+		world._record_splat(surface, hit.position, hit.normal, world._local, false,
+			ContaminationGrid.KIND_KETCHUP)
+		_check(index >= 0 and surface.painted_cell_count() > 0, "Fair rail missed the sauce stain")
+		return surface
+	_check(false, "No plaza rail intercepted a sauce ray")
+	return null
 
 
 func _approach_points(fair: Fair, sector: int) -> PackedVector3Array:
@@ -298,7 +424,7 @@ func _check_court(fair: Fair) -> void:
 	var sector := fair.active_sector
 	for i in fair.objectives.targets.size():
 		# The pig's plates (zone 2) only take sauce between its order and its meal.
-		var enabled := (1 if i < 2 else 3 if i < fair.objectives.FIRST_PLATE else -1) == sector
+		var enabled := (1 if i < Fair.Objectives.VALVE_COUNT else 3 if i < fair.objectives.FIRST_PLATE else -1) == sector
 		_check((fair.objectives.targets[i].collision_layer != 0) == enabled,
 			"Sauce target enabled in the wrong district")
 	if sector == 0:
@@ -493,7 +619,7 @@ func _check_garden_fence(world) -> void:
 	if region in [0, 1, 3]:
 		_check(barricade != null and barricade.get_child_count() >= 4
 			and barricade.find_children("*", "CollisionObject3D", true, false).is_empty(),
-			"Plaza roadblock should batch wreckage over the existing actor boundary")
+			"Fair rails should follow the existing actor boundary with no extra blockers")
 	var space := fair.get_world_3d().direct_space_state
 	var player: MayoPlayer = world._local.player
 	var enemy: MayoEnemy = world._enemies[world._texas_encounters.active_enemies[0]]
@@ -865,6 +991,20 @@ func _check_fair_snapshot_rows() -> void:
 
 
 func _check_prop_replication() -> void:
+	# The individual rail parts are separate network walls, unlike the baked
+	# workbench below. The same wall index must identify the same part.
+	var rail := _check_barricade_sauce(server_world, server_world._texas_fair)
+	if rail:
+		var index: int = server_world._walls.find(rail)
+		if index < 0 or index >= client_world._walls.size():
+			_check(false, "Missing network wall for the plaza rail")
+			return
+		var peer_rail: ContaminableObject = client_world._walls[index]
+		var stain := rail.cells_md5()
+		_check(peer_rail.get_parent() == client_world._texas_fair.get_node("BarricadePaint")
+			and peer_rail.position.is_equal_approx(rail.position)
+			and await _until(func(): return peer_rail.cells_md5() == stain, 240),
+			"Plaza rail stain landed on a different part on the guest")
 	var at := Vector3(-15., 1.08, 128.95)
 	var ray := PhysicsRayQueryParameters3D.create(at + Vector3.FORWARD * .6,
 		at + Vector3.BACK * .15, server_world.GAMEPLAY_RAY_MASK)
@@ -923,6 +1063,22 @@ func _check_guest_board(guest: MayoPlayer) -> void:
 		and board.visible and server_world.gameplay_input_enabled(), "Briefing paused the host or closed on sync")
 	# Receiving an objective packet must update the open card without
 	# changing the guest's selection or persisting a test hit.
+	board.zones[0].pressed.emit()
+	var oil := (3 * Fair.Objectives.OIL_UNIT << 8) | (Fair.Objectives.OIL_UNIT << 2) | 1
+	var order := (1 << Fair.Objectives.MENU_SHIFT) | (5 << (Fair.Objectives.MENU_SHIFT + 4)) \
+		| (2 << Fair.Objectives.PLATE_SHIFT) | (1 << Fair.Objectives.COMPLAINT_SHIFT) | Fair.Objectives.WRONG_PLATE
+	var oiled := Fair.Objectives.snapshot(host_fair.missions, host_fair.pending_mission,
+		host_fair.searched, host_fair.objectives.bits | oil | order)
+	server_world._commit_fair_state(oiled)
+	_check(await _until(func(): return local_fair.progress_state() == oiled, 180)
+		and board._finished == [true, false, false, false, false] and board.steps[4].text.contains("75")
+		and board.steps[1].text.contains("25") and board.chart._valves == 1
+		and local_fair.objectives.bars() == 0 and (local_fair.objectives.bits & Fair.Objectives.PIG_MASK) == order,
+		"Remote valve progress collided with the radio or pig order")
+	server_world._commit_fair_state(before)
+	_check(await _until(func(): return local_fair.progress_state() == before, 180)
+		and board._finished == [false, false, false, false, false] and board.chart._valves == 0,
+		"The guest kept stale water repair markers")
 	board.zones[2].pressed.emit()
 	var hit := before
 	hit.y |= (1 << Fair.Objectives.VALVE_COUNT) << 3
@@ -1118,7 +1274,24 @@ func _exercise_network() -> void:
 		and client_world._local.player.debug_speed_multiplier == 2.0, 240),
 		"The host and local prediction did not agree on the guest speed")
 	_check(host.debug_speed_multiplier == 1.0, "Guest debug option changed the host player")
+	var fair: Fair = server_world._texas_fair
+	var remote: Fair = client_world._texas_fair
+	_check(client_world._net.request_debug_texas_mission(2, true), "Guest could not request a Midway report")
+	_check(await _until(func(): return fair.missions == 6 and remote.progress_state() == fair.progress_state(), 240),
+		"Guest debug report did not preserve the normal power report")
+	server_world._net.request_debug_texas_mission(2, true)
+	_check(fair.missions == 6, "Duplicate report toggled a mission off")
+	client_world._net.request_debug_texas_mission(0, true)
+	_check(await _until(func(): return fair.active_sector == 4 and remote.active_sector == 4 \
+		and server_world._fair_pending_sector < 0 and client_world._fair_pending_sector < 0, 480),
+		"Last guest report did not take both players to the stadium")
+	_check(fair.target_available(Fair.EXTRACTION) and remote.target_available(Fair.EXTRACTION)
+		and remote.progress_state() == fair.progress_state(), "Guest and host disagree on rescue access")
 	server_world._net.set_debug_mode(false)
 	_check(await _until(func(): return guest.debug_speed_multiplier == 1.0 \
 		and client_world._local.player.debug_speed_multiplier == 1.0, 240),
 		"Turning off debug mode left the guest speed modifier active")
+	client_world._net.request_context_action("debug_fair_off", 0)
+	await _wait(15)
+	_check(fair.missions == Fair.ALL_MISSIONS and fair.active_sector == 4 and remote.active_sector == 4 and server_world._fair_pending_sector < 0,
+		"Disabling debug or sending a disabled guest request removed a report")

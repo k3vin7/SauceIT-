@@ -128,6 +128,12 @@ static func _add_bar(fair: Node3D, stand: MeshInstance3D, stations: Array[Dictio
 	stations.append(station)
 	stand.visibility_range_end = 150.0
 	stand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if not fair._paint.has("sauce_counter"):
+		var finish := ShaderMaterial.new()
+		finish.shader = preload("res://assets/props/Stage3_TexasFair/fair_furniture.gdshader")
+		finish.set_shader_parameter("sauce_counter", true)
+		fair._paint["sauce_counter"] = finish
+	stand.material_override = fair._paint["sauce_counter"]
 	var rack := stand.mesh == RACK
 	var title := LETTERS.mount(stand, "소스 바", Vector3(0, 2.8, 1.464), Vector2(2.18, .48))
 	title.visibility_range_end = 62
@@ -168,7 +174,7 @@ static func _build_stand(fair: Node3D, stand: Node3D, sauce: int) -> void:
 		_box(stand, Vector3(x, 3.10, 1.32), Vector3(.51, .25, .045), tone)
 	_box(stand, Vector3(0, 2.77, 1.09), Vector3(2.56, .49, .11), canvas.darkened(.41))
 	var sign: Label3D = fair._add_sign("박람회 먹거리", stand.to_global(Vector3(0, 2.77, 1.155)),
-		.29, stand.global_rotation_degrees.y)
+		.29, stand.global_rotation_degrees.y, Vector2(2.36, .39))
 	sign.visibility_range_end = 85.0
 	sign.reparent(stand)
 	for i in 3:
@@ -211,8 +217,12 @@ static func _mount(stand: Node3D, mesh: Mesh, at: Vector3) -> void:
 	stand.add_child(piece)
 
 
-static func _finish(tint: Color) -> StandardMaterial3D:
-	if not _materials.has(tint):
+static func _finish(tint: Color) -> Material:
+	if _materials.has(tint):
+		return _materials[tint]
+	if tint == IRON:
+		_materials[tint] = preload("res://scripts/prop_metal.gd").solid(tint)
+	else:
 		var material := StandardMaterial3D.new()
 		material.albedo_color = tint
 		material.roughness = .91
