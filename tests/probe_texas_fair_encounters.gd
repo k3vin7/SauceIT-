@@ -41,6 +41,7 @@ func run() -> void:
 		"Rejected spawns changed replication order") and ok
 	world.set_gameplay_input_enabled(false)
 	ok = check_routes(fair, encounters, player) and ok
+	ok = check_mission_hordes(world, fair, encounters, player) and ok
 	var queue_ok := await check_spawn_budget(world, encounters)
 	ok = queue_ok and ok
 	var roster_indices: Array[int] = []
@@ -286,6 +287,63 @@ func check_donut(world, encounters, player: MayoPlayer) -> bool:
 	return ok
 
 
+## The pig's dishes and the dinner bell call monsters from spots out of sight
+## of the task (2026-12-29). Every spawn lands on the stockyard's floor, well
+## away from the party; the bell's four waves bring 18, two of them chili dogs,
+## from both sides of the plaza while the cows walk in.
+func check_mission_hordes(world, fair, encounters, player: MayoPlayer) -> bool:
+	var ok := true
+	var task = fair.objectives
+	var saved: Vector2i = fair.progress_state()
+	encounters._queued.clear()
+	player.global_position = fair.to_global(Vector3(-65.5, 1.3, 66.7))
+	var count: int = encounters.summon(task.PIG_SPOTS, task.PIG_PACK, 0.)
+	ok = check(count == task.PIG_PACK.size() and encounters._queued.size() == count,
+		"A dish drew %d of %d monsters" % [count, task.PIG_PACK.size()]) and ok
+	for order: Dictionary in encounters._queued:
+		var local: Vector3 = fair.to_local(order.at)
+		ok = check(fair.SECTORS.at_position(local) == 2 and fair.GARDEN_FENCE.contains(2, local)
+			and order.at.distance_to(player.global_position) > 10., "Pig pack spawned at %s" % local) and ok
+	encounters._queued.clear()
+	player.global_position = fair.to_global(Vector3(-35, 1.3, 30))
+	task.apply(task.bits | task.OPEN | task.BELL)
+	var west := 0
+	var east := 0
+	var chili := 0
+	var seconds := 0.
+	# In the game the queue drains two spawns a frame. Take each wave off it
+	# here, so its reserved spots do not crowd out the next.
+	var orders: Array[Dictionary] = []
+	while seconds < task.Herd.HERD_SECONDS + 1. and not task.bits & task.CLEAR:
+		task.advance(.25, world)
+		seconds += .25
+		orders.append_array(encounters._queued)
+		encounters._queued.clear()
+		if is_equal_approx(seconds, 1.):
+			ok = check(orders.size() == task.BELL_WAVES[0][1].size(),
+				"The first wave did not come with the bell") and ok
+	var total := 0
+	for wave: Array in task.BELL_WAVES:
+		total += wave[1].size()
+	for order: Dictionary in orders:
+		var local: Vector3 = fair.to_local(order.at)
+		ok = check(fair.GARDEN_FENCE.contains(2, local) and order.at.distance_to(player.global_position) > 10.,
+			"Bell wave spawned at %s" % local) and ok
+		west += int(local.x < -45.)
+		east += int(local.x > -25.)
+		chili += int(order.kind - Encounters.FIRST_KIND == Encounters.R.CHILI)
+	print("Dinner bell waves: ", orders.size(), " monsters, ", west, " west, ", east, " east, ",
+		chili, " chili, clear after ", seconds, " s")
+	ok = check(orders.size() == total and total >= 15 and chili == 2,
+		"The dinner bell brought %d monsters, %d chili" % [orders.size(), chili]) and ok
+	ok = check(west >= 6 and east >= 6, "The bell's waves came from one side") and ok
+	ok = check(task.bits & task.CLEAR and absf(seconds - task.Herd.HERD_SECONDS) <= .5,
+		"The cows were clear after %s s" % seconds) and ok
+	encounters._queued.clear()
+	fair.apply_state(saved.x, saved.y)
+	return ok
+
+
 func check_spawn_budget(world, encounters) -> bool:
 	var saved_queue: Array = encounters._queued.duplicate()
 	var saved_check: float = encounters._check_at
@@ -366,7 +424,7 @@ func check_routes(fair, encounters, player: MayoPlayer) -> bool:
 	for route in Encounters.ROUTES.size():
 		var stadium := route == Encounters.ROUTES.size() - 1
 		var anchors: Array = Encounters.ROUTES[route][0]
-		ok = check(anchors.size() == [2, 1, 1, 1, 2][route], "Unexpected vendor density in %d" % route) and ok
+		ok = check(anchors.size() == [2, 1, 4, 1, 2][route], "Unexpected vendor density in %d" % route) and ok
 		if route > 0:
 			fair.missions = fair.ALL_MISSIONS if stadium else 0
 			for slot in 4:
@@ -394,7 +452,8 @@ func check_routes(fair, encounters, player: MayoPlayer) -> bool:
 				ok = check(encounters._queued.is_empty(), "Reported district pulled a new pack") and ok
 				fair.missions = 0
 			encounters._advance_route_packs([player], Encounters.ALIVE_LIMIT)
-			if encounters._queued.size() == (2 if route == 0 and i == 0 else 1):
+			# The entrance arch and the livestock street send a pair.
+			if encounters._queued.size() == (2 if (route == 0 and i == 0) or (route == 2 and i > 0) else 1):
 				full_packs += 1
 			var expected_slot: int = Encounters.ROUTES[route][1]
 			for order: Dictionary in encounters._queued:
@@ -489,17 +548,18 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 				"Standing enemy outside district at %s" % enemy.global_position) and ok
 	print("Standing donut variants ", donuts)
 	print("Standing burger variants ", burgers)
-	ok = check(district_counts == [11, 5, 6, 7, 9], "Unexpected district sizes %s" % [district_counts]) and ok
-	ok = check(burgers == [4, 3, 4], "Unexpected burger roster") and ok
+	ok = check(district_counts == [11, 5, 13, 7, 9], "Unexpected district sizes %s" % [district_counts]) and ok
+	ok = check(burgers == [5, 6, 4], "Unexpected burger roster") and ok
 	for sector in Encounters.ROUTES.size():
-		ok = check(chili_sectors.count(sector) == [2, 1, 1, 1, 2][sector], "Chili mix missing in %d" % sector) and ok
+		ok = check(chili_sectors.count(sector) == [2, 1, 2, 1, 2][sector], "Chili mix missing in %d" % sector) and ok
 		ok = check(corn_sectors.count(sector) == [4, 1, 1, 2, 2][sector], "Missing ambush in %d" % sector) and ok
-	ok = check(donuts == [3, 4, 3], "Unexpected standing donut count") and ok
+	ok = check(donuts == [3, 4, 5], "Unexpected standing donut count") and ok
 	ok = check(standing == expected and world.tutorial_spawned().is_empty(),
 		"Route enemies were not present before ambush activation") and ok
 	var route_refills := 0
 	var choices := [0, 0, 0, 0, 0]
 	var windows := [0, 0, 0, 0, 0]
+	var food_stalls := [0, 0, 0, 0, 0]
 	var stalls: Node3D = fair.get_node("MissionRouteRefills")
 	for child: Node3D in stalls.get_children():
 		world._local.aim_yaw = atan2(child.global_basis.z.x, child.global_basis.z.z)
@@ -512,6 +572,14 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 		ok = check(not player.test_move(Transform3D(Basis.IDENTITY, at), Vector3.ZERO, null, .001, true),
 			"Service counter obstructed at %s" % child.name) and ok
 		player.global_position = at
+		if child.name.begins_with("FoodStall_"):
+			# A food stall sends a vendor but serves no sauce.
+			food_stalls[sector] += 1
+			ok = check(world.station_in_reach(player) < 0, "Food stall refills at %s" % child.name) and ok
+			ok = check(fair.vendor_windows.any(func(window: Dictionary) -> bool:
+				return window.spawn_window.distance_to(child.to_global(Encounters.MissionRoutes.SPAWN_WINDOW)) < .05),
+				"Food stall sends no vendor at %s" % child.name) and ok
+			continue
 		var station: int = world.station_in_reach(player)
 		ok = check(station >= 0 and world._refill_stations[station].position.distance_to(
 			child.to_global(Vector3(0, 1.26, 1.28))) < .05, "Stall cannot be reached at %s" % child.name) and ok
@@ -535,8 +603,20 @@ func check_standing_and_refill_routes(world, fair, player: MayoPlayer) -> bool:
 		else:
 			windows[sector] += 1
 		route_refills += 1
-	ok = check(choices == [2, 1, 1, 1, 2] and windows == [0, 1, 1, 1, 2],
+	# The livestock street spreads its sauces over single windows, with
+	# food stalls between them, instead of a self-serve bar.
+	ok = check(choices == [2, 1, 0, 1, 2] and windows == [0, 1, 4, 1, 2],
 		"Missing choice bar or encounter window %s / %s" % [choices, windows]) and ok
+	ok = check(food_stalls == [0, 0, 7, 0, 0], "Unexpected food stalls %s" % [food_stalls]) and ok
+	# The two street windows and the one past the hall share one shuffled
+	# order, so the three sauces are all in the district and never repeat.
+	var ranked := {}
+	for station: Dictionary in fair.refill_stations:
+		if station.has("sauce_rank"):
+			ranked[station.sauce_rank] = station.sauce
+	var sauces := ranked.values()
+	sauces.sort()
+	ok = check(ranked.keys().size() == 3 and sauces == [0, 1, 2], "Ranked windows repeat a sauce %s" % [ranked]) and ok
 	var extra := Encounters.MissionRoutes.BARS.instantiate()
 	var expected_refills := extra.get_child_count()
 	extra.free()

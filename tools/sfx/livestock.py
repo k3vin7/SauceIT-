@@ -1,6 +1,6 @@
 """Texas zone 2's talking livestock (2026-12-28): the gourmet pig's grunts, spit,
 burp and chewing, the chicken rep's squawks and the cow chair's moo, plus the
-dish set down on a china plate. Source-filter voices (voice.py) with the
+dish set down on a china plate. The lost chicks' peeps followed on 2026-12-29. Source-filter voices (voice.py) with the
 animals' own pitch and vocal-tract resonances; no recorded samples.
 
 The pig's grunt onsets and the spit's lip burst are timed here and used by the
@@ -284,6 +284,48 @@ def chicken_cry(seed=322):
     return sfx.fade(distant(out, 5000, 0.2, 0.45, seed), 0.002, 0.15)
 
 
+# ------------------------------------------------------------------ chicks
+def peep(rng, length, points, level=1.0):
+    """One chick peep: a nearly pure whistle from the syrinx, 3-4.5 kHz, with a
+    weak second harmonic and a breath of air around it. `points`: (time, Hz)."""
+    n = n_of(length)
+    tt = t_of(n)
+    f = contour(length, points, rng, 0.012, 30)
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    y = np.sin(phase) + 0.12 * np.sin(2 * phase + 0.6) + 0.03 * np.sin(3 * phase)
+    y *= 1 + 0.08 * sfx.smooth_random(n, rng, 40, -1, 1)
+    air = sfx.bp(sfx.white(n, rng), 2600, 6500) * 0.05
+    a = np.minimum(1, tt / 0.007) * np.clip((length - tt) / (length * 0.35), 0, 1) ** 1.5
+    return level * (y + air) * a
+
+
+def chick_peep(seed=341):
+    """'Peep! peep! peep!' A lost chick's distress call: loud, descending
+    whistles about five a second, each a little different."""
+    rng = rng_of(seed)
+    out = np.zeros(n_of(0.85))
+    for k, at in enumerate([0.0, 0.2, 0.41]):
+        top = rng.uniform(4300, 4700)
+        end = rng.uniform(2700, 3100)
+        length = rng.uniform(0.12, 0.15)
+        place(out, peep(rng, length, [(0, top - 500), (0.018, top), (length, end)], 1.0 - 0.08 * k), at)
+    out = sfx.room(out, size=0.2, decay=0.1, mix=0.05, seed=seed)
+    return sfx.fade(sfx.hp(out, 1500, 2), 0.001, 0.05)
+
+
+def chick_happy(seed=342):
+    """'Pi-pi-pi-pip.' Found and following: soft, quick, rising twitters, the
+    pleasure call."""
+    rng = rng_of(seed)
+    out = np.zeros(n_of(0.55))
+    for k, at in enumerate([0.0, 0.075, 0.15, 0.24]):
+        low = rng.uniform(3000, 3300)
+        length = rng.uniform(0.045, 0.055)
+        place(out, peep(rng, length, [(0, low), (length, low + rng.uniform(700, 1000))], 0.7 + 0.08 * k), at)
+    out = sfx.room(out, size=0.2, decay=0.08, mix=0.05, seed=seed)
+    return sfx.fade(sfx.hp(out, 1500, 2), 0.001, 0.04)
+
+
 # ------------------------------------------------------------------ plate
 def dish_set(seed=331):
     """A dish put down on a china plate on the plank table: the food's soft
@@ -315,6 +357,8 @@ SOUNDS = {
     "chicken_squawk": (chicken_squawk, -18.0),
     "chicken_cry": (chicken_cry, -18.0),
     "dish_set": (dish_set, -19.0),
+    "chick_peep": (chick_peep, -20.0),
+    "chick_happy": (chick_happy, -22.0),
 }
 
 

@@ -57,7 +57,7 @@ func _run() -> void:
 	for route: Array in Encounters.MissionRoutes.POPLOTES:
 		base_count += route.size()
 	base_count += Encounters.MissionRoutes.STREET_MIX.size() * 3
-	_check(base_count == 38, "Unexpected compact fair roster")
+	_check(base_count == 45, "Unexpected compact fair roster")
 	_check(server_world._enemies.size() >= base_count and client_world._enemies.size() >= base_count,
 		"Standing enemy roster missing after co-op join")
 	for i in mini(base_count, mini(server_world._enemies.size(), client_world._enemies.size())):

@@ -23,9 +23,9 @@ landings = PackedVector3Array(-102, 123, 5.2)
 [node name="Stockyard" type="Node3D" parent="."]
 script = ExtResource("1_street")
 sector = 2
-outbound = PackedVector2Array(-15, 102.4, -15, 92, -33, 87.6, -41.3, 87.55, -49, 83.5, -49, 38, -44, 32.6, -27, 31)
+outbound = PackedVector2Array(-15, 102.4, -15, 92, -25, 88, -25, 61, -30, 57.3, -48, 57.3, -49, 50, -49, 38, -44, 32.6, -27, 31)
 shortcut = PackedVector2Array(-15, 102.4, -15, 38, -27, 31)
-fences = PackedVector2Array(-21, 40, -21, 77, -9, 43, -9, 77, -9, 74, -3, 74, -21, 74, -36, 74)
+fences = PackedVector2Array(-21, 44, -35.3, 44, -9, 43, -9, 77, -9, 74, -3, 74)
 road_width = 6.0
 landings = PackedVector3Array(-27, 31, 5.1)
 

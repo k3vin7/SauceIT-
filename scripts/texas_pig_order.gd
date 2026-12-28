@@ -1,7 +1,9 @@
 extends Node3D
-## Zone 2's talking livestock (2026-12-28). The gourmet pig orders two plates
-## and wants a sauce that suits each dish. The chicken protests a chicken dish.
-## The cow chair keeps the sit-in at the generator until the pig is fed.
+## Zone 2's talking livestock (2026-12-28). The gourmet pig orders two plates,
+## one course at a time, and wants a sauce that suits each dish. The chicken
+## protests a chicken dish, and asks for her three lost chicks (2026-12-29).
+## The cow chair keeps the sit-in at the generator until the pig is fed and
+## the chicks are home.
 ##
 ## Only the host picks the menu and judges a sauce (`texas_objectives.gd`).
 ## This node draws the trough and its plates from the replicated bits and
@@ -51,19 +53,33 @@ const LEGS_AHEAD := .85
 const SEAT_STEP := .16
 const SEAT := Vector3(PLATE_X - TABLE_HALF - LEGS_AHEAD - SEAT_STEP, .045, 66.725)
 const SEAT_HEADING := PI * .5
-## The aisle side of the rail, where a player talks to the pig.
-const TALK_AT := Vector3(-67.25, 1.2, 66.725)
-const TALK_HALF := Vector2(.3, 1.3)
+## Talking to the pig: stand near it and look at it. Reach is measured from
+## its head as it waits at the table; the aisle beside the rail is about 5 m
+## wide, so most of it is in reach.
+## The rig's Head bone sits .67 m ahead of the root and .87 m up.
+const HEAD := SEAT + Vector3(.67, .87, 0.)
+const TALK_REACH := 4.5
+## The rail and its posts are see-through, but solid to a sight ray, and a
+## post stands right in front of the waiting pig. The line of sight from the
+## aisle ends where it meets the aisle face of the rail (fair-local x); walls
+## between the player and the pig still block it.
+const SIGHT_X := -67.7
+## How straight at the pig the view must be (cosine, about 37 degrees).
+const TALK_LOOK := .8
 ## Food is modelled to read from the aisle, then set down at this size.
 const FOOD_SCALE := .8
 
 ## Speakers. Their captions play on every peer when the shared bits change.
 const PIG := "돼지 대표"
 const CHICKEN := "닭 대표 (멀리서)"
+## The hen right in front of the player, at the yard fence.
+const HEN := "닭 대표"
 const COW := "소 위원장 (멀리서)"
-const STRIKE := "음메에! 우리 가축 노조는 지금 파업 중이다.\n협상은 서쪽 우리에 있는 돼지 대표랑 해라."
+const STRIKE := "음메에! 우리 가축 노조는 지금 파업 중이다.\n서쪽 우리 돼지 대표와 광장 옆 닭 대표의 요구부터 들어줘라."
 const GREETING := "꿀꿀. 드디어 말 좀 통하는 인간이 왔군.\n먹이통 사료는 이제 질렸어. 제대로 된 걸 먹고 싶다고."
-const ORDER := "오늘 메뉴는 %s하고 %s.\n접시마다 어울리는 소스를 뿌려 줘."
+const ORDER := "첫 번째 접시는… %s!\n어울리는 소스를 뿌려 줘."
+## Once the first plate is eaten.
+const NEXT_ORDER := "자, 두 번째 접시는… %s!\n이번에도 소스 잘 골라 봐."
 const CHICKEN_ORDERED := "꼬꼬댁!! 방금 치킨이라고 했어?!\n우리 바로 옆 우리에 있거든?!"
 const SHRUG := "흠흠. 미식에는 원래 희생이 따르는 법이지."
 ## The first plate and the second plate the pig eats.
@@ -79,7 +95,13 @@ const WRONG := [
 	"아니, 아니. 그거 말고.\n%s엔 %s가 어울린다니까.",
 ]
 const PIG_DONE := "꺼억. 훌륭한 코스였어.\n소 위원장한테 협상 타결이라고 전해 줘."
-const COW_DONE := "음메. 돼지 동지가 배부르다니 됐다.\n이제 우리 차례다. 우리 문 열고 여물 종 울려라."
+const COW_DONE := "음메. 돼지도 닭도 만족했다니 됐다.\n이제 소 우리 문을 열고 여물 종을 울려라."
+const COW_WAITS_HEN := "음메. 돼지 동지가 배부르다니 됐다.\n남은 건 광장 옆 닭 대표다."
+const COW_WAITS_PIG := "음메. 닭 동지는 됐다.\n남은 건 서쪽 돼지 대표다."
+const HEN_ASKS := "꼬꼬댁! 괴물들이 몰려왔을 때 우리 병아리 셋이 흩어졌어!"
+const HEN_HOW := "삐약 소리 나는 데를 찾아봐.\n부르면 쪼르르 따라올 거야. 여기까지만 데려와 줘."
+const HEN_ONE_HOME := "아이고 내 새끼! 이제 %s마리 남았어."
+const HEN_ALL_HOME := "셋 다 돌아왔어! 정말 고마워.\n소 위원장한테 우리 닭들도 찬성이라고 전해 줘."
 
 ## Each speaker's voice for a line (tools/sfx/livestock.py). The pig talks
 ## right in front of the player; the chicken and the cow call from their pens.
@@ -105,6 +127,8 @@ const EAT_STEP := .65
 const BITES := [1.1, 1.55]
 const SWALLOW := 1.7
 const EAT_SECONDS := 3.3
+## The second course is set down once the pig is back from the first.
+const NEXT_COURSE_MSEC := 3400
 const DISH_GAP := .22
 
 const BOARD := Color("8a5a35")
@@ -126,6 +150,7 @@ var _finish: Dictionary[Color, StandardMaterial3D] = {}
 
 
 ## Two different dishes whose named sauces differ, at most one of them chicken.
+## Both are picked with the order; the second is only served after the first.
 static func pick(rng: RandomNumberGenerator) -> Vector2i:
 	var chicken := rng.randf() < CHICKEN_CHANCE
 	var pairs: Array[Vector2i] = []
@@ -277,6 +302,14 @@ func say(speaker: String, text: String, args: Array = [], cue := &"", gesture :=
 		_next_line()
 
 
+## A reaction to what a player just did cuts in. Lines still waiting would
+## otherwise arrive after the pig has already eaten or spat.
+func cut_in() -> void:
+	_queue.clear()
+	_line = []
+	_line_left = 0.
+
+
 func silence() -> void:
 	_queue.clear()
 	_line = []
@@ -298,7 +331,7 @@ func _next_line() -> void:
 	var cue: StringName = _line[3]
 	if VOICES.has(cue) and is_instance_valid(_voice):
 		_voice.stream = VOICES[cue]
-		_voice.volume_db = NEAR_DB if _line[0] == PIG else FAR_DB
+		_voice.volume_db = NEAR_DB if _line[0] in [PIG, HEN] else FAR_DB
 		_voice.play()
 	var herd := _herd()
 	if _line[4] != &"" and herd != null:
@@ -336,31 +369,43 @@ func _process(delta: float) -> void:
 ## The captions for one shared change. A late joiner can receive several
 ## steps at once; only the newest of them is spoken.
 func announce(menu: Vector2i, before: PackedInt32Array, after: PackedInt32Array, ordered_now: bool,
-		complaint: int, complaint_plate: int, world: Node) -> void:
+		complaint: int, complaint_plate: int, world: Node, hen_done := false) -> void:
 	var fresh: Array[int] = []
 	for plate in PLATES:
 		if after[plate] >= 0 and before[plate] < 0:
 			fresh.append(plate)
 	if not fresh.is_empty():
 		if fresh.size() == 1:
+			cut_in()
 			_served_lines(menu[fresh[0]], fresh[0], int(after[0] >= 0) + int(after[1] >= 0) - 1, world)
 		if after[0] >= 0 and after[1] >= 0:
 			say(PIG, PIG_DONE, [], &"burp", &"burp")
-			say(COW, COW_DONE, [], &"moo_short", &"moo_short")
+			say(COW, COW_DONE if hen_done else COW_WAITS_HEN, [], &"moo_short", &"moo_short")
 		return
 	if ordered_now:
-		for plate in PLATES:
-			_sound_later(world, DISH_GAP * plate + .12, plate_point(plate), DISH_SOUND)
+		_sound_later(world, .12, plate_point(0), DISH_SOUND)
 		say(PIG, GREETING, [], &"grunt_b", &"talk_b")
-		say(PIG, ORDER, [DISHES[menu.x][0], DISHES[menu.y][0]], &"grunt_a", &"talk_a")
-		if is_chicken(menu.x) or is_chicken(menu.y):
-			say(CHICKEN, CHICKEN_ORDERED, [], &"squawk", &"flap")
-			say(PIG, SHRUG, [], &"grunt_a", &"talk_a")
+		say(PIG, ORDER, [DISHES[menu.x][0]], &"grunt_a", &"talk_a")
+		_chicken_ordered(menu.x)
 		return
 	if complaint >= 0:
 		var dish: int = menu[complaint_plate]
+		cut_in()
 		say(PIG, WRONG[complaint % WRONG.size()],
 			[DISHES[dish][0], SAUCE_HINTS[DISHES[dish][2]]], &"spit", &"refuse")
+
+
+## The second plate is set down and named, after the first is eaten.
+func next_course(dish: int, world: Node) -> void:
+	_sound_later(world, .12, plate_point(1), DISH_SOUND)
+	say(PIG, NEXT_ORDER, [DISHES[dish][0]], &"grunt_a", &"talk_a")
+	_chicken_ordered(dish)
+
+
+func _chicken_ordered(dish: int) -> void:
+	if is_chicken(dish):
+		say(CHICKEN, CHICKEN_ORDERED, [], &"squawk", &"flap")
+		say(PIG, SHRUG, [], &"grunt_a", &"talk_a")
 
 
 ## The pig steps over to the plate and eats it at once; the chewing is heard
@@ -391,6 +436,23 @@ func _sound_later(world: Node, delay: float, at: Vector3, sound: AudioStream) ->
 
 func strike() -> void:
 	say(COW, STRIKE, [], &"moo", &"moo")
+
+
+## The hen asks for her chicks, right at the fence.
+func chicken_request() -> void:
+	cut_in()
+	say(HEN, HEN_ASKS, [], &"squawk", &"flap")
+	say(HEN, HEN_HOW, [], &"cry")
+
+
+## A chick hopped back over the fence; `left` are still out there.
+func chick_home(left: int, pig_done: bool) -> void:
+	cut_in()
+	if left > 0:
+		say(HEN, HEN_ONE_HOME, [str(left)], &"squawk", &"flap")
+		return
+	say(HEN, HEN_ALL_HOME, [], &"squawk", &"flap")
+	say(COW, COW_DONE if pig_done else COW_WAITS_PIG, [], &"moo_short", &"moo_short")
 
 
 ## The fair's livestock, while the stockyard is loaded.

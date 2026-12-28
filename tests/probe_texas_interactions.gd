@@ -199,17 +199,27 @@ func _live_objectives(board: Board) -> void:
 	var ordered := (1 << Task.MENU_SHIFT) | (5 << (Task.MENU_SHIFT + 4))
 	var half_fed := ordered | (2 << Task.PLATE_SHIFT)
 	var fed := half_fed | (1 << (Task.PLATE_SHIFT + 2))
+	# The hen's chicks: asked for, one home and one on its way, all home.
+	var asked := Task.TALKED | (1 << Task.SPOT_SHIFT) | (4 << (Task.SPOT_SHIFT + 3)) | (7 << (Task.SPOT_SHIFT + 6))
+	var led := Task.with_chick(Task.with_chick(asked, 0, Task.CHICK_HOME), 1, 1)
+	var home := asked
+	for chick in 3:
+		home = Task.with_chick(home, chick, Task.CHICK_HOME)
+	var none := [false, false, false, false]
 	for sample in [
 			[1, 0, [false, false, false, false, false], "0/5"],
 			[1, 2, [false, true, false, false, false], "1/5"],
 			[1, 2 | (2 * Task.OIL_UNIT << 8), [false, true, false, false, false], "1/5"],
-			[2, 0, [false, false, false], Language.t("서쪽 돼지 우리에서 돼지 대표에게 말 걸기")],
-			[2, ordered, [false, false, false], "0/2"],
-			[2, half_fed, [false, false, false], "1/2"],
-			[2, fed, [true, false, false], Language.t("우리 문 열기")],
-			[2, fed | Task.OPEN, [true, false, false], Language.t("여물 종 울리기")],
-			[2, fed | pen, [true, true, false], Language.t("소들이 이동 중입니다")],
-			[2, fed | pen | Task.CLEAR, [true, true, false], Language.t(Fair.mission_title(2))],
+			[2, 0, none, Language.t("돼지 대표와 닭 대표의 요구 들어주기")],
+			[2, ordered, none, "0/2"],
+			[2, half_fed, none, "1/2"],
+			[2, fed, [true, false, false, false], Language.t("광장 옆 닭장에서 닭 대표에게 말 걸기")],
+			[2, fed, [true, false, false, false], "0/3", asked],
+			[2, ordered, none, "1/3", led],
+			[2, fed, [true, true, false, false], Language.t("소 우리 문 열기"), home],
+			[2, fed | Task.OPEN, [true, true, false, false], Language.t("여물 종 울리기"), home],
+			[2, fed | pen, [true, true, true, false], Language.t("소들이 여물통에 들어갈 때까지 버티기"), home],
+			[2, fed | pen | Task.CLEAR, [true, true, true, false], Language.t(Fair.mission_title(2)), home],
 			[3, one_duck, [true, false, false], "1/3"],
 			[3, two_ducks, [true, false, false], "2/3"],
 			[3, Task.DUCKS, [true, true, false], Language.t(Fair.mission_title(3))],
@@ -223,7 +233,8 @@ func _live_objectives(board: Board) -> void:
 			world.apply_texas_fair_state(Vector2i(reported, 0))
 			fair.track_sector(sector)
 			board.select(sector)
-		world.apply_texas_fair_state(Task.snapshot(reported, -1, 0, sample[1]))
+		var stock: int = sample[4] if sample.size() > 4 else 0
+		world.apply_texas_fair_state(Task.snapshot(reported, -1, 0, sample[1], stock))
 		var hud: String = world._stage_objective.text
 		_check(board.visible and board.selected == sector and board._finished == sample[2]
 			and board.task.text == Language.t(Fair.mission_title(sector)), "Stale checklist " + str(sample))
@@ -377,7 +388,7 @@ func _board() -> void:
 	_click(board.action)
 	_check(not board.visible and fair.tracked_sector == 2 and world.gameplay_input_enabled() and not player.frozen,
 		"Tracking did not return control")
-	_check(world._stage_objective.text.contains(Language.t("서쪽 돼지 우리에서 돼지 대표에게 말 걸기"))
+	_check(world._stage_objective.text.contains(Language.t("돼지 대표와 닭 대표의 요구 들어주기"))
 		and fair.progress_state() == initial
 		and world._fair_door_votes == votes, "Tracking changed mission state, votes or missed HUD")
 	_use()
@@ -786,6 +797,43 @@ func _task(id: int, side: Vector3, distance: float) -> void:
 	_check(before != fair.progress_state() or world._local.sauce == 1., "E did not apply task %d" % id)
 
 
+## Each chick answers E from beside its hiding spot, follows its caller and
+## hops home at the fence. The first is walked there; the rest are sent home.
+func _chicks() -> void:
+	var task: Task = fair.objectives
+	_check(task.stock & Task.TALKED, "The hen did not ask for her chicks")
+	for chick in Task.Chicks.COUNT:
+		var spot := task.call_point(chick)
+		_check(spot.is_finite(), "Chick %d cannot be called" % chick)
+		var side := Vector3.ZERO
+		for edge in [Vector3.BACK, Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD]:
+			if _clear(spot + edge * 2.) and _clear(spot + edge * 3.):
+				side = edge
+				break
+		_check(side != Vector3.ZERO, "No room beside chick %d at %s" % [chick, spot])
+		if side == Vector3.ZERO:
+			continue
+		_task(Task.CHICK_ACTION + chick, side, 2.)
+		_check(task._follow_peers[chick] == player.peer_id, "Chick %d did not follow" % chick)
+		if chick == 0:
+			_face(task.to_global(Task.Chicks.FENCE_POINT) + Vector3.BACK, task.to_global(Task.Chicks.REP_HEAD))
+			task.advance(.1, world)
+			_check(Task.chick_state(task.stock, 0) == Task.CHICK_HOME, "The chick did not go home at the fence")
+	var home := task.stock
+	for chick in Task.Chicks.COUNT:
+		home = Task.with_chick(home, chick, Task.CHICK_HOME)
+	task._commit_stock(world, home)
+	_check(Task.cows_listen(task.bits, task.stock), "The cows still strike with the chicks home")
+
+
+func _clear_enemies(at: Vector3, radius: float) -> void:
+	for index in world._enemies.size():
+		var enemy = world._enemies[index]
+		if enemy is Task.Encounters.Enemy and not enemy.vanished \
+				and enemy.global_position.distance_to(at) < radius:
+			world._texas_encounters.hide_enemy(enemy, index, false)
+
+
 ## The pig's plates stand behind the paddock rail. Sauce from the aisle has to
 ## reach both of them; a wrong sauce is refused, a suitable one is eaten.
 func _plates() -> void:
@@ -795,8 +843,15 @@ func _plates() -> void:
 	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
 	var kind: int = world._local.sauce_kind
 	for plate in 2:
+		if plate == 1:
+			# One course at a time: the second plate opens after the first is eaten.
+			_check(task.targets[task.FIRST_PLATE + 1].collision_layer == 0, "Plate 2 opened with the first")
+			await create_timer(Task.Order.NEXT_COURSE_MSEC / 1000. + .3).timeout
 		var target: StaticBody3D = task.targets[task.FIRST_PLATE + plate]
 		var at := target.global_position
+		# The pig's aisle has its own guards, and each dish draws a pack by its
+		# smell (2026-12-29). This checks the aim, not the fight.
+		_clear_enemies(at, 30.)
 		var ray := PhysicsRayQueryParameters3D.create(at + Vector3.RIGHT * 3.4, at, world.GAMEPLAY_RAY_MASK)
 		ray.exclude = world.sauce_self_exclusions(world._local)
 		var contact: Dictionary = world.cast_sauce_ray(space, ray)
@@ -860,8 +915,13 @@ func _run() -> void:
 		_search_body()
 		match sector:
 			2:
-				_task(Task.PIG_ACTION, Vector3.RIGHT, 1.2)
-				_plates()
+				# From across the aisle, a few metres off the pig; a metre further
+				# is out of reach.
+				_task(Task.PIG_ACTION, Vector3.RIGHT, Task.Order.TALK_REACH - .7)
+				await _plates()
+				# The hen at the yard fence, from the plaza; then her chicks.
+				_task(Task.CHICKEN_ACTION, Vector3.BACK, Task.Order.TALK_REACH - .7)
+				_chicks()
 				_task(Task.PEN_ACTION, Vector3.BACK, 1.2)
 				_task(Task.BELL_ACTION, Vector3.BACK, 1.7)
 				fair.objectives.apply(Task.OPEN | Task.BELL | Task.CLEAR)

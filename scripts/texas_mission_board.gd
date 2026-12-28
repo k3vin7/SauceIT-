@@ -233,7 +233,8 @@ func refresh() -> void:
 	_write(task, L10n.t(Fair.mission_title(selected)), 42)
 	_write(issue, L10n.t(Fair.Objectives.ISSUES[i]), 26)
 	var done := i < Fair.MISSION_COUNT and (fair.missions & (1 << i)) != 0
-	_show_steps(Fair.Objectives.briefing(selected, bits, done or fair.pending_mission == i))
+	var stock: int = fair.objectives.stock if is_instance_valid(fair.objectives) else 0
+	_show_steps(Fair.Objectives.briefing(selected, bits, done or fair.pending_mission == i, -1, stock))
 	var caption := "추적 해제" if selected == fair.tracked_sector else "목표 추적"
 	if done:
 		caption = "보고 완료"

@@ -5,6 +5,7 @@ const Fair := preload("res://scripts/texas_fair.gd")
 const GardenFence := preload("res://scripts/texas_fair_garden_fence.gd")
 const Refuge := preload("res://scripts/texas_fair_refuge.gd")
 const Parts := preload("res://scripts/sauce_parts.gd")
+const Task := Fair.Objectives
 const SECTOR_PORT := 24805
 const SHARED_LANDMARKS := [&"Refuge", &"Entrance", &"BigTex", &"BigTexPlaza", &"FoodStreetArch"]
 
@@ -265,6 +266,12 @@ func _complete_mission(world, mission: int) -> void:
 		world.perform_context_action(1, "texas_fair", mechanisms.PEN_ACTION)
 		_check(not mechanisms.bits & mechanisms.OPEN, "Opened the pen before the pig was fed")
 		await _feed_pig(world)
+		host.global_position = mechanisms.action_point(mechanisms.PEN_ACTION) + Vector3.BACK * 1.2
+		host.global_position.y = MayoPlayer.CAPSULE_HEIGHT * .5
+		await physics_frame
+		world.perform_context_action(1, "texas_fair", mechanisms.PEN_ACTION)
+		_check(not mechanisms.bits & mechanisms.OPEN, "Opened the pen before the chicks were home")
+		await _return_chicks(world)
 		for index in [mechanisms.PEN_ACTION, mechanisms.BELL_ACTION]:
 			if world == server_world and is_instance_valid(client_world):
 				var guest: MayoPlayer = world._shooters[client_world._local.peer_id].player
@@ -286,7 +293,9 @@ func _complete_mission(world, mission: int) -> void:
 					await _until(func(): return peer.objectives._props._pen.position.x < -60.93, 120)
 					_check_pen_gate(peer, true)
 		_check(not mechanisms.can_use(1), "Generator started before cows moved")
-		mechanisms.advance(4., world)
+		mechanisms.advance(Fair.Objectives.Herd.HERD_SECONDS + 1., world)
+		# The bell's waves were queued all at once; this checks the mission.
+		world._texas_encounters._queued.clear()
 	else:
 		var offset := mechanisms.VALVE_COUNT
 		# Actual firing positions on the path. Testing just in front of each
@@ -338,7 +347,7 @@ func _feed_pig(world) -> void:
 	var talk := mechanisms.PIG_ACTION
 	if world == server_world and is_instance_valid(client_world):
 		var guest: MayoPlayer = world._shooters[client_world._local.peer_id].player
-		guest.global_position = mechanisms.action_point(talk) + Vector3.RIGHT * 1.2
+		guest.global_position = mechanisms.action_point(talk) + Vector3.RIGHT * 3.
 		guest.global_position.y = MayoPlayer.CAPSULE_HEIGHT * .5
 		await physics_frame
 		var before := mechanisms.bits
@@ -352,8 +361,15 @@ func _feed_pig(world) -> void:
 	_check(menu.x >= 0 and menu.y >= 0, "The pig gave no order")
 	var kind: int = world._local.sauce_kind
 	for plate in 2:
+		if plate == 1:
+			# One course at a time: the second plate opens after the first is eaten.
+			await create_timer(Fair.Objectives.Order.NEXT_COURSE_MSEC / 1000. + .3).timeout
 		var target: StaticBody3D = mechanisms.targets[mechanisms.FIRST_PLATE + plate]
 		var at := target.global_position
+		# Since the hall's west door (2026-12-29) the aisle fills quickly; a
+		# monster at the rail is not what this checks.
+		_clear_enemies(world, at, 8.)
+		await physics_frame
 		var ray := PhysicsRayQueryParameters3D.create(at + Vector3.RIGHT * 3.4, at, world.GAMEPLAY_RAY_MASK)
 		ray.exclude = world.sauce_self_exclusions(world._local)
 		var contact: Dictionary = world.cast_sauce_ray(world.get_world_3d().direct_space_state, ray)
@@ -370,6 +386,74 @@ func _feed_pig(world) -> void:
 	if is_instance_valid(client_world) and world == server_world:
 		_check(await _until(func(): return client_world._texas_fair.objectives.bits == mechanisms.bits, 240),
 			"Guest did not see the pig eat")
+
+
+## The hen's three lost chicks (2026-12-29). Online the guest asks the hen,
+## calls every chick from its spot and walks it to the fence; the host brings
+## it home and the guest sees the same word.
+func _return_chicks(world) -> void:
+	var fair: Fair = world._texas_fair
+	var mechanisms := fair.objectives
+	var online: bool = world == server_world and is_instance_valid(client_world)
+	var walker: MayoPlayer = world._local.player
+	if online:
+		walker = world._shooters[client_world._local.peer_id].player
+	var steps: Array = [Task.CHICKEN_ACTION]
+	for chick in Task.Chicks.COUNT:
+		steps.append(Task.CHICK_ACTION + chick)
+	for index: int in steps:
+		var before := fair.progress_state()
+		for edge in [Vector3.BACK, Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD]:
+			var reach: float = 3. if index == Task.CHICKEN_ACTION else 1.2
+			var at: Vector3 = mechanisms.action_point(index) + edge * reach
+			at.y = MayoPlayer.CAPSULE_HEIGHT * .5
+			_place_walker(world, walker, at)
+			await physics_frame
+			if online:
+				client_world._net.request_context_action("texas_fair", index)
+				await _until(func(): return fair.progress_state() != before, 30)
+			else:
+				world.perform_context_action(1, "texas_fair", index)
+			if fair.progress_state() != before:
+				break
+		_check(fair.progress_state() != before, "Task %d of the hen's request did nothing" % index)
+		if index == Task.CHICKEN_ACTION:
+			_check(mechanisms.stock & Task.TALKED, "The hen did not ask for her chicks")
+			var groups := []
+			for chick in Task.Chicks.COUNT:
+				var spot := Task.chick_spot(mechanisms.stock, chick)
+				groups.append(0 if spot < 3 else 1 if spot < 6 else 2)
+			_check(groups == [0, 1, 2], "The chicks did not hide one in each part: %s" % [groups])
+			continue
+		var chick := index - Task.CHICK_ACTION
+		var state := Task.chick_state(mechanisms.stock, chick)
+		var caller: int = client_world._local.peer_id if online else world._local.peer_id
+		_check(state >= 1 and state <= 4 and mechanisms._follow_peers[chick] == caller,
+			"Chick %d did not follow its caller" % chick)
+		var fence := mechanisms.to_global(Task.Chicks.FENCE_POINT) + Vector3.BACK * 1.5
+		fence.y = MayoPlayer.CAPSULE_HEIGHT * .5
+		_place_walker(world, walker, fence)
+		_check(await _until(func(): return Task.chick_state(mechanisms.stock, chick) == Task.CHICK_HOME, 120),
+			"Chick %d did not go home at the fence" % chick)
+	_check(Task.chicken_done(mechanisms.bits, mechanisms.stock), "The hen's chicks are not all home")
+	if online:
+		_check(await _until(func(): return client_world._texas_fair.objectives.stock == mechanisms.stock, 240),
+			"Guest did not see the chicks come home")
+
+
+func _clear_enemies(world, at: Vector3, radius: float) -> void:
+	for index in world._enemies.size():
+		var enemy = world._enemies[index]
+		if enemy is Fair.Objectives.Encounters.Enemy and not enemy.vanished \
+				and enemy.global_position.distance_to(at) < radius:
+			world._texas_encounters.hide_enemy(enemy, index, false)
+
+
+## Online, put the guest's own body there too, so its next snapshot agrees.
+func _place_walker(world, walker: MayoPlayer, at: Vector3) -> void:
+	walker.global_position = at
+	if world == server_world and is_instance_valid(client_world) and walker != world._local.player:
+		client_world._local.player.global_position = at
 
 
 func _check_pen_gate(fair: Fair, opened: bool) -> void:

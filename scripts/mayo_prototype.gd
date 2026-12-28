@@ -553,6 +553,7 @@ const TexasFair := preload("res://scripts/texas_fair.gd")
 const FairBoard := preload("res://scripts/texas_mission_board.gd")
 const TexasFairEncounters := preload("res://scripts/texas_fair_encounters.gd")
 const FairSectors := preload("res://scripts/texas_fair_sectors.gd")
+const PigOrder := preload("res://scripts/texas_pig_order.gd")
 const POPCORN_DAMAGE := 12.0
 const POPCORN_PUSH_SPEED := 14.0
 const POPCORN_LIFT_SPEED := 9.0
@@ -13923,7 +13924,13 @@ func texas_fair_context() -> Dictionary:
 	var target := fair.near_target(at)
 	if target >= 0 and target != TexasFair.HUB_SUPPLY:
 		var point := fair.objectives.action_point(target, at)
-		if _fair_looking_at(at, point, facing) and _fair_unobstructed(_local, point):
+		# The pig and the hen are talked to from a few metres away, and a
+		# chick is called from its side, so the view has to be on the
+		# animal, not only turned its way.
+		var look: Vector3 = fair.objectives.look_point(target)
+		var aimed: bool = not look.is_finite() or (-_aim_basis(_local).z).dot(
+			player_eye_position(_local).direction_to(look)) >= PigOrder.TALK_LOOK
+		if aimed and _fair_looking_at(at, point, facing) and _fair_unobstructed(_local, point):
 			return {"kind": "texas_fair", "id": target}
 	var body := _texas_fair_search_target()
 	if body >= 0 and not _local.firing:
@@ -16439,11 +16446,12 @@ func _perform_texas_fair_action(peer: int, target: int) -> void:
 	if not _fair_unobstructed(shooter, at):
 		return
 	if target >= TexasFair.EXTRACTION:
-		objectives.interact(self, target)
+		objectives.interact(self, target, peer)
 		return
 	var state := texas_fair_state()
 	if target < TexasFair.MISSION_COUNT:
-		state = TexasFair.Objectives.snapshot(_texas_fair.missions, target, _texas_fair.searched, objectives.bits)
+		state = TexasFair.Objectives.snapshot(_texas_fair.missions, target, _texas_fair.searched, objectives.bits,
+			objectives.stock)
 	else:
 		# The kitchen tins are reusable. Only stadium concessions are shared loot.
 		var sauce := int([2, 0, 1, 0][target - 3])
@@ -16475,7 +16483,7 @@ func _use_fair_shelter(shooter: Shooter, kind: String, id: int) -> void:
 	if not _fair_unobstructed(shooter, board):
 		return
 	_commit_fair_state(TexasFair.Objectives.snapshot(_texas_fair.missions | (1 << id), -1,
-		_texas_fair.searched, _texas_fair.objectives.bits))
+		_texas_fair.searched, _texas_fair.objectives.bits, _texas_fair.objectives.stock))
 
 
 func _commit_fair_state(state: Vector2i) -> void:

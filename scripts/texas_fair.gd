@@ -87,6 +87,8 @@ var _sector_paint: Array[Array] = []
 var _prop_paint: Array[PropPaint] = []
 var _next_prop_faces: PropFaces
 var refill_stations: Array[Dictionary] = []
+## Food stall hatches that send vendors but serve no sauce.
+var vendor_windows: Array[Dictionary] = []
 var _floor_splats: PackedFloat32Array
 var paint_cell_size := 0.05
 var paint_brush_radius := 0.4
@@ -198,7 +200,7 @@ func build() -> void:
 	_ground_buckets = _index_paint_faces(_ground_faces)
 	_raised_buckets = _index_paint_faces(_raised_faces)
 	await _build_authored_surfaces()
-	MISSION_ROUTES.build_refills(self, refill_stations)
+	MISSION_ROUTES.build_refills(self, refill_stations, vendor_windows)
 	_stands = get_node("MissionRouteRefills")
 	if not stream_sectors:
 		_build_livestock()
@@ -247,11 +249,19 @@ func build() -> void:
 		_register_prop_paint()
 	# One roll per counter for the whole visit. Sector filtering keeps
 	# references to these dictionaries, including after a shutter breaks.
+	# Ranked windows take their sauce from one shuffled order instead.
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
+	var order := range(MISSION_ROUTES.FLAVOURS.size())
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap: int = order[i]
+		order[i] = order[j]
+		order[j] = swap
 	for station in refill_stations:
 		if not station.get("choice", false):
-			station["sauce"] = rng.randi_range(0, MISSION_ROUTES.FLAVOURS.size() - 1)
+			var rank: int = station.get("sauce_rank", -1)
+			station["sauce"] = order[rank] if rank >= 0 else rng.randi_range(0, order.size() - 1)
 	if stream_sectors:
 		_index_sector_paint()
 		_activate_sector()
@@ -1121,7 +1131,8 @@ func contains_refuge_player(at: Vector3) -> bool:
 
 func progress_state() -> Vector2i:
 	var steps := objectives.bits if is_instance_valid(objectives) else 0
-	return Objectives.snapshot(missions, pending_mission, searched, steps)
+	var stock: int = objectives.stock if is_instance_valid(objectives) else 0
+	return Objectives.snapshot(missions, pending_mission, searched, steps, stock)
 
 
 ## Complete the field work and the report together. A different mission can
@@ -1131,10 +1142,13 @@ func debug_mission_state(mission: int, complete: bool) -> Vector2i:
 	var pending := pending_mission
 	var steps := objectives.bits
 	var mask: int = Objectives.MISSION_STEPS[mission]
+	var stock := objectives.stock
 	if mission == 0:
 		steps &= ~Objectives.OIL_MASK
 	elif mission == 1:
 		steps &= ~Objectives.PIG_MASK
+		if not complete:
+			stock = 0
 	if complete:
 		reported |= 1 << mission
 		if pending == mission:
@@ -1144,7 +1158,7 @@ func debug_mission_state(mission: int, complete: bool) -> Vector2i:
 		reported &= ~(1 << mission)
 		# Removing a prerequisite also cancels the stadium transmission.
 		steps &= ~(mask | Objectives.RADIO | Objectives.TRANSMITTING | Objectives.BAR_MASK)
-	return Objectives.snapshot(reported, pending, searched, steps)
+	return Objectives.snapshot(reported, pending, searched, steps, stock)
 
 
 func apply_state(new_progress: int, new_searched: int) -> void:
@@ -1157,6 +1171,7 @@ func apply_state(new_progress: int, new_searched: int) -> void:
 		tracked_sector = 0
 	searched = new_searched & ((1 << Objectives.SEARCH_BITS) - 1)
 	if is_instance_valid(objectives):
+		objectives.apply_stock(Objectives.unpack_stock(new_progress, new_searched))
 		objectives.apply(Objectives.unpack_steps(new_progress, new_searched), previous != missions)
 	_update_gate()
 	_update_shortcuts()

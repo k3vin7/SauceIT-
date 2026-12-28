@@ -11,6 +11,20 @@ const PALE := Color("defaf6")
 const WaterFx := preload("res://scripts/texas_water_fx.gd")
 const WaterSpray := preload("res://scripts/water_spray.gd")
 const GUARD := preload("res://scripts/stage_boundary.gd")
+const LETTERS := preload("res://scripts/world_sign.gd")
+const ANIMALS := "res://assets/characters/Stage3_FairLivestock/Stage3_%s.glb"
+## The hall is the stockyard's hub (2026-12-29): a board over each of its three
+## doors names the pen behind it, with that animal standing on top. Each row:
+## species, caption, where the board's face sits in the hall, which way the
+## face looks, board width and height, the animal's scale.
+const DOOR_SIGNS := [
+	["Pig", "돼지 우리", Vector3(-62.1, 4.3, 57.3), Vector3.RIGHT, 2.8, .74, .62],
+	["Cow", "소 우리", Vector3(-49, 8.7, 43.95), Vector3.BACK, 4.2, 1.05, .52],
+	["Chicken", "닭장", Vector3(-39.35, 4.3, 43.95), Vector3.BACK, 2.8, .74, 1.1],
+]
+const BOARD := Color("f1ddad")
+const BOARD_EDGE := Color("674a36")
+const BOARD_INK := Color("4a2c1d")
 const PEN_CLOSED := Vector3(-48.8, .05, 24.34)
 const PEN_BARRIER_Z := 24.0
 const PEN_BARRIER_DEPTH := .35
@@ -179,6 +193,34 @@ func _stockyard(root: Node3D) -> void:
 	_power = _pivot(root, Vector3(-27, 3.93, 28.75))
 	for i in 3:
 		_tube(_power, Vector3((i - 1) * 1.49, 0, 0), .34, .16, GREEN).rotation.x = PI * .5
+	for row: Array in DOOR_SIGNS:
+		_door_sign(root, row)
+
+
+func _door_sign(root: Node3D, row: Array) -> void:
+	var face: Vector3 = row[3]
+	var width: float = row[4]
+	var height: float = row[5]
+	var holder := _pivot(root, row[2])
+	holder.name = "%sDoorSign" % row[0]
+	holder.rotation.y = atan2(face.x, face.z)
+	_box(holder, Vector3(0, 0, -.06), Vector3(width + .16, height + .16, .1), BOARD_EDGE)
+	_box(holder, Vector3(0, 0, 0), Vector3(width, height, .06), BOARD)
+	var label := LETTERS.mount(holder, row[1], Vector3(0, 0, .035), Vector2(width * .86, height * .7), BOARD_INK)
+	label.visibility_range_end = 70.
+	# A shelf on top for the animal, seen side on so it reads at a distance.
+	_box(holder, Vector3(0, height * .5 + .1, .12), Vector3(width * .7, .06, .5), BOARD_EDGE)
+	var scene := load(ANIMALS % row[0]) as PackedScene
+	if scene == null:
+		return
+	var animal := scene.instantiate() as Node3D
+	animal.name = row[0]
+	animal.scale = Vector3.ONE * float(row[6])
+	animal.position = Vector3(0, height * .5 + .13, .12)
+	animal.rotation.y = -PI * .5
+	holder.add_child(animal)
+	for mesh: MeshInstance3D in animal.find_children("*", "MeshInstance3D", true, false):
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func radio_point() -> Vector3:

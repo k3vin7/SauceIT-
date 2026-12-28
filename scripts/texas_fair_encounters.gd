@@ -8,6 +8,7 @@ const Chili := preload("res://scripts/texas_chili.gd")
 const PopLote := preload("res://scripts/texas_poplote.gd")
 const Popcorn := preload("res://scripts/texas_popcorn.gd")
 const SHUTTER_RATTLE_SOUND := preload("res://assets/audio/combat/shutter_rattle.wav")
+const CRATE_RATTLE_SOUND := preload("res://assets/audio/combat/crate_rattle.wav")
 const CREATURE_WINDUP_SOUND := preload("res://assets/audio/combat/creature_windup.wav")
 const Shape := Footprint.Shape
 const R := Enemy.Role
@@ -23,6 +24,8 @@ const CHILI_CUE := 525
 const POP_START := 526
 const POP_BURST := 527
 const POP_STATE := 528
+## Something bursts out of a hay pile or a crate: a mission horde's spot.
+const HORDE_CUE := 529
 # These spare spawn slots preserve the topping in replicated and late-join spawns.
 # All three resolve to one combat role.
 const COOKIE_ROLL := 12
@@ -52,7 +55,7 @@ const VENDOR_TYPES := [&"stall", &"cart", &"truck"]
 const ROUTES := [
 	[[Vector2(0, 299), Vector2(-7, 218)], R.DONUT, 3],
 	[[Vector2(-69, 149)], COOKIE_ROLL, 5],
-	[[Vector2(-49, 78)], MAPLE_ROLL, 5],
+	[[Vector2(-49, 78), Vector2(-22, 74), Vector2(-22, 61), Vector2(-22, 48)], MAPLE_ROLL, 5],
 	[[Vector2(71, 152)], R.DONUT, 4],
 	[[Vector2(21, 74), Vector2(58, 25)], COOKIE_ROLL, 2],
 ]
@@ -388,7 +391,7 @@ func _retire_distant(targets: Array) -> void:
 func _build_vendor_spawns() -> void:
 	for sector in ROUTES.size():
 		_vendors_by_sector.append([])
-	for vendor: Dictionary in fair.refill_stations:
+	for vendor: Dictionary in fair.refill_stations + fair.vendor_windows:
 		if not vendor.has("spawn_window"):
 			continue
 		var source := vendor.duplicate()
@@ -427,9 +430,10 @@ func _advance_route_packs(targets: Array, capacity: int) -> void:
 			var candidates := _nearby_vendors(at, route)
 			if _queue_route_enemy(candidates, player, route, false):
 				_route_packs[key] = true
-				# Only the entrance arch sends a pair. One roll per window
-				# keeps the compact turns and the return lanes readable.
-				if route == 0 and i == 0 and _pending_in_sector() < capacity:
+				# Only the entrance arch and the livestock street send a
+				# pair. One roll per window keeps the compact turns and the
+				# return lanes readable.
+				if ((route == 0 and i == 0) or (route == 2 and i > 0)) and _pending_in_sector() < capacity:
 					_queue_route_enemy(candidates, player, route, true)
 				return
 
@@ -520,6 +524,37 @@ func _clear_spawn(seed: Vector3, player: Vector3, spread := 4.6, player_gap := 3
 		if space.intersect_shape(query, 1).is_empty():
 			return at
 	return Vector3.INF
+
+
+## A mission horde (2026-12-29). The pig's dishes, the chicks and the cows'
+## dinner bell call monsters from fixed spots out of sight of the task. Host
+## only. The roles go round the spots in turn, one every `gap` seconds after
+## `wait`, and the pack stops at the live cap. Returns how many were queued.
+func summon(spots: Array, roles: Array, wait := 0., gap := .45) -> int:
+	if not world._is_authority() or spots.is_empty():
+		return 0
+	var party := _players()
+	var present := 0
+	for enemy in _serial_alive:
+		if is_instance_valid(enemy) and enemy.is_alive() and _active_sector(enemy.get_meta(&"fair_sector", 0)):
+			present += 1
+	var room := ALIVE_LIMIT + mini(maxi(0, party.size() - 1), 3) * 4 - present - _pending_in_sector()
+	var queued := 0
+	var heard := {}
+	for i in roles.size():
+		if queued >= room:
+			break
+		var spot: Vector2 = spots[i % spots.size()]
+		var at := _clear_spawn(fair.to_global(Vector3(spot.x, .05, spot.y)), Vector3.INF, 2.8, 6.0)
+		if not at.is_finite():
+			continue
+		# One rattle per spot tells the party where the pack comes from.
+		if not heard.has(spot):
+			heard[spot] = true
+			_emit(HORDE_CUE, at, Vector3.ZERO, wait + i * gap)
+		_queue_spawn(int(roles[i]), at, wait + i * gap)
+		queued += 1
+	return queued
 
 
 func _queue_spawn(role: int, at: Vector3, wait: float, site := -1) -> void:
@@ -632,6 +667,9 @@ func show_cue(at: Vector3, direction: Vector3, duration: float, cue: int) -> voi
 	if cue == STALL_RATTLE:
 		_poof(at + Vector3.UP * .32)
 		world._play_combat_warning(at, 220.0, duration, SHUTTER_RATTLE_SOUND)
+		return
+	if cue == HORDE_CUE:
+		world._play_combat_warning(at, 220.0, duration, CRATE_RATTLE_SOUND, 4.0)
 		return
 
 

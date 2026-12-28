@@ -84,7 +84,9 @@ func _run() -> void:
 
 
 func _check_stock_fence(fair: FAIR, player: MayoPlayer) -> void:
-	var opening := AABB(Vector3(-18.2, .15, 64.5), Vector3(6.4, 3.4, 3.0))
+	# The power gate closes the north end of the livestock street.
+	var gate := fair.get_node("MissionShortcuts/PowerGate") as Node3D
+	var opening := AABB(gate.position + Vector3(-3.2, .15, -1.5), Vector3(6.4, 3.4, 3.0))
 	var part := fair.art.get_node("Sector2/Court") as MeshInstance3D
 	var faces := part.mesh.get_faces()
 	for i in range(0, faces.size(), 3):
@@ -93,8 +95,8 @@ func _check_stock_fence(fair: FAIR, player: MayoPlayer) -> void:
 			_check(false, "Stockyard mesh spans the service opening")
 			break
 	for approach: float in [-1.0, 1.0]:
-		for x: float in [-17.6, -15, -12.4]:
-			var at := Vector3(x, MayoPlayer.CAPSULE_HEIGHT * .5 + .16, 66 + approach * 4.0)
+		for x: float in [-2.6, 0.0, 2.6]:
+			var at := Vector3(gate.position.x + x, MayoPlayer.CAPSULE_HEIGHT * .5 + .16, gate.position.z + approach * 4.0)
 			_check(not player.test_move(Transform3D(Basis.IDENTITY, at), Vector3.BACK * (-8.0 * approach)),
 				"Player blocked at livestock opening from %s" % at)
 

@@ -4,7 +4,9 @@ extends RefCounted
 const STANDING := [
 	[Vector2(-3.30, 164.99)],
 	[Vector2(-65, 150)],
-	[Vector2(-49, 57)],
+	# The stockyard has more ground to hold (2026-12-29): the pig's aisle
+	# and the west side of the generator plaza each get a roll too.
+	[Vector2(-49, 57), Vector2(-65.3, 52), Vector2(-60.5, 29)],
 	[Vector2(100, 144)],
 	[Vector2(30, 60)],
 ]
@@ -13,7 +15,7 @@ const STANDING := [
 const BURGERS := [
 	[Vector2(-4, 215), Vector2(-15, 179)],
 	[],
-	[Vector2(-34, 87)],
+	[Vector2(-34, 87), Vector2(-65.3, 74), Vector2(-47, 50), Vector2(-17, 50), Vector2(-20, 27)],
 	[Vector2(85, 153)],
 	[Vector2(22, 72), Vector2(57, 25)],
 ]
@@ -22,7 +24,7 @@ const BURGERS := [
 const CHILI_DOGS := [
 	[Vector2(4, 257)],
 	[],
-	[],
+	[Vector2(-14, 33)],
 	[],
 	[Vector2(39, 53)],
 ]
@@ -48,15 +50,20 @@ const STREET_MIX := [
 ]
 
 # Sector 1 to 4, in deterministic network order. A window serves a single
-# sauce and a one-time encounter. Choice bars have no ambush.
+# sauce and a one-time encounter. Choice bars have no ambush. A fourth value
+# ranks the window in one shuffled order of the three sauces, so ranked
+# windows never repeat a sauce. The livestock street offers two of them;
+# the third waits past the hall, beside the way to the pig.
 const SPAWN_WINDOW := Vector3(0.0, 1.44, 0.85)
 const REFILLS := [
 	[
 		[Vector2(-81, 156), PI, SPAWN_WINDOW],
 	],
 	[
-		[Vector2(-48, 90), PI, SPAWN_WINDOW],
-		[Vector2(-55, 53), PI / 2.0],
+		[Vector2(-33.6, 51.2), PI / 2.0, SPAWN_WINDOW, 0],
+		[Vector2(-10.8, 63.2), -PI / 2.0, SPAWN_WINDOW, 1],
+		[Vector2(-55, 53), PI / 2.0, SPAWN_WINDOW],
+		[Vector2(-61.8, 37.5), PI / 2.0, SPAWN_WINDOW, 2],
 	],
 	[
 		[Vector2(79, 161), PI, SPAWN_WINDOW],
@@ -68,6 +75,23 @@ const REFILLS := [
 		[Vector2(47, 24), PI / 2.0, SPAWN_WINDOW],
 		[Vector2(78, 25), PI],
 	],
+]
+
+# Food stalls with a serving hatch but no sauce, per sector 1 to 4. Their
+# vendors still answer the route anchors beside them.
+const FOOD_STALLS := [
+	[],
+	[
+		[Vector2(-33.6, 46.6), PI / 2.0, "콘도그"],
+		[Vector2(-33.6, 63.4), PI / 2.0, "박람회 버거"],
+		[Vector2(-33.6, 68.4), PI / 2.0, "솥 팝콘"],
+		[Vector2(-10.8, 51.6), -PI / 2.0, "핫도그"],
+		[Vector2(-10.8, 57.4), -PI / 2.0, "피클 튀김"],
+		[Vector2(-10.8, 69.0), -PI / 2.0, "퍼널 케이크"],
+		[Vector2(-48, 90), PI, "오레오 튀김"],
+	],
+	[],
+	[],
 ]
 
 const BARS := preload("res://maps/texas_fair/sauce_bars.tscn")
@@ -84,7 +108,7 @@ static var _meshes: Dictionary = {}
 static var _materials: Dictionary = {}
 
 
-static func build_refills(fair: Node3D, stations: Array[Dictionary]) -> void:
+static func build_refills(fair: Node3D, stations: Array[Dictionary], windows: Array[Dictionary] = []) -> void:
 	var root := BARS.instantiate()
 	fair.add_child(root)
 	for stand: MeshInstance3D in root.get_children():
@@ -109,7 +133,24 @@ static func build_refills(fair: Node3D, stations: Array[Dictionary]) -> void:
 			station["sector"] = route + 1
 			station["vendor_type"] = &"stall"
 			station["spawn_window"] = stand.to_global(stops[i][2])
+			if stops[i].size() > 3:
+				station["sauce_rank"] = stops[i][3]
 			stations.append(station)
+	for route in FOOD_STALLS.size():
+		var stalls: Array = FOOD_STALLS[route]
+		for i in stalls.size():
+			var point: Vector2 = stalls[i][0]
+			var stand := Node3D.new()
+			stand.name = "FoodStall_%d_%02d" % [route, i]
+			stand.position = Vector3(point.x, .015, point.y)
+			stand.rotation.y = stalls[i][1]
+			root.add_child(stand)
+			_build_stand(fair, stand, (i + route + 1) % CANVAS_COLORS.size(), stalls[i][2], false)
+			var window := _counter(stand)
+			window["sector"] = route + 1
+			window["vendor_type"] = &"stall"
+			window["spawn_window"] = stand.to_global(SPAWN_WINDOW)
+			windows.append(window)
 
 
 static func _counter(stand: Node3D) -> Dictionary:
@@ -155,7 +196,7 @@ static func _add_bar(fair: Node3D, stand: MeshInstance3D, stations: Array[Dictio
 		fair._add_paint_target(stand, center, size, 0.0, true)
 
 
-static func _build_stand(fair: Node3D, stand: Node3D, sauce: int) -> void:
+static func _build_stand(fair: Node3D, stand: Node3D, sauce: int, title := "박람회 먹거리", bottles := true) -> void:
 	var canvas: Color = CANVAS_COLORS[sauce]
 	_solid(fair, stand, Vector3(0, .53, -.42), Vector3(3.58, 1.06, 1.63), OAK)
 	_solid(fair, stand, Vector3(0, 1.14, .64), Vector3(3.95, .16, 1.28), CREAM)
@@ -173,10 +214,12 @@ static func _build_stand(fair: Node3D, stand: Node3D, sauce: int) -> void:
 		_box(stand, Vector3(x, 3.277, -.03), Vector3(.51, .028, 2.66), tone)
 		_box(stand, Vector3(x, 3.10, 1.32), Vector3(.51, .25, .045), tone)
 	_box(stand, Vector3(0, 2.77, 1.09), Vector3(2.56, .49, .11), canvas.darkened(.41))
-	var sign: Label3D = fair._add_sign("박람회 먹거리", stand.to_global(Vector3(0, 2.77, 1.155)),
+	var sign: Label3D = fair._add_sign(title, stand.to_global(Vector3(0, 2.77, 1.155)),
 		.29, stand.global_rotation_degrees.y, Vector2(2.36, .39))
 	sign.visibility_range_end = 85.0
 	sign.reparent(stand)
+	if not bottles:
+		return
 	for i in 3:
 		var at := Vector3(.65 + i * .31, 1.43, .62 + (i % 2) * .22)
 		var bottle_color := canvas.lerp(Color("#fff6df"), i * .16)

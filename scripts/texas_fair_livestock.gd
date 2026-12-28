@@ -3,9 +3,16 @@ extends Node3D
 const ASSET_ROOT := "res://assets/characters/Stage3_FairLivestock/"
 const Motion := preload("res://scripts/cast_motion.gd")
 const Order := preload("res://scripts/texas_pig_order.gd")
+const Chicks := preload("res://scripts/texas_chicks.gd")
 # The cattle make a one-way trip on three separate tracks through the gate.
 # The smaller animals keep walking their own paddock loops.
-const FEED_SECONDS := 3.0
+## The dinner bell sends them in one at a time (2026-12-29): the cow nearest
+## the gate first, the one beside the generator last, so it stays blocked
+## for HERD_SECONDS while the bell's horde comes in. Cow 0's track crosses
+## cow 1's start, so cow 1 always leaves before it.
+const COW_GAP := 7.5
+const COW_WALK := 15.0
+const HERD_SECONDS := COW_GAP * 2. + COW_WALK
 const PENS := {
 	"Cow": [
 		[Vector2(-29, 32), Vector2(-40, 24), Vector2(-40.2, 18.5)],
@@ -28,7 +35,8 @@ const WALK_SPEED := {"Cow": 1.13, "Pig": 1.08, "Chicken": 0.84}
 const FORAGE_TIME := {"Cow": 2.7, "Pig": 2.1, "Chicken": 1.45}
 const TURN_TIME := 0.42
 ## One talking leader per species wears a show rosette (2026-12-28). The pig
-## leader sits at its trough instead of walking its paddock loop.
+## leader sits at its trough instead of walking its paddock loop, and the hen
+## leader waits at the yard fence for her lost chicks (2026-12-29).
 const LEADERS := {"Cow": 0, "Pig": 1, "Chicken": 0}
 const ROSETTES := {
 	"Cow": [Vector3(.645, 1.55, .7), 1.3, Color("6c3d8f")],
@@ -63,6 +71,7 @@ class Animal:
 	var resting := false
 	var leader := false
 	var seated := false
+	var perched := false
 	var species := ""
 	var rig: Skeleton3D
 	var bones := {}
@@ -76,6 +85,7 @@ class Animal:
 var _animals: Array[Animal] = []
 var _seat := Vector3.ZERO
 var _seat_heading := 0.
+var _perch := Vector3.ZERO
 var _eat_spots: Array[Vector3] = []
 var _drops: Array[Array] = []
 var _drop_mesh: SphereMesh
@@ -119,7 +129,7 @@ func _snout(animal: Animal) -> Vector3:
 
 
 func feed_cows(instant: bool) -> void:
-	_feed_at = _elapsed - (FEED_SECONDS if instant else 0.)
+	_feed_at = _elapsed - (HERD_SECONDS if instant else 0.)
 	_update_cows()
 
 
@@ -140,6 +150,7 @@ func _ready() -> void:
 	_seat = space.call(Order.SEAT)
 	var ahead: Vector3 = space.call(Order.SEAT + Vector3(sin(Order.SEAT_HEADING), 0, cos(Order.SEAT_HEADING))) - _seat
 	_seat_heading = atan2(ahead.x, ahead.z)
+	_perch = space.call(Chicks.REP)
 	for plate in Order.PLATES:
 		_eat_spots.append(space.call(Order.eat_point(plate)))
 	for species: String in PENS:
@@ -165,6 +176,7 @@ func _ready() -> void:
 			animal.species = species
 			animal.leader = LEADERS[species] == index
 			animal.seated = animal.leader and species == "Pig"
+			animal.perched = animal.leader and species == "Chicken"
 			if animal.leader:
 				_rosettes(animal.model, ROSETTES[species])
 				animal.rig = animal.model.find_children("*", "Skeleton3D", true, false)[0]
@@ -211,6 +223,9 @@ func _place(animal: Animal) -> void:
 	if animal.seated:
 		_place_seated(animal)
 		return
+	if animal.perched:
+		_place_perched(animal)
+		return
 	var time := fposmod(_elapsed + animal.phase, animal.duration)
 	var leg := 0
 	while leg < animal.points.size() - 1:
@@ -253,6 +268,28 @@ func _place(animal: Animal) -> void:
 		animal.player.play(&"Forage" if notice else &"Idle",.16,maxf(1.,2./length))
 		if not notice:
 			animal.player.seek(fposmod(animal.phase,4.))
+
+
+## At the fence, facing the plaza: pecking now and then, hopping about
+## while she squawks.
+func _place_perched(animal: Animal) -> void:
+	animal.model.position = Vector3(_perch.x, animal.elevation, _perch.z)
+	animal.model.rotation.y = 0.
+	if _gesturing(animal, &"flap"):
+		var since := _elapsed - animal.gesture_at
+		var fade := 1. - smoothstep(1.9, 2.4, since)
+		animal.model.position.y += .2 * absf(sin(since * 8.)) * fade
+		animal.model.rotation.y = .4 * sin(since * 5.3) * fade
+		if animal.player.current_animation != &"Walk":
+			animal.player.play(&"Walk", .08, 2.)
+		return
+	if animal.player.current_animation == &"Walk":
+		animal.player.play(&"Idle", .16)
+	if _elapsed >= animal.next_gesture:
+		animal.player.play(&"Forage", .16)
+		animal.next_gesture = _elapsed + 5.5
+	elif not animal.player.is_playing():
+		animal.player.play(&"Idle", .16)
 
 
 ## At the trough, facing the aisle, between the two plates. To eat, the pig
@@ -455,8 +492,13 @@ func _rosette_piece(pin: Node3D, mesh: Mesh, tint: Color, at: Vector3) -> MeshIn
 	return view
 
 
+## Seconds after the bell at which a cow sets off.
+static func cow_start(index: int) -> float:
+	return COW_GAP * (PENS.Cow.size() - 1 - index)
+
+
 func _place_cow(animal: Animal) -> void:
-	var t := clampf((_elapsed - _feed_at) / FEED_SECONDS, 0., 1.)
+	var t := clampf((_elapsed - _feed_at - cow_start(animal.individuality)) / COW_WALK, 0., 1.)
 	var start := animal.points[0]
 	var gate := animal.points[1]
 	var trough := animal.points[2]
@@ -472,7 +514,7 @@ func _place_cow(animal: Animal) -> void:
 	var walking := t > 0. and t < 1.
 	if walking:
 		if animal.player.current_animation != &"Walk":
-			animal.player.play(&"Walk",.12,distance/(FEED_SECONDS*WALK_SPEED.Cow))
+			animal.player.play(&"Walk",.12,distance/(COW_WALK*WALK_SPEED.Cow))
 		animal.next_gesture = _elapsed + .14*animal.individuality
 	elif _elapsed >= animal.next_gesture:
 		animal.player.play(&"Forage",.12)
