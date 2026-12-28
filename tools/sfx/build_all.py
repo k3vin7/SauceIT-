@@ -17,6 +17,7 @@
 - intro.py: 토마티나 오프닝(군중, 호스, 트럭 엔진, 짐칸 걸쇠, 토마토 울음, 숨소리)
 - misc.py: 동전, 토스터, 스튜, 튜토리얼 발소리·충돌, 토마토 폭발, 승합차 경적
 - combat.py: 파츠 발사음, 적의 공격 준비, 호스, 치즈 줄, 보스, 토마티나·튜토리얼 사건음
+- livestock.py: 텍사스 2구역 가축 대표들의 목소리(돼지 꿀꿀·퉤·꺼억·씹기, 닭, 소)와 접시 내려놓는 소리
 """
 import os
 import shutil
@@ -26,7 +27,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[1]
-SCRIPTS = ["sauce.py", "intro.py", "misc.py", "combat.py"]
+SCRIPTS = ["sauce.py", "intro.py", "misc.py", "combat.py", "livestock.py"]
 
 
 def destinations() -> dict:
@@ -41,7 +42,7 @@ def destinations() -> dict:
     for k in ["crowd", "hose", "bongo_engine", "bongo_latch", "tomato_growl", "panic_breath"]:
         m[f"out/{k}.wav"] = f"assets/audio/tomatina_intro/{k}.wav"
     m["out/stew_simmer.wav"] = "assets/props/Stage3_TexasFair/RationStation/stew_simmer.wav"
-    for d in ["combat", "boss", "tomatina", "tutorial"]:
+    for d in ["combat", "boss", "tomatina", "tutorial", "livestock"]:
         folder = HERE / "out" / d
         if folder.is_dir():
             for f in sorted(os.listdir(folder)):

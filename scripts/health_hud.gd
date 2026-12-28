@@ -838,7 +838,8 @@ func _draw_fair_action(action: Dictionary, at_bar: bool) -> void:
 	if action.is_empty():
 		return
 	# While reading a reply, keep the next action above the caption.
-	var top: float = world._texas_fair._refuge_interior.dialogue_top()
+	var top: float = minf(world._texas_fair._refuge_interior.dialogue_top(),
+		world._texas_fair.objectives.dialogue_top())
 	var lift := maxf(ACTION_LIFT, frame.end.y - top + 8.0)
 	var key := preload("res://scripts/game_options.gd").key_label("interact", "E")
 	var message: String = world.texas_fair_hint(action)

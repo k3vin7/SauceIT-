@@ -187,13 +187,20 @@ func _live_objectives(board: Board) -> void:
 	var pen := Task.OPEN | Task.BELL
 	var one_duck := 1 << (Task.VALVE_COUNT + 1)
 	var two_ducks := one_duck | (one_duck << 1)
+	# The pig's order: hot dog and coleslaw. Then one plate, then both.
+	var ordered := (1 << Task.MENU_SHIFT) | (5 << (Task.MENU_SHIFT + 4))
+	var half_fed := ordered | (2 << Task.PLATE_SHIFT)
+	var fed := half_fed | (1 << (Task.PLATE_SHIFT + 2))
 	for sample in [
 			[1, 0, [false, false, false], "0/2"],
 			[1, 2, [true, false, true], "1/2"],
-			[2, 0, [false, false, false], Language.t("우리 문 열기")],
-			[2, Task.OPEN, [true, false, false], Language.t("여물 종 울리기")],
-			[2, pen, [true, true, false], Language.t("소들이 이동 중입니다")],
-			[2, pen | Task.CLEAR, [true, true, false], Language.t(Fair.mission_title(2))],
+			[2, 0, [false, false, false], Language.t("서쪽 돼지 우리에서 돼지 대표에게 말 걸기")],
+			[2, ordered, [false, false, false], "0/2"],
+			[2, half_fed, [false, false, false], "1/2"],
+			[2, fed, [true, false, false], Language.t("우리 문 열기")],
+			[2, fed | Task.OPEN, [true, false, false], Language.t("여물 종 울리기")],
+			[2, fed | pen, [true, true, false], Language.t("소들이 이동 중입니다")],
+			[2, fed | pen | Task.CLEAR, [true, true, false], Language.t(Fair.mission_title(2))],
 			[3, one_duck, [true, false, false], "1/3"],
 			[3, two_ducks, [true, false, false], "2/3"],
 			[3, Task.DUCKS, [true, true, false], Language.t(Fair.mission_title(3))],
@@ -357,7 +364,8 @@ func _board() -> void:
 	_click(board.action)
 	_check(not board.visible and fair.tracked_sector == 2 and world.gameplay_input_enabled() and not player.frozen,
 		"Tracking did not return control")
-	_check(world._stage_objective.text.contains(Language.t("우리 문 열기")) and fair.progress_state() == initial
+	_check(world._stage_objective.text.contains(Language.t("서쪽 돼지 우리에서 돼지 대표에게 말 걸기"))
+		and fair.progress_state() == initial
 		and world._fair_door_votes == votes, "Tracking changed mission state, votes or missed HUD")
 	_use()
 	_check(board.visible and board.selected == 2, "Did not reopen at tracked mission")
@@ -760,6 +768,44 @@ func _task(id: int, side: Vector3, distance: float) -> void:
 	_check(before != fair.progress_state() or world._local.sauce == 1., "E did not apply task %d" % id)
 
 
+## The pig's plates stand behind the paddock rail. Sauce from the aisle has to
+## reach both of them; a wrong sauce is refused, a suitable one is eaten.
+func _plates() -> void:
+	var task: Task = fair.objectives
+	var menu := task.dishes(task.bits)
+	_check(menu.x >= 0 and menu.y >= 0 and menu.x != menu.y, "The pig gave no order")
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var kind: int = world._local.sauce_kind
+	for plate in 2:
+		var target: StaticBody3D = task.targets[task.FIRST_PLATE + plate]
+		var at := target.global_position
+		var ray := PhysicsRayQueryParameters3D.create(at + Vector3.RIGHT * 3.4, at, world.GAMEPLAY_RAY_MASK)
+		ray.exclude = world.sauce_self_exclusions(world._local)
+		var contact: Dictionary = world.cast_sauce_ray(space, ray)
+		_check(contact.get("collider") == target, "Sauce from the aisle missed plate %d: %s" % [plate, contact])
+		if contact.get("collider") != target:
+			continue
+		var wrong := -1
+		var right := -1
+		for sauce in 3:
+			if Task.Order.accepts(menu[plate], sauce):
+				right = sauce if right < 0 else right
+			elif wrong < 0:
+				wrong = sauce
+		task._complain_at = 0
+		var complaints := (task.bits >> task.COMPLAINT_SHIFT) & 3
+		world._local.sauce_kind = wrong
+		world._record_splat(target, contact.position, contact.normal, world._local)
+		_check(task.served_kinds(task.bits)[plate] < 0 and (task.bits >> task.COMPLAINT_SHIFT) & 3 != complaints,
+			"The pig took or ignored the wrong sauce on plate %d" % plate)
+		world._local.sauce_kind = right
+		world._record_splat(target, contact.position, contact.normal, world._local)
+		_check(task.served_kinds(task.bits)[plate] == right, "The pig refused plate %d" % plate)
+	world._local.sauce_kind = kind
+	_check(task.pig_fed(task.bits) and task.targets[task.FIRST_PLATE].collision_layer == 0,
+		"The plates stayed open after the pig ate")
+
+
 func _run() -> void:
 	world = load("res://stage_3_texas_fair.tscn").instantiate()
 	world.muted = true
@@ -796,6 +842,8 @@ func _run() -> void:
 		_search_body()
 		match sector:
 			2:
+				_task(Task.PIG_ACTION, Vector3.RIGHT, 1.2)
+				_plates()
 				_task(Task.PEN_ACTION, Vector3.BACK, 1.2)
 				_task(Task.BELL_ACTION, Vector3.BACK, 1.7)
 				fair.objectives.apply(Task.OPEN | Task.BELL | Task.CLEAR)

@@ -158,6 +158,13 @@ func _complete_mission(world, mission: int) -> void:
 		_check_pen_gate(fair, false)
 		world.perform_context_action(1, "texas_fair", mechanisms.BELL_ACTION)
 		_check(not mechanisms.bits & mechanisms.BELL, "Rang the bell through a closed pen")
+		var host: MayoPlayer = world._local.player
+		host.global_position = mechanisms.action_point(mechanisms.PEN_ACTION) + Vector3.BACK * 1.2
+		host.global_position.y = MayoPlayer.CAPSULE_HEIGHT * .5
+		await physics_frame
+		world.perform_context_action(1, "texas_fair", mechanisms.PEN_ACTION)
+		_check(not mechanisms.bits & mechanisms.OPEN, "Opened the pen before the pig was fed")
+		await _feed_pig(world)
 		for index in [mechanisms.PEN_ACTION, mechanisms.BELL_ACTION]:
 			if world == server_world and is_instance_valid(client_world):
 				var guest: MayoPlayer = world._shooters[client_world._local.peer_id].player
@@ -196,6 +203,48 @@ func _complete_mission(world, mission: int) -> void:
 			_check(after == mechanisms.bits and after & (1 << index), "Missing or duplicate hit")
 	if mission != 0:
 		await _interact(world, mission)
+
+
+## Zone 2 starts with the gourmet pig (2026-12-28): the guest asks for the
+## order when there is one, then sauce from the aisle serves both plates.
+func _feed_pig(world) -> void:
+	var fair: Fair = world._texas_fair
+	var mechanisms := fair.objectives
+	var talk := mechanisms.PIG_ACTION
+	if world == server_world and is_instance_valid(client_world):
+		var guest: MayoPlayer = world._shooters[client_world._local.peer_id].player
+		guest.global_position = mechanisms.action_point(talk) + Vector3.RIGHT * 1.2
+		guest.global_position.y = MayoPlayer.CAPSULE_HEIGHT * .5
+		await physics_frame
+		var before := mechanisms.bits
+		client_world._net.request_context_action("texas_fair", talk)
+		_check(await _until(func(): return mechanisms.bits != before and \
+				client_world._texas_fair.objectives.bits == mechanisms.bits, 240),
+			"Guest could not ask the pig for its order")
+	else:
+		await _interact(world, talk)
+	var menu := mechanisms.dishes(mechanisms.bits)
+	_check(menu.x >= 0 and menu.y >= 0, "The pig gave no order")
+	var kind: int = world._local.sauce_kind
+	for plate in 2:
+		var target: StaticBody3D = mechanisms.targets[mechanisms.FIRST_PLATE + plate]
+		var at := target.global_position
+		var ray := PhysicsRayQueryParameters3D.create(at + Vector3.RIGHT * 3.4, at, world.GAMEPLAY_RAY_MASK)
+		ray.exclude = world.sauce_self_exclusions(world._local)
+		var contact: Dictionary = world.cast_sauce_ray(world.get_world_3d().direct_space_state, ray)
+		_check(contact.get("collider") == target, "Sauce could not reach plate %d: %s" % [plate, contact])
+		if contact.get("collider") != target:
+			continue
+		for sauce in 3:
+			if Fair.Objectives.Order.accepts(menu[plate], sauce):
+				world._local.sauce_kind = sauce
+				break
+		world._record_splat(target, contact.position, contact.normal, world._local)
+	world._local.sauce_kind = kind
+	_check(mechanisms.pig_fed(mechanisms.bits), "The pig did not eat both plates")
+	if is_instance_valid(client_world) and world == server_world:
+		_check(await _until(func(): return client_world._texas_fair.objectives.bits == mechanisms.bits, 240),
+			"Guest did not see the pig eat")
 
 
 func _check_pen_gate(fair: Fair, opened: bool) -> void:
@@ -248,7 +297,8 @@ func _approach_points(fair: Fair, sector: int) -> PackedVector3Array:
 func _check_court(fair: Fair) -> void:
 	var sector := fair.active_sector
 	for i in fair.objectives.targets.size():
-		var enabled := (1 if i < 2 else 3) == sector
+		# The pig's plates (zone 2) only take sauce between its order and its meal.
+		var enabled := (1 if i < 2 else 3 if i < fair.objectives.FIRST_PLATE else -1) == sector
 		_check((fair.objectives.targets[i].collision_layer != 0) == enabled,
 			"Sauce target enabled in the wrong district")
 	if sector == 0:

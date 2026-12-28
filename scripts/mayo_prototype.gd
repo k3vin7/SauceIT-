@@ -4349,6 +4349,7 @@ func _build_crosshair() -> void:
 		_refuge_survivors.build_dialogue(layer)
 	elif is_instance_valid(_texas_fair):
 		_texas_fair._refuge_interior.build_dialogue(layer)
+		_texas_fair.objectives.build_dialogue(layer)
 	if map_kind == MapKind.TOMATINA:
 		var briefing = load("res://scripts/boss_doctor_message.gd").new()
 		briefing.world = self
@@ -11075,11 +11076,12 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		shooter: Shooter, damaging := true, stored_sauce := -1, damage := -1.0,
 		impact_direction := Vector3.ZERO, brush := ContaminationGrid.BRUSH_POOL,
 		paint_position := Vector3.INF, paint_normal := Vector3.ZERO) -> void:
+	var sauce := shooter.sauce_kind if stored_sauce < 0 else stored_sauce
 	if is_instance_valid(_texas_fair) and surface.has_meta(&"fair_target"):
 		if damaging and _is_authority() and _stage_input_enabled and not _stage_clear_emitted:
-			_texas_fair.objectives.hit(self, surface)
+			# The pig's plates judge the sauce itself, so pass its kind on.
+			_texas_fair.objectives.hit(self, surface, sauce)
 		return
-	var sauce := shooter.sauce_kind if stored_sauce < 0 else stored_sauce
 	if surface is RefugeSurvivors.SauceTarget:
 		# They answer back the first time each player does it. The mark itself
 		# is painted below, where it landed, like on any other surface.
@@ -16371,6 +16373,8 @@ func receive_fair_sector_finish(ticket: int, loaded: bool) -> void:
 		_fair_sector_cover = null
 	_fair_pending_sector = -1
 	set_gameplay_input_enabled(true)
+	if loaded and is_instance_valid(_texas_fair):
+		_texas_fair.objectives.arrived()
 
 
 func texas_fair_state() -> Vector2i:

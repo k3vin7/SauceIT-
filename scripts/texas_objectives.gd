@@ -4,6 +4,7 @@ extends Node3D
 const L10n := preload("res://scripts/i18n/language.gd")
 const Props := preload("res://scripts/texas_objective_props.gd")
 const Herd := preload("res://scripts/texas_fair_livestock.gd")
+const Order := preload("res://scripts/texas_pig_order.gd")
 const VALVE_SOUND := preload("res://assets/audio/combat/hose_open.wav")
 const PEN_SOUND := preload("res://assets/audio/slot/lever.wav")
 const DUCK_SOUND := preload("res://assets/audio/combat/spawn_pop.wav")
@@ -19,11 +20,25 @@ const CLEAR := BELL << 1
 const RADIO := CLEAR << 1
 const TRANSMITTING := RADIO << 1
 const BAR := TRANSMITTING << 1
+## The two signal-level bits. Read and write the level only through this
+## mask: the pig's order lives in the bits above it.
+const BAR_MASK := BAR * 3
+# Zone 2's pig order sits above the two signal-level bits (2026-12-28). Each
+# plate keeps its dish plus one (0 = not ordered yet) and the sauce kind it took
+# plus one. A two-bit counter and a plate index carry the pig's last complaint.
+const MENU_SHIFT := 12
+const PLATE_SHIFT := 20
+const COMPLAINT_SHIFT := 24
+const WRONG_PLATE := 1 << 26
+const STATE_MASK := (WRONG_PLATE << 1) - 1
+const FIRST_PLATE := VALVE_COUNT + Props.DUCK_COUNT
+const COMPLAINT_GAP_MSEC := 2600
 const SECONDS_PER_BAR := 3.0
 const SIGNAL_RADIUS := 6.0
 const HUB_SUPPLY := 6
 const PEN_ACTION := 8
 const BELL_ACTION := 9
+const PIG_ACTION := 10
 const PEN_AT := Vector3(-43, 1.55, 24.4)
 const USE_REACH := 1.5
 const BELL_AT := Vector3(-41.25, 2.3, 30)
@@ -50,9 +65,11 @@ var bits := 0
 var fair
 var targets: Array[StaticBody3D] = []
 var _props: Props
+var _order: Order
 var _herd_left := 0.0
 var _signal_time := 0.0
 var _spray_left := 0.0
+var _complain_at := 0
 
 
 func setup(stage: Node3D) -> void:
@@ -65,7 +82,42 @@ func setup(stage: Node3D) -> void:
 		_target(Vector3(x, 1.77, 119), Vector3(2.12, 2.12, .56))
 	for i in Props.DUCK_COUNT:
 		_target(Props.duck_position(i) + Vector3.UP * 1.09, Vector3(2.16, 2.14, 1.66))
+	_order = Order.new()
+	add_child(_order)
+	_order.build()
+	for plate in Order.PLATES:
+		# Above the paddock's low rail (0.54-0.61 m), which takes sauce.
+		_target(Order.plate_point(plate) + Vector3.UP * .45, Vector3(.8, .9, .8))
 	refresh()
+
+
+func build_dialogue(layer: CanvasLayer) -> void:
+	_order.build_dialogue(layer)
+
+
+func dialogue_top() -> float:
+	return _order.dialogue_top() if is_instance_valid(_order) else INF
+
+
+## The two dishes of the pig's order, -1 before anyone has talked to it.
+static func dishes(progress: int) -> Vector2i:
+	return Vector2i(((progress >> MENU_SHIFT) & 15) - 1, ((progress >> (MENU_SHIFT + 4)) & 15) - 1)
+
+
+## The sauce kind each plate was served with, -1 while it waits.
+static func served_kinds(progress: int) -> PackedInt32Array:
+	return PackedInt32Array([((progress >> PLATE_SHIFT) & 3) - 1, ((progress >> (PLATE_SHIFT + 2)) & 3) - 1])
+
+
+static func served_count(progress: int) -> int:
+	var kinds := served_kinds(progress)
+	return int(kinds[0] >= 0) + int(kinds[1] >= 0)
+
+
+## The cows only listen once the pig is fed. An open pen or a later step also
+## counts, so earlier snapshots and checks keep their meaning.
+static func pig_fed(progress: int) -> bool:
+	return served_count(progress) == Order.PLATES or (progress & (OPEN | BELL | CLEAR)) != 0
 
 
 func _target(at: Vector3, size: Vector3) -> void:
@@ -99,9 +151,16 @@ func refresh(instant := true) -> void:
 	if not is_instance_valid(_props):
 		return
 	for i in targets.size():
-		var mission := 0 if i < VALVE_COUNT else 2
-		var live := _active(mission + 1) and (bits & (1 << i)) == 0 and not _done(mission)
+		var live: bool
+		if i >= FIRST_PLATE:
+			live = _active(2) and dishes(bits).x >= 0 and served_kinds(bits)[i - FIRST_PLATE] < 0 \
+				and not pig_fed(bits) and not _done(1)
+		else:
+			var mission := 0 if i < VALVE_COUNT else 2
+			live = _active(mission + 1) and (bits & (1 << i)) == 0 and not _done(mission)
 		targets[i].collision_layer = SAUCE_LAYER if live else 0
+	_order.visible = _active(2)
+	_order.display(dishes(bits), served_kinds(bits), instant)
 	var fed := (bits & BELL) != 0 or _done(1)
 	if instant and fed and is_instance_valid(fair._livestock):
 		fair._livestock.feed_cows(true)
@@ -113,7 +172,7 @@ func refresh(instant := true) -> void:
 
 func apply(value: int) -> void:
 	var old := bits
-	bits = value & (4 * BAR - 1) # Two bits on the wire for the signal level.
+	bits = value & STATE_MASK
 	if not bits & RADIO:
 		_signal_time = 0.
 	if not bits & BELL:
@@ -126,6 +185,8 @@ func apply(value: int) -> void:
 
 
 func play_change(world, previous: int) -> void:
+	if previous != bits and _active(2):
+		_announce(world, previous)
 	if world.muted or previous == bits:
 		return
 	var added := bits & ~previous
@@ -139,9 +200,29 @@ func play_change(world, previous: int) -> void:
 	if _active(3) and added & DUCKS:
 		var won := (bits & DUCKS) == DUCKS
 		world._play_combat_warning(fair.points[2], 235., .6, PRIZE_SOUND if won else DUCK_SOUND)
-	if _active(4) and bars() > previous / BAR:
+	if _active(4) and bars() > (previous & BAR_MASK) / BAR:
 		world._play_combat_warning(fair.points[fair.EXTRACTION], 220., .18,
 			world._placeholder_tone(520. + bars() * 130., .18))
+
+
+func _announce(world, previous: int) -> void:
+	var menu := dishes(bits)
+	if menu.x < 0:
+		return
+	var count := (bits >> COMPLAINT_SHIFT) & 3
+	var complaint := count if count != (previous >> COMPLAINT_SHIFT) & 3 else -1
+	_order.announce(menu, served_kinds(previous), served_kinds(bits), dishes(previous).x < 0,
+		complaint, 1 if bits & WRONG_PLATE else 0, world)
+
+
+## After every district move. The cow chair calls out the strike to a party
+## that has not fed the pig yet; stale captions from the last district stop.
+func arrived() -> void:
+	if not is_instance_valid(_order):
+		return
+	_order.silence()
+	if _active(2) and fair.target_available(1) and not pig_fed(bits) and dishes(bits).x < 0:
+		_order.strike()
 
 
 # A short metallic strike with separate rim and clapper decays.
@@ -162,7 +243,7 @@ static func _cowbell() -> AudioStreamWAV:
 
 
 func bars() -> int:
-	return bits / BAR
+	return (bits & BAR_MASK) / BAR
 
 
 func can_use(index: int) -> bool:
@@ -190,6 +271,9 @@ func action_point(index: int, at := Vector3.INF) -> Vector3:
 		BELL_ACTION:
 			point = to_global(BELL_AT)
 			half = Vector2(.52, .52)
+		PIG_ACTION:
+			point = to_global(Order.TALK_AT)
+			half = Order.TALK_HALF
 		1:
 			point = fair.points[index] + Vector3.FORWARD * 1.2
 			half.x = 1.85
@@ -228,11 +312,15 @@ func in_reach(index: int, at: Vector3) -> bool:
 func near_action(at: Vector3) -> int:
 	if not fair.target_available(1) or bits & BELL:
 		return -1
+	if not pig_fed(bits):
+		return PIG_ACTION if dishes(bits).x < 0 and in_reach(PIG_ACTION, at) else -1
 	var index := BELL_ACTION if bits & OPEN else PEN_ACTION
 	return index if in_reach(index, at) else -1
 
 
 func prompt(index: int) -> String:
+	if index == PIG_ACTION:
+		return fair._interact_text("[E]  %s") % L10n.t("돼지 대표에게 말 걸기")
 	return fair._interact_text("[E]  %s") % L10n.t("우리 문 열기" if index == PEN_ACTION else "여물 종 울리기")
 
 
@@ -264,14 +352,25 @@ static func briefing(sector: int, progress: int, complete := false) -> Briefing:
 			if valves != VALVES:
 				card.hint = L10n.t("빨간 밸브에 소스 쏘기  %d/%d") % [_hits(valves), VALVE_COUNT]
 		2:
-			card.add(L10n.t("우리 문 열기"), complete or (progress & OPEN) != 0)
-			card.add(L10n.t("여물 종 울리기"), complete or (progress & BELL) != 0)
+			var fed := complete or pig_fed(progress)
+			var plates := Order.PLATES if fed else served_count(progress)
+			# Three lines like the other districts. The HUD keeps the pen and
+			# the bell as separate steps.
+			card.add(L10n.t("돼지 대표 주문 들어주기  %d/%d") % [plates, Order.PLATES], fed)
+			card.add(L10n.t("우리 문 열고 여물 종 울리기"), complete or (progress & BELL) != 0)
 			card.add(L10n.t("소들이 비키면 발전기 가동"), complete)
 			if not complete and not progress & CLEAR:
-				if card.finished[1]:
+				var menu := dishes(progress)
+				if not fed and menu.x < 0:
+					card.hint = L10n.t("서쪽 돼지 우리에서 돼지 대표에게 말 걸기")
+				elif not fed:
+					var waiting := 0 if served_kinds(progress)[0] < 0 else 1
+					card.hint = L10n.t("%s에 어울리는 소스 뿌리기  %d/%d") \
+						% [Order.dish_name(menu[waiting]), plates, Order.PLATES]
+				elif card.finished[1]:
 					card.hint = L10n.t("소들이 이동 중입니다")
 				else:
-					card.hint = card.lines[1 if card.finished[0] else 0]
+					card.hint = L10n.t("여물 종 울리기" if progress & OPEN else "우리 문 열기")
 		3:
 			var hits := Props.DUCK_COUNT if complete else _hits(progress & DUCKS)
 			card.add(L10n.t("동쪽 오리 사격장으로 이동"), hits > 0)
@@ -280,7 +379,7 @@ static func briefing(sector: int, progress: int, complete := false) -> Briefing:
 			if not card.finished[1]:
 				card.hint = card.lines[1]
 		4:
-			var level := progress / BAR
+			var level := (progress & BAR_MASK) / BAR
 			card.add(L10n.t("경기장 안쪽 송신기 켜기"), (progress & RADIO) != 0)
 			card.add(L10n.t("송신기 곁에서 신호 보내기  %d/%d") % [level, Props.SIGNAL_BARS], level == Props.SIGNAL_BARS)
 			card.add(L10n.t("송신기 주변에 전원 집결"))
@@ -305,9 +404,14 @@ func _commit(world, next: int, water_complete := false) -> void:
 	world._commit_fair_state(state)
 
 
-func hit(world, body: Node) -> void:
+func hit(world, body: Node, sauce := -1) -> void:
 	var index := int(body.get_meta(&"fair_target"))
-	if index < 0 or index >= targets.size() or targets[index] != body or bits & (1 << index):
+	if index < 0 or index >= targets.size() or targets[index] != body:
+		return
+	if index >= FIRST_PLATE:
+		_serve(world, index - FIRST_PLATE, sauce)
+		return
+	if bits & (1 << index):
 		return
 	var valve := index < VALVE_COUNT
 	if not fair.target_available(0 if valve else 2):
@@ -318,8 +422,32 @@ func hit(world, body: Node) -> void:
 		_spray_left = .65
 
 
+## A plate takes any sauce the dish suits. A wrong one only makes the pig
+## complain, at most once per COMPLAINT_GAP_MSEC however long the stream runs.
+func _serve(world, plate: int, sauce: int) -> void:
+	var menu := dishes(bits)
+	if not fair.target_available(1) or menu.x < 0 or pig_fed(bits) or served_kinds(bits)[plate] >= 0:
+		return
+	if Order.accepts(menu[plate], sauce):
+		_commit(world, bits | ((sauce + 1) << (PLATE_SHIFT + 2 * plate)))
+		return
+	var now := Time.get_ticks_msec()
+	if now < _complain_at:
+		return
+	_complain_at = now + COMPLAINT_GAP_MSEC
+	var count := (((bits >> COMPLAINT_SHIFT) & 3) + 1) & 3
+	var next := (bits & ~((3 << COMPLAINT_SHIFT) | WRONG_PLATE)) | (count << COMPLAINT_SHIFT)
+	_commit(world, next | (WRONG_PLATE if plate == 1 else 0))
+
+
 func interact(world, index: int) -> void:
 	match index:
+		PIG_ACTION:
+			if dishes(bits).x < 0 and not pig_fed(bits):
+				var rng := RandomNumberGenerator.new()
+				rng.randomize()
+				var menu := Order.pick(rng)
+				_commit(world, bits | ((menu.x + 1) << MENU_SHIFT) | ((menu.y + 1) << (MENU_SHIFT + 4)))
 		PEN_ACTION: _commit(world, bits | OPEN)
 		BELL_ACTION: _commit(world, bits | BELL)
 		7: _commit(world, bits | RADIO)
@@ -353,7 +481,7 @@ func advance(delta: float, world) -> void:
 	if defended:
 		_signal_time = maxf(_signal_time, bars() * SECONDS_PER_BAR) + delta
 		var count := mini(Props.SIGNAL_BARS, floori(_signal_time / SECONDS_PER_BAR))
-		next = (next % BAR) + count * BAR
+		next = (next & ~BAR_MASK) | (count * BAR)
 		if count < Props.SIGNAL_BARS:
 			next |= TRANSMITTING
 		_push(world, to_global(Props.CANNON), to_global(Props.LANDING), 5.5)
