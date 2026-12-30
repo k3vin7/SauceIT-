@@ -168,7 +168,27 @@ func _solo() -> void:
 		and app._arrival.active, 3600), "the arrival shot did not start after loading")
 	_check(app.flow == SauceApp.Flow.LOADING, "play began before the arrival shot ended")
 	_check(not app.current_space.gameplay_input_enabled(), "input was live during the arrival shot")
-	_check(app.session.request_intro_skip(), "the solo player could not skip the arrival shot")
+	var hint := app._arrival.get_node("HoldToSkip")
+	for code in [KEY_E, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
+		var stroke := InputEventKey.new()
+		stroke.physical_keycode = code
+		stroke.pressed = true
+		app.get_viewport().push_input(stroke)
+		hint._process(1.99)
+		_check(app._arrival != null and hint._seconds > 1.98, "Early skip or ignored key %s" % code)
+		stroke.pressed = false
+		app.get_viewport().push_input(stroke)
+		_check(hint._seconds == 0. and app._arrival != null, "Release did not cancel")
+		stroke.pressed = true
+		app.get_viewport().push_input(stroke)
+		hint._process(1.)
+		hint._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+		_check(hint._seconds == 0., "Lost focus during hold")
+	var hold := InputEventKey.new()
+	hold.keycode = KEY_E
+	hold.pressed = true
+	app.get_viewport().push_input(hold)
+	hint._process(2.)
 	_check(await _until(func(): return app.flow == SauceApp.Flow.STAGE),
 		"skipping the arrival shot did not begin play")
 	_check(app.current_space.gameplay_input_enabled(), "input was not handed over after the shot")

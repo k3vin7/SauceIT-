@@ -136,7 +136,8 @@ const AUTH_FULL_PREFIX := "mayo1-full:"
 ## 66: expanded fair roster, indexed updates and reliable retirement of fair enemies.
 ## 67: a bottle raised off a wall squirts the way it points, which every peer works out itself, and the
 ## Tomatina status carries which refuge has healed the party.
-const PROTOCOL_VERSION := 67
+## 68: identify the film on a shared skip. Fair waterworks and prop state.
+const PROTOCOL_VERSION := 68
 const STAGE_INPUT_TIMEOUT := 0.25
 const MOTION_REFRESH_SECONDS := 0.25
 const HEALING_REFRESH_SECONDS := 0.5
@@ -229,7 +230,7 @@ signal team_progress_changed
 ## 팀 진행이 바뀌었다(방장과 팀원 모두). 사무실 화면이 다시 그린다.
 signal team_state_changed
 ## The host cut the arrival shot short, for everybody.
-signal intro_skipped(transition_id: int)
+signal intro_skipped(transition_id: int, film: StringName)
 
 enum SessionPhase { OFFLINE, TRUCK, LOADING, STAGE, RESULT }
 const BUSY_PREFIX := "mayo1-busy:"
@@ -1578,20 +1579,20 @@ func request_stage_start() -> bool:
 
 ## The host cuts the arrival shot short and everybody lands together. A guest
 ## asking is not answered: the shot is short, and one hand on it is enough.
-func request_intro_skip() -> bool:
+func request_intro_skip(film: StringName = &"intro") -> bool:
 	if not lobby_flow or not is_server() or session_phase != SessionPhase.STAGE:
 		return false
 	if _online:
-		_skip_intro.rpc(_transition_id)
-	intro_skipped.emit(_transition_id)
+		_skip_intro.rpc(_transition_id, film)
+	intro_skipped.emit(_transition_id, film)
 	return true
 
 
 @rpc("authority", "call_remote", "reliable")
-func _skip_intro(transition: int) -> void:
+func _skip_intro(transition: int, film: StringName) -> void:
 	if is_server() or transition != _transition_id:
 		return
-	intro_skipped.emit(transition)
+	intro_skipped.emit(transition, film)
 
 
 func broadcast_tomatina_supply_intro(enemy_index: int, focus: Vector3) -> void:

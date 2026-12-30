@@ -57,7 +57,12 @@ func _input(event: InputEvent) -> void:
 	if key != KEY_SPACE and key != KEY_E:
 		return
 	get_viewport().set_input_as_handled()
-	if not event.is_echo() and not _requested and can_advance():
+	if not event.is_echo():
+		request_page()
+
+
+func request_page() -> void:
+	if not _requested and can_advance():
 		_requested = true
 		advance_requested.emit(_page)
 

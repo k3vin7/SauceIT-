@@ -13037,6 +13037,8 @@ func set_arrival_view(active: bool) -> void:
 	if is_instance_valid(_hud_layer):
 		_hud_layer.visible = not active
 	if not active and is_instance_valid(_camera):
+		if _local != null:
+			_local.player.wait_for_jump_release()
 		_camera.make_current()
 
 
@@ -17839,6 +17841,50 @@ func show_truck_results() -> void:
 	_truck_results_ready = true
 	if _is_authority():
 		_check_stage_clear()
+
+
+func cinematic_kind() -> StringName:
+	if tomatina_intro_active():
+		return &"intro"
+	if is_instance_valid(_truck_arrival):
+		if _truck_arrival.escape_active and not _truck_arrival.escape_finished:
+			return &"escape"
+		if _truck_arrival.active:
+			return &"truck"
+	if is_instance_valid(_boss_entrance) and _boss_entrance.active:
+		return &"boss"
+	if plaza_briefing_active():
+		return &"plaza"
+	if tomatina_supply_intro_active():
+		return &"supply"
+	return &""
+
+
+func cinematic_pages() -> Label:
+	if plaza_briefing_active():
+		return _tomatina_sectors.briefing.advance
+	if tomatina_supply_intro_active():
+		return _tomatina_supply_intro._advance
+	return null
+
+
+func skip_cinematic(film: StringName) -> void:
+	if film == &"" or cinematic_kind() != film:
+		return
+	if _local != null:
+		_local.player.wait_for_jump_release()
+	match film:
+		&"intro": skip_stage_intro()
+		&"supply": finish_tomatina_supply_intro()
+		&"plaza": _tomatina_sectors.briefing.stop()
+		&"boss":
+			if _is_authority() and _press_king_rise_at != Vector3.INF:
+				_press_king_rise_left = 0.
+				_advance_press_king_spawn(0.)
+			_boss_entrance.present(_boss_entrance.DURATION)
+			_boss_entrance.finish()
+		&"truck": _truck_arrival.restore_arrival()
+		&"escape": _truck_arrival._finish_escape()
 
 
 func is_cinematic_active() -> bool:

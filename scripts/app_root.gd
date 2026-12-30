@@ -17,7 +17,7 @@ const FPS_REFRESH_SECONDS := 0.25
 ## What a new room is headed for until the host picks on the office map.
 const DEFAULT_STAGE := "stage_2"
 const CharacterSelectScript := preload("res://scripts/character_select.gd")
-const TextAdvance := preload("res://scripts/cutscene_text_advance.gd")
+const Skip := preload("res://scripts/cutscene_skip.gd")
 const UI := preload("res://scripts/sauce_ui.gd")
 const Festival := preload("res://scripts/festival_ui.gd")
 
@@ -71,6 +71,7 @@ var _options_owns_pause := false
 var _active_transition := 0
 ## The skip hint over a stage's own cold open, while it runs.
 var _intro_hint_layer: CanvasLayer
+var _hint_film: StringName
 var _notice := ""
 var _fps_refresh_left := 0.0
 var bot_team: Node
@@ -92,9 +93,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if _intro_hint_layer != null and not _stage_intro_active():
-		_clear_ui(_intro_hint_layer)
-		_intro_hint_layer = null
+	if flow == Flow.STAGE:
+		var film := _active_film()
+		if _hint_film != film:
+			_show_intro_hint(film)
 	if _fps_badge.visible:
 		_fps_refresh_left -= delta
 		if _fps_refresh_left <= 0.0:
@@ -104,16 +106,8 @@ func _process(delta: float) -> void:
 				_fps_value.text = text
 
 
-## The stage swallows every key while its cold open runs, so the skip is read
-## here, ahead of it.
 func _input(event: InputEvent) -> void:
 	if _options_layer != null and save_store.game_options.capture_key(event):
-		get_viewport().set_input_as_handled()
-		return
-	if not _stage_intro_active() or not _may_skip_stage_intro():
-		return
-	if TextAdvance.pressed_key(event) in [KEY_SPACE, KEY_E, KEY_ENTER, KEY_KP_ENTER]:
-		_skip_stage_intro()
 		get_viewport().set_input_as_handled()
 
 
@@ -607,38 +601,46 @@ func _skip_stage_intro() -> void:
 		current_space.skip_stage_intro()
 
 
-## The one line of text over a stage's cold open: who can cut it short.
-func _show_intro_hint() -> void:
+func _active_film() -> StringName:
+	if flow == Flow.STAGE and is_instance_valid(current_space) and current_space.has_method("cinematic_kind"):
+		return current_space.cinematic_kind()
+	return &""
+
+
+func _show_intro_hint(film: StringName = &"intro") -> void:
+	_hint_film = film
 	_clear_ui(_intro_hint_layer)
 	_intro_hint_layer = null
-	if not _stage_intro_active():
+	if film == &"":
 		return
 	_intro_hint_layer = CanvasLayer.new()
 	_intro_hint_layer.name = "IntroHintUI"
-	_intro_hint_layer.layer = 9
+	_intro_hint_layer.layer = 20
 	add_child(_intro_hint_layer)
-	var hint := Label.new()
-	hint.theme = UI.theme()
-	hint.text = "Space / E / Enter · 건너뛰기" if _may_skip_stage_intro() else "방장이 건너뛸 수 있습니다"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hint.add_theme_color_override("font_color", UI.MUTED)
-	hint.add_theme_color_override("font_outline_color", Color.BLACK)
-	hint.add_theme_constant_override("outline_size", 6)
-	hint.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	hint.offset_left = -420.0
-	hint.offset_right = -40.0
-	hint.offset_top = -56.0
-	hint.offset_bottom = -22.0
+	var hint := Skip.new()
 	_intro_hint_layer.add_child(hint)
+	hint.setup(_may_skip_stage_intro(), current_space.cinematic_pages())
+	hint.requested.connect(_request_skip.bind(film))
 
 
-func _on_intro_skipped(transition: int) -> void:
+func _request_skip(film: StringName) -> void:
+	if not _may_skip_stage_intro() or film != _active_film():
+		return
+	if film == &"intro":
+		_skip_stage_intro()
+	elif session.lobby_flow:
+		session.request_intro_skip(film)
+	else:
+		current_space.skip_cinematic(film)
+
+
+func _on_intro_skipped(transition: int, film: StringName) -> void:
 	if transition != _active_transition:
 		return
-	if _arrival != null and is_instance_valid(_arrival):
+	if film == &"intro" and is_instance_valid(_arrival):
 		_arrival.finish()
-	elif _stage_intro_active():
-		current_space.skip_stage_intro()
+	elif film != &"" and film == _active_film():
+		current_space.skip_cinematic(film)
 
 
 ## Puts the arrival shot away without starting play: the screen goes back to
@@ -728,6 +730,7 @@ static func reward_text(reward: Dictionary) -> String:
 func _on_result_ready(summary: Dictionary) -> void:
 	# A result that lands during the arrival shot takes the screen from it.
 	_drop_arrival()
+	_show_intro_hint(&"")
 	flow = Flow.RESULT
 	if current_space != null and current_space.has_method("set_gameplay_input_enabled"):
 		current_space.call("set_gameplay_input_enabled", false)
@@ -1378,6 +1381,7 @@ func _clear_all_ui() -> void:
 			_character_layer, _loading_layer, _result_layer, _intro_hint_layer]:
 		_clear_ui(layer)
 	_intro_hint_layer = null
+	_hint_film = &""
 	_character_layer = null
 	_pending_pick = -1
 	_title_layer = null
