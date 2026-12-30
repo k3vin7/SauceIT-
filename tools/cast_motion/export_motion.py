@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 ART = ROOT / 'outputs' / 'Cast_Motion'
 OUT = ROOT / 'outputs' / 'Cast_Integration' / 'raw'
 sys.path.insert(0, str(ART / 'source'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from event_list import EVENTS, event_path
 from roster import ROSTER
 
@@ -253,6 +254,11 @@ def actor(n):
             pkg.meta['pressure'] = samples
         pkg.sample(scene,r,'Act',primary,2 if n.startswith(('Toma_', 'P', 'Street_')) else 1)
         pkg.sample(scene,r,'Idle',bpy.data.actions[n+'_Idle'])
+        if n == 'Office_Doctor':
+            import office_doctor
+            target = ART.parent / n / (n + '.blend')
+            for tag, clip in office_doctor.build(scene, r, target).items():
+                pkg.sample(scene, r, tag, clip)
         if pkg.meta['style']=='player':
             pkg.sample(scene,r,'Stride',bpy.data.actions[n+'_Stride'],4)
         if bpy.data.objects.get('Seat'):
@@ -283,6 +289,13 @@ def actor(n):
             samples.append(pressure.value)
         pkg.meta['pressure']=samples
     pkg.save()
+    if n == 'Office_Doctor':
+        check = open_scene(target)
+        assert check.frame_current == 1 and check.render.fps == 24
+        assert len([o for o in check.objects if o.type == 'ARMATURE']) == 1
+        for tag in office_doctor.TAKES:
+            ac = bpy.data.actions[n+'_'+tag]
+            assert ac.use_fake_user and not ac.use_cyclic and ac.frame_end > 1
 
 
 def main(args):

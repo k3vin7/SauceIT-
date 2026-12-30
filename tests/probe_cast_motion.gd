@@ -310,6 +310,43 @@ func check_replica() -> void:
 			check(clone._produce_player.current_animation == &"Idle","stale spit pose")
 
 
+func check_doctor() -> void:
+	const Office := Cast.Office
+	var lines := Office.DOCTOR_LINES + Office.APPRAISAL_MID_LINES
+	lines.append_array([Office.APPRAISAL_START_LINE, Office.APPRAISAL_KNOWN_LINE, Office.ACHIEVEMENT_LINE])
+	for kind in LuxuryItems.INES:
+		lines.append(Office.appraisal_line({"kind": kind}))
+	for value in [0, 500, 2500]:
+		lines.append(Office.appraisal_line({"genuine": value > 0, "value": value}))
+	var actor := Cast.performance(stage.actors.Office_Doctor, "Office_Doctor")
+	var anim := actor.get_node("AnimationPlayer") as AnimationPlayer
+	var sk := actor.get_node("Skeleton3D") as Skeleton3D
+	var seen := {}
+	for line in lines:
+		var key: StringName = line[2]
+		check(not seen.has(key) and anim.has_animation(key), "missing or reused dialogue " + key)
+		seen[key] = true
+		var clip := anim.get_animation(key)
+		check(clip.loop_mode == Animation.LOOP_NONE and clip.length < Office.DOCTOR_LINE_TIME
+			and anim.animation_get_next(key) == &"Idle", "dialogue recovery " + key)
+		Cast.play_at(anim, key, .04)
+		var start := poses(sk)
+		Cast.play_at(anim, key, .6)
+		check(changed(start, poses(sk)), "frozen dialogue " + key)
+		for i in range(1, ceili(clip.length * 48)):
+			anim.seek(i / 48., true)
+			for side in ["L", "R"]:
+				var wrist := sk.get_bone_pose_position(sk.find_bone("Hand." + side))
+				var elbow := sk.get_bone_pose_position(sk.find_bone("Fore." + side))
+				check(absf(wrist.length() - .284) < .002 and absf(elbow.length() - .3264) < .002,
+					"detached arm " + key)
+	check(seen.size() == 32, "office dialogue coverage")
+	for mesh: MeshInstance3D in sk.get_children():
+		var mat := mesh.material_override as ShaderMaterial
+		check(mat != null and mat.shader == Office.PROJECTION_CRT and mat.next_pass != null,
+			"missing projector signal")
+
+
 func run() -> void:
 	root.add_child(stage)
 	stage.process_mode = Node.PROCESS_MODE_DISABLED
@@ -321,8 +358,9 @@ func run() -> void:
 	check_handoffs()
 	check_spit()
 	check_catch()
+	check_doctor()
 	check_replica()
-	check(count == 69 and shared == 304 and clips+shared == 448 and plaza == 5,"cast coverage")
+	check(count == 69 and shared == 304 and clips+shared == 480 and plaza == 5,"cast coverage")
 	stage.queue_free()
 	await process_frame
 	print("CAST_MOTION actors=%d shared=%d clips=%d plaza=%d failures=%d" % [count,shared,clips+shared,plaza,failures])

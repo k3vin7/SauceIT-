@@ -58,6 +58,7 @@ const RECORD_AREA := Vector2(1.72, .62)
 const OfficeMirror := preload("res://scripts/office_mirror.gd")
 const DoctorDialogue := preload("res://scripts/doctor_dialogue.gd")
 const DoctorVoice := DoctorDialogue.VoiceCue
+const PROJECTION_CRT := preload("res://assets/cartoon/doctor_projection.gdshader")
 const WaterSpray := preload("res://scripts/water_spray.gd")
 const BathWater := preload("res://scripts/office_bath_water.gd")
 const SHOWER_WATER := preload("res://assets/cartoon/shower_water.tres")
@@ -114,38 +115,38 @@ const TARGET_NODES := {
 ## 박사 홀로그램에게 말을 걸면 하는 말. 아무 쓸모 없는 혼잣말이다 -- 말 건 사람의 화면에만
 ## 뜨고, 같은 말을 연달아 하지 않는다.
 const DOCTOR_LINES: Array[Array] = [
-	["오늘은 왤케 머리가 비어 보이지...", DoctorVoice.CURIOUS],
-	["와이프가 집에 들어오지 말라고 하네...", DoctorVoice.GRUMBLE],
-	["드디어 11연패를 깼어!", DoctorVoice.CHUCKLE],
-	["세계를 돌아다니고 싶다네.", DoctorVoice.AFFIRM],
-	["마요네즈는 사실 과학이라네. 진짜야.", DoctorVoice.AFFIRM],
-	["자네, 혹시 내 안경 못 봤나? ...아, 쓰고 있었군.", DoctorVoice.CURIOUS],
-	["홀로그램이라 커피를 못 마셔. 이게 사는 건가.", DoctorVoice.GRUMBLE],
-	["어제 꿈에서 케첩이 나를 쫓아왔다네.", DoctorVoice.STARTLED],
-	["연구비가 또 깎였어. 자네들, 오다가 뭐 값나가는 거 없었나?", DoctorVoice.GRUMBLE],
-	["내 박사 학위? 통신 강좌로 땄지. 비밀이네.", DoctorVoice.CHUCKLE],
-	["점심은 먹었나? 나는 3년째 못 먹었어.", DoctorVoice.CURIOUS],
-	["사실 저 지도, 나도 볼 줄 몰라.", DoctorVoice.CHUCKLE],
-	["토마토는 채소일까 과일일까... 밤새 고민했네.", DoctorVoice.CURIOUS],
-	["자네들 월급은 내가 주는 게 아니야. 나한테 묻지 말게.", DoctorVoice.GRUMBLE],
-	["12연패는 안 하겠지. 설마.", DoctorVoice.STARTLED],
-	["집에 가고 싶다... 아, 못 들어가지 참.", DoctorVoice.GRUMBLE],
-	["이 홀로그램 장치, 중고로 샀더니 자꾸 지지직거려.", DoctorVoice.GRUMBLE],
-	["머스타드를 발명한 사람은 천재야. 나는 아니고.", DoctorVoice.AFFIRM],
-	["조용히 좀 해 주게. 지금 아무 생각도 안 하는 중이야.", DoctorVoice.SCOLD],
-	["은퇴하면 소스 가게를 차릴 걸세. 손님은 없겠지만.", DoctorVoice.CHUCKLE],
+	["오늘은 왤케 머리가 비어 보이지...", DoctorVoice.CURIOUS, &"EmptyHead"],
+	["와이프가 집에 들어오지 말라고 하네...", DoctorVoice.GRUMBLE, &"LockedOut"],
+	["드디어 11연패를 깼어!", DoctorVoice.CHUCKLE, &"WinStreak"],
+	["세계를 돌아다니고 싶다네.", DoctorVoice.AFFIRM, &"WorldTour"],
+	["마요네즈는 사실 과학이라네. 진짜야.", DoctorVoice.AFFIRM, &"Science"],
+	["자네, 혹시 내 안경 못 봤나? ...아, 쓰고 있었군.", DoctorVoice.CURIOUS, &"Glasses"],
+	["홀로그램이라 커피를 못 마셔. 이게 사는 건가.", DoctorVoice.GRUMBLE, &"NoCoffee"],
+	["어제 꿈에서 케첩이 나를 쫓아왔다네.", DoctorVoice.STARTLED, &"KetchupChase"],
+	["연구비가 또 깎였어. 자네들, 오다가 뭐 값나가는 거 없었나?", DoctorVoice.GRUMBLE, &"Funding"],
+	["내 박사 학위? 통신 강좌로 땄지. 비밀이네.", DoctorVoice.CHUCKLE, &"SecretDegree"],
+	["점심은 먹었나? 나는 3년째 못 먹었어.", DoctorVoice.CURIOUS, &"Lunch"],
+	["사실 저 지도, 나도 볼 줄 몰라.", DoctorVoice.CHUCKLE, &"MapShrug"],
+	["토마토는 채소일까 과일일까... 밤새 고민했네.", DoctorVoice.CURIOUS, &"FruitOrVeg"],
+	["자네들 월급은 내가 주는 게 아니야. 나한테 묻지 말게.", DoctorVoice.GRUMBLE, &"Payroll"],
+	["12연패는 안 하겠지. 설마.", DoctorVoice.STARTLED, &"BadFeeling"],
+	["집에 가고 싶다... 아, 못 들어가지 참.", DoctorVoice.GRUMBLE, &"GoHome"],
+	["이 홀로그램 장치, 중고로 샀더니 자꾸 지지직거려.", DoctorVoice.GRUMBLE, &"SignalDrop"],
+	["머스타드를 발명한 사람은 천재야. 나는 아니고.", DoctorVoice.AFFIRM, &"Mustard"],
+	["조용히 좀 해 주게. 지금 아무 생각도 안 하는 중이야.", DoctorVoice.SCOLD, &"Quiet"],
+	["은퇴하면 소스 가게를 차릴 걸세. 손님은 없겠지만.", DoctorVoice.CHUCKLE, &"Shop"],
 ]
 const DOCTOR_LINE_TIME := 4.0
 ## 물질전송기에 물건이 올라가 감정을 시작할 때, 그 중간에, 그리고 이미 감정한 것일 때 박사가 하는 말.
-const APPRAISAL_START_LINE := ["좋아, 분자 단위로 쪼개서 보지. 잠깐이면 되네.", DoctorVoice.CURIOUS]
+const APPRAISAL_START_LINE := ["좋아, 분자 단위로 쪼개서 보지. 잠깐이면 되네.", DoctorVoice.CURIOUS, &"Inspect"]
 const APPRAISAL_MID_LINES: Array[Array] = [
-	["음... 이 바느질 좀 보게. 흐음.", DoctorVoice.CURIOUS],
-	["금속 성분이... 잠깐, 다시 재 보지.", DoctorVoice.GRUMBLE],
-	["이 냄새는... 아니, 신경 쓰지 말게.", DoctorVoice.CHUCKLE],
+	["음... 이 바느질 좀 보게. 흐음.", DoctorVoice.CURIOUS, &"Stitches"],
+	["금속 성분이... 잠깐, 다시 재 보지.", DoctorVoice.GRUMBLE, &"Measure"],
+	["이 냄새는... 아니, 신경 쓰지 말게.", DoctorVoice.CHUCKLE, &"Smell"],
 ]
-const APPRAISAL_KNOWN_LINE := ["이건 아까 본 거잖나. 값은 그대로일세.", DoctorVoice.GRUMBLE]
+const APPRAISAL_KNOWN_LINE := ["이건 아까 본 거잖나. 값은 그대로일세.", DoctorVoice.GRUMBLE, &"AlreadySeen"]
 ## 도전과제를 이뤘을 때 박사가 하는 말.
-const ACHIEVEMENT_LINE := ["오호, 기록판에 하나 더 붙여야겠군!", DoctorVoice.CHUCKLE]
+const ACHIEVEMENT_LINE := ["오호, 기록판에 하나 더 붙여야겠군!", DoctorVoice.CHUCKLE, &"Award"]
 const ACHIEVEMENT_NOTICE_SECONDS := 5.0
 ## 종이 통장: 종이와 잉크 색, 새 줄이 찍히는 간격, 보이는 줄 수(최근 것부터).
 const PAPER := Color("f4ecd8")
@@ -219,6 +220,7 @@ var _depart_hud: Label
 var _depart_fired := false
 var _doctor_position := Vector3.INF
 var _projection: AnimationPlayer
+var _signal: ShaderMaterial
 var _workbench_position := Vector3.INF
 var _bench_layer: CanvasLayer
 var _bench_money: Label
@@ -654,28 +656,39 @@ func talk_to_doctor() -> String:
 		pick = (pick + 1) % DOCTOR_LINES.size()
 	_doctor_last = pick
 	var entry := DOCTOR_LINES[pick]
-	doctor_say(entry[0], entry[1])
+	doctor_say(entry)
 	return entry[0]
 
 
 ## 박사의 대화창에 한 줄을 띄우고 목소리를 낸다. 잠시 뒤 사라진다.
-func doctor_say(line: String, voice: int) -> void:
+func doctor_say(entry: Array) -> void:
 	if _doctor_dialogue == null:
 		return
+	var gesture: StringName = entry[2]
 	if is_instance_valid(_projection):
-		_projection.play(&"Act",.1)
+		_projection.play(gesture, .14)
 		_projection.seek(0.)
-	_doctor_line = line
+	_doctor_line = entry[0]
 	_layout_doctor_dialogue()
 	_doctor_dialogue.modulate.a = 1.0
 	_doctor_dialogue.show()
-	_doctor_dialogue.play_voice(voice, _doctor_rng.randf_range(0.97, 1.03))
+	_doctor_dialogue.play_voice(entry[1], _doctor_rng.randf_range(0.97, 1.03))
 	if _doctor_tween != null:
 		_doctor_tween.kill()
 	_doctor_tween = _doctor_dialogue.create_tween()
 	_doctor_tween.tween_interval(DOCTOR_LINE_TIME)
+	if _signal:
+		_doctor_tween.parallel().tween_method(_signal_loss, .76, 0., .2)
+		if gesture == &"SignalDrop":
+			_doctor_tween.parallel().tween_method(_signal_loss, 1., 0., .36).set_delay(1.03)
+			_doctor_tween.parallel().tween_method(_signal_loss, .85, 0., .19).set_delay(1.48)
 	_doctor_tween.tween_property(_doctor_dialogue, "modulate:a", 0.0, 0.4)
 	_doctor_tween.tween_callback(_doctor_dialogue.hide)
+
+
+func _signal_loss(amount: float) -> void:
+	_signal.set_shader_parameter(&"interference", amount)
+	(_signal.next_pass as ShaderMaterial).set_shader_parameter(&"interference", amount)
 
 
 ## 지금 화면에 떠 있는 박사의 말. 시험이 묻는다.
@@ -705,7 +718,7 @@ func _process(delta: float) -> void:
 		_appraisal_mid_left -= delta
 		if _appraisal_mid_left <= 0.0:
 			var line: Array = APPRAISAL_MID_LINES[_doctor_rng.randi_range(0, APPRAISAL_MID_LINES.size() - 1)]
-			doctor_say(line[0], line[1])
+			doctor_say(line)
 	if _panel_kind == "bank" and _bank_printing < _bank_rows.size():
 		_bank_print_left -= delta
 		if _bank_print_left <= 0.0:
@@ -1708,10 +1721,19 @@ func _install_projection(projector: Node3D) -> void:
 	const Motion := preload("res://scripts/cast_motion.gd")
 	var bank := Motion.library("Office_Doctor") as Motion
 	_projection = bank.standalone(light)
+	_signal = ShaderMaterial.new()
+	_signal.shader = PROJECTION_CRT
+	var strips := ShaderMaterial.new()
+	strips.shader = PROJECTION_CRT
+	strips.set_shader_parameter(&"displaced", true)
+	_signal.next_pass = strips
 	for mesh: MeshInstance3D in light.find_children("*","MeshInstance3D",true,false):
+		mesh.material_override = _signal
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_projection.playback_default_blend_time = .12
-	_projection.animation_set_next(&"Act",&"Idle")
+	for key in bank.get_animation_list():
+		if key != &"Idle":
+			_projection.animation_set_next(key, &"Idle")
 	_projection.play(&"Idle")
 
 
@@ -2182,7 +2204,7 @@ func announce_achievements(ids: PackedStringArray) -> void:
 	if lines.is_empty():
 		return
 	show_notice("\n".join(lines), ACHIEVEMENT_NOTICE_SECONDS)
-	doctor_say(ACHIEVEMENT_LINE[0], ACHIEVEMENT_LINE[1])
+	doctor_say(ACHIEVEMENT_LINE)
 	_refresh_progress()
 
 
@@ -2231,34 +2253,34 @@ func _on_appraisal_changed() -> void:
 		var running: bool = session.appraisal_left > 0.0
 		_transmitter.begin(record, from, session.appraisal_left)
 		if running:
-			doctor_say(APPRAISAL_START_LINE[0], APPRAISAL_START_LINE[1])
+			doctor_say(APPRAISAL_START_LINE)
 			_appraisal_mid_left = session.appraisal_left * 0.5
 		else:
-			doctor_say(APPRAISAL_KNOWN_LINE[0], APPRAISAL_KNOWN_LINE[1])
+			doctor_say(APPRAISAL_KNOWN_LINE)
 	elif session.appraisal_left <= 0.0 and not _transmitter.revealed():
 		_transmitter.reveal(record)
 		_appraisal_mid_left = 0.0
 		var line := appraisal_line(record)
-		doctor_say(line[0], line[1])
+		doctor_say(line)
 	if session.appraisal_left <= 0.0 and session.appraisal_peer == session.local_id() \
 			and _panel_kind != "appraisal" and not input_locked:
 		open_appraisal_choice()
 
 
-## 감정 결과를 보고 박사가 하는 말: [말, 목소리].
+## 감정 결과에 맞는 [말, 목소리, 동작].
 static func appraisal_line(record: Dictionary) -> Array:
 	var kind := int(record.get("kind", 0))
 	if kind == LuxuryItems.Kind.INES_WALLET:
-		return ["이네스 씨 지갑이잖나... 진짜 가죽이군. 자네들 양심은 어디 두고 왔나?", DoctorVoice.SCOLD]
+		return ["이네스 씨 지갑이잖나... 진짜 가죽이군. 자네들 양심은 어디 두고 왔나?", DoctorVoice.SCOLD, &"Wallet"]
 	if kind == LuxuryItems.Kind.INES_BAG:
-		return ["이네스 씨 가방... 짝퉁일세. 그냥 돌려주지 그랬나.", DoctorVoice.GRUMBLE]
+		return ["이네스 씨 가방... 짝퉁일세. 그냥 돌려주지 그랬나.", DoctorVoice.GRUMBLE, &"Bag"]
 	if kind == LuxuryItems.Kind.INES_KEYS:
-		return ["열쇠목걸이라... 줄은 도금이고, 열쇠는 그냥 열쇠야. 이걸 나더러 감정하라고?", DoctorVoice.GRUMBLE]
+		return ["열쇠목걸이라... 줄은 도금이고, 열쇠는 그냥 열쇠야. 이걸 나더러 감정하라고?", DoctorVoice.GRUMBLE, &"Keys"]
 	if not bool(record.get("genuine", false)):
-		return ["가짜야. 시장 바닥에서 산 거로군.", DoctorVoice.CHUCKLE]
+		return ["가짜야. 시장 바닥에서 산 거로군.", DoctorVoice.CHUCKLE, &"Fake"]
 	if int(record.get("value", 0)) >= 2000:
-		return ["진품이야! 이거면 연구비 걱정은 당분간 끝이로군!", DoctorVoice.STARTLED]
-	return ["진품이군. 나쁘지 않아, 나쁘지 않아.", DoctorVoice.AFFIRM]
+		return ["진품이야! 이거면 연구비 걱정은 당분간 끝이로군!", DoctorVoice.STARTLED, &"Jackpot"]
+	return ["진품이군. 나쁘지 않아, 나쁘지 않아.", DoctorVoice.AFFIRM, &"Genuine"]
 
 
 func is_panel_open() -> bool:

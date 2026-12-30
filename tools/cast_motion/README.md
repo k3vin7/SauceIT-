@@ -11,7 +11,7 @@
 | NPC 39명과 동물 3종 | 광장 손님 6명, 구조대 2명, 토마티나 대피소 12명, 텍사스 대피소 18명, 홀로그램 박사, 돼지·닭·소. |
 | 공용 배역 27개 | 손님 외형 24개와 이네스, 구조대 2명의 공용 동작 304개. 위 역할과 겹친다. |
 
-69개 대상에 대기와 주요 동작을 하나씩 배정하고 보행 4개와 배식 2개를 더한 전용 동작이 144개다. 여기에 공용 동작 304개와 실제 광장의 배우에게 맞춘 던지기·피격·시선 5개를 합쳐 총 453개다. 한 장면의 여러 배역에 맞춘 동작도 개별 클립으로 센다.
+69개 대상에 대기와 주요 동작을 하나씩 배정하고 보행 4개와 배식 2개, 박사 대사 32개를 더한 전용 동작이 176개다. 여기에 공용 동작 304개와 실제 광장의 배우에게 맞춘 던지기·피격·시선 5개를 합쳐 총 485개다. 한 장면의 여러 배역에 맞춘 동작도 개별 클립으로 센다.
 
 ## 원본에서 다시 만들기
 
@@ -30,9 +30,10 @@
 ./SauceIT-/tools/Invoke-GodotCheck.ps1 -Script res://tools/cast_motion/bake_motion.gd -ScriptArgs 'TX_Flop','P3','tube'
 ```
 
+- 박사의 대사별 동작은 `office_doctor.py`가 대사에 지정한 음성과 몸짓을 연결해 만든다. `Office_Doctor`를 내보낼 때 원본을 유지하고 `outputs/Office_Doctor/Office_Doctor.blend`에 편집용 사본을 저장한다.
 - `export_motion.py`가 제약을 계산한 변형 행렬, 추가 형상, 변경된 가중치와 압력 곡선을 `outputs/Cast_Integration/raw/`에 기록한다.
 - `bake_motion.gd`가 실제 게임 리그의 기준 자세로 변환하고 저장한 결과를 다시 읽는다. 상위 관절의 비균일 축척으로 생긴 전단은 보조 관절에 회전과 크기를 나눠 담는다. 일부 텍사스 손님은 벤치 높이에 맞게 앉은 자세를 조정한다.
-- 전체 변환에 성공하면 `CAST_EXTRACT_OK`와 `CAST_BAKE files=96 errors=0` 및 `clips=453`이 출력된다. 동작 검사 결과는 `actors=69 shared=304 clips=448 plaza=5 failures=0`이다.
+- 전체 변환에 성공하면 `CAST_EXTRACT_OK`와 `CAST_BAKE files=96 errors=0` 및 `clips=485`이 출력된다. 동작 검사 결과는 `actors=69 shared=304 clips=480 plaza=5 failures=0`이다.
 
 ## 게임 연동 기준
 
