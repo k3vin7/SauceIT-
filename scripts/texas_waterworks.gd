@@ -39,6 +39,7 @@ const FEED_RADIUS := .22
 @export var hall_inlet: Vector2
 @export var lounge: Vector3
 var _enamel := plant_material(true)
+var _pipe_finish := plant_material(true, true)
 
 
 func valve_frame(index: int) -> Transform3D:
@@ -88,10 +89,11 @@ func _build() -> void:
 	_lounge(pose(lounge))
 
 
-static func plant_material(instanced := false) -> ShaderMaterial:
+static func plant_material(instanced := false, weathered := false) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = PLANT_SHADER
 	material.set_shader_parameter("use_tint", instanced)
+	material.set_shader_parameter("pipe_rust", weathered)
 	return material
 
 
@@ -101,7 +103,8 @@ static func fitting(part: String) -> Mesh:
 
 func _fit(part: String, frame: Transform3D, tint := Color.TRANSPARENT, size := Vector3.ONE) -> void:
 	frame.basis = frame.basis.scaled_local(size)
-	model(frame, fitting(part), _enamel, tint)
+	var finish := _pipe_finish if part in ["Pipe", "Elbow", "Union", "Band", "Tee", "PumpElbow"] else _enamel
+	model(frame, fitting(part), finish, tint)
 
 
 static func _axis(at: Vector3, direction: Vector3) -> Transform3D:
