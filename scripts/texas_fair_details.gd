@@ -4,6 +4,9 @@ extends Node3D
 ## pieces by tile. Only the substantial parts need a solid paint receiver.
 const LETTERING := preload("res://scripts/world_sign.gd")
 const PropMetal := preload("res://scripts/prop_metal.gd")
+const BodyBoundary := preload("res://scripts/stage_boundary.gd")
+const BODY_TILE := 24.
+enum Hull { BOX, CYLINDER }
 const TILE_SIZE := 56.0
 # Reserve -1 through -63 for the generated shapes, including plaza flags.
 const FIRST_MODEL := -64
@@ -78,14 +81,48 @@ func register_surfaces(fair: Node3D) -> void:
 				piece.material_override = fair._paint["fair_palette"]
 	for counter in _counters:
 		fair.refill_stations.append(counter)
+	# A movement proxy never receives sauce. Give nearby ones a single
+	# static body and reuse identical primitives. This avoids six empty
+	# paint faces and a network wall index per post, leg or railing.
+	var bodies: Dictionary[Vector2i, StaticBody3D] = {}
+	var boxes: Dictionary[Vector3, Shape3D] = {}
+	var drums: Dictionary[Vector3, Shape3D] = {}
 	for data in _blocks:
+		if data.size() > 2:
+			var pose_local: Transform3D = data[0]
+			var size: Vector3 = data[1]
+			var tile := Vector2i(floori(pose_local.origin.x / BODY_TILE), floori(pose_local.origin.z / BODY_TILE))
+			if not bodies.has(tile):
+				var batch := StaticBody3D.new()
+				batch.name = "FurnitureHull_%d_%d" % [tile.x, tile.y]
+				batch.collision_layer = BodyBoundary.GUARD_MASK
+				batch.collision_mask = 0
+				batch.position = Vector3(tile.x + .5, 0, tile.y + .5) * BODY_TILE
+				add_child(batch)
+				bodies[tile] = batch
+			var body := bodies[tile]
+			var slot := body.create_shape_owner(body)
+			pose_local.origin -= body.position
+			body.shape_owner_set_transform(slot, pose_local)
+			if data[2] == Hull.CYLINDER:
+				if not drums.has(size):
+					var cylinder_shape := CylinderShape3D.new()
+					cylinder_shape.radius = size.x * .5
+					cylinder_shape.height = size.y
+					drums[size] = cylinder_shape
+				body.shape_owner_add_shape(slot, drums[size])
+			else:
+				if not boxes.has(size):
+					var shape := BoxShape3D.new()
+					shape.size = size
+					boxes[size] = shape
+				body.shape_owner_add_shape(slot, boxes[size])
+			continue
 		var target := ContaminableObject.new()
 		target.transform = data[0]
 		target.size = data[1]
 		fair._register_paint_target(self, target, true)
 		target.set_meta(&"fair_sector", sector)
-		if data.size() > 2:
-			target.set_meta(&"sauce_pass_through", true)
 
 
 # Extra food stalls have no encounter windows. Register their actual shelf
@@ -120,7 +157,12 @@ func box(frame: Transform3D, at: Vector3, size: Vector3, tint: Color, solid := f
 func block(frame: Transform3D, at: Vector3, size: Vector3, rotation := Vector3.ZERO) -> void:
 	# This is a movement hull around a group of parts. Spray can pass
 	# between chair legs, wheels, etc. and land on the drawn parts.
-	_blocks.append([frame * Transform3D(Basis.from_euler(rotation), at), size, true])
+	_blocks.append([frame * Transform3D(Basis.from_euler(rotation), at), size, Hull.BOX])
+
+
+func round_block(frame: Transform3D, at: Vector3, radius: float, height: float, rotation := Vector3.ZERO) -> void:
+	_blocks.append([frame * Transform3D(Basis.from_euler(rotation), at),
+		Vector3(radius * 2., height, radius * 2.), Hull.CYLINDER])
 
 
 func cylinder(frame: Transform3D, at: Vector3, radius: float, height: float, tint: Color,

@@ -208,8 +208,7 @@ func add_enemy(kind: int, at: Vector3, standing := false) -> MayoEnemy:
 		shape.size = bounds.size * Vector3(0.87, 1.0, 0.87)
 		_shapes[key] = shape
 	var enemy: Enemy = PopLote.new() if corn else Enemy.new()
-	if fair.stream_sectors:
-		enemy.collision_mask |= fair.GARDEN_FENCE.ACTOR_MASK
+	enemy.collision_mask |= fair.GARDEN_FENCE.ACTOR_MASK
 	enemy.name = "Fair_%s_%d" % [key, world._enemies.size()]
 	if corn:
 		enemy.role = R.POPLOTE

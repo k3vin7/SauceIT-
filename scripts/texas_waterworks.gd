@@ -267,9 +267,7 @@ func _reservoir(data: Vector4, i: int) -> void:
 	_fit("Sight", side.rotated_local(Vector3.UP, -.68).translated_local(Vector3(0, h * .536, r)))
 	var ladder := f.rotated_local(Vector3.UP, access)
 	_fit("Ladder", ladder.translated_local(Vector3(0, 0, r)), Color.TRANSPARENT, Vector3(1, h / 8., 1))
-	# Two overlapping rectangles follow the rounded wall more closely.
-	for angle: float in [0., PI * .5]:
-		block(f, Vector3(0, h * .5 + .18, 0), Vector3(1.87 * r, h - .36, r * 1.31), Vector3(0, angle, 0))
+	round_block(f, Vector3(0, h * .5 + .18, 0), r, h - .36)
 
 
 func _stand(f: Transform3D) -> void:
@@ -278,6 +276,8 @@ func _stand(f: Transform3D) -> void:
 	_fit("Tee", stand.translated_local(Vector3.UP * HEIGHT))
 	_fit("ValveGauge", f.translated_local(Vector3.UP * HUB_HEIGHT + DIAL), Color.TRANSPARENT, Vector3.ONE * DIAL_SCALE)
 	block(stand, Vector3.UP * 1.72, Vector3(.92, 3.1, .85))
+	# A small fixed flange remains on the stem even when the wheel is out.
+	round_block(f, Vector3(0, HUB_HEIGHT, -.12), .87, .34, FRONT)
 
 
 func _hoop(f: Transform3D, at: Vector3, r: float, width: float, color: Color) -> void:
@@ -371,6 +371,7 @@ func _guard_chair(f: Transform3D) -> void:
 	for i in 3:
 		box(f, Vector3(0, 2.87 + .317 * i, -.69), Vector3(1.68, .27, .129), CHERRY)
 	block(f, Vector3(0, 1.38, .06), Vector3(1.64, 2.58, 1.92))
+	block(f, Vector3(0, 3.14, -.68), Vector3(1.68, 1.18, .14))
 	cylinder(f, Vector3(0, 3.51, -.86), .065, 3.38, NAVY)
 	cylinder(f, Vector3(0, 4.87, -.16), 2.04, .18, WHITE)
 	cylinder(f, Vector3(0, 5.24, -.16), 2.11, .64, CHERRY, Vector3.ZERO, .34)
@@ -381,6 +382,7 @@ func _guard_chair(f: Transform3D) -> void:
 
 func _bullseye(f: Transform3D, at: Vector3, r: float, lane: Color) -> void:
 	_fit("Target", f.translated_local(at + Vector3.BACK * .07), lane, Vector3.ONE * r)
+	round_block(f, at + Vector3.BACK * (.07 + .051 * r), r, .26 * r, FRONT)
 
 
 static func gun_frame(x: float) -> Transform3D:
@@ -391,6 +393,7 @@ func _blaster(f: Transform3D, x: float, lane: Color) -> void:
 	_fit("Cap", f.translated_local(Vector3(x, 1.59, 1.77)), NAVY, Vector3(.28, .12, .28))
 	_tube(f, Vector3(x, 1.61, 1.77), Vector3(x, 1.85, 1.77), .098, STEEL)
 	_fit("Blaster", f * gun_frame(x), lane)
+	block(f * gun_frame(x), Vector3(0., 0., -.19), Vector3(.46, .48, 1.35))
 
 
 func _race(f: Transform3D) -> void:
@@ -404,6 +407,7 @@ func _race(f: Transform3D) -> void:
 		for z: float in [2.64, 4.12]:
 			cylinder(f, Vector3(x, .934, z), .115, 1.34, OAK)
 		beam(f, Vector3(x, 1.49, 2.58), Vector3(x, 1.49, 4.2), .132, WHITE)
+		block(f, Vector3(x, 1.09, 3.39), Vector3(.21, .98, 1.68))
 	box(f, Vector3(0, 1.07, 1.83), Vector3(8.72, .91, 1.17), MAIN, true)
 	box(f, Vector3(0, 1.52, 1.83), Vector3(9., .15, 1.34), WHITE)
 	box(f, Vector3(0, 2.43, -1.93), Vector3(8.7, 3.92, .26), NAVY, true)
@@ -425,6 +429,7 @@ func _race(f: Transform3D) -> void:
 		for z: float in [-1.8, 2.26]:
 			cylinder(f, Vector3(x, 2.43, z), .118, 4.68, CHERRY)
 			cylinder(f, Vector3(x, .62, z), .24, .78, WHITE)
+			round_block(f, Vector3(x, 2.43, z), .153, 4.68)
 	for i in 11:
 		var x := (i - 5) * .87
 		var tint := CHERRY if i % 2 == 0 else WHITE
@@ -442,21 +447,30 @@ func _dunk(f: Transform3D) -> void:
 		var elbow := Vector3(end.x, 3.9, end.z)
 		_run([f * Vector3(0, 3.9, -1.5), f * elbow, f * end], .104)
 		_fit("Nozzle", f * _axis(end, Vector3.BACK), SUN, Vector3.ONE * .15)
-	block(f, Vector3(0, 1.07, 0), Vector3(4.1, 1.34, 4.15))
+	round_block(f, Vector3(0, 1.09, 0), 2.43, 1.64)
 	for y: float in [.52, 1.87, 4.93]:
 		_fit("DunkRail", f.translated_local(Vector3(0, y, 0)))
 	for i in 13:
 		var angle := (i - 6) * PI / 10.
 		var rail := Vector3(2.34 * sin(angle), 3.2, -2.34 * cos(angle))
 		_tube(f, rail - Vector3.UP * 1.74, rail + Vector3.UP * 1.74, .061, WHITE)
+		# Adjacent bars are closer than the player's diameter. Three bars
+		# share a chord, leaving the open front of the seat unobstructed.
+		if i % 3 == 1:
+			block(f, rail, Vector3(2.21, 3.48, .19), Vector3(0., -angle, 0.))
+		elif i == 12:
+			round_block(f, rail, .074, 3.48)
 	_tube(f, Vector3(0, 2.76, -.6), Vector3(3.48, 2.76, -.6), .134, SUN)
 	cylinder(f, Vector3(3.47, 1.66, -.6), .133, 2.6, NAVY)
+	round_block(f, Vector3(3.47, 1.66, -.6), .138, 2.6)
+	block(f, Vector3(1.74, 2.76, -.6), Vector3(3.48, .26, .26))
 	_bullseye(f, Vector3(3.47, 2.87, -.44), 1.03, CHERRY)
 	# A ladder to the tipping seat, with a yellow hand rail on either side.
 	for z: float in [-.58, .58]:
 		_tube(f, Vector3(-3.46, .42, z), Vector3(-2.35, 3.2, z), .093, SUN)
 	for i in 6:
 		cylinder(f, Vector3(-3.34 + .16 * i, .72 + .4 * i, 0), .082, 1.18, WHITE, FRONT)
+	block(f, Vector3(-2.91, 1.8, 0), Vector3(.21, 3.02, 1.29), Vector3(0., 0., -.38))
 	_flags(f, Vector3(-2.3, 4.9, 1.04), Vector3(2.3, 4.9, 1.04), 7, .55)
 
 
@@ -466,6 +480,7 @@ func _bucket(f: Transform3D) -> void:
 		_fit("Cap", f.translated_local(Vector3(x, 1.46, 0)), SUN, Vector3(.31, 2.32, .31))
 		block(f, Vector3(x, 3.16, 0), Vector3(.48, 5.74, .48))
 		_tube(f, Vector3(x, 3.45, 0), Vector3(x, .38, -1.9), .126, MAIN)
+		block(f, Vector3(x, 1.915, -.95), Vector3(.252, 3.61, .252), Vector3(.554, 0., 0.))
 		_tube(f, Vector3(x * .597, 5.17, 0), Vector3(x, 5.17, 0), .155, STEEL)
 		_fit("Plug", f * _axis(Vector3(x, 5.17, 0), Vector3.RIGHT * signf(x)), SUN, Vector3(.265, .29, .265))
 		_tube(f, Vector3(x * 1.056, 7.78, 0), Vector3(0, 7.78, 0), .174, CHERRY)
@@ -496,6 +511,7 @@ func _hall(f: Transform3D) -> void:
 	for side: float in [-1., 1.]:
 		var wall := f.translated_local(Vector3(side * 13.74, 0, 0)).rotated_local(Vector3.UP, -side * PI * .5)
 		box(wall, Vector3(0, 1.46, 0), Vector3(14.1, 2.83, .27), SKY)
+		block(wall, Vector3(0, 1.53, 0), Vector3(14.1, 2.96, .28))
 		box(wall, Vector3(0, 2.97, 0), Vector3(14.1, .18, .39), SUN)
 		for i in 3:
 			var hook := wall.translated_local(Vector3(i * 4.3 - 4.3, 4.18, .43))
@@ -520,8 +536,10 @@ func _hall(f: Transform3D) -> void:
 	for x: float in [-11.91, -4.99]:
 		box(f, Vector3(x, 2., -2.58), Vector3(.47, 3.81, 1.21), NAVY, true)
 	# Two bearing posts carry the axle, clear of the paddles.
+	round_block(f, Vector3(-8.45, 3.765, -2.58), 2.79, 1.7, FRONT)
 	for z: float in [-3.82, -1.34]:
 		var support := f.translated_local(Vector3(-8.45, 0, z))
+		round_block(support, Vector3.UP * 2.23, .34, 3.16)
 		_fit("Bearing", support.rotated_local(Vector3.UP, PI) if z < -2.58 else support)
 	_tube(f, Vector3(-8.45, 3.765, -3.82), Vector3(-8.45, 3.765, -1.34), .174, STEEL)
 	_run([_socket(5, Vector3.FORWARD), f * Vector3(9.2, HEIGHT, -5.98), f * Vector3(-8.45, HEIGHT, -5.98),
@@ -559,6 +577,7 @@ func _lounge(f: Transform3D) -> void:
 	for side: float in [-1., 1.]:
 		var stand := f.translated_local(Vector3(10.9 * side, 0, 0)).rotated_local(Vector3.UP, -PI * .5 * side)
 		box(stand, Vector3(0, 2.19, -1.27), Vector3(11.23, 4.24, .25), FEED)
+		block(stand, Vector3(0, 2.19, -1.27), Vector3(11.23, 4.24, .25))
 		for j in 13:
 			box(stand, Vector3((j - 6) * .89, 4.57, .03), Vector3(.896, .211, 3.05),
 				WHITE if j % 2 else (SKY if side < 0. else CHERRY), false, Vector3(.15, 0, 0))
@@ -578,6 +597,7 @@ func _lounge(f: Transform3D) -> void:
 			box(bench, Vector3(x, .34, 0), Vector3(.39, .58, 1.), BARK)
 		for y: float in [1.18, 1.54]:
 			box(bench, Vector3(0, y, -.54), Vector3(5.37, .28, .138), OAK)
+		block(bench, Vector3(0, 1.18, -.54), Vector3(5.37, 1., .138))
 		for k in 3:
 			_hoop(stand.translated_local(Vector3((k - 1) * 1.75, 2.88, -.86)).rotated_local(Vector3.RIGHT, PI * .5),
 				Vector3.ZERO, .57, .168, STRIPES[k + 1])

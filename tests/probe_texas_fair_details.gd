@@ -174,6 +174,8 @@ func _verify(fair: Fair, sector: int) -> void:
 	query.collision_mask = 1 | StageBoundary.GUARD_MASK
 	var exclude: Array[RID] = []
 	var pieces := 0
+	var hulls := 0
+	var batches := 0
 	for item in group.get_children():
 		if item is MultiMeshInstance3D:
 			pieces += item.multimesh.instance_count
@@ -181,10 +183,17 @@ func _verify(fair: Fair, sector: int) -> void:
 			_check(item.get_meta(&"fair_sector") == sector and item in fair.paint_targets,
 					"Unregistered surface %s" % item.name)
 			exclude.append(item.get_rid())
+			hulls += 1
+		elif item is StaticBody3D and item.name.begins_with("FurnitureHull_"):
+			_check(item.collision_layer == StageBoundary.GUARD_MASK and item.collision_mask == 0,
+				"Solid proxy intercepted sauce rays")
+			hulls += item.get_shape_owners().size()
+			batches += 1
+			exclude.append(item.get_rid())
 	query.exclude = exclude
-	_check(pieces > 0 and exclude.size() == group._blocks.size() and not exclude.is_empty(),
+	_check(pieces > 0 and hulls == group._blocks.size() and not exclude.is_empty(),
 			"Incomplete district %s" % group.name)
-	print("%s  pieces %d  solids %d" % [group.name, pieces, exclude.size()])
+	print("%s  pieces %d  shapes %d in %d bodies (%d grouped)" % [group.name, pieces, hulls, exclude.size(), batches])
 	var protected := PackedVector3Array()
 	for guest in fair.art.find_children("FairGuest_*", "MeshInstance3D", true, false):
 		protected.append(guest.global_transform * guest.get_aabb().get_center())
@@ -198,16 +207,32 @@ func _verify(fair: Fair, sector: int) -> void:
 	for data in group._blocks:
 		var frame: Transform3D = data[0]
 		var size: Vector3 = data[1]
+		var cylinder: bool = data.size() > 2 and data[2] == group.Hull.CYLINDER
+		var disk := cylinder and absf(frame.basis.z.y) > .99
 		for corner: Vector3 in [Vector3(1, 0, 1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(-1, 0, -1)]:
+			if disk:
+				corner = Vector3(corner.x, corner.z, 0)
 			var pos := frame * (size * corner * .5)
 			_check(Fair.GARDEN_FENCE.contains(sector, pos), "Outside district %s" % pos)
-		if frame.origin.y - size.y * .5 < 2.0:
+		if frame.origin.y - (size.z if disk else size.y) * .5 < 2.0:
 			var inverse := frame.affine_inverse()
 			for point in protected:
 				var gap := ((inverse * point).abs() - size * .5).max(Vector3.ZERO)
-				_check(Vector2(gap.x, gap.z).length() > .75, "Crowded actor at %s" % point)
+				var distance := Vector2(gap.x, gap.z).length()
+				if disk:
+					distance = Vector2(gap.x, gap.y).length()
+				if cylinder and absf(frame.basis.y.y) > .99:
+					var relative := inverse * point
+					distance = Vector2(relative.x, relative.z).length() - size.x * .5
+				_check(distance > .75, "Crowded actor at %s by %s" % [point, frame.origin])
 		# Allow for pavement and the seams of adjoining panels.
 		probe.size = (size - Vector3(.02, .15, .02)).max(Vector3.ONE * .02)
+		query.shape = probe
+		if cylinder:
+			var drum := CylinderShape3D.new()
+			drum.radius = probe.size.x * .5
+			drum.height = probe.size.y
+			query.shape = drum
 		query.transform = frame
 		for hit in space.intersect_shape(query, 4):
 			_check(false, "Overlap in %s at %s with %s" % [group.name, frame.origin, hit.collider.get_path()])

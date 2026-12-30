@@ -148,6 +148,29 @@ func _check_loops(fair: Fair, player: MayoPlayer, sector: int) -> void:
 
 func _check_waterworks(fair: Fair, player: MayoPlayer) -> void:
 	var works := fair._details.get_node("EsplanadeDetails") as Fair.Objectives.Waterworks
+	var frame := works.pose(works.attractions[1])
+	# Real player capsule. The centre line catches the post; the offset
+	# line can only hit the disk. Check the back and the side as well.
+	for x: float in [3.47, 4.18]:
+		for side: float in [-1., 1.]:
+			var origin := frame * Vector3(x, 1.39, -.44 + 2.15 * side)
+			var hit := KinematicCollision3D.new()
+			var stop := player.test_move(Transform3D(Basis.IDENTITY, origin), frame.basis.z * (-side * 4.3), hit)
+			_check(stop and hit.get_travel().length() < 2.06 and hit.get_collider() is StaticBody3D
+				and hit.get_collider().get_parent() == works, "Passed through target x=%s side=%s" % [x, side])
+	# This approach starts on the pool coping, .686 m above the bottom.
+	for probe: Array in [[Vector3(5.76, 2.01, -.6), Vector3.LEFT * 2.54],
+			[Vector3(0., 1.36, 4.2), Vector3.FORWARD * 3.1],
+			[Vector3(-5.25, 1.36, 0.), Vector3.RIGHT * 2.42],
+			[Vector3(0., 3.66, -4.1), Vector3.BACK * 2.6]]:
+		var hit := KinematicCollision3D.new()
+		_check(player.test_move(Transform3D(Basis.IDENTITY, frame * (probe[0] as Vector3)),
+			frame.basis * (probe[1] as Vector3), hit) and hit.get_collider().get_parent() == works,
+			"Tank, post, ladder or rails from %s hit %s" % [probe[0], hit.get_collider() if hit.get_collision_count() else null])
+	var ray := PhysicsRayQueryParameters3D.create(frame * Vector3(3.47, 2.87, 1.7),
+		frame * Vector3(3.47, 2.87, -.71), 3)
+	var ink := fair.get_world_3d().direct_space_state.intersect_ray(ray)
+	_check(ink.get("collider") is ContaminableObject, "Solid bullseye no longer takes sauce")
 	var main := works.pipeline()
 	var last := 0
 	for i in Fair.Objectives.VALVE_COUNT:
