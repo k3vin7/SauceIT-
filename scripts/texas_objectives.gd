@@ -8,7 +8,7 @@ const Herd := preload("res://scripts/texas_fair_livestock.gd")
 const Order := preload("res://scripts/texas_pig_order.gd")
 const Encounters := preload("res://scripts/texas_fair_encounters.gd")
 const Chicks := preload("res://scripts/texas_chicks.gd")
-const VALVE_SOUND := preload("res://assets/audio/combat/hose_open.wav")
+const MissionAudio := preload("res://scripts/texas_mission_audio.gd")
 const PEN_SOUND := preload("res://assets/audio/slot/lever.wav")
 const DUCK_SOUND := preload("res://assets/audio/combat/spawn_pop.wav")
 const PRIZE_SOUND := preload("res://assets/audio/slot/win_small.wav")
@@ -134,6 +134,7 @@ var stock := 0
 var fair
 var targets: Array[StaticBody3D] = []
 var _props: Props
+var _audio: MissionAudio
 var _order: Order
 var _chicks: Chicks
 ## The peer each chick follows, as decoded when the state was applied. The
@@ -159,6 +160,9 @@ func setup(stage: Node3D, works: Waterworks) -> void:
 	_props = Props.new()
 	add_child(_props)
 	_props.build(works)
+	_audio = MissionAudio.new()
+	add_child(_audio)
+	_audio.setup(_host_world(), _props._works, works, Props.DRAIN)
 	_oil_cooldown.resize(VALVE_COUNT)
 	for i in VALVE_COUNT:
 		var valve := works.valve_frame(i)
@@ -423,10 +427,12 @@ func refresh(instant := true) -> void:
 	var levels := PackedInt32Array()
 	for i in VALVE_COUNT:
 		levels.append(valve_level(water, i))
-	_props.display(fair.active_sector if fair.stream_sectors else -1,
+	var sector: int = fair.active_sector if fair.stream_sectors else -1
+	_props.display(sector,
 		levels, (bits & OPEN) != 0 or fed,
 		fed, _done(1), (DUCKS if _done(2) else bits & DUCKS) >> VALVE_COUNT,
 		_done(2), (bits & TRANSMITTING) != 0, bars(), instant)
+	_audio.sync(sector, water & VALVES)
 
 
 ## One course at a time: the second plate is open once the first is eaten.
@@ -479,21 +485,38 @@ func apply(value: int, reports_changed := false) -> void:
 	refresh(reports_changed or (bits & CLEAR and not old & BELL))
 
 
-func play_change(world, previous: int) -> void:
+func play_change(world, previous: int, previous_pending := -1, restoring := false) -> void:
 	_world = weakref(world)
+	var was_stock := _old_stock
 	if previous != bits and _active(2):
 		_announce(world, previous)
 	if _old_stock != stock and _active(2):
 		_announce_chicks(world, _old_stock)
 		_old_stock = stock
-	if world.muted or previous == bits:
+	# A joining player still gets the livestock summary and running water,
+	# but none of the previous repairs, starts or awards.
+	if world.muted or restoring:
 		return
+	# Starting the generator or collecting the radio only changes the
+	# pending report. The final valve also sets it, in the same update.
+	var pending: int = fair.pending_mission
+	var completed := pending >= 0 and previous_pending != pending and _active(pending + 1)
 	var added := bits & ~previous
 	if _active(1) and added & VALVES:
-		var index := 0
-		while not (added & (1 << index)):
-			index += 1
-		world._play_combat_warning(targets[index].global_position, 220., .6, VALVE_SOUND)
+		for i in VALVE_COUNT:
+			if added & (1 << i):
+				_audio.open_valve(targets[i].global_position, i, completed)
+				break
+	elif completed:
+		if pending == 1:
+			_audio.start_generator(fair.points[1])
+		else:
+			_audio.confirm()
+	elif _active(2) and ((served_count(previous) < Order.PLATES and served_count(bits) == Order.PLATES) \
+			or (chicks_home(was_stock) < Chicks.COUNT and chicks_home(stock) == Chicks.COUNT)):
+		_audio.confirm(true)
+	if _active(1) and (bits & WHEEL_MASK) == INSTALLED and (previous & WHEEL_MASK) == CARRIED:
+		_audio.seated(action_point(FIT_WHEEL))
 	if _active(2) and added & OPEN:
 		world._play_combat_warning(action_point(PEN_ACTION), 168., .5, PEN_SOUND)
 	if _active(2) and added & BELL and not added & CLEAR:
@@ -502,6 +525,9 @@ func play_change(world, previous: int) -> void:
 		var won := (bits & DUCKS) == DUCKS
 		world._play_combat_warning(fair.points[2], 235., .6, PRIZE_SOUND if won else DUCK_SOUND)
 	if _active(4) and bars() > (previous & BAR_MASK) / BAR:
+		if bars() == Props.SIGNAL_BARS:
+			_audio.confirm()
+			return
 		world._play_combat_warning(fair.points[fair.EXTRACTION], 220., .18,
 			world._placeholder_tone(520. + bars() * 130., .18))
 

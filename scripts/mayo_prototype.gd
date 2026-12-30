@@ -16422,12 +16422,13 @@ func texas_fair_state() -> Vector3i:
 	return _texas_fair.progress_state()
 
 
-func apply_texas_fair_state(state: Vector3i) -> void:
+func apply_texas_fair_state(state: Vector3i, restoring := false) -> void:
 	if is_instance_valid(_texas_fair):
 		var reports := _texas_fair.missions
+		var pending := _texas_fair.pending_mission
 		var previous := _texas_fair.objectives.bits
 		_texas_fair.apply_state(state.x, state.y, state.z)
-		_texas_fair.objectives.play_change(self, previous)
+		_texas_fair.objectives.play_change(self, previous, pending, restoring or reports != _texas_fair.missions)
 		if _fair_board != null and _fair_board.visible:
 			_fair_board.refresh()
 		_update_stage_objective()
