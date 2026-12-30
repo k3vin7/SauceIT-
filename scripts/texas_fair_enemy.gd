@@ -44,6 +44,11 @@ var _still_for := 0.0
 var _snap_frame := -1.0
 var _snap_lead := .42
 var _was_rushing := false
+var _flight_time := 0.
+var _landing := Transform3D.IDENTITY
+var _spot_time := 0.
+var _chasing := false
+var _bank_side := 1.
 
 
 func build_fair(mesh: Mesh, shape: Shape3D, cell_size: float, brush_radius: float, rig: Node3D = null) -> void:
@@ -116,6 +121,7 @@ func _start_rig(rig: Node3D) -> void:
 		_chili.process_physics_priority = encounters.world.process_physics_priority - 1
 	else:
 		_burger = animator
+		_bank_side = -1. if rig.name == &"Flip" else 1.
 	animator.play(&"Waddle" if _chili else &"Flutter")
 	animator.seek(fposmod(encounters.world._enemies.size() * .257, animator.current_animation_length), true)
 	animator.speed_scale = .2
@@ -134,7 +140,8 @@ func network_pose() -> float:
 		# Absolute blister pressure survives a dropped snapshot. Preserve the underlying flinch.
 		pose += DONUT_POSE_STRIDE * roundi(_donut_progress * 1024.)
 	elif _burger and is_alive() and _drive_remaining > 0.0:
-		pose += DONUT_POSE_STRIDE
+		# Preserve time in the air when a guest first sees a rush halfway through.
+		pose += DONUT_POSE_STRIDE * (1 + roundi(_flight_time * 60.))
 	elif _chili and is_alive() and _chili.current_animation == &"ChiliLob":
 		# A late joiner may first see the empty bun or a partially refilled one.
 		pose += DONUT_POSE_STRIDE * (1 + roundi(_chili.current_animation_position * 30.0))
@@ -153,7 +160,9 @@ func apply_network_state(new_position: Vector3, yaw: float, new_health: float,
 				_play_lob((code - 1) / 30.0)
 			elif _chili.current_animation == &"ChiliLob":
 				_chili.play(&"Waddle")
-		else:
+		elif _burger:
+			if code > 0 and (not _remote_rushing or absf((code - 1) / 60. - _flight_time) > .08):
+				_flight_time = (code - 1) / 60.
 			_remote_rushing = code > 0
 	super.apply_network_state(new_position, yaw, new_health, new_fall_angle, new_max_health, interpolate)
 	_remote_travel_left = float(MayoNet.WORLD_SNAPSHOT_TICKS) / Engine.physics_ticks_per_second
@@ -281,6 +290,7 @@ func hold_attack(windup: float, recovery: float) -> void:
 
 
 func launch_drive(origin: Vector3, footprint: Vector3) -> void:
+	_flight_time = 0.
 	drive_origin = origin
 	drive_footprint = footprint
 	var flat := Vector3(footprint.x, 0.0, footprint.z)
@@ -292,6 +302,10 @@ func show_attack_pose(windup: float) -> void:
 	if _donut:
 		_donut.wind_up(windup)
 	elif _burger:
+		_attack_pose.transform = Transform3D.IDENTITY
+		_spot_time = 0.
+		_flight_time = 0.
+		_landing = Transform3D.IDENTITY
 		_snap_lead = maxf(windup, .01)
 		_snap_frame = 0.
 		_show_snap()
@@ -319,14 +333,31 @@ func _clap() -> void:
 	# A close target or a wall can end the rush on its very first tick.
 	# Close the jaw on that tick, then let Flop's second clap play out.
 	_was_rushing = false
+	_landing = _attack_pose.transform
 	_snap_frame = 22.
 	_show_snap()
+
+
+func _fly(delta: float) -> void:
+	# Sample the stretch between the two buns, including all eight cheese
+	# strands. Never hold the last open pose during a long or slowed rush.
+	_flight_time += delta
+	var t := _flight_time
+	var spring := smoothstep(0., .145, t)
+	var beat := TAU * (t - .145) * 2.65
+	var flutter := sin(beat * .5)
+	_snap_frame = lerpf(13., 18.4 - 3.9 * flutter * flutter, spring)
+	var lift := (.235 + .068 * cos(beat)) * spring
+	var pitch := (.34 + .105 * sin(beat)) * spring
+	var roll := _bank_side * (.245 * flutter - .09 * cos(beat)) * spring
+	_attack_pose.rotation = Vector3(pitch, -.36 * roll, roll)
+	_attack_pose.position = Vector3(-roll * .24, lift, -.07 * spring)
 
 
 func _advance_snap(delta: float, rushing: bool) -> bool:
 	if rushing:
 		_was_rushing = true
-		_snap_frame = minf(20., maxf(13., _snap_frame) + delta * 22.)
+		_fly(delta)
 	elif _was_rushing:
 		_clap()
 		return true
@@ -334,11 +365,17 @@ func _advance_snap(delta: float, rushing: bool) -> bool:
 		return false
 	elif _snap_frame < 13.:
 		_snap_frame = minf(13., _snap_frame + 13. * delta / _snap_lead)
+		var coil := sin(PI * _snap_frame / 13.)
+		_attack_pose.rotation.z = .16 * _bank_side * coil
+		_attack_pose.position = Vector3(0., .05 * coil, .12 * coil)
 	else:
 		# A blocked lane still finishes the anticipation and settles.
 		_snap_frame += delta * 32.
+		if _snap_frame >= 22.:
+			_attack_pose.transform = _landing.interpolate_with(Transform3D.IDENTITY, smoothstep(22., 26., _snap_frame))
 		if _snap_frame >= 48.:
 			_snap_frame = -1.
+			_attack_pose.transform = Transform3D.IDENTITY
 			return false
 	_show_snap()
 	return true
@@ -351,11 +388,26 @@ func _present_motion(step: Vector3, delta: float, rushing: bool) -> void:
 	if _chili and _chili.current_animation == &"ChiliLob":
 		return
 	if _burger and _advance_snap(delta, rushing):
+		_chasing = true
 		return
 	if _burger and _burger.current_animation == &"Catch" and _burger.is_playing():
 		return
 	var speed := Vector2(step.x, step.z).length() / maxf(delta, .001)
 	_still_for = _still_for + delta if speed < .06 else 0.
+	if _burger:
+		# A quick double take when the chase starts. Stay on the visual pivot
+		# so neither the hit footprint nor the path around obstacles changes.
+		if not _chasing and speed > .4 and (not authority or _alerted):
+			_spot_time = .46
+			_chasing = true
+		if _still_for > .34:
+			_chasing = false
+		if _spot_time > 0.:
+			_spot_time = maxf(0., _spot_time - delta)
+			var u := 1. - _spot_time / .46
+			var hop := smoothstep(.1, .39, u) * (1. - smoothstep(.44, .94, u))
+			_attack_pose.position.y = hop * .19
+			_attack_pose.rotation = Vector3(.31 * hop, 0., .23 * sin(TAU * u) * hop * _bank_side)
 	var animator := _chili if _chili else _burger
 	var clip := &"Waddle" if _chili else &"Flutter"
 	if _still_for > .34:

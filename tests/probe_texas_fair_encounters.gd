@@ -160,12 +160,20 @@ func check_burger(world, encounters, player: MayoPlayer) -> bool:
 		if dodge:
 			player.global_position.x += 4.
 		var rushed := false
+		var late_poses := {}
 		for tick in 83:
 			await physics_frame
 			encounters._clock += 1./60.
 			encounters._advance_hazards()
 			burger.advance(1./60., [player])
 			rushed = rushed or burger._burger.current_animation == &"SnapRush"
+			if burger._drive_remaining > 0. and burger._flight_time > .33:
+				late_poses[roundi(burger._snap_frame * 10.)] = true
+				ok = check(burger._attack_pose.position.y > .12, "Rush stayed on the ground") and ok
+		if dodge:
+			ok = check(late_poses.size() >= 7, "Frozen jaw in second half of flight") and ok
+		ok = check(burger._attack_pose.transform.is_equal_approx(Transform3D.IDENTITY),
+			"Burger remained airborne after bite") and ok
 		print("Burger dodge ", dodge, " health ", player.health, " at ", burger.global_position)
 		ok = check(rushed and burger.is_alive() and burger._drive_remaining <= 0.,
 			"Burger failed to finish rush alive") and ok
