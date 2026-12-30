@@ -1708,6 +1708,17 @@ func return_to_truck() -> bool:
 		return false
 	if _slots.is_empty() or _result_continue.size() < _slots.size():
 		return false
+	return _resume_lobby()
+
+
+## Do not manufacture a clear, a result vote or rewards when abandoning a solo run.
+func leave_solo_stage() -> bool:
+	if _online or not lobby_flow or session_phase != SessionPhase.STAGE or _slots.size() != 1:
+		return false
+	return _resume_lobby()
+
+
+func _resume_lobby() -> bool:
 	session_phase = SessionPhase.TRUCK
 	_result_continue.clear()
 	_lobby_ready = {1: true}

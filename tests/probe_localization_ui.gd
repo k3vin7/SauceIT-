@@ -343,6 +343,53 @@ func _check_shop(view: SubViewport) -> void:
 	await _settle()
 
 
+func _check_stage_controls() -> void:
+	var flow := app.flow
+	var phase := app.session.session_phase
+	app.flow = SauceApp.Flow.STAGE
+	app.session.session_phase = MayoNet.SessionPhase.STAGE
+	app._open_options_from_game()
+	var back := app._options_layer.find_child("ReturnToLobby", true, false) as Button
+	var picker := app._options_layer.find_child("Language", true, false) as OptionButton
+	var bounds := Rect2(Vector2.ZERO, DISPLAY).grow(1.)
+	for i in picker.item_count:
+		picker.select(i)
+		picker.item_selected.emit(i)
+		await _settle()
+		_read(app._options_layer, "solo menu")
+		for caption in ["로비로 돌아가기", "이번 판 포기 · 확인"]:
+			if caption != "로비로 돌아가기":
+				back.pressed.emit()
+				await _settle()
+			_check(back.tr(back.text) == Language.t(caption) and back.is_visible_in_tree()
+				and bounds.encloses(back.get_global_rect()) and back.size.x >= back.get_combined_minimum_size().x,
+				"clipped or absent return action " + back.text)
+		app._cancel_return(back)
+	app._close_options()
+	app.flow = flow
+	app.session.session_phase = phase
+	await _settle()
+	for code in Language.NAMES:
+		Language.apply(code)
+		for stage in ["stage_1", "stage_3"]:
+			var arrival := StageArrival.new()
+			app.add_child(arrival)
+			arrival.can_skip = true
+			arrival._build_overlay(StageRegistry.display_name(stage))
+			await _settle()
+			_read(arrival, "arrival")
+			var title := arrival.find_children("*", "Label", false, false)[0] as Label
+			var skip := arrival.get_node("HoldToSkip") as Label
+			var font := title.get_theme_font("font")
+			var end := title.position.x + font.get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+			_check(skip.tr(skip.text).contains("2") and bounds.encloses(skip.get_global_rect())
+				and skip.size.x >= skip.get_combined_minimum_size().x
+				and end + 20. < skip.get_rect().end.x - skip.get_combined_minimum_size().x,
+				"skip key hint collides with " + title.text)
+			arrival.queue_free()
+	await _settle()
+
+
 func _run() -> void:
 	var file := "res://tmp/locale_ui_%d.cfg" % Time.get_ticks_usec()
 	var view := SubViewport.new()
@@ -440,6 +487,7 @@ func _run() -> void:
 		await _settle()
 		print("UI ", code, " · ", views, " views · ", failures.size(), " issues")
 	await _check_shop(view)
+	await _check_stage_controls()
 	await _check_results()
 	Language.apply("ko")
 	view.queue_free()

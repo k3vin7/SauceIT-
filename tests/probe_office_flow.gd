@@ -214,6 +214,40 @@ func _solo() -> void:
 	await process_frame
 	_check(_select_of(app) == null and app.session.character_of(1) == 2,
 		"returning to the office lost the solo pick")
+	_check(app.session.set_selected_stage("stage_3"), "Could not select Texas")
+	_check(app.session.request_stage_start(), "Could not launch another solo round")
+	_check(await _until(func(): return is_instance_valid(app._arrival) and app._arrival.active, 3600), "No arrival")
+	if not is_instance_valid(app._arrival):
+		return
+	var texas := app._arrival.get_node("HoldToSkip")
+	hold.keycode = KEY_ESCAPE
+	hold.pressed = true
+	app.get_viewport().push_input(hold)
+	texas._process(1.99)
+	_check(app.flow == SauceApp.Flow.LOADING and app._options_layer == null, "Texas Esc opened a menu or skipped early")
+	texas._process(.01)
+	hold.pressed = false
+	app.get_viewport().push_input(hold)
+	_check(app.flow == SauceApp.Flow.STAGE and app._options_layer == null, "Texas Esc did not enter gameplay")
+	await process_frame
+	hold.pressed = true
+	app.get_viewport().push_input(hold)
+	hold.pressed = false
+	app.get_viewport().push_input(hold)
+	var menu := app._options_layer if app._options_layer != null else app._pause_layer
+	_check(is_instance_valid(menu) and paused, "Esc did not pause the solo stage")
+	var leave := menu.find_child("ReturnToLobby", true, false) as Button if is_instance_valid(menu) else null
+	_check(is_instance_valid(leave), "No solo return button on Esc")
+	if leave:
+		leave.pressed.emit()
+		_check(app.flow == SauceApp.Flow.STAGE, "Solo exit did not ask to confirm")
+		leave.focus_exited.emit()
+		leave.pressed.emit()
+		_check(app.flow == SauceApp.Flow.STAGE, "Leaving the button did not reset confirmation")
+		leave.pressed.emit()
+		await process_frame
+		_check(app.flow == SauceApp.Flow.OFFICE and not paused and app._pause_layer == null
+			and app.session.can_start_stage() and app.session.character_of(1) == 2, "Solo exit lost office state")
 	app._show_title()
 	await process_frame
 	_check(not app.session.lobby_flow, "going to the title left the solo room open")

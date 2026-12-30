@@ -370,8 +370,10 @@ func _on_bank_seen(line: int) -> void:
 
 func _show_office() -> void:
 	flow = Flow.OFFICE
-	_clear_space()
+	# Options disconnect their stage signals on tree exit. Retire those
+	# pages first while the stage is still available for that callback.
 	_clear_all_ui()
+	_clear_space()
 	var office := OfficeScene.instantiate() as OfficeLobby
 	office.session = session
 	office.mouse_sensitivity = save_store.mouse_sensitivity
@@ -1131,6 +1133,8 @@ func _open_options() -> void:
 	footer.add_theme_constant_override("separation", 10)
 	column.add_child(footer)
 	if _options_owns_pause:
+		if _can_return_solo():
+			footer.add_child(_return_button())
 		footer.add_child(_button("나가기 / 게임 종료 메뉴", _show_pause_from_options))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1261,6 +1265,39 @@ func _apply_audio_values(master: float, music: float, effects: float) -> void:
 			AudioServer.set_bus_mute(bus, entry[1] <= 0.001)
 
 
+func _can_return_solo() -> bool:
+	return flow == Flow.STAGE and session.lobby_flow and not session.is_online() \
+		and session.session_phase == MayoNet.SessionPhase.STAGE
+
+
+func _return_button() -> Button:
+	var button := _button("로비로 돌아가기", Callable())
+	button.name = "ReturnToLobby"
+	button.pressed.connect(_confirm_return.bind(button))
+	button.focus_exited.connect(_cancel_return.bind(button))
+	return button
+
+
+func _cancel_return(button: Button) -> void:
+	if button.has_meta(&"confirm_exit"):
+		button.remove_meta(&"confirm_exit")
+		button.text = "로비로 돌아가기"
+		button.remove_theme_color_override("font_color")
+
+
+func _confirm_return(button: Button) -> void:
+	if not _can_return_solo():
+		return
+	if not button.has_meta(&"confirm_exit"):
+		button.set_meta(&"confirm_exit", true)
+		button.text = "이번 판 포기 · 확인"
+		button.add_theme_color_override("font_color", UI.GOLD)
+		return
+	if _options_layer != null:
+		_save_audio_options()
+	session.leave_solo_stage()
+
+
 func _open_pause() -> void:
 	if _pause_layer != null or flow in [Flow.TITLE, Flow.LOADING, Flow.RESULT]:
 		return
@@ -1305,6 +1342,8 @@ func _open_pause() -> void:
 		column.add_child(warning)
 	column.add_child(_button("계속", _close_pause, true))
 	column.add_child(_button("환경 설정", _open_options))
+	if _can_return_solo():
+		column.add_child(_return_button())
 	if session.is_online():
 		column.add_child(_button("방 나가기", _leave_session))
 	column.add_child(_button("타이틀로", func(): _show_title()))

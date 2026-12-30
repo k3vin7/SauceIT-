@@ -4,6 +4,8 @@ extends RefCounted
 ## 형식 지정자와 줄바꿈을 확인하고 tools/audit_localization.py로 검사한다.
 const LOCALES := ["en", "ja", "zh_CN", "es", "pt_BR", "pt_PT", "fr", "ru"]
 const ROWS := {
+	"로비로 돌아가기": ["Return to lobby", "ロビーに戻る", "返回大厅", "Volver a la sala", "Voltar ao lobby", "Voltar à sala", "Retour au salon", "Вернуться в лобби"],
+	"이번 판 포기 · 확인": ["Confirm quitting run", "このプレイを断念する", "确认放弃本局", "Confirmar abandono", "Confirmar abandono", "Confirmar desistência", "Confirmer l’abandon", "Прервать забег"],
 	"Space / E / Enter / Esc · 2초 눌러 건너뛰기": ["Space / E / Enter / Esc · Hold for 2s to skip", "Space / E / Enter / Esc · 2秒長押しでスキップ", "空格 / E / 回车 / Esc · 按住2秒跳过", "Espacio / E / Intro / Esc · Mantén 2 s para omitir", "Espaço / E / Enter / Esc · Segure por 2 s para pular", "Espaço / E / Enter / Esc · Mantém 2 s para saltar", "Espace / E / Entrée / Esc · Maintenir 2 s pour passer", "Пробел / E / Enter / Esc · Удерживайте 2 с для пропуска"],
 	"텍사스 작전판": ["Texas Mission Board", "テキサス作戦ボード", "得州任务板", "Misiones de Texas", "Missões do Texas", "Missões do Texas", "Missions du Texas", "Задания в Техасе"],
 	"[E]  작전판 보기": ["[E]  View mission board", "[E]  作戦ボードを見る", "[E]  查看任务板", "[E]  Ver misiones", "[E]  Ver painel de missões", "[E]  Ver quadro de missões", "[E]  Voir les missions", "[E]  Открыть доску заданий"],
