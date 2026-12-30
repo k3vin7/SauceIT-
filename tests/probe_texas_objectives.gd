@@ -138,6 +138,20 @@ func _check_water(props: Objectives.Props) -> bool:
 	if pools != 2 or works._pump.visible or works._water.any(func(n): return n.visible):
 		push_error("The two pool surfaces must be present, with all jets initially off")
 		return false
+	# The free surface rotates relative to the bucket. Water must travel
+	# before it can foam, and the foam outlives the falling sheet.
+	var spill := works._cascade
+	for phase in [[.2, true, false, false, false], [1., true, true, true, false],
+			[1.8, true, true, true, true], [2.5, false, true, true, true],
+			[3.22, false, false, true, true], [4.4, true, false, false, false]]:
+		spill.present(phase[0])
+		if [spill._level.visible, spill._sheet.visible, spill._drops.visible, spill._foam.visible] != phase.slice(1):
+			push_error("Tipping bucket out of sequence at %.2fs" % phase[0])
+			return false
+	if not is_zero_approx(works._pail.rotation.x) or spill.angle(1.7) < PI * .5:
+		push_error("Bucket did not tip fully or settle after emptying")
+		return false
+	spill.present(spill.START)
 	# Apply a mixed snapshot. Sharing the cast material would let the
 	# last valve overwrite the corrosion on every other wheel.
 	var levels := PackedInt32Array([0, 2, 4, 1, 3])

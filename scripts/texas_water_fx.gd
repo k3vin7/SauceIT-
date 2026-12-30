@@ -6,7 +6,7 @@ const Spray := preload("res://scripts/water_spray.gd")
 const SPILL := preload("res://assets/props/Stage3_TexasFair/Sectors/PumpSpill.res")
 const MAYO := Color("fff2cb")
 const SWEEP := 1.34
-const TILT := 1.98
+const BucketSpill := preload("res://scripts/texas_bucket_spill.gd")
 
 class Valve:
 	var wheel: MeshInstance3D
@@ -25,8 +25,7 @@ var _pump: Node3D
 var _seat: Node3D
 var _pail: Node3D
 var _inlet: MeshInstance3D
-var _fill: MeshInstance3D
-var _cascade: Node3D
+var _cascade := BucketSpill.new()
 var _wheel: Node3D
 var _floaters: Array[Node3D] = []
 var _time := 0.
@@ -129,15 +128,11 @@ func _dunk(f: Node3D, active: Node3D) -> void:
 
 
 func _bucket(f: Node3D, active: Node3D) -> void:
-	_pail = _props._pivot(f, Vector3(0, 5.17, 0))
+	_pail = _props._pivot(f, Vector3.UP * BucketSpill.PIVOT_Y)
 	_moving(_pail, "Bucket", Vector3.ZERO)
 	_inlet = Spray.jet(active, Vector3(0, 7.28, 0), Vector3(0, 5.21, 0), .026, .143)
-	_fill = Spray.pool(_pail, Vector3(0, .91, 0), Vector2.ONE * 2.85, true)
-	_cascade = _props._pivot(active, Vector3.ZERO)
-	for i in 7:
-		var x := (i - 3) * .32
-		Spray.jet(_cascade, Vector3(x, 3.54 + x * x * .36, .39 + x * x * .15),
-			Vector3(x * 1.4, .44, 2.56 - x * x * .27), .18, .188, 1.37 if i % 2 else 0.)
+	active.add_child(_cascade)
+	_cascade.build(_pail, _inlet, Works.WATERLINE)
 
 
 func _kiddie(f: Node3D, active: Node3D) -> void:
@@ -201,11 +196,8 @@ func refresh(levels: PackedInt32Array, instant: bool) -> void:
 	elif _seat.position.y > 2.86:
 		_props._motion().tween_property(_seat, "position:y", 1.84, .35).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	if instant or not _water[2].visible:
-		_time = 0.
-		_pail.rotation.x = 0.
-		_inlet.show()
-		_fill.hide()
-		_cascade.hide()
+		_time = BucketSpill.START
+		_cascade.present(_time)
 	if not _water[4].visible:
 		_wheel.rotation.z = 0.
 
@@ -213,15 +205,8 @@ func refresh(levels: PackedInt32Array, instant: bool) -> void:
 func _process(delta: float) -> void:
 	_bob_time += delta
 	if _water[2].visible:
-		_time = fmod(_time + delta, 4.8)
-		var tilt := smoothstep(.97, 1.59, _time) - smoothstep(2.59, 3.56, _time)
-		_pail.rotation.x = TILT * tilt
-		_cascade.visible = tilt > .83
-		_inlet.visible = tilt < .38
-		_fill.visible = tilt < .38
-		var fill := smoothstep(3.23, 5.78, _time + (4.8 if _time < 2. else 0.))
-		_fill.position.y = lerpf(.02, .91, fill)
-		_fill.scale = Vector3.ONE * lerpf(.856, 1., fill)
+		_time = fmod(_time + delta, BucketSpill.CYCLE)
+		_cascade.present(_time)
 	if _water[4].visible:
 		_wheel.rotation.z += .84 * delta
 	for i in _floaters.size():
