@@ -26,6 +26,7 @@ var _reported := 0
 var _pending := -1
 var _tracked := 0
 var _valves := 0
+var _missing := -1
 var _hover := 0
 var _roads: Array[Curve2D] = []
 var _returns: Array[Curve2D] = []
@@ -105,12 +106,13 @@ func hover(id: int) -> void:
 		queue_redraw()
 
 
-func update_state(selected: int, reported: int, pending: int, tracked: int, valves := 0) -> void:
+func update_state(selected: int, reported: int, pending: int, tracked: int, progress := 0) -> void:
 	_selected = selected
 	_reported = reported
 	_pending = pending
 	_tracked = tracked
-	_valves = Fair.Objectives.VALVES if _done(0) or pending == 0 else valves
+	_valves = Fair.Objectives.VALVES if _done(0) or pending == 0 else progress & Fair.Objectives.VALVES
+	_missing = -1 if Fair.Objectives.fitted(progress | _valves) else Fair.Objectives.SOCKET
 	for i in zones.size():
 		var zone := zones[i]
 		var font := zone.get_theme_font("font")
@@ -141,7 +143,7 @@ func _draw() -> void:
 			_road(i)
 	_road(_selected - 1)
 	if _selected == 1:
-		atlas.draw_water_main(self, SIZE, _valves)
+		atlas.draw_water_main(self, SIZE, _valves, _missing)
 	_draw_shelter()
 	_draw_entrance()
 	for i in zones.size():

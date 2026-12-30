@@ -280,6 +280,8 @@ func enemy_defeated(enemy: Enemy, index: int) -> void:
 	if world._is_authority() and is_instance_valid(enemy) and not enemy.is_alive() and not enemy.vanished:
 		var at := enemy.global_position
 		hide_enemy(enemy, index, true)
+		if int(enemy.get_meta(&"fair_sector", 0)) == 1:
+			fair.objectives.enemy_defeated(world, at)
 		world._net.broadcast_combat_warning(at, Vector3(float(index), 0.0, 0.0), 0.0, ENEMY_BURST_CUE)
 
 

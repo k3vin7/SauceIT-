@@ -16416,17 +16416,17 @@ func receive_fair_sector_finish(ticket: int, loaded: bool) -> void:
 	fair_missions_changed.emit()
 
 
-func texas_fair_state() -> Vector2i:
+func texas_fair_state() -> Vector3i:
 	if not is_instance_valid(_texas_fair):
-		return Vector2i.ZERO
+		return Vector3i.ZERO
 	return _texas_fair.progress_state()
 
 
-func apply_texas_fair_state(state: Vector2i) -> void:
+func apply_texas_fair_state(state: Vector3i) -> void:
 	if is_instance_valid(_texas_fair):
 		var reports := _texas_fair.missions
 		var previous := _texas_fair.objectives.bits
-		_texas_fair.apply_state(state.x, state.y)
+		_texas_fair.apply_state(state.x, state.y, state.z)
 		_texas_fair.objectives.play_change(self, previous)
 		if _fair_board != null and _fair_board.visible:
 			_fair_board.refresh()
@@ -16494,7 +16494,7 @@ func _use_fair_shelter(shooter: Shooter, kind: String, id: int) -> void:
 		_texas_fair.searched, _texas_fair.objectives.bits, _texas_fair.objectives.stock))
 
 
-func _commit_fair_state(state: Vector2i) -> void:
+func _commit_fair_state(state: Vector3i) -> void:
 	apply_texas_fair_state(state)
 	if _net.is_online():
 		_net.broadcast_texas_fair_state(state)

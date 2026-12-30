@@ -302,7 +302,7 @@ func check_donut(world, encounters, player: MayoPlayer) -> bool:
 func check_mission_hordes(world, fair, encounters, player: MayoPlayer) -> bool:
 	var ok := true
 	var task = fair.objectives
-	var saved: Vector2i = fair.progress_state()
+	var saved: Vector3i = fair.progress_state()
 	encounters._queued.clear()
 	player.global_position = fair.to_global(Vector3(-65.5, 1.3, 66.7))
 	var count: int = encounters.summon(task.PIG_SPOTS, task.PIG_PACK, 0.)
@@ -348,7 +348,7 @@ func check_mission_hordes(world, fair, encounters, player: MayoPlayer) -> bool:
 	ok = check(task.bits & task.CLEAR and absf(seconds - task.Herd.HERD_SECONDS) <= .5,
 		"The cows were clear after %s s" % seconds) and ok
 	encounters._queued.clear()
-	fair.apply_state(saved.x, saved.y)
+	fair.apply_state(saved.x, saved.y, saved.z)
 	return ok
 
 

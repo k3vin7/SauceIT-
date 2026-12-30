@@ -245,7 +245,7 @@ func _run() -> void:
 			var progress := Texas.Objectives.valve_caption(station, Water.COATS)
 			_check(progress.contains(name) and Signs.icon(station) != null, "missing attraction " + name)
 			_glyphs(progress, Texas.Lettering.screen(), 24)
-			var card := Texas.Objectives.briefing(1, 0, false, station)
+			var card := Texas.Objectives.briefing(1, Texas.Objectives.INSTALLED, false, station)
 			tracker.present(Language.t(Texas.SECTORS.NAMES[1]) + "\n" + card.hint,
 				PackedInt32Array(), false, station, 0)
 			_check(tracker.rows.size() == 2 and tracker.rows[0].text.contains(name)

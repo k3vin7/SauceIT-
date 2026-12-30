@@ -4127,7 +4127,7 @@ func _sync_fair_offers(transition: int, offers: PackedByteArray, ticket: int) ->
 		world.apply_fair_refill_offers(offers)
 
 
-func broadcast_texas_fair_state(state: Vector2i) -> void:
+func broadcast_texas_fair_state(state: Vector3i) -> void:
 	if _online and is_server() and _world_ready():
 		_apply_texas_fair_state.rpc(_transition_id, state)
 
@@ -4145,7 +4145,7 @@ func _receive_body_search_result(transition: int, code: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _apply_texas_fair_state(transition: int, state: Vector2i) -> void:
+func _apply_texas_fair_state(transition: int, state: Vector3i) -> void:
 	if _world_ready() and _transition_id == transition:
 		world.apply_texas_fair_state(state)
 

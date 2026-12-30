@@ -89,7 +89,7 @@ func show_fair(fair: Fair, needs_mayo := false) -> void:
 	set_process(station >= 0)
 	if caption.is_empty():
 		caption = fair.objective_text()
-	if needs_mayo and fair.active_sector == 1 and fair.target_available(0):
+	if needs_mayo and level >= 0 and fair.active_sector == 1 and fair.target_available(0):
 		caption += "\n" + L10n.t("소스 바에서 마요네즈 보충")
 	present(caption, destinations, fair.pending_mission >= 0, station, level)
 
@@ -160,7 +160,7 @@ func present(caption: String, destinations := PackedInt32Array(), reporting := f
 			px = 21
 		var w := _write(row, parts[i], px, GOLD if action else WHITE)
 		row.position.y = y + (8. if valve else 5.)
-		y = row.get_rect().end.y + (13. if valve else 0.)
+		y = row.get_rect().end.y + (13. if valve and _level >= 0 else 0.)
 		widest = maxf(widest, w)
 	size = Vector2(TEXT_X + widest, y + 3.)
 	show()
@@ -173,7 +173,7 @@ func _write(label: Label, caption: String, px: int, tint: Color) -> float:
 	var available := MAX_WIDTH - TEXT_X
 	# Keep the same four lamp widths through the 0 → 25 → 50 → 75% changes.
 	var sample := caption
-	if _station >= 0 and not rows.is_empty() and label == rows[0]:
+	if _station >= 0 and _level >= 0 and not rows.is_empty() and label == rows[0]:
 		sample = Fair.Objectives.valve_caption(_station, Fair.Objectives.Waterworks.COATS)
 	var width := ceilf(font.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x) + 5.
 	while px > minimum and width > available:
@@ -228,6 +228,8 @@ func _valve(at: Vector2) -> void:
 	var center := at + Vector2(0, 2)
 	draw_circle(center, 24, INK, true, -1., true)
 	draw_texture_rect(Signs.icon(_station), Rect2(center - Vector2(22, 22), Vector2(44, 44)), false)
+	if _level < 0:
+		return # The empty stem cannot take a coat.
 	var strip := Rect2(TEXT_X, rows[0].get_rect().end.y + 2., minf(rows[0].size.x, 202.), 6.)
 	Signs.meter(self, strip, _level, Fair.Objectives.Waterworks.COATS)
 

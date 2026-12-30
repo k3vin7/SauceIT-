@@ -178,10 +178,21 @@ func _check_tracker(hud: MissionHud, fair: Board.Fair) -> void:
 	fair.missions = 0
 	fair.tracked_sector = 0
 	fair.pending_mission = -1
+	for step: int in [0, 3 << Task.WHEEL_SHIFT, Task.CARRIED]:
+		fair.objectives.bits = step
+		hud.show_fair(fair, true)
+		await _settle()
+		_read(hud, "missing wheel")
+		var instructions := Task.briefing(1, step)
+		_check(hud._station == Task.SOCKET and hud._level == -1 and hud.text.ends_with(instructions.hint)
+			and hud.rows[0].text.contains(Language.t(Task.Waterworks.STATIONS[Task.SOCKET]))
+			and hud.rows[0].get_line_count() == 1 and hud.rows[1].get_line_count() == 1
+			and hud.rows[0].get_rect().end.y <= hud.rows[1].position.y,
+			"incorrect or wrapped valve hint " + instructions.hint)
 	for index in Task.VALVE_COUNT:
 		var meter_width := 0.
 		for level in Task.Waterworks.COATS:
-			fair.objectives.bits = (1 << index) - 1 | (level * Task.OIL_UNIT << (index * 2))
+			fair.objectives.bits = Task.INSTALLED | ((1 << index) - 1) | (level * Task.OIL_UNIT << (index * 2))
 			hud.show_fair(fair)
 			await _settle()
 			_read(hud, "water tracker")

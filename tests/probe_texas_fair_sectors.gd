@@ -94,7 +94,7 @@ func _exercise_debug_missions() -> void:
 		"Water reset retained a repaired valve or erased loot")
 	# A pending water report, one duck hit and a searched stand.
 	var duck := 1 << task.VALVE_COUNT
-	world.apply_texas_fair_state(Vector2i(1 << Fair.MISSION_COUNT, 1 | ((task.VALVES | duck) << 3)))
+	world.apply_texas_fair_state(Vector3i(1 << Fair.MISSION_COUNT, 1 | ((task.VALVES | duck) << 3), 0))
 	buttons[1].button_pressed = true
 	_check(fair.pending_mission == 0 and task.bits & duck and fair.searched == 1,
 		"Completing power discarded another report, target or loot")
@@ -250,6 +250,46 @@ func _exercise_quests() -> void:
 		_check(mechanisms.bars() == 3 and world._stage_clear_emitted, "Rescue did not resume")
 
 
+func _recover_wheel(world) -> void:
+	var task: Fair.Objectives = world._texas_fair.objectives
+	var works := task._props._works
+	var socket := task.targets[task.SOCKET]
+	_check(socket.collision_layer == 0 and not works._valves[task.SOCKET].wheel.visible and works._socket.visible,
+		"Empty stem has a wheel or accepts sauce")
+	var before := task.bits
+	world._record_splat(socket, socket.global_position, Vector3.RIGHT, world._local)
+	world.perform_context_action(1, "texas_fair", task.FIT_WHEEL)
+	_check(before == task.bits, "Greased or installed an absent wheel")
+	task._loot_rng.seed = 34
+	var kills := 0
+	for id: int in world._texas_encounters.active_enemies.duplicate():
+		var enemy: MayoEnemy = world.enemy_at(id)
+		if not enemy.is_alive() or enemy.get_meta(&"fair_sector", 0) != 1:
+			continue
+		enemy.global_position = Vector3(-97, 1, 131)
+		# A still-buried PopLote ignores damage and is not a kill.
+		if not enemy.take_sauce_hit(Vector3.INF, enemy.health):
+			continue
+		kills += 1
+		await process_frame
+		await physics_frame
+		if task.drop_position(task.bits).is_finite() or kills == task.GUARANTEE_AT:
+			break
+	var drop := task.drop_position(task.bits)
+	_check(drop.is_finite() and works._spare.visible and kills <= task.GUARANTEE_AT,
+		"Real waterworks kills did not drop a valve")
+	if not drop.is_finite():
+		return
+	var held := task.bits
+	task.enemy_defeated(world, Vector3(-110, 1, 130))
+	_check(task.bits == held and drop.distance_to(Vector3(-97, 1, 131)) < 2., "Duplicate or misplaced loot")
+	await _interact(world, task.TAKE_WHEEL)
+	_check((task.bits & task.WHEEL_MASK) == task.CARRIED and not works._spare.visible, "Cannot pick up valve")
+	await _interact(world, task.FIT_WHEEL)
+	_check(task.fitted(task.bits) and works._valves[task.SOCKET].wheel.visible and not works._socket.visible
+		and socket.collision_layer == task.SAUCE_LAYER, "Fitted wheel did not accept oil")
+
+
 func _complete_mission(world, mission: int) -> void:
 	var fair: Fair = world._texas_fair
 	var mechanisms := fair.objectives
@@ -298,6 +338,8 @@ func _complete_mission(world, mission: int) -> void:
 		world._texas_encounters._queued.clear()
 	else:
 		var offset := mechanisms.VALVE_COUNT
+		if mission == 0:
+			await _recover_wheel(world)
 		# Actual firing positions on the path. Testing just in front of each
 		# wheel can miss a lamp or locker in the player's line of sight.
 		var firing_line := [Vector2(-57., 146.8), Vector2(-80.97, 146.38), Vector2(-115.5, 132.),
@@ -509,6 +551,8 @@ func _check_court(fair: Fair) -> void:
 	for i in fair.objectives.targets.size():
 		# The pig's plates (zone 2) only take sauce between its order and its meal.
 		var enabled := (1 if i < Fair.Objectives.VALVE_COUNT else 3 if i < fair.objectives.FIRST_PLATE else -1) == sector
+		if i == Fair.Objectives.SOCKET and not Fair.Objectives.fitted(fair.objectives.bits):
+			enabled = false
 		_check((fair.objectives.targets[i].collision_layer != 0) == enabled,
 			"Sauce target enabled in the wrong district")
 	if sector == 0:
@@ -1169,14 +1213,19 @@ func _check_guest_board(guest: MayoPlayer) -> void:
 	var oil := (3 * Fair.Objectives.OIL_UNIT << 8) | (Fair.Objectives.OIL_UNIT << 2) | 1
 	var order := (1 << Fair.Objectives.MENU_SHIFT) | (5 << (Fair.Objectives.MENU_SHIFT + 4)) \
 		| (2 << Fair.Objectives.PLATE_SHIFT) | (1 << Fair.Objectives.COMPLAINT_SHIFT) | Fair.Objectives.WRONG_PLATE
+	var drop := host_fair.objectives._drop_cell(Vector3(-97, 1, 131))
+	var chicks := Fair.Objectives.TALKED | (1 << Fair.Objectives.SPOT_SHIFT) \
+		| (4 << (Fair.Objectives.SPOT_SHIFT + 3)) | (7 << (Fair.Objectives.SPOT_SHIFT + 6))
+	chicks = Fair.Objectives.with_chick(chicks, 2, Fair.Objectives.CHICK_HOME)
 	var oiled := Fair.Objectives.snapshot(host_fair.missions, host_fair.pending_mission,
-		host_fair.searched, host_fair.objectives.bits | oil | order)
+		host_fair.searched, host_fair.objectives.bits | oil | order | drop, chicks)
 	server_world._commit_fair_state(oiled)
 	_check(await _until(func(): return local_fair.progress_state() == oiled, 180)
 		and board._finished == [true, false, false, false, false] and board.steps[4].text.contains("75")
 		and board.steps[1].text.contains("25") and board.chart._valves == 1
-		and local_fair.objectives.bars() == 0 and (local_fair.objectives.bits & Fair.Objectives.PIG_MASK) == order,
-		"Remote valve progress collided with the radio or pig order")
+		and local_fair.objectives.bars() == 0 and (local_fair.objectives.bits & Fair.Objectives.PIG_MASK) == order
+		and (local_fair.objectives.bits & Fair.Objectives.WHEEL_MASK) == drop and local_fair.objectives.stock == chicks,
+		"Remote valve progress collided with the radio, pig order or chicks")
 	server_world._commit_fair_state(before)
 	_check(await _until(func(): return local_fair.progress_state() == before, 180)
 		and board._finished == [false, false, false, false, false] and board.chart._valves == 0,
@@ -1245,6 +1294,66 @@ func _check_guest_shelter(id: int, host: MayoPlayer, guest: MayoPlayer) -> void:
 		and remote.progress_state() == fair.progress_state(), 240), "Guest report was not replicated")
 	_check(client_world.texas_fair_context().get("kind") == "fair_board",
 		"Guest did not regain map access after reporting")
+
+
+func _check_shared_waterworks(host: MayoPlayer, guest: MayoPlayer) -> void:
+	var fair: Fair = server_world._texas_fair
+	var remote: Fair = client_world._texas_fair
+	var cup := fair.loose_props[0]
+	for item in fair.loose_props:
+		if item.position.distance_to(Vector3(-3.4, .2, 222.9)) < .2:
+			cup = item
+	var guest_cup := remote.loose_props[fair.loose_props.find(cup)]
+	var initial := cup.global_position
+	_check(cup.kind == Fair.LooseProp.Kind.CUP, "Plaza cups were not registered")
+	server_world._record_splat(cup.coat, initial + Vector3.UP * .16, Vector3.UP, server_world._local,
+		true, ContaminationGrid.KIND_KETCHUP, -1., -cup.pivot.basis.x)
+	_check(await _until(func(): return guest_cup.global_position.distance_to(initial) > .35 \
+		and guest_cup.coat.painted_cell_count() > 0 and cup.coat.cells_md5() == guest_cup.coat.cells_md5(), 240),
+		"Guest did not receive the stained cup")
+	for sector in [1, 0]:
+		host.global_position = Sectors.arrival(fair.active_sector, sector, 0)
+		guest.global_position = Sectors.arrival(fair.active_sector, sector, 1)
+		await physics_frame
+		server_world.perform_context_action(1, "fair_sector", sector)
+		client_world._net.request_context_action("fair_sector", sector)
+		if not await _until(func(): return fair.active_sector == sector and remote.active_sector == sector \
+				and server_world._fair_pending_sector < 0 and client_world._fair_pending_sector < 0, 480):
+			_check(false, "Failed waterworks round trip at district %d" % sector)
+			return
+		if sector == 0:
+			break
+		var task := fair.objectives
+		var peer := remote.objectives
+		var ball := task._props._works.toys[1]
+		var replica := peer._props._works.toys[1]
+		var home := ball.global_position
+		server_world._record_splat(ball.coat, home + Vector3.BACK * ball.radius, Vector3.BACK,
+			server_world._local, true, ContaminationGrid.KIND_MUSTARD, -1., Vector3.FORWARD)
+		_check(await _until(func(): return replica.global_position.distance_to(home) > .35 \
+			and replica.coat.painted_cell_count() > 0 and ball.coat.cells_md5() == replica.coat.cells_md5(), 300),
+			"Guest did not receive the moving ball and matching sauce")
+		_check(not replica.is_physics_processing(), "Guest simulated its own impact")
+		for i in task.GUARANTEE_AT:
+			task.enemy_defeated(server_world, Vector3(-97., 1., 131.))
+		_check(await _until(func(): return peer.bits == task.bits and peer._props._works._spare.visible, 240),
+			"Guest did not receive the valve drop")
+		if not task.drop_position(task.bits).is_finite():
+			continue
+		guest.global_position = task.action_point(task.TAKE_WHEEL) + Vector3.BACK * 1.2
+		guest.global_position.y = MayoPlayer.CAPSULE_HEIGHT * .5
+		await physics_frame
+		client_world._net.request_context_action("texas_fair", task.TAKE_WHEEL)
+		_check(await _until(func(): return (task.bits & task.WHEEL_MASK) == task.CARRIED and peer.bits == task.bits \
+			and not peer._props._works._spare.visible, 240), "Guest could not take the shared valve")
+		await _interact(server_world, task.FIT_WHEEL)
+		_check(await _until(func(): return peer.fitted(peer.bits) and peer.bits == task.bits \
+			and peer._props._works._valves[task.SOCKET].wheel.visible, 240),
+			"Host could not fit the guest's valve")
+		_check(await _until(func(): return not ball.is_physics_processing() \
+			and ball.global_position.distance_to(replica.global_position) < .025 \
+			and ball.pivot.quaternion.angle_to(replica.pivot.quaternion) < .05, 360),
+			"Guest did not converge on the ball's resting pose")
 
 
 func _exercise_network() -> void:
@@ -1365,6 +1474,7 @@ func _exercise_network() -> void:
 	_check(not shelf.is_empty() and client_world._texas_fair._prop_paint[0].snapshot_cells(5) == shelf,
 		"Changing districts lost the shared prop stain")
 	await _check_guest_shelter(guest_id, host, guest)
+	await _check_shared_waterworks(host, guest)
 	server_world._net.set_debug_mode(true)
 	if not await _until(func(): return client_world._net.debug_active(), 240):
 		_check(false, "The guest did not receive debug access")

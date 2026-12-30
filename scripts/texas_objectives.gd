@@ -45,8 +45,18 @@ const MENU_SHIFT := FIRST_PLATE + 5 + 2 + VALVE_COUNT * 2
 const PLATE_SHIFT := MENU_SHIFT + Order.PLATES * 4
 const COMPLAINT_SHIFT := PLATE_SHIFT + Order.PLATES * 2
 const WRONG_PLATE := 1 << (COMPLAINT_SHIFT + 2)
-const STATE_MASK := (WRONG_PLATE << 1) - 1
-const PIG_MASK := STATE_MASK & ~((1 << MENU_SHIFT) - 1)
+const WHEEL_SHIFT := COMPLAINT_SHIFT + 3
+const PIG_MASK := ((1 << WHEEL_SHIFT) - 1) & ~((1 << MENU_SHIFT) - 1)
+# A 7+7 bit metre grid covers the entire water district. Three reserved
+# codes mean absent, carried by the party and installed, respectively.
+const WHEEL_MASK := 0x3fff << WHEEL_SHIFT
+const STATE_MASK := WHEEL_MASK | ((1 << WHEEL_SHIFT) - 1)
+const CARRIED := 1 << WHEEL_SHIFT
+const INSTALLED := 2 << WHEEL_SHIFT
+const DROP_ORIGIN := Vector3(-151., 1.17, 56.)
+const DROP_CHANCE := .35
+const GUARANTEE_AT := 3
+const SOCKET := Waterworks.MISSING_WHEEL
 const COMPLAINT_GAP_MSEC := 2600
 const MISSION_COUNT := len(MISSION_STEPS)
 const PENDING_MASK := 3 << MISSION_COUNT
@@ -67,6 +77,8 @@ const PIG_ACTION := 10
 const CHICKEN_ACTION := 11
 ## Calling chick 0, 1 or 2.
 const CHICK_ACTION := 12
+const TAKE_WHEEL := CHICK_ACTION + Chicks.COUNT
+const FIT_WHEEL := TAKE_WHEEL + 1
 const PEN_AT := Vector3(-43, 1.55, 24.4)
 const USE_REACH := 1.5
 const BELL_AT := Vector3(-41.25, 2.3, 30)
@@ -98,7 +110,7 @@ const CHICK_SPOTS := [Vector2(-62, 40), Vector2(-53, 80), Vector2(-66, 33), Vect
 	Vector2(-9, 28), Vector2(-14, 40), Vector2(-28, 73), Vector2(-12, 62), Vector2(-30, 46)]
 const CHICK_PACK_GAP := 14.
 const ISSUES := [
-	"녹슨 밸브가 꼼짝도 안 해요!\n파란 관을 따라 마요네즈로 기름칠해 주세요.",
+	"적을 처치해 빠진 밸브를 찾아 끼우세요.\n파란 관을 따라 밸브에 마요네즈를 뿌리세요.",
 	"소들이 발전기 앞에 드러누웠어요.\n대표 한 마리가 여물을 요구합니다.",
 	"무전기를 경품으로 걸었더니\n당첨자를 부를 무전기가 없네요.",
 	"구조 신호가 안 잡혀요.\n감자튀김 주문만 세 번 들어왔어요.",
@@ -137,6 +149,8 @@ var _oil_cooldown := PackedFloat32Array()
 ## When the second course is set down (msec), while the pig eats the first.
 var _course_at := 0
 var _world: WeakRef
+var _misses := 0
+var _loot_rng := RandomNumberGenerator.new()
 
 
 func setup(stage: Node3D, works: Waterworks) -> void:
@@ -173,20 +187,20 @@ func dialogue_top() -> float:
 	return _order.dialogue_top() if is_instance_valid(_order) else INF
 
 
-## GDScript integers hold all 40 step bits, but each Vector2i component is
-## only 32 bits. Put the order above the reports in x, the other steps above
-## the three loot flags in y. Neither component uses the sign bit.
-## The chicken rep's word fills the bits both leave free (see pack_stock).
-static func snapshot(reported: int, pending: int, searched: int, steps: int, chicks := 0) -> Vector2i:
+## The order and chicken rep already share x and y with the other missions.
+## Keep their layout intact and store the spare valve's 14-bit code in z.
+static func snapshot(reported: int, pending: int, searched: int, steps: int, chicks := 0) -> Vector3i:
 	var reports := reported | ((pending + 1) << MISSION_COUNT)
 	var order := (steps & PIG_MASK) >> MENU_SHIFT
 	var word := pack_stock(chicks)
-	return Vector2i(reports | (order << ORDER_OFFSET) | (word.x << STOCK_X_SHIFT),
-		searched | ((steps & STATE_MASK & ~PIG_MASK) << SEARCH_BITS) | (word.y << STOCK_Y_SHIFT))
+	var low := steps & ((1 << MENU_SHIFT) - 1)
+	return Vector3i(reports | (order << ORDER_OFFSET) | (word.x << STOCK_X_SHIFT),
+		searched | (low << SEARCH_BITS) | (word.y << STOCK_Y_SHIFT), (steps & WHEEL_MASK) >> WHEEL_SHIFT)
 
 
-static func unpack_steps(reports: int, loot: int) -> int:
-	return (((reports >> ORDER_OFFSET) << MENU_SHIFT) & PIG_MASK) | ((loot >> SEARCH_BITS) & ~PIG_MASK)
+static func unpack_steps(reports: int, loot: int, wheel: int) -> int:
+	return ((wheel << WHEEL_SHIFT) & WHEEL_MASK) | (((reports >> ORDER_OFFSET) << MENU_SHIFT) & PIG_MASK) \
+		| ((loot >> SEARCH_BITS) & ((1 << MENU_SHIFT) - 1))
 
 
 ## The rep's word on the wire (2026-12-29). x keeps 11 bits above the order:
@@ -231,6 +245,57 @@ static func unpack_stock(reports: int, loot: int) -> int:
 			else (y >> (3 * (chick - STOCK_X_CHICKS)))
 		value = with_chick(value, chick, state & 7)
 	return value
+
+
+static func fitted(progress: int) -> bool:
+	return (progress & WHEEL_MASK) == INSTALLED or (progress & (1 << SOCKET)) != 0
+
+
+static func drop_position(progress: int) -> Vector3:
+	var cell := ((progress & WHEEL_MASK) >> WHEEL_SHIFT) - 3
+	if cell < 0 or fitted(progress):
+		return Vector3.INF
+	return DROP_ORIGIN + Vector3(cell & 127, 0., cell >> 7)
+
+
+func _drop_cell(at: Vector3) -> int:
+	var local := to_local(at) - DROP_ORIGIN
+	var x := clampi(roundi(local.x), 0, 127)
+	var z := clampi(roundi(local.z), 0, 126)
+	return (3 + x + (z << 7)) << WHEEL_SHIFT
+
+
+func _safe_drop(at: Vector3) -> int:
+	# An airborne kill can be above a booth or a tank. Try the nearest
+	# open metre, then the aisle directly in front of the empty socket.
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = .48
+	query.shape = shape
+	query.collision_mask = 1 | Props.GUARD.GUARD_MASK
+	for offset: Vector3 in [Vector3.ZERO, Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD,
+			Vector3(2, 0, 1), Vector3(-2, 0, -1), Vector3(1, 0, -2), Vector3(-1, 0, 2)]:
+		var code := _drop_cell(at + offset)
+		var p := to_global(drop_position(code))
+		query.transform = Transform3D(Basis.IDENTITY, p)
+		if fair.SECTORS.at_position(to_local(p)) != 1 or not space.intersect_shape(query, 1).is_empty():
+			continue
+		var down := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 8., p - Vector3.UP * 2., 1)
+		var hit := space.intersect_ray(down)
+		if not hit.is_empty() and hit.position.y < p.y - .42 and hit.normal.y > .7:
+			return code
+	return _drop_cell(targets[SOCKET].global_position + targets[SOCKET].global_basis.z * 3.)
+
+
+func enemy_defeated(world, at: Vector3) -> void:
+	if not world._is_authority() or not fair.target_available(0) or bits & WHEEL_MASK or fitted(bits):
+		return
+	_misses += 1
+	if _misses < GUARANTEE_AT and _loot_rng.randf() >= DROP_CHANCE:
+		return
+	_misses = 0
+	_commit(world, bits | _safe_drop(at))
 
 
 ## The two dishes of the pig's order, -1 before anyone has talked to it.
@@ -334,6 +399,8 @@ func refresh(instant := true) -> void:
 		else:
 			var mission := 0 if i < VALVE_COUNT else 2
 			live = _active(mission + 1) and (bits & (1 << i)) == 0 and not _done(mission)
+			if i == SOCKET and not fitted(bits):
+				live = false
 		targets[i].collision_layer = SAUCE_LAYER if live else 0
 	_order.visible = _active(2)
 	_chicks.visible = _active(2)
@@ -352,6 +419,7 @@ func refresh(instant := true) -> void:
 	if instant and fed and is_instance_valid(fair._livestock):
 		fair._livestock.feed_cows(true)
 	var water := VALVES if _done(0) else bits
+	_props._works.show_spare(fitted(water), drop_position(water), instant, (water & WHEEL_MASK) == CARRIED)
 	var levels := PackedInt32Array()
 	for i in VALVE_COUNT:
 		levels.append(valve_level(water, i))
@@ -379,6 +447,8 @@ func apply_stock(value: int) -> void:
 func apply(value: int, reports_changed := false) -> void:
 	var old := bits
 	bits = value & STATE_MASK
+	if bits == 0:
+		_misses = 0
 	if old & PIG_MASK and not bits & PIG_MASK:
 		_complain_at = 0
 		_order.silence()
@@ -517,6 +587,10 @@ func action_point(index: int, at := Vector3.INF) -> Vector3:
 	var point: Vector3
 	var half := Vector2.ZERO
 	match index:
+		TAKE_WHEEL:
+			return to_global(drop_position(bits))
+		FIT_WHEEL:
+			return targets[SOCKET].global_position + targets[SOCKET].global_basis.z * .33
 		PEN_ACTION:
 			point = to_global(PEN_AT)
 			# On the north approach the invisible barrier is in front of
@@ -572,6 +646,8 @@ func in_reach(index: int, at: Vector3) -> bool:
 	elif index >= CHICK_ACTION and index < CHICK_ACTION + Chicks.COUNT:
 		gap = at - call_point(index - CHICK_ACTION)
 		reach = CALL_REACH
+	elif index in [FIT_WHEEL, TAKE_WHEEL]:
+		reach = 2.15
 	if index == HUB_SUPPLY:
 		# The stacked tins are behind the counter. Measure reach from its front.
 		const Hall := preload("res://scripts/texas_fair_refuge.gd")
@@ -584,6 +660,11 @@ func in_reach(index: int, at: Vector3) -> bool:
 
 
 func near_action(at: Vector3) -> int:
+	if fair.target_available(0) and not fitted(bits):
+		if (bits & WHEEL_MASK) == CARRIED and in_reach(FIT_WHEEL, at):
+			return FIT_WHEEL
+		if drop_position(bits).is_finite() and in_reach(TAKE_WHEEL, at):
+			return TAKE_WHEEL
 	if not fair.target_available(1) or bits & BELL:
 		return -1
 	if cows_listen(bits, stock):
@@ -638,6 +719,8 @@ func look_point(index: int) -> Vector3:
 
 
 func prompt(index: int) -> String:
+	if index in [TAKE_WHEEL, FIT_WHEEL]:
+		return fair._interact_text("[E]  %s") % L10n.t("밸브 줍기" if index == TAKE_WHEEL else "밸브 끼우기")
 	if index == PIG_ACTION:
 		return fair._interact_text("[E]  %s") % L10n.t("돼지 대표에게 말 걸기")
 	if index == CHICKEN_ACTION:
@@ -684,10 +767,17 @@ static func briefing(sector: int, progress: int, complete := false, nearby := -1
 	match sector:
 		1:
 			var valves := VALVES if complete else progress & VALVES
+			var missing := not complete and not fitted(progress)
+			var carried := (progress & WHEEL_MASK) == CARRIED
+			var dropped := drop_position(progress).is_finite()
 			var most_oil := -1
 			for index in VALVE_COUNT:
 				var done := (valves & (1 << index)) != 0
 				var level := Waterworks.COATS if done else valve_level(progress, index)
+				if index == SOCKET and missing:
+					card.add(L10n.t("물벼락 양동이 · 밸브 장착") if carried else L10n.t("물벼락 양동이 · 밸브 없음"))
+					card.coats.append(-1)
+					continue
 				card.add(valve_caption(index, level), done)
 				card.coats.append(level)
 				if not done and level > most_oil:
@@ -696,8 +786,18 @@ static func briefing(sector: int, progress: int, complete := false, nearby := -1
 			# Focus is local. Two players can be repairing different valves.
 			if card.station >= 0 and nearby >= 0 and nearby < VALVE_COUNT:
 				card.station = nearby
+			if missing and (nearby == SOCKET or (nearby < 0 and (carried or dropped or most_oil <= 0))):
+				card.station = SOCKET
 			if card.station >= 0:
-				card.hint = card.lines[card.station] + "\n" + L10n.t("녹슨 밸브에 마요네즈 뿌리기  %d/%d") % [_hits(valves), VALVE_COUNT]
+				var tip := L10n.t("녹슨 밸브에 마요네즈 뿌리기  %d/%d") % [_hits(valves), VALVE_COUNT]
+				if missing and card.station == SOCKET:
+					var task := L10n.t("급수장 적을 처치해 밸브 찾기")
+					if dropped:
+						task = L10n.t("노란 표시에서 밸브 줍기")
+					elif carried:
+						task = L10n.t("빈 축에 밸브 끼우기")
+					tip = L10n.t("%s  %d/%d") % [task, _hits(valves), VALVE_COUNT]
+				card.hint = card.lines[card.station] + "\n" + tip
 		2:
 			var fed := complete or pig_fed(progress)
 			var hens := complete or chicken_done(progress, value)
@@ -791,6 +891,8 @@ func hit(world, body: Node, sauce: int) -> void:
 		return
 	var next := bits
 	if valve:
+		if index == SOCKET and not fitted(bits):
+			return
 		if sauce != ContaminationGrid.KIND_MAYO or _oil_cooldown[index] > 0.:
 			return
 		# All nozzles and players share the valve's uptake rate. A single
@@ -850,6 +952,12 @@ func interact(world, index: int, peer := 0) -> void:
 				CHICK_PACK, 1.2)
 		return
 	match index:
+		TAKE_WHEEL:
+			if drop_position(bits).is_finite() and fair.target_available(0):
+				_commit(world, (bits & ~WHEEL_MASK) | CARRIED)
+		FIT_WHEEL:
+			if (bits & WHEEL_MASK) == CARRIED and fair.target_available(0):
+				_commit(world, (bits & ~WHEEL_MASK) | INSTALLED)
 		PIG_ACTION:
 			if dishes(bits).x < 0 and not pig_fed(bits):
 				var rng := RandomNumberGenerator.new()

@@ -4,6 +4,7 @@ extends "res://scripts/texas_fair_promenade.gd"
 ## end at the attractions. Nothing in this placement order gates a repair.
 const STATIONS := ["물총 경주대", "덩크 탱크", "물벼락 양동이", "버섯 분수", "실내 분무 터널"]
 const COATS := 4
+const MISSING_WHEEL := 2 # The tipping bucket's stem is exposed at the start.
 const MAIN := Color("227bb6")
 const FEED := Color("185c69")
 const SKY := Color("49c3d0")

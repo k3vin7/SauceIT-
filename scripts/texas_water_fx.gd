@@ -28,6 +28,11 @@ var _pail: Node3D
 var _inlet: MeshInstance3D
 var _cascade := BucketSpill.new()
 var _wheel: Node3D
+var _spare: MeshInstance3D
+var _locator: Node3D
+var _socket: Node3D
+var _drop_clock := 0.
+var _spare_at := Vector3.ZERO
 var toys: Array[Toy] = []
 var _shades: MultiMesh
 var _time := 0.
@@ -52,6 +57,7 @@ func build(props: Node3D, layout: Works, drain: Vector3) -> void:
 			2: _bucket(attraction, _water[i])
 			3: _kiddie(attraction, _water[i])
 			4: _gallery(attraction, _water[i])
+	_build_spare()
 	_build_shades()
 	_pump = _props._pivot(self, Vector3.ZERO)
 	Spray.surface(_pump, drain, SPILL, Vector2(16., 16.))
@@ -97,6 +103,53 @@ func _valve(frame: Transform3D) -> void:
 		_props._round(dab, Vector3.ZERO, Vector3(.48, .29, .175), MAYO).rotation.z = angle - .35
 		_props._round(dab, Vector3(-.06, -.136, 0), Vector3(.145, .33, .128), MAYO)
 		valve.dabs.append(dab)
+
+
+func _build_spare() -> void:
+	var wheel := _valves[Works.MISSING_WHEEL].wheel
+	_socket = _props._pivot(wheel.get_parent(), Vector3.ZERO)
+	# The bronze spindle and its square key should read as an empty mount.
+	_props._tube(_socket, Vector3.FORWARD * .12, .27, .24, Works.NAVY).rotation.x = PI * .5
+	_props._tube(_socket, Vector3.ZERO, .20, .07, Works.SUN).rotation.x = PI * .5
+	_props._box(_socket, Vector3.BACK * .13, Vector3(.19, .19, .235), Works.NAVY)
+	_spare = _moving(self, "Handwheel", Vector3.ZERO)
+	_spare.scale = Vector3.ONE * .53
+	_spare.material_override = wheel.material_override
+	_spare.hide()
+	var marker := Label3D.new()
+	marker.text = "▼"
+	marker.font_size = 72
+	marker.outline_size = 16
+	marker.modulate = Works.SUN
+	marker.outline_modulate = Works.NAVY
+	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	marker.no_depth_test = true
+	marker.fixed_size = true
+	marker.pixel_size = .00049
+	marker.hide()
+	add_child(marker)
+	_locator = marker
+
+
+func show_spare(installed: bool, drop: Vector3, instant: bool, carried: bool) -> void:
+	var wheel := _valves[Works.MISSING_WHEEL].wheel
+	var install_now := not instant and not wheel.visible and installed
+	wheel.visible = installed
+	_socket.visible = not installed
+	if install_now:
+		wheel.position.z = .47
+		_props._motion().tween_property(wheel, "position:z", 0., .27).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	elif instant:
+		wheel.position.z = 0.
+	_spare.visible = drop.is_finite()
+	_locator.visible = _spare.visible or carried
+	if _spare.visible and not _spare_at.is_equal_approx(drop):
+		_spare_at = drop
+		_spare.position = drop
+		_drop_clock = 0.
+	if _locator.visible:
+		_locator.global_position = (_spare.global_position + Vector3.UP * .97 if _spare.visible
+			else _socket.global_position + Vector3.UP * .89)
 
 
 func _build_shades() -> void:
@@ -243,6 +296,10 @@ func _process(delta: float) -> void:
 			for i in toys.size():
 				toys[i].place_shade(_shades, i)
 				toys[i].float_on_water(eye, _swell_time + i * 1.61)
+	if _spare.visible:
+		_drop_clock += delta
+		_spare.rotation.y = _drop_clock * 1.82
+		_spare.position.y = _spare_at.y + .085 * sin(_drop_clock * 3.8) + .42 * sin(PI * minf(1., _drop_clock / .54))
 	if _water[2].visible:
 		_time = fmod(_time + delta, BucketSpill.CYCLE)
 		_cascade.present(_time)

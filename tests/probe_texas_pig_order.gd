@@ -36,10 +36,10 @@ class Host extends Node:
 			_gain_db := 0.) -> void:
 		sounds.append([sound, at, Time.get_ticks_msec()])
 
-	func _commit_fair_state(state: Vector2i) -> void:
+	func _commit_fair_state(state: Vector3i) -> void:
 		var previous: int = fair.objectives.bits
 		fair.objectives.apply_stock(Objectives.unpack_stock(state.x, state.y))
-		fair.objectives.apply(Objectives.unpack_steps(state.x, state.y))
+		fair.objectives.apply(Objectives.unpack_steps(state.x, state.y, state.z))
 		fair.objectives.play_change(self, previous)
 		commits += 1
 

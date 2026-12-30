@@ -220,7 +220,7 @@ func refresh() -> void:
 		zones[n].size = Chart.PLAQUE_SIZE
 		_write(zones[n], L10n.t(Fair.SECTORS.NAMES[n + 1]), 25, Chart.PLAQUE_PADDING)
 	var bits := fair.objectives.bits if is_instance_valid(fair.objectives) else 0
-	chart.update_state(selected, fair.missions, fair.pending_mission, fair.tracked_sector, bits & Fair.Objectives.VALVES)
+	chart.update_state(selected, fair.missions, fair.pending_mission, fair.tracked_sector, bits)
 	shelter.size.x = 236
 	_write(shelter, L10n.t(Fair.SECTORS.NAMES[0]), 22, 10)
 	shelter.size.x = _text_width(shelter) + 10
@@ -311,6 +311,10 @@ func _draw_sheet() -> void:
 		if selected == 1:
 			sheet.draw_texture_rect(Signs.icon(n), Rect2(at - Vector2(19, 19), Vector2(38, 38)), false)
 			if not _finished[n]:
+				if _coats[n] < 0:
+					sheet.draw_arc(Vector2(1771, at.y), 11, 0, TAU, 16, Color("bd4426"), 4., true)
+					sheet.draw_line(Vector2(1759, at.y + 12), Vector2(1783, at.y - 12), Color("bd4426"), 4., true)
+					continue
 				Signs.meter(sheet, Rect2(1726, at.y - 6, 90, 12), _coats[n], Fair.Objectives.Waterworks.COATS, true)
 				continue
 			at.x = 1771

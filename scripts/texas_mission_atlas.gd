@@ -26,7 +26,7 @@ const PITCH := 33.
 
 ## The blue line shows the physical pipe, independent of the service road
 ## and its unlockable return route. Both maps use the same five taps.
-func draw_water_main(canvas: CanvasItem, size: Vector2, repaired := 0) -> void:
+func draw_water_main(canvas: CanvasItem, size: Vector2, repaired := 0, missing := -1) -> void:
 	if water_main.size() < 2:
 		return
 	var line := PackedVector2Array()
@@ -40,6 +40,10 @@ func draw_water_main(canvas: CanvasItem, size: Vector2, repaired := 0) -> void:
 		var at := valve_taps[i] * size
 		var done := (repaired & (1 << i)) != 0
 		canvas.draw_circle(at, 9.6 * scale, Color("143e52"), true, -1., true)
+		if i == missing:
+			canvas.draw_circle(at, 7.8 * scale, Color("bd4426"), true, -1., true)
+			canvas.draw_line(at + Vector2(-4, 4) * scale, at + Vector2(4, -4) * scale, border, 2.8 * scale, true)
+			continue
 		canvas.draw_circle(at, 7.8 * scale, Color("147c61") if done else Color("ffcc50"), true, -1., true)
 		if done:
 			canvas.draw_polyline(PackedVector2Array([at + Vector2(-4, 0) * scale,

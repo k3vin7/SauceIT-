@@ -49,7 +49,8 @@ func _run() -> void:
 	var led: int = task.with_chick(task.with_chick(asked, 0, task.CHICK_HOME), 1, 1)
 	for code in Language.NAMES:
 		Language.apply(code)
-		for step in [[1, 1], [1, 3 * task.OIL_UNIT], [2, 0], [2, ordered], [2, half_fed], [2, fed],
+		for step in [[1, 1], [1, 3 * task.OIL_UNIT], [1, task.CARRIED], [1, task.INSTALLED],
+				[1, task._drop_cell(Vector3(-99, 1, 128))], [2, 0], [2, ordered], [2, half_fed], [2, fed],
 				[2, fed, asked], [2, fed, led], [2, 0, asked], [2, ordered, led], [2, fed, home],
 				[2, fed | task.OPEN, home], [2, task.OPEN], [2, task.OPEN | task.BELL],
 				[3, 1 << task.VALVE_COUNT], [4, task.RADIO + task.BAR], [4, task.RADIO + 3 * task.BAR]]:
@@ -60,6 +61,13 @@ func _run() -> void:
 			var samples := [task.hint()]
 			if step[0] == 1:
 				samples.append_array(task.briefing(1, task.bits).lines)
+				samples.append(task.prompt(task.TAKE_WHEEL))
+				samples.append(task.prompt(task.FIT_WHEEL))
+				var mixed := task.bits | half_fed | task.BAR_MASK
+				var state := task.snapshot(2, 0, 7, mixed, led)
+				if task.unpack_steps(state.x, state.y, state.z) != mixed or task.unpack_stock(state.x, state.y) != led:
+					failed = true
+					push_error("Wheel, chicks, dishes or radio collided during snapshot")
 				samples.append(Language.t("소스 바에서 마요네즈 보충"))
 				if task.bars() != 0 or (step[1] == 3 * task.OIL_UNIT and not task.hint().contains("75")):
 					failed = true
@@ -212,7 +220,7 @@ func _check_stock_wire() -> bool:
 			for pending in [-1, 2]:
 				var state := Objectives.snapshot(5, pending, 7, steps, stock)
 				if state.x < 0 or state.y < 0 or Objectives.unpack_stock(state.x, state.y) != stock \
-						or Objectives.unpack_steps(state.x, state.y) != steps or state.x & 7 != 5 \
+						or Objectives.unpack_steps(state.x, state.y, state.z) != steps or state.x & 7 != 5 \
 						or ((state.x & Objectives.PENDING_MASK) >> Objectives.MISSION_COUNT) - 1 != pending \
 						or state.y & 7 != 7:
 					push_error("Chicken stock did not survive the snapshot: %d" % stock)

@@ -47,7 +47,7 @@ func _run() -> void:
 		var pending := reported | (sector << FAIR.MISSION_COUNT)
 		fair.apply_state(pending, 7)
 		await physics_frame
-		_check(fair.progress_state() == Vector2i(pending, 7), "Pending mission snapshot changed")
+		_check(fair.progress_state() == Vector3i(pending, 7, 0), "Pending mission snapshot changed")
 		_check(fair._gate.position.y == fair._gate_y, "Cotton Bowl opened before the final report")
 		_cross(player, gate, true)
 		if mission == 1:

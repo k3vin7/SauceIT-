@@ -230,7 +230,7 @@ func _live_objectives(board: Board) -> void:
 		var sector: int = sample[0]
 		var reported := Fair.ALL_MISSIONS if sector == 4 else 0
 		if board.selected != sector or fair.tracked_sector != sector:
-			world.apply_texas_fair_state(Vector2i(reported, 0))
+			world.apply_texas_fair_state(Vector3i(reported, 0, 0))
 			fair.track_sector(sector)
 			board.select(sector)
 		var stock: int = sample[4] if sample.size() > 4 else 0
@@ -241,7 +241,7 @@ func _live_objectives(board: Board) -> void:
 		_check(hud.ends_with(sample[3]) and hud.contains(board.sector_name.text), "Stale tracked HUD " + hud)
 		if sector == 1 and sample[1] & Task.OIL_MASK:
 			_check(hud.contains(board.steps[4].text) and board.steps[4].text.contains("50")
-				and board._coats == PackedInt32Array([0, 4, 0, 0, 2]),
+				and board._coats == PackedInt32Array([0, 4, -1, 0, 2]),
 				"Partly greased valve missing from board or HUD")
 		if sector >= 3 and not board._finished[1]:
 			_check(hud.ends_with(board.steps[1].text), "Different progress on board and HUD " + hud)
@@ -252,7 +252,7 @@ func _live_objectives(board: Board) -> void:
 	# An older progress snapshot can report completion without hit bits.
 	board.select(3)
 	for reported in [3 << Fair.MISSION_COUNT, 4]:
-		world.apply_texas_fair_state(Vector2i(reported, 0))
+		world.apply_texas_fair_state(Vector3i(reported, 0, 0))
 		_check(board.steps[1].text.ends_with("3/3") and board._finished == [true, true, true]
 			and board.action.disabled, "Report reset the Midway score")
 	world.apply_texas_fair_state(initial)
@@ -462,10 +462,10 @@ func _board() -> void:
 		InputMap.action_add_event("interact", binding)
 	_use()
 	_live_objectives(board)
-	world.apply_texas_fair_state(Vector2i(0, 1 << 3))
+	world.apply_texas_fair_state(Vector3i(0, 1 << 3, 0))
 	_check(board._finished == [true, false, false, false, false], "Stale valve progress")
 	var outbound: float = board.chart.route(0).get_baked_length()
-	world.apply_texas_fair_state(Vector2i(1 << Fair.MISSION_COUNT, Task.VALVES << 3))
+	world.apply_texas_fair_state(Vector3i(1 << Fair.MISSION_COUNT, Task.VALVES << 3, 0))
 	_check(board.chart.route(0).get_baked_length() < outbound, "Map missed the newly opened shortcut")
 	_check(board.visible and board.action.disabled and board._finished.all(func(value): return value),
 		"Map ignored pending report")
@@ -473,9 +473,9 @@ func _board() -> void:
 	_check(board.action.disabled and fair.missions == 0 and fair.pending_mission == 0,
 		"Board submitted report or skipped return")
 	_click(board.zones[3])
-	world.apply_texas_fair_state(Vector2i(3, 0))
+	world.apply_texas_fair_state(Vector3i(3, 0, 0))
 	_check(board.action.disabled, "Third report not required")
-	world.apply_texas_fair_state(Vector2i(Fair.ALL_MISSIONS, 0))
+	world.apply_texas_fair_state(Vector3i(Fair.ALL_MISSIONS, 0, 0))
 	_check(not board.action.disabled and board.selected == 4, "Third report failed to unlock Cotton Bowl")
 	_click(board.close_button)
 	_check(not board.visible and fair.tracked_sector == 0, "Close button failed")
@@ -523,7 +523,7 @@ func _shelter_service() -> void:
 	world._local.sauce_kind = world.STATION_SAUCES[2]
 	world._local.sauce = .23
 	player.health = 31.
-	var pending := Vector2i(2 << Fair.MISSION_COUNT, (Task.OPEN | Task.BELL | Task.CLEAR) << 3)
+	var pending := Vector3i(2 << Fair.MISSION_COUNT, (Task.OPEN | Task.BELL | Task.CLEAR) << 3, 0)
 	world.apply_texas_fair_state(pending)
 	_check(_clear(old) and _face(old, Hall.BOARD_CENTER).is_empty(), "Ghost desk or prompt")
 	world.perform_context_action(peer, "fair_report", 1)
@@ -590,7 +590,7 @@ func _shelter_service() -> void:
 	world.perform_context_action(peer, "fair_report", 2)
 	_check(fair.progress_state() == pending, "Accepted a stale report ID")
 	_use()
-	_check(fair.progress_state() == Vector2i(2, pending.y) and player.health == 31.
+	_check(fair.progress_state() == Vector3i(2, pending.y, 0) and player.health == 31.
 		and world.texas_fair_context().get("kind") == "fair_board", "Board report did not restore map access")
 	_use()
 	_check(world._fair_board.visible and world._fair_board.count.text.ends_with("1/3"), "Report not on map")

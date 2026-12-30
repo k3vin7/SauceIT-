@@ -1151,7 +1151,7 @@ func contains_refuge_player(at: Vector3) -> bool:
 	return REFUGE_INTERIOR.has_point(to_local(at))
 
 
-func progress_state() -> Vector2i:
+func progress_state() -> Vector3i:
 	var steps := objectives.bits if is_instance_valid(objectives) else 0
 	var stock: int = objectives.stock if is_instance_valid(objectives) else 0
 	return Objectives.snapshot(missions, pending_mission, searched, steps, stock)
@@ -1159,14 +1159,14 @@ func progress_state() -> Vector2i:
 
 ## Complete the field work and the report together. A different mission can
 ## still be waiting at the board, and stadium loot is independent of reports.
-func debug_mission_state(mission: int, complete: bool) -> Vector2i:
+func debug_mission_state(mission: int, complete: bool) -> Vector3i:
 	var reported := missions
 	var pending := pending_mission
 	var steps := objectives.bits
 	var mask: int = Objectives.MISSION_STEPS[mission]
 	var stock := objectives.stock
 	if mission == 0:
-		steps &= ~Objectives.OIL_MASK
+		steps &= ~(Objectives.OIL_MASK | Objectives.WHEEL_MASK)
 	elif mission == 1:
 		steps &= ~Objectives.PIG_MASK
 		if not complete:
@@ -1183,7 +1183,7 @@ func debug_mission_state(mission: int, complete: bool) -> Vector2i:
 	return Objectives.snapshot(reported, pending, searched, steps, stock)
 
 
-func apply_state(new_progress: int, new_searched: int) -> void:
+func apply_state(new_progress: int, new_searched: int, wheel := 0) -> void:
 	var previous := missions
 	missions = new_progress & ALL_MISSIONS
 	var awaiting := ((new_progress & Objectives.PENDING_MASK) >> MISSION_COUNT) - 1
@@ -1194,7 +1194,7 @@ func apply_state(new_progress: int, new_searched: int) -> void:
 	searched = new_searched & ((1 << Objectives.SEARCH_BITS) - 1)
 	if is_instance_valid(objectives):
 		objectives.apply_stock(Objectives.unpack_stock(new_progress, new_searched))
-		objectives.apply(Objectives.unpack_steps(new_progress, new_searched), previous != missions)
+		objectives.apply(Objectives.unpack_steps(new_progress, new_searched, wheel), previous != missions)
 	_update_gate()
 	_update_shortcuts()
 	_refresh_sector_lock()
