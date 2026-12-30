@@ -934,10 +934,10 @@ func _check_refuge_workbench(world, fair: Fair, player: MayoPlayer) -> void:
 		and world._local.coins == 11, "Re-equipping an owned part charged the party")
 	world._close_refuge_shop()
 	var guest_at: Vector3 = Refuge.PEOPLE[1][3]
-	player.global_position = guest_at + Vector3(0, 1.28, -2.4)
+	player.global_position = guest_at + Vector3(0, 1.28, -2.85)
 	world._unhandled_input(key)
 	_check(not interior.is_visible_dialogue(), "Shelter NPC started talking across the aisle")
-	player.global_position.z = guest_at.z - 1.5
+	player.global_position.z = guest_at.z - 2.4
 	world._unhandled_input(key)
 	_check(fair.get_node("CentralRefugeInterior").is_talking_to(1), "Shelter NPC did not respond")
 	world._equip_sauce_part(world._local, equipped)

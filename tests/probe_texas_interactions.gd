@@ -603,6 +603,13 @@ func _conversations() -> void:
 	var hall := fair._refuge_interior
 	var panel := hall._talk
 	_check(panel.get_parent() == world._hud_layer and not panel.visible, "Unbound or visible dialogue")
+	var vendor := hall.talk_point(15)
+	var aisle := vendor + Vector3.RIGHT * 2.4
+	var prompt := _face(aisle, vendor)
+	_check(_clear(aisle) and prompt.get("kind") == "survivor" and prompt.id == 15, "Seated vendor at 2.4 m")
+	_use()
+	_check(hall.is_talking_to(15), "Prompt visible but vendor refused to talk at 2.4 m")
+	hall.dismiss()
 	for i in Hall.PEOPLE.size():
 		var point := hall.talk_point(i)
 		var reached := false
@@ -622,7 +629,7 @@ func _conversations() -> void:
 				"Missing speaking animation")
 			hall.update_listener(point + offset * 5., true)
 			_check(not panel.visible and not hall.is_visible_dialogue(), "Caption left behind")
-			for pos in [near, point + offset * 2.15]:
+			for pos in [near, point + offset * (Hall.TALK_REACH + .35)]:
 				target = _face(pos, pos + offset if pos == near else point)
 				_check(target.get("kind") != "survivor" or target.id != i, "Distant or rear NPC")
 			reached = true
@@ -650,7 +657,7 @@ func _conversations() -> void:
 	_check(not panel.visible, "Hidden gameplay still shows dialogue")
 	for staff: int in Hall.SERVING_STAFF:
 		var point := hall.talk_point(staff)
-		var near := Vector3(point.x, Y, Hall.SERVING_EDGE + .9)
+		var near := Vector3(point.x, Y, Hall.SERVING_EDGE + 1.72)
 		var action := _face(near, point)
 		_check(action.get("kind") == "survivor" and action.id == staff, "No service across the counter")
 		_use()

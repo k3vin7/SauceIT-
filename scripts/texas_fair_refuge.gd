@@ -12,7 +12,8 @@ const SHOP_FRONT := Vector3(SHOP.x, MayoPlayer.CAPSULE_HEIGHT * .5, SHOP_EDGE - 
 const SIGN := preload("res://scripts/world_sign.gd")
 const Atlas := preload("res://scripts/texas_mission_atlas.gd")
 const SHOP_REACH := 1.35
-const TALK_REACH := 1.85
+const TALK_REACH := 2.55
+const STAFF_TALK_REACH := 2.05
 const BOARD_DESK := Vector3(7, 0, 111)
 const BOARD_TOP := Vector3(6.5, .19, 2.35)
 const BOARD_EDGE := BOARD_DESK.z + BOARD_TOP.z * .5
@@ -545,13 +546,13 @@ func nearby_survivor(at: Vector3, facing := Vector3.ZERO) -> int:
 		# the kitchen. Aim at the actual speaker across the worktop.
 		if index in SERVING_STAFF and at.z >= SERVING_EDGE:
 			gap = Vector2(offset.x, at.z - SERVING_EDGE).length_squared()
-			reach = SHOP_REACH
+			reach = STAFF_TALK_REACH
 		if gap > reach * reach:
 			continue
 		var alignment := 1.0 if facing == Vector3.ZERO or offset.is_zero_approx() else facing.dot(offset.normalized())
 		if alignment < .58:
 			continue
-		var score := gap * .13 + 1.0 - alignment
+		var score := gap * .06 + 1.0 - alignment
 		if score < best:
 			best = score
 			target = index

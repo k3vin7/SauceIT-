@@ -98,6 +98,7 @@ const CURTAIN_TIME := 0.45
 ## 서기 어렵다 -- 거기에 여유를 둔 값이다. 샤워기는 그 아래 이 반경 안에 서야 한다(스테이지의
 ## 피난처 샤워와 같은 0.9 m).
 const OFFICE_REACH := 2.8
+const DOCTOR_REACH := 3.4
 const SHOWER_REACH := 0.9
 ## 금고 자리에서 문 앞면까지(금고의 공간). 방 씬의 Safe/Door 위치다.
 const SAFE_DOOR_OFFSET := Vector3(0.0, 0.72, 0.82)
@@ -915,7 +916,8 @@ func _target() -> int:
 		var along := clampf((stand - at).dot(axis), -float(span[1]), float(span[1]))
 		var nearest := at + axis * along
 		var flat := Vector2(nearest.x - stand.x, nearest.z - stand.z).length()
-		if flat > (SHOWER_REACH if target == Target.SHOWER else OFFICE_REACH):
+		var reach := DOCTOR_REACH if target == Target.DOCTOR else OFFICE_REACH
+		if flat > (SHOWER_REACH if target == Target.SHOWER else reach):
 			continue
 		# 어디를 보고 있는가는 안내가 붙는 자리로 잰다.
 		var mark := _shower_anchor if target == Target.SHOWER else nearest
