@@ -40,6 +40,8 @@ static func source_versions() -> Dictionary[String, String]:
 		preload("res://scripts/fair_lettering.gd").FACE.resource_path,
 		Texas.Objectives.Waterworks.PLANT.resource_path,
 		Texas.Objectives.Waterworks.PLANT_SHADER.resource_path,
+		Texas.Objectives.Props.WaterFx.BucketSpill.Wet.resource_path,
+		Texas.LooseProp.CONTACT.resource_path,
 		Texas.FAIR_SUN_DEPTH.resource_path, Texas.FAIR_SUN_COVERAGE.resource_path,
 		Texas.FAIRGROUND_SHADE.resource_path, Texas.COURT_EDGE_SHADE.resource_path,
 		"res://tools/bake_texas_mission_board.gd",
@@ -55,6 +57,7 @@ static func source_versions() -> Dictionary[String, String]:
 			Texas.MISSION_ROUTES, Texas.Objectives.Props, Texas.Objectives.Waterworks, Texas.Objectives.Order,
 			Texas.SignArt, Texas.Lettering, preload("res://scripts/world_sign.gd"),
 			Texas.Objectives.Props.WaterFx, Texas.Objectives.Props.WaterSpray,
+			Texas.Objectives.Props.WaterFx.BucketSpill, Texas.LooseProp,
 			Texas.FAIR_LIVESTOCK, Texas.FAIR_WOODLAND, Texas.FAIR_MEADOW]:
 		files.append(script.resource_path)
 	for filename in DirAccess.get_files_at(Texas.SECTORS.MAP_SCENES):
