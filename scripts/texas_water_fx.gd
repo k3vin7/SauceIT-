@@ -2,6 +2,7 @@ extends Node3D
 ## Moving parts live with the objective snapshot. Static supports and spray
 ## receivers stay in the sector's batched scenery.
 const Works := preload("res://scripts/texas_waterworks.gd")
+const Toy := preload("res://scripts/texas_loose_prop.gd")
 const Spray := preload("res://scripts/water_spray.gd")
 const SPILL := preload("res://assets/props/Stage3_TexasFair/Sectors/PumpSpill.res")
 const MAYO := Color("fff2cb")
@@ -27,9 +28,11 @@ var _pail: Node3D
 var _inlet: MeshInstance3D
 var _cascade := BucketSpill.new()
 var _wheel: Node3D
-var _floaters: Array[Node3D] = []
+var toys: Array[Toy] = []
+var _shades: MultiMesh
 var _time := 0.
-var _bob_time := 0.
+var _swell_time := 0.
+var _next_swell := 0.
 
 
 func build(props: Node3D, layout: Works, drain: Vector3) -> void:
@@ -37,7 +40,7 @@ func build(props: Node3D, layout: Works, drain: Vector3) -> void:
 	for basin: Rect2 in [Works.EAST_POOL, Works.WEST_POOL]:
 		var at := basin.get_center()
 		Spray.pool(self, Vector3(at.x, Works.WATERLINE, at.y), basin.size)
-	_beach_balls()
+	_pool_toys()
 	for i in layout.valve_sites.size():
 		_valve(layout.valve_frame(i))
 		var attraction: Node3D = _props._pivot(self, Vector3.ZERO)
@@ -49,6 +52,7 @@ func build(props: Node3D, layout: Works, drain: Vector3) -> void:
 			2: _bucket(attraction, _water[i])
 			3: _kiddie(attraction, _water[i])
 			4: _gallery(attraction, _water[i])
+	_build_shades()
 	_pump = _props._pivot(self, Vector3.ZERO)
 	Spray.surface(_pump, drain, SPILL, Vector2(16., 16.))
 	for x: float in Works.PUMP_X:
@@ -95,17 +99,44 @@ func _valve(frame: Transform3D) -> void:
 		valve.dabs.append(dab)
 
 
-func _beach_balls() -> void:
+func _build_shades() -> void:
+	_shades = Toy.contact_layer(self, toys.size())
+	for i in toys.size():
+		toys[i].place_shade(_shades, i)
+
+
+func _add_toy(view: MeshInstance3D, kind: Toy.Kind) -> void:
+	var toy := Toy.new()
+	add_child(toy)
+	toy.build(view, kind)
+	toys.append(toy)
+
+
+func _pool_toys() -> void:
 	for site: Vector3 in [Vector3(-127.25, 141., 1.29), Vector3(-122.46, 135.2, .91),
 			Vector3(-69.82, 131.83, 1.15), Vector3(-56.58, 138.09, .87)]:
-		var pivot: Node3D = _props._pivot(self, Vector3(site.x, Works.WATERLINE + site.z * .26, site.y))
-		var view := _moving(pivot, "BeachBall", Vector3.ZERO)
+		var view := _moving(self, "BeachBall", Vector3(site.x, Works.WATERLINE + site.z * .26, site.y))
 		view.scale = Vector3.ONE * site.z
 		view.rotation = Vector3(.63, site.x * .83, 0.)
-		_floaters.append(view)
+		_add_toy(view, Toy.Kind.BALL)
+	for area: Rect2 in [Works.WEST_POOL, Works.EAST_POOL]:
+		var west := area == Works.WEST_POOL
+		var center := area.get_center()
+		var half := (area.size.y if west else area.size.x) * .5
+		var basis := Basis(Vector3.UP, PI * .5 if west else 0.)
+		for i in (2 if west else 3):
+			var x: float = [-half + 2.2, half - 2.05, -3.51][i]
+			var z: float = ([1.7, -1.95] if west else [2.93, 1.24, 3.47])[i]
+			var ring := _moving(self, "LifeRing", Vector3(center.x, .51, center.y) + basis * Vector3(x, 0., z))
+			var r := .72 if i == 2 else .68
+			ring.basis = basis.scaled_local(Vector3(r, r * .25 / .254, r))
+			var finish := Works.plant_material()
+			finish.set_shader_parameter("toy_color", [Works.CHERRY, Works.SKY, Works.SUN][i])
+			ring.material_override = finish
+			_add_toy(ring, Toy.Kind.RING)
 
 
-func _duck(parent: Node3D, at: Vector3, size: float) -> Node3D:
+func _duck(parent: Node3D, at: Vector3, size: float) -> MeshInstance3D:
 	var duck := _moving(parent, "Duck", at)
 	duck.scale = Vector3.ONE * size
 	return duck
@@ -142,7 +173,7 @@ func _kiddie(f: Node3D, active: Node3D) -> void:
 		var angle := TAU * i / 3. + .34
 		var duck := _duck(waterline, Vector3(2.08 * sin(angle), 0., 2.08 * cos(angle)), .58)
 		duck.rotation.y = angle + .73
-		_floaters.append(duck)
+		_add_toy(duck, Toy.Kind.DUCK)
 	for i in 9:
 		var side := Vector3(cos(TAU * i / 9.), 0., sin(TAU * i / 9.))
 		Spray.jet(active, side * 1.517 + Vector3.UP * 3.02,
@@ -203,12 +234,17 @@ func refresh(levels: PackedInt32Array, instant: bool) -> void:
 
 
 func _process(delta: float) -> void:
-	_bob_time += delta
+	_swell_time += delta
+	if _swell_time >= _next_swell:
+		_next_swell = _swell_time + 1. / 30.
+		var camera := get_viewport().get_camera_3d()
+		if camera:
+			var eye := camera.global_position
+			for i in toys.size():
+				toys[i].place_shade(_shades, i)
+				toys[i].float_on_water(eye, _swell_time + i * 1.61)
 	if _water[2].visible:
 		_time = fmod(_time + delta, BucketSpill.CYCLE)
 		_cascade.present(_time)
 	if _water[4].visible:
 		_wheel.rotation.z += .84 * delta
-	for i in _floaters.size():
-		_floaters[i].position.y = .045 * sin(2.63 * _bob_time + i)
-		_floaters[i].rotation.z = .108 * sin(_bob_time * 1.87 + i * 2.2)

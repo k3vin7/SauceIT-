@@ -28,6 +28,7 @@ const AFTERMATH_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_Af
 const PAINT_DATA_PATH := "res://assets/props/Stage3_TexasFair/Stage3_TexasFair_paint.tres"
 const FAIR_PAINT_MESH := preload("res://scripts/texas_fair_paint_mesh.gd")
 const PropPaint := preload("res://scripts/texas_prop_paint.gd")
+const LooseProp := preload("res://scripts/texas_loose_prop.gd")
 const PropFaces := preload("res://scripts/texas_prop_faces.gd")
 const FAIR_SURFACE := preload("res://assets/props/Stage3_TexasFair/texas_fair_surfaces.gdshader")
 const GROUND_WEIGHTS := preload("res://assets/props/Stage3_TexasFair/Stage3_TexasFair_ground_weights.png")
@@ -83,6 +84,7 @@ const TARGETS := [
 var objectives: Objectives
 var art: Node3D
 var paint_targets: Array[ContaminableObject] = []
+var loose_props: Array[LooseProp] = []
 var _sector_paint: Array[Array] = []
 var _prop_paint: Array[PropPaint] = []
 var _next_prop_faces: PropFaces
@@ -245,6 +247,8 @@ func build() -> void:
 	objectives = Objectives.new()
 	add_child(objectives)
 	objectives.setup(self, _details.get_node("EsplanadeDetails"))
+	for toy in objectives._props._works.toys:
+		toy.register_paint(self, 1)
 	if not has_meta(&"bake_prop_paint"):
 		_register_prop_paint()
 	# One roll per counter for the whole visit. Sector filtering keeps
@@ -480,6 +484,24 @@ func _activate_sector(previous := -1) -> void:
 		_build_meadow()
 	_build_sector_entries()
 	objectives.refresh()
+
+
+func write_props(refresh: bool) -> PackedFloat32Array:
+	var packet := PackedFloat32Array()
+	for i in loose_props.size():
+		var prop := loose_props[i]
+		if prop.can_process():
+			prop.write_pose(packet, i, refresh)
+	return packet
+
+
+func read_props(data: PackedFloat32Array) -> void:
+	if data.size() % LooseProp.STATE_WIDTH != 0:
+		return
+	for offset in range(0, data.size(), LooseProp.STATE_WIDTH):
+		var index := int(data[offset])
+		if index >= 0 and index < loose_props.size() and loose_props[index].can_process():
+			loose_props[index].read_pose(data, offset)
 
 
 func _set_scene_piece_active(piece: Node3D, enabled: bool) -> void:

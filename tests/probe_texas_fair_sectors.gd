@@ -1055,7 +1055,7 @@ func _check_fair_snapshot_rows() -> void:
 		"Snapshot should cover only loaded fair enemies")
 	for row in active.size():
 		_check(int(full[row * stride]) == active[row], "Snapshot renumbered an enemy")
-	# Drain the repeat of the initial pose, then choose a tick without a refresh.
+	# A full baseline is guaranteed once. Choose a tick without a refresh.
 	codec._collect_fair_enemy_state(false)
 	for tick in MayoNet.ENEMY_SNAPSHOT_REFRESH_PERIOD:
 		if active.all(func(i): return (tick + 1 + i) % MayoNet.ENEMY_SNAPSHOT_REFRESH_PERIOD != 0):
@@ -1071,6 +1071,24 @@ func _check_fair_snapshot_rows() -> void:
 	var repeat := codec._collect_fair_enemy_state(false)
 	_check(repeat.slice(-stride) == change, "Lost final enemy pose could not be recovered")
 	enemy.facing_yaw = original
+	# A continuous jet still uses the normal movement packets. Once it stops,
+	# retransmit only the last sample. Movement may be ongoing during that tick.
+	var hp := enemy.health
+	var settled := PackedFloat32Array()
+	for i in 3:
+		enemy.health -= .125
+		var live := codec._collect_fair_enemy_state(false, settled)
+		_check(settled.is_empty() and live.slice(-stride + 1) == server_world.enemy_state(id, 1),
+			"Damage queued a guaranteed update before the end of the jet")
+	enemy.facing_yaw += .1
+	codec._collect_fair_enemy_state(false, settled)
+	_check(settled.size() == stride and int(settled[0]) == id and settled.slice(1) == server_world.enemy_state(id, 1),
+		"Final HP of a moving enemy not confirmed")
+	settled.clear()
+	codec._collect_fair_enemy_state(false, settled)
+	_check(settled.is_empty(), "Final HP was confirmed twice")
+	enemy.facing_yaw = original
+	enemy.health = hp
 	codec.free()
 
 

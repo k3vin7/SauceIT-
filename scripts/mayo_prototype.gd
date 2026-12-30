@@ -550,6 +550,7 @@ class MayoSpeck:
 enum MapKind { FESTIVAL_STREET, TUTORIAL_RECTANGLE, TOMATINA, TEXAS_FAIR }
 
 const TexasFair := preload("res://scripts/texas_fair.gd")
+const LooseProp := preload("res://scripts/texas_loose_prop.gd")
 const FairBoard := preload("res://scripts/texas_mission_board.gd")
 const TexasFairEncounters := preload("res://scripts/texas_fair_encounters.gd")
 const FairSectors := preload("res://scripts/texas_fair_sectors.gd")
@@ -1890,6 +1891,8 @@ func _physics_process(delta: float) -> void:
 		_advance_player_respawns()
 		_advance_healing_tomatoes(delta)
 		for shooter in _shooters.values():
+			if map_kind == MapKind.TEXAS_FAIR and shooter.player.is_on_wall() and not shooter.player.frozen:
+				LooseProp.bump_from(shooter.player, _floor)
 			_update_slip(shooter)
 			if _stains_players_here(shooter):
 				var juice_from := _pending_splats.size()
@@ -4257,6 +4260,8 @@ func _create_shooter(peer_id: int, is_local: bool, slot := 0) -> Shooter:
 	shooter.player = PlayerScript.new()
 	if (map_kind == MapKind.TOMATINA and not practice_range) or map_kind == MapKind.TEXAS_FAIR:
 		shooter.player.collision_mask |= StageBoundary.GUARD_MASK
+	if map_kind == MapKind.TEXAS_FAIR:
+		shooter.player.collision_mask |= LooseProp.MOTION_LAYER
 	shooter.player.peer_id = peer_id
 	# The name is the address the network state is applied through, so it must
 	# be derived from the peer id and nothing else.
@@ -9237,7 +9242,7 @@ func refill_stations() -> Array:
 ## stream's raycast still finds, so a corpse can be painted but cannot be leant on.
 const CORPSE_LAYER := 2
 const HOSE_RAY_MASK := 1 | CORPSE_LAYER | PressKing.SAUCE_SURFACE_LAYER
-const GAMEPLAY_RAY_MASK := 0xffffffff ^ (StageBoundary.GUARD_MASK | PressKing.SAUCE_SURFACE_LAYER)
+const GAMEPLAY_RAY_MASK := 0xffffffff ^ (StageBoundary.GUARD_MASK | PressKing.SAUCE_SURFACE_LAYER | LooseProp.MOTION_LAYER)
 
 
 ## Takes a body that is down out of everybody's way.
@@ -11128,6 +11133,8 @@ func _record_splat(surface: Node, hit_position: Vector3, hit_normal: Vector3,
 		and not impact_direction.is_zero_approx()
 	if surface is ContaminableObject:
 		var wall := surface as ContaminableObject
+		if damaging and wall is LooseProp.Coat and _is_authority():
+			wall.struck.emit(hit_position, -hit_normal if impact_direction.is_zero_approx() else impact_direction, _floor)
 		if directional:
 			brush = ContaminationGrid.stroke_brush(wall.paint_tangent(hit_normal, impact_direction.normalized()))
 		brush = wall.position_brush(hit_position, hit_normal, brush)
@@ -11287,8 +11294,8 @@ func _part_projectile_impact(hit: Dictionary, shot: Dictionary, profile: Diction
 		return
 	# The mortar's blast replaces the direct hit.
 	if shot.part == SauceParts.Part.ARC:
-		if is_instance_valid(_texas_fair) and target.has_meta(&"fair_target"):
-			_record_splat(target, at, normal, shooter, true, sauce)
+		if is_instance_valid(_texas_fair) and (target.has_meta(&"fair_target") or target is LooseProp.Coat):
+			_record_splat(target, at, normal, shooter, true, sauce, -1., shot.velocity)
 		_explode_lob_cap(at + normal * 0.08, shooter, sauce,
 			SauceParts.mortar_charge(shot.launch_velocity))
 		return

@@ -205,6 +205,13 @@ func _check_indexed_updates(index: int) -> void:
 	enemy.health -= 1.
 	var received := await _wait_for_snapshot(func(): return mirror.health == enemy.health, true)
 	_check(received, "Indexed health did not replicate: host=%s guest=%s" % [enemy.health, mirror.health])
+	# Drop the first two changed poses before they reach ENet. The final
+	# health must still arrive without forcing another district-wide refresh.
+	for i in 2:
+		enemy.health -= .5
+		server_world._net._collect_fair_enemy_state(false)
+	_check(await _wait_for_snapshot(func(): return mirror.health == enemy.health),
+		"Final health was lost with the last unreliable movement update")
 	_check(next.vanished, "Indexed update revived the adjacent retired enemy")
 	var stale := PackedFloat32Array([index])
 	stale.append_array(server_world.enemy_state(index, 1))

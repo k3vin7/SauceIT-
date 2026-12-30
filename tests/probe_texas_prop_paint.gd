@@ -80,7 +80,15 @@ func _run() -> void:
 				_check(not _cast(rim + Vector3.BACK * 1.4, rim).is_empty(), "Lowered pot missing spray contact")
 				var seat: Transform3D = district.pose(district.benches[0])
 				_mark("Slatted seat", seat * Vector3(-.7, .625, .11), Vector3.UP)
-				_mark("Cup on bench", seat * Vector3(.7, .901, .11), Vector3.UP)
+				var top := seat * Vector3(.7, .901, .11)
+				var cup := _cast(top + Vector3.UP * .52, top - Vector3.UP * .04)
+				var receiver := cup.get("collider") as Fair.LooseProp.Coat
+				_check(receiver != null, "Cup on bench is missing its moving receiver")
+				if receiver:
+					world._pending_splats.clear()
+					world._record_splat(receiver, cup.position, cup.normal, world._local, false, ContaminationGrid.KIND_KETCHUP)
+					_check(world._pending_splats.size() == 4 and receiver.painted_cell_count() > 0, "Cup did not replicate")
+					marks += 1
 				var gap := _cast(seat * Vector3(.5, .29, .6), seat * Vector3(.5, .29, -.6))
 				_check(gap.is_empty(), "Spray hit the empty space below a bench")
 				hub = layer.snapshot_cells(WORKBENCH_FACE)

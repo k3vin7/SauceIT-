@@ -161,7 +161,8 @@ var _floor_items_refresh_at := 0.0
 var _enemy_snapshots_by_peer := {}
 var _enemy_snapshot_batches: Dictionary[int, PackedFloat32Array] = {}
 var _enemy_snapshot_scratch := PackedFloat32Array()
-var _fair_repeat: Dictionary[int, bool] = {}
+enum FairRepeat { MOTION, COMBAT }
+var _fair_repeat: Dictionary[int, FairRepeat] = {}
 var _fair_snapshot_ticket := -1
 const AUTH_VERSION_PREFIX := "mayo-version:"
 ## How often one address is worth answering. A blocked address can reconnect as
@@ -2875,35 +2876,66 @@ func _reset_inventory_and_motion() -> void:
 
 ## The whole party travels together. Sample the loaded district once for all
 ## guests, retaining the original roster IDs even when a vendor adds a body.
-func _collect_fair_enemy_state(force: bool) -> PackedFloat32Array:
+func _collect_fair_enemy_state(force: bool, settled := PackedFloat32Array()) -> PackedFloat32Array:
 	_enemy_snapshot_number += 1
+	if force:
+		_fair_repeat.clear()
 	var data := PackedFloat32Array()
 	for index: int in world._texas_encounters.active_enemies:
 		world.fill_enemy_state(_enemy_snapshot_scratch, index, 1)
 		var previous: PackedFloat32Array = _enemy_snapshot_batches.get(index, PackedFloat32Array())
-		if previous != _enemy_snapshot_scratch:
+		# HP and attack phase can change every tick. Once those fields
+		# settle, confirm just the last sample, even if the body still moves.
+		var confirm := false
+		var changed := previous != _enemy_snapshot_scratch
+		if not force:
+			if changed and not previous.is_empty() and (previous[4] != _enemy_snapshot_scratch[4] \
+					or previous[5] != _enemy_snapshot_scratch[5] or previous[6] != _enemy_snapshot_scratch[6]):
+				_fair_repeat[index] = FairRepeat.COMBAT
+			elif _fair_repeat.get(index) == FairRepeat.COMBAT:
+				_fair_repeat.erase(index)
+				confirm = true
+			elif changed:
+				_fair_repeat[index] = FairRepeat.MOTION
+			elif not _fair_repeat.erase(index) and (_enemy_snapshot_number + index) % ENEMY_SNAPSHOT_REFRESH_PERIOD != 0:
+				continue
+		if changed:
 			# Swap buffers so a moving enemy doesn't allocate another row each tick.
 			_enemy_snapshot_batches[index] = _enemy_snapshot_scratch
 			_enemy_snapshot_scratch = previous
-			_fair_repeat[index] = true
-		elif not _fair_repeat.erase(index) and not force \
-				and (_enemy_snapshot_number + index) % ENEMY_SNAPSHOT_REFRESH_PERIOD != 0:
-			continue
 		# Repeat a final resting pose once. Stagger refreshes to recover any
 		# further losses, including a pose that arrived before its spawn RPC.
-		data.append(index)
-		data.append_array(_enemy_snapshot_batches[index])
+		var packet := settled if confirm else data
+		packet.append(index)
+		packet.append_array(_enemy_snapshot_batches[index])
 	return data
 
 
 func _send_fair_enemy_snapshots(guests: int, peers_changed: bool) -> void:
 	var ticket: int = world._fair_sector_ticket
-	var data := _collect_fair_enemy_state(peers_changed or ticket != _fair_snapshot_ticket)
+	var baseline := peers_changed or ticket != _fair_snapshot_ticket
+	var refresh := baseline or _enemy_snapshot_number % ENEMY_SNAPSHOT_REFRESH_PERIOD == 0
+	var poses: PackedFloat32Array = world._texas_fair.write_props(refresh)
+	if not poses.is_empty():
+		_apply_loose_props.rpc(_transition_id, ticket, poses)
+		state_bytes_sent += (poses.size() * 4 + 8) * guests
+	var settled := PackedFloat32Array()
+	var data := _collect_fair_enemy_state(baseline, settled)
 	_fair_snapshot_ticket = ticket
+	if not settled.is_empty():
+		_send_fair_rows(settled, ticket, guests, true)
+	if not data.is_empty():
+		_send_fair_rows(data, ticket, guests, baseline)
+
+
+func _send_fair_rows(data: PackedFloat32Array, ticket: int, guests: int, reliable: bool) -> void:
 	var batch: int = FAIR_SNAPSHOT_BATCH_SIZE * (world.ENEMY_STATE_STRIDE + 1)
 	for start in range(0, data.size(), batch):
 		var packet := data if data.size() <= batch else data.slice(start, start + batch)
-		_apply_fair_enemy_state.rpc(_transition_id, ticket, packet)
+		if reliable:
+			_confirm_fair_enemies.rpc(_transition_id, ticket, packet)
+		else:
+			_apply_fair_enemy_state.rpc(_transition_id, ticket, packet)
 		state_bytes_sent += (packet.size() * 4 + 8) * guests
 
 
@@ -3589,6 +3621,20 @@ func _apply_enemy_state(data: PackedFloat32Array, start: int, smooth: bool) -> v
 		world.apply_enemy_state(data, smooth, start)
 
 
+@rpc("authority", "call_remote", "unreliable_ordered", 3)
+func _apply_loose_props(transition: int, ticket: int, poses: PackedFloat32Array) -> void:
+	if _world_ready() and transition == _transition_id and is_instance_valid(world._texas_fair) \
+			and ticket == world._fair_sector_ticket:
+		world._texas_fair.read_props(poses)
+
+
+# Use the same ENet channel for the baseline, damage and subsequent
+# movement. An old correction must not overwrite a more recent attack.
+@rpc("authority", "call_remote", "reliable", 2)
+func _confirm_fair_enemies(transition: int, ticket: int, data: PackedFloat32Array) -> void:
+	_apply_fair_enemy_state(transition, ticket, data)
+
+
 # Keep enemy batches independent of the more frequent player corrections.
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
 func _apply_fair_enemy_state(transition: int, ticket: int, data: PackedFloat32Array) -> void:
@@ -3598,6 +3644,7 @@ func _apply_fair_enemy_state(transition: int, ticket: int, data: PackedFloat32Ar
 
 
 func retire_fair_enemy(index: int) -> void:
+	_fair_repeat.erase(index)
 	if _online and is_server():
 		_retire_fair_enemies.rpc(_transition_id, PackedInt32Array([index]))
 

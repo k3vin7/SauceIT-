@@ -27,6 +27,16 @@ const BLOOMS := [Color("ffbc24"), Color("ef4727"), Color("ffdf55"), PORCELAIN]
 const STAR := -3
 const FAN := -4
 const KERNEL := -5
+const LooseProp := preload("res://scripts/texas_loose_prop.gd")
+
+class ContainerBatch:
+	var kind: LooseProp.Kind
+	var mesh: Mesh
+	var sites: Array[Transform3D] = []
+
+var _containers: Dictionary[String, ContainerBatch] = {}
+var _current: ContainerBatch
+var _surface: SurfaceTool
 
 
 func _build() -> void:
@@ -192,8 +202,8 @@ func _on_paving(item: Vector3) -> Transform3D:
 
 
 func _aftermath() -> void:
-	# The food and paper are scenery. Only the two larger container types
-	# have a solid body. Keep all scatter independent of the gameplay RNG.
+	# The spilled food and paper stay put. The empty containers can move.
+	# Keep all scatter independent of the gameplay RNG.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 19361
 	for item in fruit_crates:
@@ -263,6 +273,8 @@ func _fallen_bin(f: Transform3D) -> void:
 
 func _popcorn_spill(f: Transform3D, rng: RandomNumberGenerator) -> void:
 	# Striped paper carton on its side with a crushed lip.
+	var site := f
+	f = _start_container("Popcorn", LooseProp.Kind.CARTON, site)
 	box(f, Vector3(0, .26, -.317), Vector3(.62, .49, .033), RED)
 	for side: float in [-1, 1]:
 		box(f, Vector3(.302 * side, .26, .025), Vector3(.035, .49, .7), PORCELAIN)
@@ -271,6 +283,8 @@ func _popcorn_spill(f: Transform3D, rng: RandomNumberGenerator) -> void:
 			var length := rng.randf_range(.65, .74)
 			box(f, Vector3((i - 3) * .09, .26 + side * .24, length * .5 - .32),
 				Vector3(.09, .035, length), SCARLET if i % 2 == 0 else PORCELAIN)
+	_finish_container()
+	f = site
 	for i in 40:
 		var z := .08 + pow(rng.randf(), 2.1) * 2.30
 		var x := rng.randf_range(-1, 1) * (.22 + z * .32)
@@ -281,12 +295,16 @@ func _popcorn_spill(f: Transform3D, rng: RandomNumberGenerator) -> void:
 
 
 func _dropped_fries(f: Transform3D, rng: RandomNumberGenerator) -> void:
+	var site := f
+	f = _start_container("Fries", LooseProp.Kind.CARTON, site)
 	box(f, Vector3(0, .025, 0), Vector3(.51, .04, .63), PORCELAIN)
 	box(f, Vector3(0, .13, -.29), Vector3(.51, .21, .04), RED)
 	for side: float in [-1, 1]:
 		box(f, Vector3(side * .26, .10, 0), Vector3(.041, .20, .63), SCARLET, false, Vector3(0, 0, -.26 * side))
 	box(f, Vector3(0, .20, -.085), Vector3(.59, .039, .46), SCARLET, false, Vector3(.1, 0, 0))
 	_star(f.rotated_local(Vector3.RIGHT, -PI * .5), Vector3(0, .08, .231), .135)
+	_finish_container()
+	f = site
 	for i in 15:
 		var z := .19 + rng.randf() * 1.52
 		var splay := clampf(z - .3, .0, 1.0)
@@ -298,6 +316,77 @@ func _dropped_fries(f: Transform3D, rng: RandomNumberGenerator) -> void:
 
 func _soda(f: Transform3D, tint: Color) -> void:
 	var cup := f.translated_local(Vector3(0, .16, 0)).rotated_local(Vector3.RIGHT, 1.46)
+	_cup_art(_start_container("Cup" + tint.to_html(false), LooseProp.Kind.CUP, cup), tint)
+	_finish_container()
+
+
+# Use the same shapes as the editor preview. At runtime combine the pieces
+# once in local coordinates so they leave no baked paint or shade behind.
+func _start_container(id: String, type: LooseProp.Kind, frame: Transform3D) -> Transform3D:
+	if Engine.is_editor_hint():
+		return frame
+	if not _containers.has(id):
+		_containers[id] = ContainerBatch.new()
+		_containers[id].kind = type
+		_surface = SurfaceTool.new()
+		_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_current = _containers[id]
+	_current.sites.append(frame)
+	return Transform3D.IDENTITY
+
+
+func _finish_container() -> void:
+	if _surface:
+		_surface.generate_normals()
+		_surface.index()
+		_current.mesh = _surface.commit()
+		_surface = null
+	_current = null
+
+
+func register_surfaces(fair: Node3D) -> void:
+	super(fair)
+	var count := 0
+	for group: ContainerBatch in _containers.values():
+		count += group.sites.size()
+	if count == 0:
+		return
+	var shadows := LooseProp.contact_layer(self, count)
+	var index := 0
+	for id in _containers:
+		var group := _containers[id]
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.mesh = group.mesh
+		batch.instance_count = group.sites.size()
+		var view := MultiMeshInstance3D.new()
+		view.name = id
+		view.multimesh = batch
+		view.material_override = fair._paint["fair_palette"]
+		view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		view.visibility_range_end = 52.
+		view.visibility_range_end_margin = 4.
+		add_child(view)
+		for i in group.sites.size():
+			var prop := LooseProp.new()
+			prop.name = "%s%d" % [id, i]
+			add_child(prop)
+			prop.build_plaza(group.kind, global_transform * group.sites[i], batch, i, shadows, index)
+			prop.register_paint(fair, sector)
+			index += 1
+	_containers.clear()
+
+
+func _piece(placement: Transform3D, tint: Color, shape: int) -> void:
+	if not _current:
+		super(placement, tint, shape)
+	elif _surface:
+		_surface.set_color(tint)
+		for point in _shape(shape).get_faces():
+			_surface.add_vertex(placement * point)
+
+
+func _cup_art(cup: Transform3D, tint: Color) -> void:
 	cylinder(cup, Vector3.ZERO, .132, .46, tint, Vector3.ZERO, .178)
 	cylinder(cup, Vector3(0, -.175, 0), .144, .049, PORCELAIN)
 	cylinder(cup, Vector3(0, .22, 0), .196, .051, PORCELAIN)

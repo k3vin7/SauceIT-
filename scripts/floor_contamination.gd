@@ -150,6 +150,11 @@ func is_mayo_at(world_position: Vector3) -> bool:
 	return grid.is_painted(_to_grid(world_position))
 
 
+## Thickness and sauce kind in one sample for objects with continuous traction.
+func sauce_at(world_position: Vector3) -> Vector2i:
+	return grid.sauce_at(_to_grid(world_position))
+
+
 ## **Cell-exact: true when the mayo here is thick enough to put someone down.**
 ##
 ## This is the question the game asks, and it is asked of the floor rather than
@@ -163,7 +168,7 @@ func is_mayo_at(world_position: Vector3) -> bool:
 ## and the one the player aimed for would be indistinguishable from the one they
 ## were punished by.
 func is_slippery_at(world_position: Vector3) -> bool:
-	var sauce := grid.sauce_at(_to_grid(world_position))
+	var sauce := sauce_at(world_position)
 	return sauce.y == ContaminationGrid.KIND_MAYO and sauce.x >= slip_thickness
 
 
@@ -173,7 +178,7 @@ func is_slippery_at(world_position: Vector3) -> bool:
 ## floor, answered off the same bytes the shader draws, and player-shaped in no
 ## way at all, so an enemy wading through mustard is slowed by the same call.
 func is_slowing_at(world_position: Vector3) -> bool:
-	var sauce := grid.sauce_at(_to_grid(world_position))
+	var sauce := sauce_at(world_position)
 	return sauce.y == ContaminationGrid.KIND_MUSTARD and sauce.x >= slow_thickness
 
 

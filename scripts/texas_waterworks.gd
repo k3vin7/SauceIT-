@@ -316,12 +316,8 @@ func _pool_edges(area: Rect2, west: bool) -> void:
 				continue
 			_fit("Float", _axis(f * Vector3(offset, .43, edge), f.basis.x),
 				WHITE if j % 2 else CHERRY, Vector3(.137, .44, .137))
-	for i in 2:
-		var x := (-half + 2.2) if i == 0 else (half - 2.05)
-		var z := (1.7 if i == 0 else -1.95) if west else (2.93 if i == 0 else 1.24)
-		_hoop(f, Vector3(x, .51, z), .68, .17, CHERRY if i == 0 else SKY)
-	if not west:
-		_hoop(f, Vector3(-3.51, .52, 3.47), .72, .18, SUN)
+	# The five unmoored rings are dynamic receivers in texas_water_fx.
+	# Rings hanging on hooks still belong to this static batch.
 	for side: float in [-1., 1.]:
 		var end := f.translated_local(Vector3(side * (half + .30), COPING_TOP, 0)).rotated_local(Vector3.UP, side * PI * .5)
 		# Behind the eastern end is a solid fence, with no way onto the deck.
